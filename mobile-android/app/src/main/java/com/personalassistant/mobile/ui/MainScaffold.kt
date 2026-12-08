@@ -1,7 +1,9 @@
 package com.personalassistant.mobile.ui
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -76,6 +78,8 @@ fun MainScaffold(viewModel: MainViewModel) {
     val hapticsEnabled by viewModel.hapticsEnabled.collectAsStateWithLifecycle()
     val screenshotWatchEnabled by viewModel.screenshotWatchEnabled.collectAsStateWithLifecycle()
     val contextMonitorEnabled by viewModel.contextMonitorEnabled.collectAsStateWithLifecycle()
+    val webSearchEnabled by viewModel.webSearchEnabled.collectAsStateWithLifecycle()
+    val pendingOpenUrl by viewModel.pendingOpenUrl.collectAsStateWithLifecycle()
     val voiceDumps by viewModel.voiceDumps.collectAsStateWithLifecycle()
     val contextState by viewModel.contextState.collectAsStateWithLifecycle()
     val haptics = LocalHaptics.current
@@ -90,6 +94,22 @@ fun MainScaffold(viewModel: MainViewModel) {
     }
 
     val context = LocalContext.current
+    LaunchedEffect(pendingOpenUrl) {
+        val url = pendingOpenUrl
+        if (!url.isNullOrBlank()) {
+            try {
+                val browserIntent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(browserIntent)
+            } catch (_: Exception) {
+                viewModel.showToast("未找到可用浏览器打开该网页")
+            } finally {
+                viewModel.consumeOpenUrl()
+            }
+        }
+    }
+
     val voiceRecorder = remember { VoiceRecorder(context) }
     DisposableEffect(Unit) {
         onDispose { voiceRecorder.stopSilently() }
@@ -208,6 +228,8 @@ fun MainScaffold(viewModel: MainViewModel) {
                         onToggleScreenshotWatch = { viewModel.setScreenshotWatchEnabled(it) },
                         contextMonitorEnabled = contextMonitorEnabled,
                         onToggleContextMonitor = { viewModel.setContextMonitorEnabled(it) },
+                        webSearchEnabled = webSearchEnabled,
+                        onToggleWebSearch = { viewModel.setWebSearchEnabled(it) },
                         contextState = contextState,
                         onAddContextTrigger = { text -> viewModel.addContextTriggerFromText(text) },
                         onToggleContextTrigger = { id, en -> viewModel.toggleContextTrigger(id, en) },

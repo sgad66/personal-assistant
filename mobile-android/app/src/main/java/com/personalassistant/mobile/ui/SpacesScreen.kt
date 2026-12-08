@@ -107,6 +107,8 @@ fun SpacesScreen(
     onToggleScreenshotWatch: (Boolean) -> Unit = {},
     contextMonitorEnabled: Boolean = false,
     onToggleContextMonitor: (Boolean) -> Unit = {},
+    webSearchEnabled: Boolean = true,
+    onToggleWebSearch: (Boolean) -> Unit = {},
     contextState: ContextStateFile = ContextStateFile(),
     onAddContextTrigger: (String) -> Boolean = { false },
     onToggleContextTrigger: (String, Boolean) -> Unit = { _, _ -> },
@@ -230,6 +232,8 @@ fun SpacesScreen(
         SpaceSection.ABOUT -> AboutSubScreen(
             hapticsEnabled = hapticsEnabled,
             onToggleHaptics = onToggleHaptics,
+            webSearchEnabled = webSearchEnabled,
+            onToggleWebSearch = onToggleWebSearch,
             onBack = { section = SpaceSection.GRID }
         )
     }
@@ -1099,20 +1103,59 @@ private fun ContextTriggersSubScreen(
 private fun AboutSubScreen(
     hapticsEnabled: Boolean,
     onToggleHaptics: (Boolean) -> Unit,
+    webSearchEnabled: Boolean,
+    onToggleWebSearch: (Boolean) -> Unit,
     onBack: () -> Unit
 ) {
     val haptics = LocalHaptics.current
     Column(modifier = Modifier.fillMaxSize()) {
-        SubHeader(title = "关于团子与手感", onBack = onBack)
+        SubHeader(title = "关于团子与设置", onBack = onBack)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .weight(1f)
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 14.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Mascot(mood = MascotMood.HAPPY, size = 78.dp)
             Text("AI 日程助手 · Android 端", style = MaterialTheme.typography.titleLarge, color = MacaronPalette.Ink)
+
+            Card(
+                shape = RoundedCornerShape(22.dp),
+                colors = CardDefaults.cardColors(containerColor = Color.White),
+                border = BorderStroke(1.5.dp, MacaronPalette.Line),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("实时联网检索与网页打开", style = MaterialTheme.typography.titleMedium, color = MacaronPalette.Ink)
+                            Text(
+                                "对话中查攻略、最新资料或贴入网址时自动联网查询，也支持「打开 B 站 / 网页」直达系统浏览器",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MacaronPalette.Muted
+                            )
+                        }
+                        Switch(
+                            checked = webSearchEnabled,
+                            onCheckedChange = { next ->
+                                onToggleWebSearch(next)
+                                haptics.play(if (next) HapticPattern.TICK else HapticPattern.SOFT_TAP)
+                            },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = Color.White,
+                                checkedTrackColor = MacaronPalette.Accent
+                            )
+                        )
+                    }
+                }
+            }
 
             Card(
                 shape = RoundedCornerShape(22.dp),

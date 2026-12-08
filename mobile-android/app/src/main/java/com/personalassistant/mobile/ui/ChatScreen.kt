@@ -1,5 +1,7 @@
 package com.personalassistant.mobile.ui
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -7,6 +9,8 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -41,6 +45,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.personalassistant.mobile.data.AppUiState
@@ -50,7 +55,9 @@ import com.personalassistant.mobile.data.ConversationTurn
 import com.personalassistant.mobile.data.ParsePreview
 import com.personalassistant.mobile.ui.haptics.HapticPattern
 import com.personalassistant.mobile.ui.haptics.LocalHaptics
+import com.personalassistant.mobile.ui.haptics.tactileClickable
 import com.personalassistant.mobile.ui.theme.MacaronPalette
+import com.personalassistant.mobile.web.WebRules
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -210,7 +217,7 @@ fun ChatScreen(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 private fun ChatBubble(
     message: ConversationMessageDto,
@@ -218,6 +225,9 @@ private fun ChatBubble(
 ) {
     val isUser = message.role == "user"
     val fmt = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
+    val context = LocalContext.current
+    val haptics = LocalHaptics.current
+    val urls = remember(message.content) { WebRules.extractHttpUrls(message.content) }
 
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -256,6 +266,46 @@ private fun ChatBubble(
                     color = if (isUser) Color.White else MacaronPalette.Ink,
                     style = MaterialTheme.typography.bodyLarge
                 )
+            }
+            if (urls.isNotEmpty()) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.padding(top = 6.dp)
+                ) {
+                    urls.take(4).forEach { url ->
+                        val host = remember(url) {
+                            try {
+                                Uri.parse(url).host?.removePrefix("www.").orEmpty().ifBlank { "网页" }
+                            } catch (_: Exception) {
+                                "网页"
+                            }
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = MacaronPalette.Sky.copy(alpha = 0.72f),
+                            border = BorderStroke(1.dp, MacaronPalette.Line),
+                            modifier = Modifier.tactileClickable(HapticPattern.SOFT_TAP, pressedScale = 0.94f) {
+                                try {
+                                    context.startActivity(
+                                        Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        }
+                                    )
+                                } catch (_: Exception) {
+                                    haptics.play(HapticPattern.WARNING)
+                                }
+                            }
+                        ) {
+                            Text(
+                                text = "打开网页 · $host",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MacaronPalette.Ink,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                            )
+                        }
+                    }
+                }
             }
             Text(
                 text = fmt.format(Date(message.createdAt)),
