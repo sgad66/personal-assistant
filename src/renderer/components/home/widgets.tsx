@@ -2,6 +2,8 @@ import React, { useEffect, useState } from 'react'
 import type { AccessStatus } from '@shared/ipc-contracts'
 import type { DayColumn, WeekView } from '@shared/domain/types'
 import { DAY_MS, MINUTE_MS, formatDateLabel, formatLocalDate, formatRange, formatTime, startOfDay } from '@shared/time-kit'
+import { pastelOf } from '@shared/pastel'
+import { usePreferencesStore } from '../../stores/preferences-store'
 import {
   busyMinutesOf,
   dayBlocksOf,
@@ -155,6 +157,7 @@ function RhythmWidget({ ctx }: { readonly ctx: WidgetContext }): React.ReactElem
 }
 
 function TodayWidget({ ctx }: { readonly ctx: WidgetContext }): React.ReactElement {
+  const theme = usePreferencesStore((state) => state.theme)
   const items = ctx.today?.items ?? []
   const dayStart = startOfDay(ctx.now)
   const busyMinutes = busyMinutesOf(items, dayStart)
@@ -197,9 +200,24 @@ function TodayWidget({ ctx }: { readonly ctx: WidgetContext }): React.ReactEleme
               <ol className="timeline">
                 {items.map((item) => {
                   const status = item.endAt <= ctx.now ? 'done' : item.startAt <= ctx.now ? 'ongoing' : 'upcoming'
+                  const pastel = item.hasConflict ? undefined : pastelOf(item.eventId, theme)
                   return (
                     <li key={`${item.eventId}-${item.continuation}`} className={`is-${status}`}>
-                      <button type="button" className="timeline-item" onClick={() => ctx.openDetail(item.eventId)}>
+                      <button
+                        type="button"
+                        className="timeline-item"
+                        style={
+                          pastel
+                            ? {
+                                backgroundColor: pastel.bg,
+                                borderColor: pastel.border,
+                                color: pastel.fg,
+                                borderRadius: '14px'
+                              }
+                            : undefined
+                        }
+                        onClick={() => ctx.openDetail(item.eventId)}
+                      >
                         <span className="timeline-time">
                           {item.continuation === 'continues_from_prev' ? '延续' : formatTime(item.startAt)}
                         </span>

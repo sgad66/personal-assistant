@@ -56,7 +56,19 @@ export class Notifier {
     this.presentSystem(title, body)
   }
 
-  private presentSystem(title: string, body: string): void {
+  presentMonitor(title: string, body: string, targetPage: 'agent' | 'week' = 'agent'): void {
+    this.presentSystem(title, body, targetPage)
+  }
+
+  presentMind(title: string, body: string, targetPage: 'darkroom' | 'home' = 'darkroom'): void {
+    this.presentSystem(title, body, targetPage)
+  }
+
+  private presentSystem(
+    title: string,
+    body: string,
+    targetPage?: 'agent' | 'week' | 'darkroom' | 'home'
+  ): void {
     const window = this.getWindow()
     if (window && !window.isDestroyed() && window.isVisible() && window.isFocused()) return
     if (!Notification.isSupported()) return
@@ -68,6 +80,9 @@ export class Notifier {
         if (current.isMinimized()) current.restore()
         current.show()
         current.focus()
+        if (targetPage) {
+          current.webContents.send(IPC_CHANNELS.navigatePage, targetPage)
+        }
       })
       notification.show()
     } catch {

@@ -8,8 +8,10 @@ import type {
 } from '@shared/ipc-contracts'
 import { formatTime } from '@shared/time-kit'
 import { UI_TEXT } from '@shared/message-catalog'
+import { extractHttpUrls } from '@shared/web/rules'
 import type { PendingAsk } from '../stores/agent-store'
 import Icon from './Icon'
+import Mascot from './Mascot'
 
 export type RetryState = 'idle' | 'auto_retrying' | 'auto_retry_failed' | 'manual_retrying'
 
@@ -57,9 +59,7 @@ export default function MessageList({
   if (messages.length === 0 && pending.length === 0 && !busy) {
     return (
       <div className="agent-empty">
-        <span className="agent-orb" aria-hidden="true">
-          <span />
-        </span>
+        <Mascot mood="happy" size={76} label="团子" />
         <span className="eyebrow">START HERE</span>
         <h2>今天想安排什么？</h2>
         <p>说一句话、录一段语音，或者发一张带时间的通知截图，可以连续追问。</p>
@@ -115,7 +115,7 @@ export default function MessageList({
           <div key={message.messageId} className={`message-row ${message.role}`}>
             {message.role === 'assistant' && (
               <span className="message-avatar" aria-hidden="true">
-                日
+                <Mascot mood={message.status === 'failed' ? 'surprised' : 'happy'} size={28} />
               </span>
             )}
             <div className={`message-stack ${message.role}`}>
@@ -126,7 +126,8 @@ export default function MessageList({
                 {message.quotes && message.quotes.length > 0 && (
                   <QuoteBlock quotes={message.quotes} tone={message.role} />
                 )}
-                {animate ? <RevealText text={message.content} /> : <p>{message.content}</p>}
+                {animate ? <RevealText text={message.content} /> : <RichMessageText text={message.content} />}
+                <WebLinkChips text={message.content} />
                 {message.role === 'assistant' && message.relatedGoalId && onOpenGoals && (
                   <button type="button" className="goal-chip" onClick={onOpenGoals}>
                     <Icon name="target" size={13} />
@@ -227,7 +228,7 @@ export default function MessageList({
       {pending.map((item) => (
         <div key={item.clientMessageId} className="message-row assistant">
           <span className="message-avatar" aria-hidden="true">
-            日
+            <Mascot mood="thinking" size={28} />
           </span>
           <div className="bubble assistant is-pending">
             <span className="pending-stage">{item.stage}</span>
@@ -242,7 +243,7 @@ export default function MessageList({
       {busy && pending.length === 0 && (
         <div className="message-row assistant">
           <span className="message-avatar" aria-hidden="true">
-            日
+            <Mascot mood="thinking" size={28} />
           </span>
           <div className="typing" aria-label="正在思考">
             <span />
@@ -251,6 +252,83 @@ export default function MessageList({
           </div>
         </div>
       )}
+    </div>
+  )
+}
+
+function openUrlSafely(url: string): void {
+  void window.pa?.desktop?.openExternal?.(url)
+}
+
+function formatUrlHost(url: string): string {
+  try {
+    return new URL(url).hostname.replace(/^www\./i, '')
+  } catch {
+    return '网页'
+  }
+}
+
+function RichMessageText({ text }: { readonly text: string }): React.ReactElement {
+  const parts: Array<string | { readonly url: string; readonly key: string }> = []
+  const regex = /(https?:\/\/[^\s<>"'`\])）}，。、；；！？!?]+)/g
+  let lastIndex = 0
+  let match: RegExpExecArray | null
+  let count = 0
+  while ((match = regex.exec(text)) !== null) {
+    const start = match.index
+    const raw = match[1].replace(/[.,;:!?)\]}>'"]+$/u, '')
+    if (start > lastIndex) {
+      parts.push(text.slice(lastIndex, start))
+    }
+    if (raw) {
+      parts.push({ url: raw, key: `${start}-${count++}` })
+      lastIndex = start + raw.length
+    } else {
+      lastIndex = start + match[1].length
+    }
+  }
+  if (lastIndex < text.length) {
+    parts.push(text.slice(lastIndex))
+  }
+
+  return (
+    <p>
+      {parts.map((part, idx) =>
+        typeof part === 'string' ? (
+          <React.Fragment key={idx}>{part}</React.Fragment>
+        ) : (
+          <button
+            key={part.key}
+            type="button"
+            className="msg-link"
+            title={`在默认浏览器打开 ${part.url}`}
+            onClick={() => openUrlSafely(part.url)}
+          >
+            {part.url}
+          </button>
+        )
+      )}
+    </p>
+  )
+}
+
+function WebLinkChips({ text }: { readonly text: string }): React.ReactElement | null {
+  const urls = extractHttpUrls(text)
+  if (urls.length === 0) return null
+  return (
+    <div className="web-link-chips">
+      {urls.slice(0, 4).map((url) => (
+        <button
+          key={url}
+          type="button"
+          className="web-link-chip"
+          title={url}
+          onClick={() => openUrlSafely(url)}
+        >
+          <Icon name="arrowRight" size={12} />
+          <span>打开网页 · {formatUrlHost(url)}</span>
+        </button>
+      ))}
     </div>
   )
 }
@@ -270,6 +348,10 @@ function RevealText({ text }: { readonly text: string }): React.ReactElement {
     }, 28)
     return () => window.clearInterval(timer)
   }, [text])
+
+  if (shown >= text.length) {
+    return <RichMessageText text={text} />
+  }
 
   return (
     <p>

@@ -1,0 +1,60 @@
+package com.personalassistant.mobile.capture
+
+import com.personalassistant.mobile.data.ScheduleEvent
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.util.Calendar
+
+class LocalScheduleParserTest {
+    private fun cal(year: Int, month: Int, day: Int, hour: Int, minute: Int = 0): Long {
+        return Calendar.getInstance().apply {
+            set(year, month - 1, day, hour, minute, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+    }
+
+    @Test
+    fun parsesChineseWeekdayAfternoonMeeting() {
+        // 2026-04-13 is Monday; "周五下午 3 点开会" should resolve to Friday 2026-04-17 15:00
+        val monday = cal(2026, 4, 13, 10, 0)
+        val parsed = LocalScheduleParser.parse("周五下午 3 点项目评审开会", emptyList(), monday)
+        assertNotNull(parsed)
+        assertEquals(cal(2026, 4, 17, 15, 0), parsed!!.startAt)
+        assertFalse(parsed.avoidedConflict)
+    }
+
+    @Test
+    fun recognizesHighSpeedRailTicketInfo() {
+        val now = cal(2026, 4, 15, 9, 0)
+        val parsed = LocalScheduleParser.parse(
+            "明天 14:25 G1234 北京南站→上海虹桥站 检票口12A",
+            emptyList(),
+            now
+        )
+        assertNotNull(parsed)
+        assertTrue(parsed!!.isTicket)
+        assertTrue(parsed.title.contains("G1234"))
+        assertEquals(cal(2026, 4, 16, 14, 25), parsed.startAt)
+        assertTrue(parsed.location.orEmpty().contains("12A"))
+    }
+
+    @Test
+    fun shiftsPastOverlappingEventWhenConflictDetected() {
+        val now = cal(2026, 4, 15, 9, 0)
+        val existing = listOf(
+            ScheduleEvent(
+                eventId = "e1",
+                title = "已有站会",
+                startAt = cal(2026, 4, 16, 15, 0),
+                endAt = cal(2026, 4, 16, 16, 0)
+            )
+        )
+        val parsed = LocalScheduleParser.parse("明天下午三点产品对齐", existing, now)
+        assertNotNull(parsed)
+        assertTrue(parsed!!.avoidedConflict)
+        assertTrue(parsed.startAt >= cal(2026, 4, 16, 16, 0))
+    }
+}

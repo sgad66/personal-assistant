@@ -1,0 +1,524 @@
+import { createHash } from 'node:crypto'
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import type { ConversationMessage, Goal, ScheduleEvent } from '@shared/domain/types'
+import {
+  checkinPeriodLabel,
+  createMonitorState,
+  dueCheckinSlot,
+  filterAutoScheduleCandidates,
+  nextCheckinSlot,
+  normalizeMonitorSettings,
+  slotKeyOf,
+  type DesktopMonitorSettings,
+  type DesktopMonitorState,
+  type MonitorActivityItem
+} from '@shared/monitor/rules'
+import { DAY_MS, MINUTE_MS, formatDateLabel, formatRange, formatTime, startOfDay } from '@shared/time-kit'
+import type { AppContext } from '../app-context'
+import type { IImageToTextProvider } from '../providers/types'
+import { captureDesktopScreen, type ScreenCaptureFn } from './screen-capture'
+
+const MAX_RECENT_LOGS = 20
+const MAX_TRACKED_SLOTS = 30
+const MAX_TRACKED_FINGERPRINTS = 200
+const TEXT_DEDUP_WINDOW_MS = 60 * MINUTE_MS
+
+export interface MonitorNoticeEvent {
+  readonly kind: 'auto_scheduled' | 'detected' | 'checkin'
+  readonly title: string
+  readonly body: string
+  readonly at: number
+  readonly message: ConversationMessage
+  readonly eventIds?: readonly string[]
+}
+
+export interface MonitorView {
+  readonly settings: DesktopMonitorSettings
+  readonly state: DesktopMonitorState
+  readonly isBackground: boolean
+  readonly visionReady: boolean
+  readonly nextCheckinLabel?: string
+}
+
+export interface MonitorScanResult {
+  readonly status: 'scheduled' | 'detected' | 'unchanged' | 'no_schedule' | 'need_vision' | 'skipped' | 'error'
+  readonly summary: string
+  readonly createdCount: number
+}
+
+interface PersistedMonitorFile {
+  settings: DesktopMonitorSettings
+  state: DesktopMonitorState
+}
+
+export interface DesktopMonitorServiceOptions {
+  readonly ctx: AppContext
+  readonly userDataDir: string
+  readonly captureScreen?: ScreenCaptureFn
+  readonly onNotice?: (notice: MonitorNoticeEvent) => void
+}
+
+function hashText(text: string): string {
+  const normalized = text.replace(/\s+/g, ' ').trim().toLowerCase()
+  return createHash('sha256').update(normalized, 'utf-8').digest('hex')
+}
+
+export class DesktopMonitorService {
+  private readonly filePath: string
+  private readonly captureScreen: ScreenCaptureFn
+  private settings: DesktopMonitorSettings
+  private state: DesktopMonitorState
+  private isBackground = false
+  private scanning = false
+  private checkingIn = false
+
+  constructor(private readonly options: DesktopMonitorServiceOptions) {
+    this.filePath = join(options.userDataDir, 'monitor-state.json')
+    this.captureScreen = options.captureScreen ?? captureDesktopScreen
+    const loaded = this.loadPersisted()
+    this.settings = loaded.settings
+    this.state = loaded.state
+  }
+
+  private loadPersisted(): PersistedMonitorFile {
+    if (!existsSync(this.filePath)) {
+      return {
+        settings: normalizeMonitorSettings(undefined),
+        state: createMonitorState()
+      }
+    }
+    try {
+      const raw = JSON.parse(readFileSync(this.filePath, 'utf-8')) as Partial<PersistedMonitorFile>
+      const stateRaw = raw.state
+      return {
+        settings: normalizeMonitorSettings(raw.settings),
+        state: {
+          ...createMonitorState(),
+          ...(stateRaw ?? {}),
+          sentCheckinSlots: Array.isArray(stateRaw?.sentCheckinSlots) ? stateRaw.sentCheckinSlots : [],
+          scheduledFingerprints: Array.isArray(stateRaw?.scheduledFingerprints) ? stateRaw.scheduledFingerprints : [],
+          recentLogs: Array.isArray(stateRaw?.recentLogs) ? stateRaw.recentLogs : []
+        }
+      }
+    } catch {
+      return {
+        settings: normalizeMonitorSettings(undefined),
+        state: createMonitorState()
+      }
+    }
+  }
+
+  private persist(): void {
+    try {
+      mkdirSync(dirname(this.filePath), { recursive: true })
+      const tmp = `${this.filePath}.tmp`
+      writeFileSync(tmp, JSON.stringify({ settings: this.settings, state: this.state }, null, 2), 'utf-8')
+      renameSync(tmp, this.filePath)
+    } catch {
+      // Ignore write failures in constrained/temp test dirs
+    }
+  }
+
+  setBackground(background: boolean): void {
+    this.isBackground = background
+  }
+
+  view(): MonitorView {
+    const now = this.options.ctx.clock()
+    const visionReady = this.options.ctx.aiAccess().vision.kind === 'ready'
+    const next = nextCheckinSlot(this.settings, this.state, now)
+    const nextCheckinLabel = next
+      ? `${startOfDay(next.at) === startOfDay(now) ? '今天' : '明天'} ${next.slot}`
+      : undefined
+    return {
+      settings: this.settings,
+      state: this.state,
+      isBackground: this.isBackground,
+      visionReady,
+      ...(nextCheckinLabel ? { nextCheckinLabel } : {})
+    }
+  }
+
+  updateSettings(patch: Partial<DesktopMonitorSettings>): MonitorView {
+    this.settings = normalizeMonitorSettings({ ...this.settings, ...patch })
+    this.persist()
+    return this.view()
+  }
+
+  private appendLog(entry: MonitorActivityItem): void {
+    this.state = {
+      ...this.state,
+      recentLogs: [entry, ...this.state.recentLogs].slice(0, MAX_RECENT_LOGS)
+    }
+  }
+
+  async scanIfDue(): Promise<MonitorScanResult | undefined> {
+    if (!this.settings.screenWatchEnabled) return undefined
+    if (!this.isBackground) return undefined
+    const now = this.options.ctx.clock()
+    const last = this.state.lastScanAt ?? 0
+    if (now - last < this.settings.intervalMinutes * MINUTE_MS) return undefined
+    return this.scanNow({ force: false })
+  }
+
+  async scanNow(opts: { force?: boolean } = {}): Promise<MonitorScanResult> {
+    if (this.scanning) {
+      return { status: 'skipped', summary: '正在扫描中，请稍候', createdCount: 0 }
+    }
+    this.scanning = true
+    const now = this.options.ctx.clock()
+    let tempFilePath: string | undefined
+
+    try {
+      const vision = this.options.ctx.aiAccess().vision
+      if (vision.kind !== 'ready') {
+        const summary = '视觉识别未就绪，请先在「连接设置」中配置视觉模型（如智谱 GLM / Groq）或启用本地识别'
+        this.state = {
+          ...this.state,
+          lastScanAt: now,
+          lastStatus: 'need_vision',
+          lastScanSummary: summary
+        }
+        this.persist()
+        return { status: 'need_vision', summary, createdCount: 0 }
+      }
+
+      const capture = await this.captureScreen()
+      if (!capture) {
+        const summary = '未能获取当前桌面画面'
+        this.state = { ...this.state, lastScanAt: now, lastStatus: 'error', lastScanSummary: summary }
+        this.persist()
+        return { status: 'error', summary, createdCount: 0 }
+      }
+
+      if (!opts.force && this.state.lastImageHash === capture.hash) {
+        const summary = '桌面画面无变化，已跳过识别'
+        this.state = { ...this.state, lastScanAt: now, lastStatus: 'watching', lastScanSummary: summary }
+        this.persist()
+        return { status: 'unchanged', summary, createdCount: 0 }
+      }
+
+      tempFilePath = this.options.ctx.tempFiles.stageBytes(
+        `desktop-${now}.jpg`,
+        capture.bytes,
+        'image'
+      )
+
+      const ocrProvider = vision.provider as IImageToTextProvider
+      const ocrResult = await ocrProvider.extract(tempFilePath, capture.mimeType)
+      if (!ocrResult.ok) {
+        const summary = '本次桌面文字提取未返回内容'
+        this.state = {
+          ...this.state,
+          lastScanAt: now,
+          lastImageHash: capture.hash,
+          lastStatus: 'watching',
+          lastScanSummary: summary
+        }
+        this.persist()
+        return { status: 'no_schedule', summary, createdCount: 0 }
+      }
+
+      const extractedText = ocrResult.data.text.trim()
+      if (extractedText.length < 4) {
+        const summary = '桌面未检测到有效文字'
+        this.state = {
+          ...this.state,
+          lastScanAt: now,
+          lastImageHash: capture.hash,
+          lastStatus: 'watching',
+          lastScanSummary: summary
+        }
+        this.persist()
+        return { status: 'no_schedule', summary, createdCount: 0 }
+      }
+
+      const textDigest = hashText(extractedText)
+      const recentlySameText =
+        this.state.lastTextHash === textDigest &&
+        this.state.lastTextHashAt !== undefined &&
+        now - this.state.lastTextHashAt < TEXT_DEDUP_WINDOW_MS
+      if (!opts.force && recentlySameText) {
+        const summary = '桌面文字与近期扫描一致，已跳过'
+        this.state = {
+          ...this.state,
+          lastScanAt: now,
+          lastImageHash: capture.hash,
+          lastStatus: 'watching',
+          lastScanSummary: summary
+        }
+        this.persist()
+        return { status: 'unchanged', summary, createdCount: 0 }
+      }
+
+      const snippet = extractedText.slice(0, 500)
+      const parseResult = await this.options.ctx.parser.parse(
+        {
+          clientMessageId: `monitor_${now}_${Math.random().toString(36).slice(2, 8)}`,
+          modality: 'text',
+          parts: [{ kind: 'text', text: snippet }]
+        },
+        {
+          referenceTime: now,
+          timeZone: this.options.ctx.timeZone
+        }
+      )
+
+      this.state = {
+        ...this.state,
+        lastScanAt: now,
+        lastImageHash: capture.hash,
+        lastTextHash: textDigest,
+        lastTextHashAt: now,
+        lastStatus: 'watching'
+      }
+
+      if (!parseResult.ok || parseResult.data.intentKind !== 'schedule' || parseResult.data.candidates.length === 0) {
+        const summary = '已扫描桌面，未发现需要安排的新日程'
+        this.state = { ...this.state, lastScanSummary: summary }
+        this.persist()
+        return { status: 'no_schedule', summary, createdCount: 0 }
+      }
+
+      const existingEvents = this.options.ctx.store.snapshot().events
+      const qualified = filterAutoScheduleCandidates(
+        parseResult.data.candidates,
+        existingEvents,
+        this.state.scheduledFingerprints,
+        now
+      )
+
+      if (qualified.length === 0) {
+        const summary = '已扫描桌面，发现的事项已存在或缺少明确未来时间'
+        this.state = { ...this.state, lastScanSummary: summary }
+        this.persist()
+        return { status: 'no_schedule', summary, createdCount: 0 }
+      }
+
+      const createdLines: string[] = []
+      const createdIds: string[] = []
+      const newFingerprints: string[] = []
+
+      for (const candidate of qualified.slice(0, 3)) {
+        if (this.settings.autoSchedule) {
+          const outcome = this.options.ctx.scheduleService.createEvent(
+            {
+              title: candidate.title,
+              startAt: candidate.startAt,
+              endAt: candidate.endAt,
+              ...(candidate.location ? { location: candidate.location } : {}),
+              note: candidate.note ? `${candidate.note}（后台桌面监听自动安排）` : '由后台桌面监听自动识别安排',
+              sourceModality: 'image',
+              importSourceLabel: '桌面监听'
+            },
+            { allowConflict: true, allowPast: false, now }
+          )
+          if (outcome.ok) {
+            createdIds.push(outcome.data.eventId)
+            newFingerprints.push(candidate.fingerprint)
+            const timeDesc = `${formatDateLabel(candidate.startAt)} ${formatRange(candidate.startAt, candidate.endAt)}`
+            const locDesc = candidate.location ? ` · ${candidate.location}` : ''
+            const conflictDesc = outcome.data.conflicts.length > 0 ? '（注意：与已有安排重叠）' : ''
+            createdLines.push(`• ${candidate.title}（${timeDesc}${locDesc}）${conflictDesc}`)
+            this.appendLog({
+              id: `mon_${now}_${outcome.data.eventId}`,
+              at: now,
+              kind: 'auto_scheduled',
+              summary: `自动安排：${candidate.title}（${timeDesc}）`,
+              eventId: outcome.data.eventId
+            })
+          }
+        } else {
+          newFingerprints.push(candidate.fingerprint)
+          const timeDesc = `${formatDateLabel(candidate.startAt)} ${formatRange(candidate.startAt, candidate.endAt)}`
+          createdLines.push(`• ${candidate.title}（${timeDesc}）`)
+          this.appendLog({
+            id: `mon_det_${now}_${Math.random().toString(36).slice(2, 6)}`,
+            at: now,
+            kind: 'detected',
+            summary: `发现待办：${candidate.title}（${timeDesc}）`
+          })
+        }
+      }
+
+      if (createdLines.length === 0) {
+        const summary = '已扫描桌面，未写入新日程'
+        this.state = { ...this.state, lastScanSummary: summary }
+        this.persist()
+        return { status: 'no_schedule', summary, createdCount: 0 }
+      }
+
+      this.state = {
+        ...this.state,
+        scheduledFingerprints: [...this.state.scheduledFingerprints, ...newFingerprints].slice(
+          -MAX_TRACKED_FINGERPRINTS
+        ),
+        lastScanSummary: this.settings.autoSchedule
+          ? `已自动安排 ${createdIds.length} 项日程`
+          : `发现 ${createdLines.length} 项可安排日程`
+      }
+      this.persist()
+
+      const header = this.settings.autoSchedule
+        ? `我在后台监听桌面时，发现有需要安排的事情，已自动为你写入日程：\n${createdLines.join('\n')}\n如需修改时间或取消，直接告诉我即可。`
+        : `我在后台监听桌面时，发现以下可能需要安排的事情：\n${createdLines.join('\n')}\n回复我即可帮你正式写入日程。`
+
+      const message: ConversationMessage = {
+        messageId: `msg_mon_${now.toString(36)}_${Math.random().toString(36).slice(2, 8)}`,
+        role: 'assistant',
+        content: header,
+        modality: 'image',
+        createdAt: now,
+        status: 'parsed',
+        ...(createdIds[0] ? { relatedEventId: createdIds[0] } : {}),
+        sourceLabel: this.settings.autoSchedule ? '桌面监听 · 自动安排' : '桌面监听 · 发现事项'
+      }
+      this.options.ctx.conversationRepo.appendMessage(message)
+      this.options.ctx.events.emit('conversation-changed', { revision: this.options.ctx.store.revision })
+
+      this.options.onNotice?.({
+        kind: this.settings.autoSchedule ? 'auto_scheduled' : 'detected',
+        title: this.settings.autoSchedule
+          ? `桌面监听已自动安排 ${createdIds.length} 项日程`
+          : `桌面监听发现 ${createdLines.length} 项待安排事项`,
+        body: createdLines[0]?.replace(/^•\s*/, '') ?? header,
+        at: now,
+        message,
+        eventIds: createdIds
+      })
+
+      return {
+        status: this.settings.autoSchedule ? 'scheduled' : 'detected',
+        summary: this.state.lastScanSummary ?? '已完成扫描',
+        createdCount: createdIds.length
+      }
+    } catch {
+      const summary = '本次桌面扫描发生异常，稍后会自动重试'
+      this.state = { ...this.state, lastScanAt: now, lastStatus: 'error', lastScanSummary: summary }
+      this.persist()
+      return { status: 'error', summary, createdCount: 0 }
+    } finally {
+      if (tempFilePath) {
+        this.options.ctx.tempFiles.release(tempFilePath)
+      }
+      this.scanning = false
+    }
+  }
+
+  async runDueCheckin(now = this.options.ctx.clock()): Promise<boolean> {
+    if (this.checkingIn) return false
+    const slot = dueCheckinSlot(this.settings, this.state, now)
+    if (!slot) return false
+    await this.triggerCheckin(slot, now, true)
+    return true
+  }
+
+  async runCheckinNow(slot?: string): Promise<MonitorNoticeEvent> {
+    const now = this.options.ctx.clock()
+    const effectiveSlot =
+      slot ??
+      `${String(new Date(now).getHours()).padStart(2, '0')}:${String(new Date(now).getMinutes()).padStart(2, '0')}`
+    return this.triggerCheckin(effectiveSlot, now, false)
+  }
+
+  private async triggerCheckin(slot: string, now: number, recordSlot: boolean): Promise<MonitorNoticeEvent> {
+    this.checkingIn = true
+    try {
+      const snapshot = this.options.ctx.store.snapshot()
+      const content = buildCheckinMessage(slot, snapshot.events, snapshot.goals, now)
+      const period = checkinPeriodLabel(slot)
+
+      const message: ConversationMessage = {
+        messageId: `msg_checkin_${now.toString(36)}_${Math.random().toString(36).slice(2, 8)}`,
+        role: 'assistant',
+        content,
+        modality: 'text',
+        createdAt: now,
+        status: 'parsed',
+        sourceLabel: `定时询问 · ${slot}`
+      }
+      this.options.ctx.conversationRepo.appendMessage(message)
+      this.options.ctx.events.emit('conversation-changed', { revision: this.options.ctx.store.revision })
+
+      const key = slotKeyOf(now, slot)
+      const nextSlots = recordSlot
+        ? Array.from(new Set([...this.state.sentCheckinSlots, key])).slice(-MAX_TRACKED_SLOTS)
+        : this.state.sentCheckinSlots
+
+      this.state = {
+        ...this.state,
+        lastCheckinAt: now,
+        sentCheckinSlots: nextSlots
+      }
+      this.appendLog({
+        id: `chk_${now}_${slot}`,
+        at: now,
+        kind: 'checkin',
+        summary: `${period} ${slot} 例行询问已发送`
+      })
+      this.persist()
+
+      const notice: MonitorNoticeEvent = {
+        kind: 'checkin',
+        title: `${period}好 · ${slot} 日程例行询问`,
+        body: '有新的日程需要添加吗？点击查看最近需要完成的事情并回复。',
+        at: now,
+        message
+      }
+      this.options.onNotice?.(notice)
+      return notice
+    } finally {
+      this.checkingIn = false
+    }
+  }
+}
+
+export function buildCheckinMessage(
+  slot: string,
+  events: readonly ScheduleEvent[],
+  goals: readonly Goal[],
+  now: number
+): string {
+  const period = checkinPeriodLabel(slot)
+  const greeting =
+    period === '上午'
+      ? `上午好（${slot}）！现在是例行询问时间：今天或近期有没有新的日程需要我帮你添加？`
+      : period === '下午'
+        ? `下午好（${slot}）！例行询问一下：下午和明天有没有新的会议、待办或日程需要添加？`
+        : `晚上好（${slot}）！晚间例行询问：明天或接下来几天还有新的日程需要提前帮你安排吗？`
+
+  const upcoming = events
+    .filter((event) => event.status === 'active' && event.endAt > now && event.startAt <= now + 2 * DAY_MS)
+    .sort((a, b) => a.startAt - b.startAt)
+    .slice(0, 5)
+
+  const activeGoals = goals
+    .filter((goal) => goal.status === 'active')
+    .sort((a, b) => a.nextRunAt - b.nextRunAt)
+    .slice(0, 3)
+
+  const sections: string[] = [greeting]
+
+  if (upcoming.length > 0) {
+    const lines = upcoming.map((event) => {
+      const dayLabel = startOfDay(event.startAt) === startOfDay(now) ? '今天' : formatDateLabel(event.startAt)
+      const loc = event.location ? ` · ${event.location}` : ''
+      return `• ${dayLabel} ${formatTime(event.startAt)} ${event.title}${loc}`
+    })
+    sections.push(`最近 48 小时需要完成的事情：\n${lines.join('\n')}`)
+  } else {
+    sections.push('最近 48 小时暂时没有已排定的日程。')
+  }
+
+  if (activeGoals.length > 0) {
+    const goalLines = activeGoals.map(
+      (goal) =>
+        `• 「${goal.title}」当前进度 ${goal.progress}%${goal.nextStep ? `（下一步：${goal.nextStep}）` : ''}`
+    )
+    sections.push(`正在跟进的目标：\n${goalLines.join('\n')}`)
+  }
+
+  sections.push('如果有新安排，直接发给我一句话，我立刻帮你记进日程。')
+  return sections.join('\n\n')
+}

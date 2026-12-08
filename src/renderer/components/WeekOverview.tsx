@@ -1,6 +1,8 @@
 import React from 'react'
 import type { DayColumn, WeekItem } from '@shared/domain/types'
 import { formatRange, startOfDay } from '@shared/time-kit'
+import { pastelOf } from '@shared/pastel'
+import { usePreferencesStore } from '../stores/preferences-store'
 import { busyMinutesOf } from '../schedule-insights'
 import { weekdayShort } from '../ui-text'
 import Icon from './Icon'
@@ -13,6 +15,7 @@ interface WeekOverviewProps {
 }
 
 export default function WeekOverview({ days, onSelect, onCreate, highlightEventId }: WeekOverviewProps): React.ReactElement {
+  const theme = usePreferencesStore((state) => state.theme)
   return (
     <div className="week-overview">
       {days.map((day) => {
@@ -37,19 +40,27 @@ export default function WeekOverview({ days, onSelect, onCreate, highlightEventI
                   空闲，安排一件事
                 </button>
               ) : (
-                day.items.slice(0, 3).map((item) => (
-                  <button
-                    key={`${item.eventId}-${item.continuation}`}
-                    type="button"
-                    className={`overview-event ${highlightEventId === item.eventId ? 'is-new' : ''} ${item.hasConflict ? 'has-conflict' : ''}`}
-                    onClick={() => onSelect(item.eventId)}
-                    title={`${item.title} ${formatRange(item.startAt, item.endAt)}`}
-                  >
-                    <span className="overview-time">{item.timeLabel === 'all_day_pending' ? '待定' : formatTimeLabel(item)}</span>
-                    <span className="overview-title">{item.title}</span>
-                    {item.hasConflict && <span className="overview-flag">重叠</span>}
-                  </button>
-                ))
+                day.items.slice(0, 3).map((item) => {
+                  const pastel = item.hasConflict ? undefined : pastelOf(item.eventId, theme)
+                  return (
+                    <button
+                      key={`${item.eventId}-${item.continuation}`}
+                      type="button"
+                      className={`overview-event ${highlightEventId === item.eventId ? 'is-new' : ''} ${item.hasConflict ? 'has-conflict' : ''}`}
+                      style={
+                        pastel
+                          ? { backgroundColor: pastel.bg, color: pastel.fg, borderColor: pastel.border }
+                          : undefined
+                      }
+                      onClick={() => onSelect(item.eventId)}
+                      title={`${item.title} ${formatRange(item.startAt, item.endAt)}`}
+                    >
+                      <span className="overview-time">{item.timeLabel === 'all_day_pending' ? '待定' : formatTimeLabel(item)}</span>
+                      <span className="overview-title">{item.title}</span>
+                      {item.hasConflict && <span className="overview-flag">重叠</span>}
+                    </button>
+                  )
+                })
               )}
               {day.items.length > 3 && (
                 <button type="button" className="overview-more" onClick={() => onCreate(day.date)}>

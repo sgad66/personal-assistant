@@ -2,6 +2,7 @@ import type {
   CareKind,
   CareSettings,
   ConversationState,
+  CreateOutcome,
   DayColumn,
   GoalCadence,
   GoalCheckpoint,
@@ -13,8 +14,32 @@ import type {
   MessageQuote,
   ParsePreview,
   ScheduleEventDetail,
+  UpdateOutcome,
   WeekView
 } from './domain/types'
+import type { TrustedDeviceDto } from './sync/protocol'
+import type {
+  DesktopMonitorSettings,
+  DesktopMonitorState,
+  MonitorActivityItem
+} from './monitor/rules'
+import type {
+  CrystalCard,
+  DistressTriggerReason,
+  KickoffPack,
+  MicroWinCategory,
+  MindDropInput,
+  MindEventNotice,
+  MindFragment,
+  MindFragmentKind,
+  MindFragmentPolarity,
+  MindOrbHue,
+  MindSettings,
+  MindView,
+  RescueNote,
+  SerendipitySpark
+} from './mind/types'
+import type { WebSettings } from './web/rules'
 import type {
   AiAccessConfigInput,
   AiAccessConfigView,
@@ -34,6 +59,30 @@ import type { SolutionId } from './ai/solution'
 import type { TimeoutPreferences } from './ai/timeout-policy'
 import type { AiErrorDto, UiAction } from './ai/failure'
 import type { AiChannelKind, PresetId, PresetSummary } from './ai/preset-catalog'
+
+export type {
+  DesktopMonitorSettings,
+  DesktopMonitorState,
+  MonitorActivityItem,
+  WebSettings
+}
+
+export type {
+  CrystalCard,
+  DistressTriggerReason,
+  KickoffPack,
+  MicroWinCategory,
+  MindDropInput,
+  MindEventNotice,
+  MindFragment,
+  MindFragmentKind,
+  MindFragmentPolarity,
+  MindOrbHue,
+  MindSettings,
+  MindView,
+  RescueNote,
+  SerendipitySpark
+}
 
 export type {
   AiAccessConfigInput,
@@ -94,6 +143,9 @@ export const IPC_CHANNELS = {
   agentStream: 'event:agent-stream',
   scheduleWeek: 'schedule:week',
   scheduleDetail: 'schedule:detail',
+  scheduleCreate: 'schedule:create',
+  scheduleUpdate: 'schedule:update',
+  scheduleCancel: 'schedule:cancel',
   scheduleRecommendations: 'schedule:recommendations',
   scheduleAddRecommendation: 'schedule:add-recommendation',
   reminderRespond: 'reminder:respond',
@@ -127,7 +179,33 @@ export const IPC_CHANNELS = {
   careGetSettings: 'care:get-settings',
   careSetSettings: 'care:set-settings',
   careRunNow: 'care:run-now',
-  careRan: 'event:care-ran'
+  careRan: 'event:care-ran',
+  syncGetState: 'sync:get-state',
+  syncSetEnabled: 'sync:set-enabled',
+  syncBeginPairing: 'sync:begin-pairing',
+  syncRevokeDevice: 'sync:revoke-device',
+  conversationChanged: 'event:conversation-changed',
+  monitorGetState: 'monitor:get-state',
+  monitorUpdateSettings: 'monitor:update-settings',
+  monitorScanNow: 'monitor:scan-now',
+  monitorCheckinNow: 'monitor:checkin-now',
+  monitorNotice: 'event:monitor-notice',
+  navigatePage: 'event:navigate-page',
+  mindGetView: 'mind:get-view',
+  mindUpdateSettings: 'mind:update-settings',
+  mindDropFragment: 'mind:drop-fragment',
+  mindDeleteFragment: 'mind:delete-fragment',
+  mindRunSweep: 'mind:run-sweep',
+  mindGenerateKickoff: 'mind:generate-kickoff',
+  mindAcknowledgeKickoff: 'mind:acknowledge-kickoff',
+  mindArchiveCrystal: 'mind:archive-crystal',
+  mindDismissSpark: 'mind:dismiss-spark',
+  mindDismissRescue: 'mind:dismiss-rescue',
+  mindPreviewRescue: 'mind:preview-rescue',
+  mindEvent: 'event:mind-event',
+  desktopOpenExternal: 'desktop:open-external',
+  webGetSettings: 'web:get-settings',
+  webSetSettings: 'web:set-settings'
 } as const
 
 export type IpcChannel = (typeof IPC_CHANNELS)[keyof typeof IPC_CHANNELS]
@@ -376,6 +454,69 @@ export interface EventDetailQuery {
   readonly eventId: string
 }
 
+export interface ScheduleCreateInput {
+  readonly title: string
+  readonly startAt: number
+  readonly endAt: number
+  readonly location?: string
+  readonly note?: string
+}
+
+export interface ScheduleUpdateInput {
+  readonly eventId: string
+  readonly title?: string
+  readonly startAt?: number
+  readonly endAt?: number
+  readonly location?: string
+  readonly note?: string
+}
+
+export interface ScheduleCancelInput {
+  readonly eventId: string
+}
+
+export interface SyncStateView {
+  readonly enabled: boolean
+  readonly port: number
+  readonly addresses: readonly string[]
+  readonly devices: readonly TrustedDeviceDto[]
+  readonly lastError?: string
+}
+
+export interface SyncPairingChallengeView {
+  readonly code: string
+  readonly expiresAt: number
+  readonly qrDataUrl: string
+  readonly payload: string
+}
+
+export interface ConversationChangeNotice {
+  readonly revision: number
+}
+
+export interface MonitorViewDto {
+  readonly settings: DesktopMonitorSettings
+  readonly state: DesktopMonitorState
+  readonly isBackground: boolean
+  readonly visionReady: boolean
+  readonly nextCheckinLabel?: string
+}
+
+export interface MonitorScanResultDto {
+  readonly status: 'scheduled' | 'detected' | 'unchanged' | 'no_schedule' | 'need_vision' | 'skipped' | 'error'
+  readonly summary: string
+  readonly createdCount: number
+}
+
+export interface MonitorNoticeDto {
+  readonly kind: 'auto_scheduled' | 'detected' | 'checkin'
+  readonly title: string
+  readonly body: string
+  readonly at: number
+  readonly message: ConversationMessageDto
+  readonly eventIds?: readonly string[]
+}
+
 export interface ScheduleRecommendation {
   readonly id: string
   readonly title: string
@@ -496,12 +637,16 @@ export interface PaBridge {
     history(query: HistoryQuery): Promise<ConversationMessageDto[]>
     deleteMessage(request: DeleteMessageRequest): Promise<DeleteMessageOutcome>
     onStream(callback: (event: AgentStreamEvent) => void): () => void
+    onChanged(callback: (notice: ConversationChangeNotice) => void): () => void
     extractDocument(format: 'pdf' | 'docx', bytes: ArrayBuffer): Promise<string>
     stageTempFile(request: StageTempFileRequest): Promise<StageTempFileResponse>
   }
   schedule: {
     week(query: WeekQuery): Promise<WeekView>
     detail(query: EventDetailQuery): Promise<ScheduleEventDetail>
+    create(input: ScheduleCreateInput): Promise<CreateOutcome>
+    update(input: ScheduleUpdateInput): Promise<UpdateOutcome>
+    cancel(query: ScheduleCancelInput): Promise<{ readonly eventId: string }>
     recommendations(): Promise<ScheduleRecommendations>
     addRecommendation(query: { readonly id: string }): Promise<{ eventId: string }>
     onChanged(callback: (notice: ScheduleChangeNotice) => void): () => void
@@ -539,6 +684,47 @@ export interface PaBridge {
     setCloseToTray(enabled: boolean): Promise<void>
     showMini(): Promise<void>
     showMain(): Promise<void>
+    openExternal(url: string): Promise<{ readonly opened: boolean; readonly url?: string; readonly error?: string }>
+    onNavigate(callback: (page: 'home' | 'agent' | 'darkroom' | 'week' | 'board' | 'goals' | 'settings') => void): () => void
+  }
+  web: {
+    getSettings(): Promise<WebSettings>
+    setSettings(patch: Partial<WebSettings>): Promise<WebSettings>
+  }
+  monitor: {
+    getState(): Promise<MonitorViewDto>
+    updateSettings(patch: Partial<DesktopMonitorSettings>): Promise<MonitorViewDto>
+    scanNow(): Promise<MonitorScanResultDto>
+    checkinNow(): Promise<MonitorNoticeDto>
+    onNotice(callback: (notice: MonitorNoticeDto) => void): () => void
+  }
+  mind: {
+    getView(): Promise<MindView>
+    updateSettings(patch: Partial<MindSettings>): Promise<MindView>
+    dropFragment(input: MindDropInput): Promise<{
+      readonly view: MindView
+      readonly fragment: MindFragment
+      readonly emitted: readonly MindEventNotice[]
+    }>
+    deleteFragment(fragmentId: string): Promise<MindView>
+    runSweep(): Promise<{
+      readonly view: MindView
+      readonly sparksAdded: number
+      readonly crystalsAdded: number
+    }>
+    generateKickoff(): Promise<{ readonly view: MindView; readonly pack: KickoffPack }>
+    acknowledgeKickoff(packId: string): Promise<MindView>
+    archiveCrystal(crystalId: string): Promise<MindView>
+    dismissSpark(sparkId: string): Promise<MindView>
+    dismissRescue(rescueId: string): Promise<MindView>
+    previewRescue(): Promise<{ readonly view: MindView; readonly rescue?: RescueNote; readonly reason?: string }>
+    onEvent(callback: (notice: MindEventNotice) => void): () => void
+  }
+  sync: {
+    getState(): Promise<SyncStateView>
+    setEnabled(enabled: boolean): Promise<SyncStateView>
+    beginPairing(): Promise<SyncPairingChallengeView>
+    revokeDevice(deviceId: string): Promise<SyncStateView>
   }
 }
 

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:enabled="true"
+        android:icon="@android:drawable/ic_btn_speak_now"
+        android:shortcutId="blind_voice_dump"
+        android:shortcutLongLabel="@string/shortcut_blind_voice_long"
+        android:shortcutShortLabel="@string/shortcut_blind_voice_short">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetClass="com.personalassistant.mobile.voice.BlindVoiceActivity"
+            android:targetPackage="com.personalassistant.mobile" />
+    </shortcut>
+</shortcuts>

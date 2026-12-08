@@ -88,6 +88,36 @@ export const eventDetailQuerySchema = z.object({
   eventId: z.string().min(1)
 })
 
+export const scheduleCreateInputSchema = z
+  .object({
+    title: z.string().trim().min(1).max(LIMITS.titleChars),
+    startAt: z.number().int(),
+    endAt: z.number().int(),
+    location: z.string().trim().max(LIMITS.locationChars).optional(),
+    note: z.string().trim().max(LIMITS.noteChars).optional()
+  })
+  .refine((value) => value.endAt > value.startAt, {
+    message: '结束时间需要晚于开始时间'
+  })
+
+export const scheduleUpdateInputSchema = z
+  .object({
+    eventId: z.string().min(1).max(128),
+    title: z.string().trim().min(1).max(LIMITS.titleChars).optional(),
+    startAt: z.number().int().optional(),
+    endAt: z.number().int().optional(),
+    location: z.string().trim().max(LIMITS.locationChars).optional(),
+    note: z.string().trim().max(LIMITS.noteChars).optional()
+  })
+  .refine(
+    (value) => value.startAt === undefined || value.endAt === undefined || value.endAt > value.startAt,
+    { message: '结束时间需要晚于开始时间' }
+  )
+
+export const scheduleCancelInputSchema = z.object({
+  eventId: z.string().min(1).max(128)
+})
+
 export const reminderResponseSchema = z.object({
   eventId: z.string().min(1),
   plannedAt: z.number().int(),
@@ -203,6 +233,16 @@ export const careSettingsSchema = z.object({
 
 export const careSettingsPatchSchema = careSettingsSchema.partial()
 
+export const monitorSettingsPatchSchema = z
+  .object({
+    screenWatchEnabled: z.boolean(),
+    intervalMinutes: z.number().int().min(1).max(60),
+    autoSchedule: z.boolean(),
+    checkinEnabled: z.boolean(),
+    checkinTimes: z.array(careClockSchema).min(1).max(6)
+  })
+  .partial()
+
 export const channelBindingInputSchema = z.object({
   enabled: z.boolean(),
   mode: z.enum(['ai', 'local']),
@@ -255,6 +295,30 @@ export const aiConnectionTestRequestSchema = z.object({
   channel: z.enum(['text', 'vision', 'asr']),
   binding: channelBindingInputSchema,
   secret: z.string().max(400).optional()
+})
+
+export const mindSettingsPatchSchema = z.object({
+  serendipityEnabled: z.boolean().optional(),
+  crystallizationEnabled: z.boolean().optional(),
+  kickoffEnabled: z.boolean().optional(),
+  kickoffTime: z.string().regex(/^\d{1,2}:\d{2}$/).optional(),
+  microWinsEnabled: z.boolean().optional()
+})
+
+export const mindDropSchema = z.object({
+  text: z.string().max(8000).optional(),
+  tempFilePath: z.string().max(500).optional(),
+  mimeType: z.string().max(80).optional(),
+  durationMs: z.number().int().nonnegative().max(LIMITS.voiceMs).optional(),
+  imageDataUrl: z.string().max(160_000).optional()
+})
+
+export const webSettingsPatchSchema = z.object({
+  enabled: z.boolean().optional()
+})
+
+export const openExternalSchema = z.object({
+  url: z.string().min(4).max(2048)
 })
 
 export function clampText(value: string, max: number): string {

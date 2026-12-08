@@ -1,5 +1,6 @@
 import { create } from 'zustand'
-import type { ScheduleEventDetail, WeekView } from '@shared/domain/types'
+import type { CreateOutcome, ScheduleEventDetail, UpdateOutcome, WeekView } from '@shared/domain/types'
+import type { ScheduleCreateInput, ScheduleUpdateInput } from '@shared/ipc-contracts'
 import { getWeekStart } from '@shared/time-kit'
 import { applyWeekOutcome } from '@shared/week-nav'
 
@@ -21,6 +22,9 @@ interface ScheduleState {
   invalidate: (revision: number) => void
   openDetail: (eventId: string) => Promise<void>
   closeDetail: () => void
+  createEvent: (input: ScheduleCreateInput) => Promise<CreateOutcome | undefined>
+  updateEvent: (input: ScheduleUpdateInput) => Promise<UpdateOutcome | undefined>
+  cancelEvent: (eventId: string) => Promise<boolean>
 }
 
 let loadSeq = 0
@@ -101,5 +105,44 @@ export const useScheduleStore = create<ScheduleState>((set, get) => ({
     }
   },
 
-  closeDetail: () => set({ detailOpen: false, detail: undefined })
+  closeDetail: () => set({ detailOpen: false, detail: undefined }),
+
+  createEvent: async (input) => {
+    set({ error: undefined })
+    try {
+      const outcome = await window.pa.schedule.create(input)
+      await get().refresh()
+      return outcome
+    } catch (error) {
+      set({ error: errorTextOf(error, '创建日程失败') })
+      return undefined
+    }
+  },
+
+  updateEvent: async (input) => {
+    set({ error: undefined })
+    try {
+      const outcome = await window.pa.schedule.update(input)
+      const detail = await window.pa.schedule.detail({ eventId: input.eventId })
+      set({ detail })
+      await get().refresh()
+      return outcome
+    } catch (error) {
+      set({ error: errorTextOf(error, '更新日程失败') })
+      return undefined
+    }
+  },
+
+  cancelEvent: async (eventId) => {
+    set({ error: undefined })
+    try {
+      await window.pa.schedule.cancel({ eventId })
+      set({ detailOpen: false, detail: undefined })
+      await get().refresh()
+      return true
+    } catch (error) {
+      set({ error: errorTextOf(error, '删除日程失败') })
+      return false
+    }
+  }
 }))

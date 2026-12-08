@@ -32,8 +32,16 @@ import type { GoalService } from './goal-service'
 import type { ContextAssembler } from './context-assembler'
 import type { ConversationSummaryService } from './conversation-summary-service'
 import type { MemoryLearner } from './memory-learner'
+import {
+  detectOpenWebIntent,
+  extractHttpUrls,
+  shouldTriggerWebSearch,
+  type WebPageSnapshot,
+  type WebSearchResult
+} from '@shared/web/rules'
 import type { Logger } from '../observability/logger'
 import type { TempFileManager } from '../temp-file-manager'
+import type { WebAccessService } from '../web/web-service'
 import type { ConflictItem } from '@shared/domain/types'
 
 export interface ConversationDeps {
@@ -45,10 +53,12 @@ export interface ConversationDeps {
   readonly context?: ContextAssembler
   readonly summary?: ConversationSummaryService
   readonly memory?: MemoryLearner
+  readonly web?: WebAccessService
   readonly logger: Logger
   readonly timeZone: string
   readonly clock: () => number
   readonly tempFiles?: TempFileManager
+  readonly onUserTurnObserved?: (text: string, now: number) => void
 }
 
 const CONFIRM_THRESHOLD = 0.6
@@ -65,6 +75,9 @@ export class ConversationOrchestrator {
   private activeTrace: readonly ChannelSourceTrace[] | undefined = undefined
   private activeImportLabel: string | undefined = undefined
   private activeQuotes: readonly MessageQuote[] | undefined = undefined
+  private activeWebBundle:
+    | { readonly results: readonly WebSearchResult[]; readonly pages: readonly WebPageSnapshot[] }
+    | undefined = undefined
   private chain: Promise<void> = Promise.resolve()
 
   constructor(private readonly deps: ConversationDeps) {}
@@ -109,7 +122,75 @@ export class ConversationOrchestrator {
     hooks?: SubmitHooks
   ): Promise<Result<ConversationTurn>> {
     this.activeQuotes = envelope.quotes
+    this.activeWebBundle = undefined
     try {
+      const plainText =
+        envelope.modality === 'text' && !envelope.attachment
+          ? envelope.parts
+              .filter((part): part is { kind: 'text'; text: string } => part.kind === 'text')
+              .map((part) => stripImportHeader(part.text).body)
+              .join('\n')
+              .trim()
+          : ''
+
+      if (plainText && this.deps.web) {
+        const openIntent = detectOpenWebIntent(plainText)
+        if (openIntent) {
+          hooks?.onProgress?.('正在打开网页…')
+          const outcome = await this.deps.web.openUrl(openIntent.url)
+          this.setSession({ state: 'idle', pendingIntent: undefined }, now)
+          const reply = outcome.ok
+            ? `已为你打开「${openIntent.label}」：\n${openIntent.url}`
+            : `${outcome.error ?? '已生成目标网址'}：\n${openIntent.url}`
+          const assistant = this.appendAssistant(reply, 'parsed', now, undefined, '网页打开')
+          return ok(this.turn('idle', userMessage, assistant))
+        }
+      }
+
+      const webHints: string[] = []
+      if (plainText && this.deps.web && this.deps.web.getSettings().enabled) {
+        const urls = extractHttpUrls(plainText)
+        if (urls.length > 0) {
+          hooks?.onProgress?.('正在读取网页正文…')
+          const pages: WebPageSnapshot[] = []
+          for (const url of urls.slice(0, 2)) {
+            const snap = await this.deps.web.fetchPage(url, 2400)
+            if (snap) {
+              pages.push(snap)
+              webHints.push(`【实时网页正文】标题：${snap.title}\n链接：${snap.url}\n内容：${snap.text}`)
+            }
+          }
+          if (pages.length > 0) {
+            this.activeWebBundle = { results: [], pages }
+          }
+        } else {
+          const check = shouldTriggerWebSearch(plainText)
+          if (check.shouldSearch) {
+            hooks?.onProgress?.('正在联网检索最新资料…')
+            const results = await this.deps.web.search(check.query, 5)
+            const pages: WebPageSnapshot[] = []
+            if (results.length > 0) {
+              const first = results[0]!
+              if (first.snippet.length < 70) {
+                const topPage = await this.deps.web.fetchPage(first.url, 1500)
+                if (topPage) pages.push(topPage)
+              }
+              const formatted = results
+                .map(
+                  (item, index) =>
+                    `${index + 1}. ${item.title}\n摘要：${item.snippet || '（见原文链接）'}\n链接：${item.url}`
+                )
+                .join('\n')
+              webHints.push(`【实时联网检索结果（关键词：${check.query}）】\n${formatted}`)
+              if (pages[0]) {
+                webHints.push(`【首选参考网页正文】标题：${pages[0].title}\n链接：${pages[0].url}\n内容：${pages[0].text}`)
+              }
+              this.activeWebBundle = { results, pages }
+            }
+          }
+        }
+      }
+
       hooks?.onProgress?.('正在理解你的输入…')
       const quotedHints = (envelope.quotes ?? []).map((quote) => `引用原文：${quote.excerpt}`)
       const assembled = this.deps.context?.build(userMessage.messageId, userMessage.content)
@@ -117,7 +198,7 @@ export class ConversationOrchestrator {
         ? []
         : (envelope.memories ?? []).map((memory) => `用户记忆：${memory}`)
       const historyHints = assembled ? [] : this.contextHintsOf(userMessage.messageId)
-      const contextHints = [...memoryHints, ...quotedHints, ...historyHints]
+      const contextHints = [...webHints, ...memoryHints, ...quotedHints, ...historyHints]
       const parsed = await this.deps.parser.parse(envelope, {
         referenceTime: now,
         timeZone: this.deps.timeZone,
@@ -219,6 +300,7 @@ export class ConversationOrchestrator {
       return this.handleOutcome(outcome, userMessage, modality, now)
     } finally {
       this.activeQuotes = undefined
+      this.activeWebBundle = undefined
     }
   }
 
@@ -428,6 +510,7 @@ export class ConversationOrchestrator {
   private afterTurn(text: string, now: number): void {
     if (this.deps.memory) void this.deps.memory.observe(text, now)
     if (this.deps.summary) void this.deps.summary.maybeUpdate()
+    this.deps.onUserTurnObserved?.(text, now)
   }
 
   history(limit = 200): ConversationMessageDto[] {
@@ -472,7 +555,23 @@ export class ConversationOrchestrator {
     const goalNote = this.createGoalsOf(outcome, now)
     if (outcome.intentKind === 'chitchat' || outcome.intentKind === 'unknown' || outcome.intentKind === 'goal') {
       this.setSession({ state: 'idle', pendingIntent: undefined }, now)
-      const content = [goalNote.text, outcome.replyText]
+      const aiTextUsed = outcome.sourceTrace?.some((item) => item.channel === 'text' && item.result === 'success') ?? false
+      const webBundle = this.activeWebBundle
+      let replyText = outcome.replyText
+      let sourceOverride: string | undefined
+
+      if (!aiTextUsed && webBundle && (webBundle.pages.length > 0 || webBundle.results.length > 0)) {
+        replyText = formatLocalWebReply(webBundle.results, webBundle.pages)
+        sourceOverride = '实时联网检索'
+      } else if (webBundle && (webBundle.results.length > 0 || webBundle.pages.length > 0)) {
+        const refUrl = webBundle.pages[0]?.url ?? webBundle.results[0]?.url
+        if (refUrl && !replyText.includes('http')) {
+          replyText = `${replyText}\n\n参考网页：${refUrl}`
+        }
+        sourceOverride = '已联网检索'
+      }
+
+      const content = [goalNote.text, replyText]
         .filter((part): part is string => typeof part === 'string' && part.trim().length > 0)
         .join('\n\n')
       const assistant = this.appendAssistant(
@@ -480,7 +579,7 @@ export class ConversationOrchestrator {
         'parsed',
         now,
         undefined,
-        undefined,
+        sourceOverride,
         goalNote.goalId
       )
       return ok(this.turn('idle', userMessage, assistant))
@@ -1057,4 +1156,24 @@ function intervalOf(intent: PendingIntent): { startAt: number; endAt: number } {
   const startAt = intent.startAt ?? Date.now()
   const endAt = intent.endAt ?? startAt + 60 * 60 * 1000
   return { startAt: truncateToMinute(startAt), endAt: truncateToMinute(endAt) }
+}
+
+function formatLocalWebReply(
+  results: readonly WebSearchResult[],
+  pages: readonly WebPageSnapshot[]
+): string {
+  const sections: string[] = []
+  if (pages.length > 0) {
+    for (const page of pages) {
+      sections.push(`已为你读取网页「${page.title}」：\n${page.text.slice(0, 600)}\n链接：${page.url}`)
+    }
+  }
+  if (results.length > 0) {
+    const lines = results.slice(0, 4).map((item, idx) => {
+      const snip = item.snippet ? `\n   ${item.snippet}` : ''
+      return `${idx + 1}. ${item.title}${snip}\n   ${item.url}`
+    })
+    sections.push(`为你实时检索到以下参考结果（点击链接可直接打开网页）：\n${lines.join('\n\n')}`)
+  }
+  return sections.join('\n\n')
 }

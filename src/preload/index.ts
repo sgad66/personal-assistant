@@ -14,10 +14,12 @@ import {
   type BootstrapRequest,
   type CareNotice,
   type CareSettingsView,
+  type ConversationChangeNotice,
   type ConversationMessageDto,
   type ConversationTurn,
   type DeleteMessageOutcome,
   type DeleteMessageRequest,
+  type DesktopMonitorSettings,
   type EventDetailQuery,
   type ExpiredSummary,
   type GoalChangeNotice,
@@ -31,19 +33,35 @@ import {
   type MemoryCreateInput,
   type MemoryUpdateInput,
   type MemoryView,
+  type KickoffPack,
+  type MindDropInput,
+  type MindEventNotice,
+  type MindFragment,
+  type MindSettings,
+  type MindView,
+  type MonitorNoticeDto,
+  type MonitorScanResultDto,
+  type MonitorViewDto,
   type PaBridge,
   type PresenceState,
+  type RescueNote,
   type ReminderOutcome,
   type ReminderPayload,
   type ReminderResponse,
   type ResolutionCommand,
+  type ScheduleCancelInput,
   type ScheduleChangeNotice,
+  type ScheduleCreateInput,
+  type ScheduleUpdateInput,
   type StageTempFileRequest,
   type StageTempFileResponse,
   type SubmitEnvelope,
+  type SyncPairingChallengeView,
+  type SyncStateView,
+  type WebSettings,
   type WeekQuery
 } from '@shared/ipc-contracts'
-import type { ScheduleEventDetail, WeekView } from '@shared/domain/types'
+import type { CreateOutcome, ScheduleEventDetail, UpdateOutcome, WeekView } from '@shared/domain/types'
 
 function subscribe<T>(channel: string, callback: (payload: T) => void): () => void {
   const listener = (_event: unknown, payload: T): void => callback(payload)
@@ -79,6 +97,8 @@ const api: PaBridge = {
       ipcRenderer.invoke(IPC_CHANNELS.agentDeleteMessage, request) as Promise<DeleteMessageOutcome>,
     onStream: (callback: (event: AgentStreamEvent) => void) =>
       subscribe<AgentStreamEvent>(IPC_CHANNELS.agentStream, callback),
+    onChanged: (callback: (notice: ConversationChangeNotice) => void) =>
+      subscribe<ConversationChangeNotice>(IPC_CHANNELS.conversationChanged, callback),
     extractDocument: (format, bytes) => ipcRenderer.invoke(IPC_CHANNELS.extractDocument, format, bytes),
     stageTempFile: (request: StageTempFileRequest) =>
       ipcRenderer.invoke(IPC_CHANNELS.stageTempFile, request) as Promise<StageTempFileResponse>
@@ -87,6 +107,12 @@ const api: PaBridge = {
     week: (query: WeekQuery) => ipcRenderer.invoke(IPC_CHANNELS.scheduleWeek, query) as Promise<WeekView>,
     detail: (query: EventDetailQuery) =>
       ipcRenderer.invoke(IPC_CHANNELS.scheduleDetail, query) as Promise<ScheduleEventDetail>,
+    create: (input: ScheduleCreateInput) =>
+      ipcRenderer.invoke(IPC_CHANNELS.scheduleCreate, input) as Promise<CreateOutcome>,
+    update: (input: ScheduleUpdateInput) =>
+      ipcRenderer.invoke(IPC_CHANNELS.scheduleUpdate, input) as Promise<UpdateOutcome>,
+    cancel: (query: ScheduleCancelInput) =>
+      ipcRenderer.invoke(IPC_CHANNELS.scheduleCancel, query) as Promise<{ readonly eventId: string }>,
     recommendations: () => ipcRenderer.invoke(IPC_CHANNELS.scheduleRecommendations),
     addRecommendation: (query) => ipcRenderer.invoke(IPC_CHANNELS.scheduleAddRecommendation, query),
     onChanged: (callback: (notice: ScheduleChangeNotice) => void) =>
@@ -143,7 +169,80 @@ const api: PaBridge = {
     setCloseToTray: (enabled: boolean) =>
       ipcRenderer.invoke(IPC_CHANNELS.desktopSetCloseToTray, enabled) as Promise<void>,
     showMini: () => ipcRenderer.invoke(IPC_CHANNELS.desktopShowMini) as Promise<void>,
-    showMain: () => ipcRenderer.invoke(IPC_CHANNELS.desktopShowMain) as Promise<void>
+    showMain: () => ipcRenderer.invoke(IPC_CHANNELS.desktopShowMain) as Promise<void>,
+    openExternal: (url: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.desktopOpenExternal, { url }) as Promise<{
+        readonly opened: boolean
+        readonly url?: string
+        readonly error?: string
+      }>,
+    onNavigate: (callback: (page: 'home' | 'agent' | 'darkroom' | 'week' | 'board' | 'goals' | 'settings') => void) =>
+      subscribe<'home' | 'agent' | 'darkroom' | 'week' | 'board' | 'goals' | 'settings'>(
+        IPC_CHANNELS.navigatePage,
+        callback
+      )
+  },
+  monitor: {
+    getState: () => ipcRenderer.invoke(IPC_CHANNELS.monitorGetState) as Promise<MonitorViewDto>,
+    updateSettings: (patch: Partial<DesktopMonitorSettings>) =>
+      ipcRenderer.invoke(IPC_CHANNELS.monitorUpdateSettings, patch) as Promise<MonitorViewDto>,
+    scanNow: () => ipcRenderer.invoke(IPC_CHANNELS.monitorScanNow) as Promise<MonitorScanResultDto>,
+    checkinNow: () => ipcRenderer.invoke(IPC_CHANNELS.monitorCheckinNow) as Promise<MonitorNoticeDto>,
+    onNotice: (callback: (notice: MonitorNoticeDto) => void) =>
+      subscribe<MonitorNoticeDto>(IPC_CHANNELS.monitorNotice, callback)
+  },
+  mind: {
+    getView: () => ipcRenderer.invoke(IPC_CHANNELS.mindGetView) as Promise<MindView>,
+    updateSettings: (patch: Partial<MindSettings>) =>
+      ipcRenderer.invoke(IPC_CHANNELS.mindUpdateSettings, patch) as Promise<MindView>,
+    dropFragment: (input: MindDropInput) =>
+      ipcRenderer.invoke(IPC_CHANNELS.mindDropFragment, input) as Promise<{
+        readonly view: MindView
+        readonly fragment: MindFragment
+        readonly emitted: readonly MindEventNotice[]
+      }>,
+    deleteFragment: (fragmentId: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.mindDeleteFragment, fragmentId) as Promise<MindView>,
+    runSweep: () =>
+      ipcRenderer.invoke(IPC_CHANNELS.mindRunSweep) as Promise<{
+        readonly view: MindView
+        readonly sparksAdded: number
+        readonly crystalsAdded: number
+      }>,
+    generateKickoff: () =>
+      ipcRenderer.invoke(IPC_CHANNELS.mindGenerateKickoff) as Promise<{
+        readonly view: MindView
+        readonly pack: KickoffPack
+      }>,
+    acknowledgeKickoff: (packId: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.mindAcknowledgeKickoff, packId) as Promise<MindView>,
+    archiveCrystal: (crystalId: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.mindArchiveCrystal, crystalId) as Promise<MindView>,
+    dismissSpark: (sparkId: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.mindDismissSpark, sparkId) as Promise<MindView>,
+    dismissRescue: (rescueId: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.mindDismissRescue, rescueId) as Promise<MindView>,
+    previewRescue: () =>
+      ipcRenderer.invoke(IPC_CHANNELS.mindPreviewRescue) as Promise<{
+        readonly view: MindView
+        readonly rescue?: RescueNote
+        readonly reason?: string
+      }>,
+    onEvent: (callback: (notice: MindEventNotice) => void) =>
+      subscribe<MindEventNotice>(IPC_CHANNELS.mindEvent, callback)
+  },
+  sync: {
+    getState: () => ipcRenderer.invoke(IPC_CHANNELS.syncGetState) as Promise<SyncStateView>,
+    setEnabled: (enabled: boolean) =>
+      ipcRenderer.invoke(IPC_CHANNELS.syncSetEnabled, enabled) as Promise<SyncStateView>,
+    beginPairing: () => ipcRenderer.invoke(IPC_CHANNELS.syncBeginPairing) as Promise<SyncPairingChallengeView>,
+    revokeDevice: (deviceId: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.syncRevokeDevice, { deviceId }) as Promise<SyncStateView>
+  },
+  web: {
+    getSettings: () => ipcRenderer.invoke(IPC_CHANNELS.webGetSettings) as Promise<WebSettings>,
+    setSettings: (patch: Partial<WebSettings>) =>
+      ipcRenderer.invoke(IPC_CHANNELS.webSetSettings, patch) as Promise<WebSettings>
   }
 }
 

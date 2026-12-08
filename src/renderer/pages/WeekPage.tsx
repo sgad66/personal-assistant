@@ -17,7 +17,9 @@ import WeekGrid from '../components/WeekGrid'
 import WeekTimeline from '../components/WeekTimeline'
 import WeekCreateMenu from '../components/WeekCreateMenu'
 import WeekVideoNotice from '../components/WeekVideoNotice'
+import EventForm from '../components/EventForm'
 import Icon from '../components/Icon'
+import Mascot from '../components/Mascot'
 
 type WeekViewMode = 'timeline' | 'list' | 'overview'
 
@@ -51,8 +53,11 @@ export default function WeekPage(): React.ReactElement {
   const [autoPicked, setAutoPicked] = useState(localStorage.getItem('pa-week-view') !== null)
   const [nowMinute, setNowMinute] = useState(() => Date.now())
   const [menuOpen, setMenuOpen] = useState(false)
+  const [createOpen, setCreateOpen] = useState(false)
+  const [creating, setCreating] = useState(false)
   const [videoOpen, setVideoOpen] = useState(false)
   const [banner, setBanner] = useState<string | undefined>(undefined)
+  const createEvent = useScheduleStore((state) => state.createEvent)
 
   const navButtonRef = useRef<HTMLButtonElement | null>(null)
   const createButtonRef = useRef<HTMLButtonElement | null>(null)
@@ -293,7 +298,10 @@ export default function WeekPage(): React.ReactElement {
             <WeekCreateMenu
               open={menuOpen}
               returnFocusRef={createButtonRef}
-              onManualCreate={() => createOn(Date.now())}
+              onManualCreate={() => {
+                setMenuOpen(false)
+                setCreateOpen(true)
+              }}
               onImportFile={onImportFile}
               onImportVideo={() => setVideoOpen(true)}
               onClose={() => setMenuOpen(false)}
@@ -333,7 +341,7 @@ export default function WeekPage(): React.ReactElement {
       {week && week.totalCount === 0 && (
         <div className="empty-week-banner">
           <span className="empty-week-mark" aria-hidden="true">
-            <Icon name="calendar" size={20} />
+            <Mascot mood="happy" size={52} />
           </span>
           <div>
             <strong>这一周还没有安排</strong>
@@ -435,6 +443,55 @@ export default function WeekPage(): React.ReactElement {
       )}
 
       {picker.input}
+
+      {createOpen && (
+        <div className="drawer-layer" onClick={() => setCreateOpen(false)}>
+          <aside
+            className="event-drawer"
+            role="dialog"
+            aria-modal="true"
+            aria-label="手动新建日程"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <header className="drawer-head">
+              <span className="eyebrow">NEW EVENT</span>
+              <button
+                type="button"
+                className="icon-button"
+                onClick={() => setCreateOpen(false)}
+                aria-label="关闭新建日程"
+              >
+                <Icon name="close" size={18} />
+              </button>
+            </header>
+            <h2 className="drawer-title">手动新建日程</h2>
+            <EventForm
+              submitLabel="创建日程"
+              busy={creating}
+              onCancel={() => setCreateOpen(false)}
+              onSubmit={async (values) => {
+                setCreating(true)
+                const outcome = await createEvent({
+                  title: values.title,
+                  startAt: values.startAt,
+                  endAt: values.endAt,
+                  ...(values.location ? { location: values.location } : {}),
+                  ...(values.note ? { note: values.note } : {})
+                })
+                setCreating(false)
+                if (!outcome) {
+                  return useScheduleStore.getState().error ?? '创建失败，请重试'
+                }
+                setCreateOpen(false)
+                if (outcome.conflicts.length > 0) {
+                  setBanner(`已创建「${outcome.event.title}」，与 ${outcome.conflicts.length} 项时间重叠`)
+                }
+                return undefined
+              }}
+            />
+          </aside>
+        </div>
+      )}
 
     </main>
   )

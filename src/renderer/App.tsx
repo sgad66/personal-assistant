@@ -5,10 +5,13 @@ import AgentPage from './pages/AgentPage'
 import GoalsPage from './pages/GoalsPage'
 import WeekPage from './pages/WeekPage'
 import SettingsPage from './pages/SettingsPage'
+import DarkroomPage from './pages/DarkroomPage'
 import Sidebar from './components/Sidebar'
 import EventDetail from './components/EventDetail'
 import ReminderCenter from './components/ReminderCenter'
 import AiSettings from './components/AiSettings'
+import Mascot from './components/Mascot'
+import RescueNoteOverlay from './components/mind/RescueNoteOverlay'
 import { useNavigationStore } from './stores/navigation-store'
 import { useReminderStore } from './stores/reminder-store'
 import { useScheduleStore } from './stores/schedule-store'
@@ -17,6 +20,7 @@ import { usePreferencesStore } from './stores/preferences-store'
 import { useAgentStore } from './stores/agent-store'
 import { useGoalStore } from './stores/goal-store'
 import { useMemoryStore } from './stores/memory-store'
+import { useMindStore } from './stores/mind-store'
 
 import { careKindLabel } from '@shared/care/schedule'
 import type { CareKind } from '@shared/domain/types'
@@ -36,6 +40,7 @@ class ErrorBoundary extends React.Component<{ children: React.ReactNode }, { has
       return (
         <div className="fatal-screen">
           <div className="fatal-card">
+            <Mascot mood="surprised" size={72} label="团子" />
             <span className="eyebrow">SOMETHING WENT WRONG</span>
             <h1>页面加载异常</h1>
             <p>可以重新加载后再试一次，你的日程数据不会丢失。</p>
@@ -67,6 +72,14 @@ export default function App(): React.ReactElement {
   const [summary, setSummary] = useState<number | null>(null)
   const [goalNotice, setGoalNotice] = useState<{ title: string; text: string } | null>(null)
   const [careNotice, setCareNotice] = useState<{ kind: CareKind; text: string } | null>(null)
+  const [monitorNotice, setMonitorNotice] = useState<{ title: string; text: string } | null>(null)
+  const [mindNotice, setMindNotice] = useState<{
+    title: string
+    text: string
+    target: 'darkroom' | 'home'
+  } | null>(null)
+  const activeRescue = useMindStore((state) => state.view?.activeRescue)
+  const dismissRescue = useMindStore((state) => state.dismissRescue)
 
   useLayoutEffect(() => {
     if (bodyRef.current) bodyRef.current.inert = settingsOpen || detailOpen
@@ -80,12 +93,16 @@ export default function App(): React.ReactElement {
     if (page === 'agent') {
       setGoalNotice(null)
       setCareNotice(null)
+      setMonitorNotice(null)
+    }
+    if (page === 'darkroom') {
+      setMindNotice(null)
     }
   }, [page])
 
   useEffect(() => {
     void useMemoryStore.getState().init()
-
+    void useMindStore.getState().init()
   }, [])
 
   useEffect(() => {
@@ -127,6 +144,30 @@ export default function App(): React.ReactElement {
         setCareNotice({ kind: notice.kind, text: notice.message.content })
       }
     })
+    const offConversation = window.pa.agent.onChanged(() => {
+      void useAgentStore.getState().reload()
+    })
+    const offMonitor = window.pa.monitor.onNotice((notice) => {
+      useAgentStore.getState().appendMessage(notice.message)
+      if (useNavigationStore.getState().page !== 'agent') {
+        setMonitorNotice({ title: notice.title, text: notice.message.content })
+      }
+    })
+    const offNavigate = window.pa.desktop.onNavigate((targetPage) => {
+      navigate(targetPage)
+    })
+    const offMind = window.pa.mind.onEvent((notice) => {
+      useMindStore.getState().applyEvent(notice)
+      if (notice.kind === 'rescue') return
+      const current = useNavigationStore.getState().page
+      if (notice.kind === 'kickoff' || current !== 'darkroom') {
+        setMindNotice({
+          title: notice.title,
+          text: notice.body,
+          target: notice.kind === 'kickoff' ? 'home' : 'darkroom'
+        })
+      }
+    })
     const onVisibility = (): void => {
       void window.pa.desktop.setPresence(document.visibilityState === 'visible' ? 'foreground' : 'background')
     }
@@ -140,9 +181,13 @@ export default function App(): React.ReactElement {
       offGoal()
       offMemory()
       offCare()
+      offConversation()
+      offMonitor()
+      offNavigate()
+      offMind()
       document.removeEventListener('visibilitychange', onVisibility)
     }
-  }, [setAiStatus])
+  }, [setAiStatus, navigate])
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
@@ -163,6 +208,9 @@ export default function App(): React.ReactElement {
       } else if (key === '5') {
         event.preventDefault()
         navigate('goals')
+      } else if (key === '6') {
+        event.preventDefault()
+        navigate('darkroom')
       } else if (key === ',') {
         event.preventDefault()
         navigate('settings')
@@ -190,6 +238,18 @@ export default function App(): React.ReactElement {
     return () => window.clearTimeout(timer)
   }, [careNotice])
 
+  useEffect(() => {
+    if (!monitorNotice) return
+    const timer = window.setTimeout(() => setMonitorNotice(null), 12_000)
+    return () => window.clearTimeout(timer)
+  }, [monitorNotice])
+
+  useEffect(() => {
+    if (!mindNotice) return
+    const timer = window.setTimeout(() => setMindNotice(null), 11_000)
+    return () => window.clearTimeout(timer)
+  }, [mindNotice])
+
   return (
     <ErrorBoundary>
       <div className="app-shell">
@@ -206,6 +266,7 @@ export default function App(): React.ReactElement {
             {page === 'home' && <HomePage />}
             {page === 'board' && <BoardPage onOpenSettings={() => setSettingsOpen(true)} />}
             {page === 'agent' && <AgentPage onOpenSettings={() => setSettingsOpen(true)} />}
+            {page === 'darkroom' && <DarkroomPage />}
             {page === 'goals' && <GoalsPage />}
             {page === 'week' && <WeekPage />}
             {page === 'settings' && <SettingsPage onOpenAiSettings={() => setSettingsOpen(true)} />}
@@ -218,6 +279,60 @@ export default function App(): React.ReactElement {
 
         {settingsOpen && (
           <AiSettings onClose={() => setSettingsOpen(false)} />
+        )}
+
+        {activeRescue && (
+          <RescueNoteOverlay
+            note={activeRescue}
+            onDismiss={(id) => void dismissRescue(id)}
+          />
+        )}
+
+        {mindNotice !== null && (
+          <div className="summary-toast mind-toast" role="status">
+            <span className="toast-mark" aria-hidden="true" />
+            <div>
+              <strong>{mindNotice.title}</strong>
+              <p>{excerptOf(mindNotice.text)}</p>
+              <button
+                type="button"
+                className="toast-link"
+                onClick={() => {
+                  const target = mindNotice.target
+                  setMindNotice(null)
+                  navigate(target)
+                }}
+              >
+                {mindNotice.target === 'home' ? '查看启动包' : '进入暗房看看'}
+              </button>
+            </div>
+            <button type="button" className="toast-close" onClick={() => setMindNotice(null)} aria-label="关闭">
+              ×
+            </button>
+          </div>
+        )}
+
+        {monitorNotice !== null && (
+          <div className="summary-toast monitor-toast" role="status">
+            <span className="toast-mark" aria-hidden="true" />
+            <div>
+              <strong>{monitorNotice.title}</strong>
+              <p>{excerptOf(monitorNotice.text)}</p>
+              <button
+                type="button"
+                className="toast-link"
+                onClick={() => {
+                  setMonitorNotice(null)
+                  navigate('agent')
+                }}
+              >
+                去回复 / 查看
+              </button>
+            </div>
+            <button type="button" className="toast-close" onClick={() => setMonitorNotice(null)} aria-label="关闭">
+              ×
+            </button>
+          </div>
         )}
 
         {careNotice !== null && (

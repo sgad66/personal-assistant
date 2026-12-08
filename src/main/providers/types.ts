@@ -20,6 +20,26 @@ export interface OcrResult {
   readonly layoutHints?: readonly string[]
 }
 
+export interface SerendipityStitchInput {
+  readonly older: string
+  readonly newer: string
+  readonly olderAgeLabel: string
+  readonly sharedConcepts: readonly string[]
+}
+
+export interface CrystalSynthesisInput {
+  readonly fragments: readonly string[]
+  readonly keywords: readonly string[]
+}
+
+export interface KickoffPackLlmInput {
+  readonly dateKey: string
+  readonly conversationLines: readonly string[]
+  readonly fragmentLines: readonly string[]
+  readonly scheduleLines: readonly string[]
+  readonly goalLines: readonly string[]
+}
+
 export interface ITextUnderstandingProvider {
   parse(request: ParseRequest): Promise<Result<ParseResult>>
   recommend?(request: RecommendationRequest): Promise<Result<readonly RecommendationIdea[]>>
@@ -27,6 +47,13 @@ export interface ITextUnderstandingProvider {
   summarizeConversation?(request: SummaryRequest): Promise<Result<string>>
   extractMemories?(request: MemoryExtractionRequest): Promise<Result<readonly MemoryCandidate[]>>
   generateCare?(request: CareRequest): Promise<Result<CareResult>>
+  stitchSerendipity?(input: SerendipityStitchInput): Promise<Result<{ readonly message: string }>>
+  synthesizeCrystal?(input: CrystalSynthesisInput): Promise<Result<{ readonly title: string; readonly synthesis: string }>>
+  buildKickoffPack?(input: KickoffPackLlmInput): Promise<Result<{
+    readonly solved: readonly string[]
+    readonly stuckAt: readonly string[]
+    readonly firstStep: string
+  }>>
 }
 
 export interface SummaryRequest {

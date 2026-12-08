@@ -1,11 +1,20 @@
 import React, { useEffect, useState } from 'react'
 import type { MemoryKind } from '@shared/domain/types'
+import type {
+  DesktopMonitorSettings,
+  MonitorViewDto,
+  SyncPairingChallengeView,
+  SyncStateView
+} from '@shared/ipc-contracts'
+import { formatDateLabel, formatTime } from '@shared/time-kit'
 import { useAppStore } from '../stores/app-store'
 import { usePreferencesStore } from '../stores/preferences-store'
 import { useNavigationStore } from '../stores/navigation-store'
 import { useMemoryStore } from '../stores/memory-store'
+import { useMindStore } from '../stores/mind-store'
 import { aiStatusLabel } from '../ui-text'
 import Icon from '../components/Icon'
+import Mascot from '../components/Mascot'
 
 const KIND_LABELS: Readonly<Record<MemoryKind, string>> = {
   profile: '个人信息',
@@ -48,10 +57,95 @@ export default function SettingsPage({ onOpenAiSettings }: SettingsPageProps): R
   const [draft, setDraft] = useState('')
   const [kind, setKind] = useState<MemoryKind>('preference')
   const [confirmClear, setConfirmClear] = useState(false)
+  const [syncState, setSyncState] = useState<SyncStateView | undefined>(undefined)
+  const [syncBusy, setSyncBusy] = useState(false)
+  const [syncError, setSyncError] = useState<string | undefined>(undefined)
+  const [pairing, setPairing] = useState<SyncPairingChallengeView | undefined>(undefined)
+  const [pairNow, setPairNow] = useState(() => Date.now())
+  const [monitorView, setMonitorView] = useState<MonitorViewDto | undefined>(undefined)
+  const [monitorBusy, setMonitorBusy] = useState(false)
+  const [monitorTip, setMonitorTip] = useState<string | undefined>(undefined)
+  const mindView = useMindStore((state) => state.view)
+  const initMind = useMindStore((state) => state.init)
+  const updateMindSettings = useMindStore((state) => state.updateSettings)
+  const generateKickoff = useMindStore((state) => state.generateKickoff)
+  const previewRescue = useMindStore((state) => state.previewRescue)
+  const [mindTip, setMindTip] = useState<string | undefined>(undefined)
+  const [webEnabled, setWebEnabled] = useState(true)
+
+  useEffect(() => {
+    let active = true
+    void window.pa.web
+      ?.getSettings?.()
+      .then((settings) => {
+        if (active) setWebEnabled(settings.enabled)
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [])
+
+  const toggleWebEnabled = async () => {
+    const next = !webEnabled
+    setWebEnabled(next)
+    try {
+      const saved = await window.pa.web?.setSettings?.({ enabled: next })
+      if (saved) setWebEnabled(saved.enabled)
+    } catch {
+      setWebEnabled(!next)
+    }
+  }
+
+  useEffect(() => {
+    void initMind()
+  }, [initMind])
 
   useEffect(() => {
     void initMemory()
   }, [initMemory])
+
+  useEffect(() => {
+    let active = true
+    void window.pa.monitor
+      .getState()
+      .then((view) => {
+        if (active) setMonitorView(view)
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [])
+
+  useEffect(() => {
+    let active = true
+    void window.pa.sync
+      .getState()
+      .then((state) => {
+        if (active) setSyncState(state)
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!pairing) return undefined
+    const timer = window.setInterval(() => {
+      const now = Date.now()
+      setPairNow(now)
+      if (now >= pairing.expiresAt) {
+        setPairing(undefined)
+        void window.pa.sync
+          .getState()
+          .then(setSyncState)
+          .catch(() => {})
+      }
+    }, 1_000)
+    return () => window.clearInterval(timer)
+  }, [pairing])
 
   useEffect(() => {
     if (!confirmClear) return undefined
@@ -75,6 +169,101 @@ export default function SettingsPage({ onOpenAiSettings }: SettingsPageProps): R
     await clearMemory()
   }
 
+
+  const toggleSync = async (): Promise<void> => {
+    if (syncBusy) return
+    setSyncBusy(true)
+    setSyncError(undefined)
+    try {
+      const next = await window.pa.sync.setEnabled(!(syncState?.enabled ?? false))
+      setSyncState(next)
+      if (!next.enabled) setPairing(undefined)
+    } catch (error) {
+      setSyncError(error instanceof Error ? error.message : '切换手机互通失败')
+    } finally {
+      setSyncBusy(false)
+    }
+  }
+
+  const startPairing = async (): Promise<void> => {
+    if (syncBusy) return
+    setSyncBusy(true)
+    setSyncError(undefined)
+    try {
+      const challenge = await window.pa.sync.beginPairing()
+      setPairNow(Date.now())
+      setPairing(challenge)
+      const latest = await window.pa.sync.getState()
+      setSyncState(latest)
+    } catch (error) {
+      setSyncError(error instanceof Error ? error.message : '生成配对码失败')
+    } finally {
+      setSyncBusy(false)
+    }
+  }
+
+  const revokePairedDevice = async (deviceId: string): Promise<void> => {
+    if (syncBusy) return
+    setSyncBusy(true)
+    setSyncError(undefined)
+    try {
+      const next = await window.pa.sync.revokeDevice(deviceId)
+      setSyncState(next)
+    } catch (error) {
+      setSyncError(error instanceof Error ? error.message : '移除设备失败')
+    } finally {
+      setSyncBusy(false)
+    }
+  }
+
+  const pairRemainingSec = pairing ? Math.max(0, Math.ceil((pairing.expiresAt - pairNow) / 1000)) : 0
+  const pairCountdown = `${Math.floor(pairRemainingSec / 60)}:${String(pairRemainingSec % 60).padStart(2, '0')}`
+
+  const patchMonitor = async (patch: Partial<DesktopMonitorSettings>): Promise<void> => {
+    if (monitorBusy) return
+    setMonitorBusy(true)
+    setMonitorTip(undefined)
+    try {
+      const next = await window.pa.monitor.updateSettings(patch)
+      setMonitorView(next)
+    } catch (error) {
+      setMonitorTip(error instanceof Error ? error.message : '更新监听设置失败')
+    } finally {
+      setMonitorBusy(false)
+    }
+  }
+
+  const runMonitorScanNow = async (): Promise<void> => {
+    if (monitorBusy) return
+    setMonitorBusy(true)
+    setMonitorTip(undefined)
+    try {
+      const res = await window.pa.monitor.scanNow()
+      setMonitorTip(res.summary)
+      const latest = await window.pa.monitor.getState()
+      setMonitorView(latest)
+    } catch (error) {
+      setMonitorTip(error instanceof Error ? error.message : '桌面扫描失败')
+    } finally {
+      setMonitorBusy(false)
+    }
+  }
+
+  const runCheckinTest = async (): Promise<void> => {
+    if (monitorBusy) return
+    setMonitorBusy(true)
+    setMonitorTip(undefined)
+    try {
+      const notice = await window.pa.monitor.checkinNow()
+      setMonitorTip(`已发送：${notice.title}，可在「对话」页查看并回复`)
+      const latest = await window.pa.monitor.getState()
+      setMonitorView(latest)
+    } catch (error) {
+      setMonitorTip(error instanceof Error ? error.message : '发起询问失败')
+    } finally {
+      setMonitorBusy(false)
+    }
+  }
 
   return (
     <main className="page settings-page">
@@ -112,6 +301,13 @@ export default function SettingsPage({ onOpenAiSettings }: SettingsPageProps): R
             </div>
             <Toggle on={closeToTray} label="切换关闭到托盘" onClick={() => setCloseToTray(!closeToTray)} />
           </div>
+          <div className="settings-row">
+            <div className="settings-row-copy">
+              <strong>实时联网搜索与网页读取</strong>
+              <p>遇到最新资料、攻略或网页链接时自动联网检索，也可直接让助理在默认浏览器打开网页。</p>
+            </div>
+            <Toggle on={webEnabled} label="切换实时联网搜索" onClick={() => void toggleWebEnabled()} />
+          </div>
         </section>
 
         <section className="settings-card">
@@ -147,7 +343,10 @@ export default function SettingsPage({ onOpenAiSettings }: SettingsPageProps): R
           </form>
           {memoryError && <p className="settings-note is-danger">{memoryError}</p>}
           {memories.length === 0 && !memoryLoading ? (
-            <p className="settings-empty">还没有记忆。对话中出现明确偏好时，助理会自动记下。</p>
+            <div className="settings-empty-cute">
+              <Mascot mood="thinking" size={44} />
+              <p className="settings-empty">还没有记忆。对话中出现明确偏好时，助理会自动记下。</p>
+            </div>
           ) : (
             <>
               <ul className="memory-list">
@@ -191,6 +390,325 @@ export default function SettingsPage({ onOpenAiSettings }: SettingsPageProps): R
               </button>
             </>
           )}
+        </section>
+
+        <section className="settings-card">
+          <header className="settings-head">
+            <h2>桌面监听与定时询问</h2>
+            <p>应用在后台时定时识别桌面待办并自动安排，并在固定时段询问新日程与近期计划。</p>
+          </header>
+
+          <div className="settings-row">
+            <div className="settings-row-copy">
+              <strong>后台桌面监听</strong>
+              <p>
+                {monitorView?.settings.screenWatchEnabled
+                  ? `应用最小化或切到后台时，每 ${monitorView.settings.intervalMinutes} 分钟扫描一次桌面（画面无变化自动跳过）`
+                  : '已暂停后台桌面监听'}
+              </p>
+            </div>
+            <Toggle
+              on={monitorView?.settings.screenWatchEnabled ?? true}
+              label="切换后台桌面监听"
+              onClick={() =>
+                void patchMonitor({ screenWatchEnabled: !(monitorView?.settings.screenWatchEnabled ?? true) })
+              }
+            />
+          </div>
+
+          <div className="settings-row">
+            <div className="settings-row-copy">
+              <strong>扫描间隔与自动安排</strong>
+              <p>识别到带有明确未来时间的事项后自动写入日程，并通知你确认。</p>
+            </div>
+            <div className="monitor-controls">
+              <select
+                className="monitor-select"
+                aria-label="扫描间隔"
+                value={monitorView?.settings.intervalMinutes ?? 5}
+                disabled={monitorBusy || !(monitorView?.settings.screenWatchEnabled ?? true)}
+                onChange={(event) => void patchMonitor({ intervalMinutes: Number(event.target.value) })}
+              >
+                <option value={2}>每 2 分钟</option>
+                <option value={5}>每 5 分钟</option>
+                <option value={10}>每 10 分钟</option>
+                <option value={15}>每 15 分钟</option>
+              </select>
+              <Toggle
+                on={monitorView?.settings.autoSchedule ?? true}
+                label="切换自动安排日程"
+                onClick={() => void patchMonitor({ autoSchedule: !(monitorView?.settings.autoSchedule ?? true) })}
+              />
+            </div>
+          </div>
+
+          {monitorView && !monitorView.visionReady && (
+            <div className="monitor-vision-hint">
+              <span>当前尚未就绪视觉识别通道，桌面截屏识别需在「连接设置」配置视觉模型。</span>
+              <button type="button" className="btn btn-quiet btn-sm" onClick={onOpenAiSettings}>
+                去配置视觉模型
+              </button>
+            </div>
+          )}
+
+          <div className="settings-row">
+            <div className="settings-row-copy">
+              <strong>定时询问日程（10:00 · 14:00 · 20:00）</strong>
+              <p>
+                {monitorView?.settings.checkinEnabled
+                  ? `每天上午 10:00、下午 14:00、晚上 20:00 各询问一次新日程与近期需要完成的事${
+                      monitorView.nextCheckinLabel ? `（下次 ${monitorView.nextCheckinLabel}）` : ''
+                    }`
+                  : '已关闭定时例行询问'}
+              </p>
+            </div>
+            <Toggle
+              on={monitorView?.settings.checkinEnabled ?? true}
+              label="切换定时例行询问"
+              onClick={() =>
+                void patchMonitor({ checkinEnabled: !(monitorView?.settings.checkinEnabled ?? true) })
+              }
+            />
+          </div>
+
+          <div className="monitor-actions">
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              disabled={monitorBusy}
+              onClick={() => void runMonitorScanNow()}
+            >
+              立即扫描桌面
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              disabled={monitorBusy}
+              onClick={() => void runCheckinTest()}
+            >
+              立即测试一次询问
+            </button>
+          </div>
+
+          {(monitorTip ?? monitorView?.state.lastScanSummary) && (
+            <p className="settings-note">{monitorTip ?? monitorView?.state.lastScanSummary}</p>
+          )}
+
+          {monitorView && monitorView.state.recentLogs.length > 0 && (
+            <ul className="monitor-log-list" aria-label="最近监听记录">
+              {monitorView.state.recentLogs.slice(0, 5).map((item) => (
+                <li key={item.id} className="monitor-log-item">
+                  <span>{item.summary}</span>
+                  <em>
+                    {formatDateLabel(item.at)} {formatTime(item.at)}
+                  </em>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+
+        <section className="settings-card">
+          <header className="settings-head">
+            <h2>暗房与心流实验室</h2>
+            <p>后台自动缝合跨时灵感、在深夜整理明日启动包，并静默守护低谷时刻的高光证据。</p>
+          </header>
+
+          <div className="settings-row">
+            <div className="settings-row-copy">
+              <strong>灵感碎片缝合 & 暗房显影</strong>
+              <p>当随手丢入的想法、链接或报错在语义上自然聚拢，在暗房中碰撞火花或显影成卡。</p>
+            </div>
+            <div className="monitor-controls">
+              <Toggle
+                on={mindView?.settings.serendipityEnabled ?? true}
+                label="切换灵感碎片缝合"
+                onClick={() =>
+                  void updateMindSettings({
+                    serendipityEnabled: !(mindView?.settings.serendipityEnabled ?? true)
+                  })
+                }
+              />
+              <Toggle
+                on={mindView?.settings.crystallizationEnabled ?? true}
+                label="切换思维显影成卡"
+                onClick={() =>
+                  void updateMindSettings({
+                    crystallizationEnabled: !(mindView?.settings.crystallizationEnabled ?? true)
+                  })
+                }
+              />
+            </div>
+          </div>
+
+          <div className="settings-row">
+            <div className="settings-row-copy">
+              <strong>隐形复盘记录员 · 明日启动包</strong>
+              <p>每天结束前自动总结今天解决了什么、停在哪儿以及明早坐到电脑前的第一步。</p>
+            </div>
+            <div className="monitor-controls">
+              <select
+                className="monitor-select"
+                aria-label="启动包生成时间"
+                value={mindView?.settings.kickoffTime ?? '21:30'}
+                disabled={!(mindView?.settings.kickoffEnabled ?? true)}
+                onChange={(event) => void updateMindSettings({ kickoffTime: event.target.value })}
+              >
+                <option value="21:00">21:00</option>
+                <option value="21:30">21:30</option>
+                <option value="22:00">22:00</option>
+                <option value="23:00">23:00</option>
+              </select>
+              <Toggle
+                on={mindView?.settings.kickoffEnabled ?? true}
+                label="切换明日启动包"
+                onClick={() =>
+                  void updateMindSettings({ kickoffEnabled: !(mindView?.settings.kickoffEnabled ?? true) })
+                }
+              />
+            </div>
+          </div>
+
+          <div className="settings-row">
+            <div className="settings-row-copy">
+              <strong>逆向“高光急救包”（平时完全隐藏）</strong>
+              <p>
+                {mindView?.settings.microWinsEnabled ?? true
+                  ? `已静默收集 ${mindView?.winCount ?? 0} 条真实成就与美好瞬间，仅在自我怀疑或深夜疲惫时递出便签`
+                  : '已暂停收集高光证据'}
+              </p>
+            </div>
+            <Toggle
+              on={mindView?.settings.microWinsEnabled ?? true}
+              label="切换高光急救包"
+              onClick={() =>
+                void updateMindSettings({ microWinsEnabled: !(mindView?.settings.microWinsEnabled ?? true) })
+              }
+            />
+          </div>
+
+          <div className="monitor-actions">
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={async () => {
+                const pack = await generateKickoff()
+                if (pack) {
+                  setMindTip(`已生成启动包：${pack.firstStep}`)
+                }
+              }}
+            >
+              立即生成明日启动包
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={async () => {
+                const res = await previewRescue()
+                if (res.reason) {
+                  setMindTip(res.reason)
+                } else if (res.rescue) {
+                  setMindTip('已从深层档案中翻出一张真实手写便签')
+                }
+              }}
+            >
+              翻看一张急救便签
+            </button>
+            <button
+              type="button"
+              className="btn btn-quiet btn-sm"
+              onClick={() => navigate('darkroom')}
+            >
+              进入思维暗房
+            </button>
+          </div>
+
+          {mindTip && <p className="settings-note">{mindTip}</p>}
+        </section>
+
+        <section className="settings-card">
+          <header className="settings-head">
+            <h2>📱 手机互通</h2>
+            <p>在同一局域网内，让安卓端实时同步日程、对话、目标与记忆。</p>
+          </header>
+          <div className="settings-row">
+            <div className="settings-row-copy">
+              <strong>开启局域网互通</strong>
+              <p>
+                {syncState?.enabled
+                  ? syncState.addresses.length > 0
+                    ? `正在监听 ${syncState.addresses[0]}:${syncState.port}（共 ${syncState.addresses.length} 个地址）`
+                    : `正在监听端口 ${syncState.port}`
+                  : '关闭时不会开放局域网端口。'}
+              </p>
+            </div>
+            <Toggle on={syncState?.enabled ?? false} label="切换手机互通" onClick={() => void toggleSync()} />
+          </div>
+
+          {(syncError ?? syncState?.lastError) && (
+            <p className="settings-note is-danger">{syncError ?? syncState?.lastError}</p>
+          )}
+
+          {syncState?.enabled && (
+            <>
+              <div className="settings-row">
+                <div className="settings-row-copy">
+                  <strong>添加手机</strong>
+                  <p>在安卓端打开「AI 日程助手」扫描二维码，或输入 6 位配对码。</p>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  disabled={syncBusy}
+                  onClick={() => void startPairing()}
+                >
+                  {pairing ? '刷新配对码' : '添加手机'}
+                </button>
+              </div>
+
+              {pairing && (
+                <div className="sync-pair-card">
+                  <img className="sync-qr-img" src={pairing.qrDataUrl} alt="手机配对二维码" />
+                  <div className="sync-pair-meta">
+                    <span className="eyebrow">PAIRING CODE · {pairCountdown}</span>
+                    <strong className="sync-pair-code">{pairing.code}</strong>
+                    <p className="settings-note">
+                      地址：{syncState.addresses[0] ?? '127.0.0.1'}:{syncState.port}
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              {syncState.devices.length > 0 && (
+                <ul className="sync-device-list" aria-label="已配对手机">
+                  {syncState.devices.map((device) => (
+                    <li key={device.deviceId} className="sync-device-item">
+                      <div className="sync-device-copy">
+                        <strong>{device.name}</strong>
+                        <span>
+                          {device.lastSeenAt
+                            ? `最近在线 ${formatDateLabel(device.lastSeenAt)} ${formatTime(device.lastSeenAt)}`
+                            : `配对于 ${formatDateLabel(device.pairedAt)} ${formatTime(device.pairedAt)}`}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        className="btn btn-quiet btn-sm is-danger-text"
+                        disabled={syncBusy}
+                        onClick={() => void revokePairedDevice(device.deviceId)}
+                      >
+                        移除
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </>
+          )}
+
+          <p className="settings-note">
+            需与手机连同一 Wi-Fi；首次开启 Windows 可能弹出防火墙提示，请允许『专用网络』。
+          </p>
         </section>
 
         <section className="settings-card">

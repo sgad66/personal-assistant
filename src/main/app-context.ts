@@ -39,6 +39,11 @@ import { ProviderRegistry } from './ai/provider-registry'
 import { FailureTracker } from './ai/failure-tracker'
 import { resolveAccess, type ResolvedAccess } from './ai/provider-resolver'
 import type { SyncRuntime } from './sync/types'
+import type { DesktopMonitorService } from './monitor/monitor-service'
+import type { MonitorScheduler } from './monitor/monitor-scheduler'
+import { MindService } from './mind/mind-service'
+import { MindScheduler } from './mind/mind-scheduler'
+import { WebAccessService } from './web/web-service'
 
 export interface AppContext {
   readonly store: DataStore
@@ -64,6 +69,11 @@ export interface AppContext {
   readonly timeZone: string
   readonly clock: () => number
   readonly sync?: SyncRuntime
+  readonly monitor?: DesktopMonitorService
+  readonly monitorScheduler?: MonitorScheduler
+  readonly mind: MindService
+  readonly mindScheduler: MindScheduler
+  readonly web: WebAccessService
   loadAiConfig(): AiConfigLoadOutcome
   saveAiConfig(input: unknown): Promise<AiConfigSaveOutcome>
   testAiConnection(request: AiConnectionTestRequest): Promise<AiConnectionTestResult>
@@ -78,6 +88,8 @@ export interface AppContextOptions {
   readonly timeZone?: string
   readonly vault?: ICredentialVault
   readonly syncEnabled?: boolean
+  readonly webFetcher?: typeof fetch
+  readonly openExternalUrl?: (url: string) => Promise<void> | void
 }
 
 export function createAppContext(options: AppContextOptions): AppContext {
@@ -183,6 +195,25 @@ export function createAppContext(options: AppContextOptions): AppContext {
     clock
   })
 
+  const mind = new MindService({
+    ctx: {
+      store,
+      tempFiles,
+      clock,
+      aiAccess: () => registry.current()
+    },
+    userDataDir: options.userDataDir,
+    onEvent: (notice) => events.emit('mind-event', notice)
+  })
+  const mindScheduler = new MindScheduler(mind)
+
+  const web = new WebAccessService({
+    userDataDir: options.userDataDir,
+    fetcher: options.webFetcher,
+    openExternal: options.openExternalUrl,
+    defaultEnabled: options.webFetcher !== undefined ? true : !process.env.VITEST
+  })
+
   const conversation = new ConversationOrchestrator({
     store,
     conversation: conversationRepo,
@@ -192,10 +223,12 @@ export function createAppContext(options: AppContextOptions): AppContext {
     context,
     summary,
     memory: memoryLearner,
+    web,
     logger,
     timeZone,
     clock,
-    tempFiles
+    tempFiles,
+    onUserTurnObserved: (text, ts) => mind.observeConversationTurn(text, ts)
   })
 
   const care = new CareService({
@@ -234,6 +267,9 @@ export function createAppContext(options: AppContextOptions): AppContext {
     goalScheduler,
     careScheduler,
     scheduler,
+    mind,
+    mindScheduler,
+    web,
     logger,
     tempFiles,
     aiConfig: aiService,

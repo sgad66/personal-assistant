@@ -7,6 +7,7 @@ interface FocusCloudProps {
   readonly words: readonly FocusWord[]
   readonly recordCount: number
   readonly onPick: (word: string) => void
+  readonly onQuickPrompt?: (prompt: string) => void
 }
 
 interface WordSize {
@@ -60,7 +61,7 @@ function estimateWidth(word: string, fontSize: number): number {
   return Math.round(fontSize * Math.max(2, length) * 0.96)
 }
 
-export default function FocusCloud({ words, recordCount, onPick }: FocusCloudProps): React.ReactElement {
+export default function FocusCloud({ words, recordCount, onPick, onQuickPrompt }: FocusCloudProps): React.ReactElement {
   const visible = words.length >= MIN_VISIBLE_WORDS
   const hostRef = useRef<HTMLElement | null>(null)
   const measureRefs = useRef<Array<HTMLSpanElement | null>>([])
@@ -138,15 +139,14 @@ export default function FocusCloud({ words, recordCount, onPick }: FocusCloudPro
 
   return (
     <section className="focus-cloud" ref={hostRef} aria-labelledby="focus-cloud-title">
-      <header className="focus-cloud-head">
-        <div className="focus-cloud-label">
-          <span className="eyebrow">FOCUS CLOUD</span>
-          <h2 id="focus-cloud-title">近期焦点</h2>
-        </div>
-        <span className="focus-cloud-meta">
-          {visible ? `近 14 天 · ${recordCount} 条记录` : '来自日程、目标与对话'}
-        </span>
-      </header>
+      {visible && (
+        <header className="focus-cloud-head">
+          <div className="focus-cloud-label">
+            <h2 id="focus-cloud-title">近期焦点</h2>
+          </div>
+          <span className="focus-cloud-meta">近 14 天 · {recordCount} 条记录</span>
+        </header>
+      )}
 
       {visible ? (
         <div className="focus-cloud-canvas" style={{ height: `${layout.height}px` }}>
@@ -190,12 +190,17 @@ export default function FocusCloud({ words, recordCount, onPick }: FocusCloudPro
           })}
         </div>
       ) : (
-        <div className="focus-cloud-empty">
-          <span className="focus-cloud-orbit" aria-hidden="true" />
-          <div>
-            <strong>还没有足够的近期记录</strong>
-            <p>记一件事、写下一个目标，或聊上几句，这里会自动聚拢你最近在意的事。</p>
-          </div>
+        <div className="zen-starters" aria-label="快捷灵感">
+          {['明天上午 10 点开项目会', '今晚 9 点复盘今天', '每周五跟进项目进度'].map((prompt) => (
+            <button
+              key={prompt}
+              type="button"
+              className="zen-starter-chip"
+              onClick={() => (onQuickPrompt ? onQuickPrompt(prompt) : onPick(prompt))}
+            >
+              {prompt}
+            </button>
+          ))}
         </div>
       )}
     </section>

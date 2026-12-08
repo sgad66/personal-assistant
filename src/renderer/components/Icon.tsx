@@ -28,6 +28,7 @@ export type IconName =
   | 'calendar'
   | 'repeat'
   | 'target'
+  | 'darkroom'
   | 'play'
   | 'pause'
 
@@ -233,6 +234,14 @@ export default function Icon({ name, size = 20, strokeWidth = 1.7, className }: 
           <circle cx="12" cy="12" r="8.5" />
           <circle cx="12" cy="12" r="4" />
           <path d="M12 12l6.5-6.5M18.5 5.5h-3.6M18.5 5.5v3.6" />
+        </svg>
+      )
+    case 'darkroom':
+      return (
+        <svg {...common}>
+          <circle cx="12" cy="12" r="8.5" />
+          <circle cx="12" cy="12" r="2.6" />
+          <path d="M12 3.5a8.5 8.5 0 0 1 6.5 3M5.5 17.5a8.5 8.5 0 0 0 6.5 3" />
         </svg>
       )
     case 'play':

@@ -27,8 +27,16 @@ import {
   memoryIdSchema,
   memoryImportLegacySchema,
   memoryUpdateInputSchema,
+  mindDropSchema,
+  mindSettingsPatchSchema,
+  monitorSettingsPatchSchema,
+  openExternalSchema,
+  webSettingsPatchSchema,
   reminderResponseSchema,
   resolutionCommandSchema,
+  scheduleCancelInputSchema,
+  scheduleCreateInputSchema,
+  scheduleUpdateInputSchema,
   stageTempFileSchema,
   submitEnvelopeSchema,
   weekQuerySchema
@@ -135,6 +143,52 @@ export function registerIpcHandlers(ctx: AppContext): void {
     const result = ctx.scheduleService.getDetail(parsed.data.eventId)
     if (!result.ok) throwWith('该事项已不存在')
     return result.data
+  })
+
+  ipcMain.handle(IPC_CHANNELS.scheduleCreate, async (_event, input: unknown) => {
+    const parsed = scheduleCreateInputSchema.safeParse(input)
+    if (!parsed.success) throwWith('日程信息填写有误')
+    const result = ctx.scheduleService.createEvent(
+      {
+        title: parsed.data.title,
+        startAt: parsed.data.startAt,
+        endAt: parsed.data.endAt,
+        ...(parsed.data.location !== undefined && parsed.data.location.length > 0
+          ? { location: parsed.data.location }
+          : {}),
+        ...(parsed.data.note !== undefined && parsed.data.note.length > 0 ? { note: parsed.data.note } : {}),
+        sourceModality: 'text'
+      },
+      { allowConflict: true, allowPast: true }
+    )
+    if (!result.ok) throwWith(errorText(result.error.code))
+    return result.data
+  })
+
+  ipcMain.handle(IPC_CHANNELS.scheduleUpdate, async (_event, input: unknown) => {
+    const parsed = scheduleUpdateInputSchema.safeParse(input)
+    if (!parsed.success) throwWith('日程信息填写有误')
+    const result = ctx.scheduleService.updateEvent(
+      parsed.data.eventId,
+      {
+        ...(parsed.data.title !== undefined ? { title: parsed.data.title } : {}),
+        ...(parsed.data.startAt !== undefined ? { startAt: parsed.data.startAt } : {}),
+        ...(parsed.data.endAt !== undefined ? { endAt: parsed.data.endAt } : {}),
+        ...(parsed.data.location !== undefined ? { location: parsed.data.location } : {}),
+        ...(parsed.data.note !== undefined ? { note: parsed.data.note } : {})
+      },
+      { allowConflict: true }
+    )
+    if (!result.ok) throwWith(errorText(result.error.code))
+    return result.data
+  })
+
+  ipcMain.handle(IPC_CHANNELS.scheduleCancel, async (_event, query: unknown) => {
+    const parsed = scheduleCancelInputSchema.safeParse(query)
+    if (!parsed.success) throwWith('请求参数有误')
+    const result = ctx.scheduleService.cancelEvent(parsed.data.eventId)
+    if (!result.ok) throwWith(errorText(result.error.code))
+    return { eventId: parsed.data.eventId }
   })
 
   ipcMain.handle(IPC_CHANNELS.scheduleRecommendations, () => ctx.recommendations.list())
@@ -250,6 +304,7 @@ export function registerIpcHandlers(ctx: AppContext): void {
 
   ipcMain.handle(IPC_CHANNELS.desktopPresence, async (_event, state: PresenceState) => {
     presence.value = state === 'background' ? 'background' : 'foreground'
+    ctx.monitor?.setBackground(presence.value === 'background')
     if (presence.value === 'background') {
       ctx.tempFiles.purgeRetainedExcept([])
     }
@@ -285,6 +340,121 @@ export function registerIpcHandlers(ctx: AppContext): void {
     } catch {
       throwWith('保存失败，请检查存储空间后重试')
     }
+  })
+
+  ipcMain.handle(IPC_CHANNELS.syncGetState, () => {
+    if (!ctx.sync) {
+      return { enabled: false, port: 0, addresses: [], devices: [] }
+    }
+    return ctx.sync.state()
+  })
+
+  ipcMain.handle(IPC_CHANNELS.syncSetEnabled, async (_event, enabled: unknown) => {
+    if (!ctx.sync) throwWith('互通服务未初始化')
+    return ctx.sync.setEnabled(enabled === true)
+  })
+
+  ipcMain.handle(IPC_CHANNELS.syncBeginPairing, async () => {
+    if (!ctx.sync) throwWith('互通服务未初始化')
+    return ctx.sync.beginPairing()
+  })
+
+  ipcMain.handle(IPC_CHANNELS.syncRevokeDevice, (_event, request: { deviceId?: unknown } | null) => {
+    if (!ctx.sync) throwWith('互通服务未初始化')
+    const deviceId = typeof request?.deviceId === 'string' ? request.deviceId.trim() : ''
+    if (!deviceId) throwWith('设备编号无效')
+    return ctx.sync.revoke(deviceId)
+  })
+
+  ipcMain.handle(IPC_CHANNELS.monitorGetState, () => {
+    if (!ctx.monitor) throwWith('监听服务未初始化')
+    return ctx.monitor.view()
+  })
+
+  ipcMain.handle(IPC_CHANNELS.monitorUpdateSettings, (_event, patch: unknown) => {
+    if (!ctx.monitor) throwWith('监听服务未初始化')
+    const parsed = monitorSettingsPatchSchema.safeParse(patch)
+    if (!parsed.success) throwWith('监听设置参数有误')
+    return ctx.monitor.updateSettings(parsed.data)
+  })
+
+  ipcMain.handle(IPC_CHANNELS.monitorScanNow, async () => {
+    if (!ctx.monitor) throwWith('监听服务未初始化')
+    return ctx.monitor.scanNow({ force: true })
+  })
+
+  ipcMain.handle(IPC_CHANNELS.monitorCheckinNow, async () => {
+    if (!ctx.monitor) throwWith('监听服务未初始化')
+    return ctx.monitor.runCheckinNow()
+  })
+
+  ipcMain.handle(IPC_CHANNELS.mindGetView, () => {
+    return ctx.mind.view()
+  })
+
+  ipcMain.handle(IPC_CHANNELS.mindUpdateSettings, (_event, patch: unknown) => {
+    const parsed = mindSettingsPatchSchema.safeParse(patch)
+    if (!parsed.success) throwWith('暗房设置参数有误')
+    return ctx.mind.updateSettings(parsed.data)
+  })
+
+  ipcMain.handle(IPC_CHANNELS.mindDropFragment, async (_event, input: unknown) => {
+    const parsed = mindDropSchema.safeParse(input)
+    if (!parsed.success) throwWith('碎片输入格式有误')
+    return ctx.mind.dropFragment(parsed.data)
+  })
+
+  ipcMain.handle(IPC_CHANNELS.mindDeleteFragment, (_event, fragmentId: unknown) => {
+    if (typeof fragmentId !== 'string' || !fragmentId.trim()) throwWith('碎片编号无效')
+    return ctx.mind.deleteFragment(fragmentId)
+  })
+
+  ipcMain.handle(IPC_CHANNELS.mindRunSweep, async () => {
+    return ctx.mind.runCollisionSweep({ force: true })
+  })
+
+  ipcMain.handle(IPC_CHANNELS.mindGenerateKickoff, async () => {
+    return ctx.mind.generateKickoffNow()
+  })
+
+  ipcMain.handle(IPC_CHANNELS.mindAcknowledgeKickoff, (_event, packId: unknown) => {
+    if (typeof packId !== 'string' || !packId.trim()) throwWith('启动包编号无效')
+    return ctx.mind.acknowledgeKickoff(packId)
+  })
+
+  ipcMain.handle(IPC_CHANNELS.mindArchiveCrystal, (_event, crystalId: unknown) => {
+    if (typeof crystalId !== 'string' || !crystalId.trim()) throwWith('显影卡片编号无效')
+    return ctx.mind.archiveCrystal(crystalId)
+  })
+
+  ipcMain.handle(IPC_CHANNELS.mindDismissSpark, (_event, sparkId: string) => {
+    if (typeof sparkId !== 'string' || !sparkId.trim()) throwWith('关联编号无效')
+    return ctx.mind.dismissSpark(sparkId)
+  })
+
+  ipcMain.handle(IPC_CHANNELS.mindDismissRescue, (_event, rescueId: string) => {
+    if (typeof rescueId !== 'string' || !rescueId.trim()) throwWith('便签编号无效')
+    return ctx.mind.dismissRescue(rescueId)
+  })
+
+  ipcMain.handle(IPC_CHANNELS.mindPreviewRescue, () => {
+    return ctx.mind.previewRescueNow()
+  })
+
+  ipcMain.handle(IPC_CHANNELS.desktopOpenExternal, async (_event, payload: unknown) => {
+    const parsed = openExternalSchema.safeParse(payload)
+    if (!parsed.success) return { ok: false, error: '网址格式无效' }
+    return ctx.web.openUrl(parsed.data.url)
+  })
+
+  ipcMain.handle(IPC_CHANNELS.webGetSettings, () => {
+    return ctx.web.getSettings()
+  })
+
+  ipcMain.handle(IPC_CHANNELS.webSetSettings, (_event, patch: unknown) => {
+    const parsed = webSettingsPatchSchema.safeParse(patch)
+    if (!parsed.success) throwWith('联网设置参数有误')
+    return ctx.web.setSettings(parsed.data)
   })
 
   void presence

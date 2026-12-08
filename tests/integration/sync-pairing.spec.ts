@@ -216,12 +216,19 @@ describe('配对与传输（真实 HTTP）', () => {
     try {
       const paired = await pairDevice(harness, 'dev-a')
       expect(paired.status).toBe(200)
+      const secret = String(paired.json.deviceSecret)
       const revoked = harness.repo.updateSync((draft) => {
         const result = revokeDevice(draft, 'dev-a')
         if (result.ok) draft.devices = result.data.devices
       })
       expect(revoked.ok).toBe(true)
-      const status = await call(harness.port, 'POST', SYNC_PATHS.status, {}, { 'x-pa-device': 'dev-a' })
+      const status = await call(
+        harness.port,
+        'POST',
+        SYNC_PATHS.status,
+        {},
+        { 'x-pa-device': 'dev-a', authorization: `Bearer ${secret}` }
+      )
       expect(status.status).toBe(401)
       expect(status.json.errorCode).toBe('E_M_REVOKED')
     } finally {

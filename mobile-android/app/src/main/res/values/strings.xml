@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">AI 日程助手</string>
+    <string name="shortcut_blind_voice_short">语音倾倒</string>
+    <string name="shortcut_blind_voice_long">盲操语音倾倒</string>
+</resources>

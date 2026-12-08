@@ -24,3 +24,12 @@ launcher.config.json
 .app-data/
 models/
 /Lib/
+
+# Android
+mobile-android/.gradle/
+mobile-android/.kotlin/
+mobile-android/build/
+mobile-android/app/build/
+mobile-android/local.properties
+*.apk
+*.aab

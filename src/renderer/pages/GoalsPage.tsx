@@ -16,6 +16,7 @@ import {
 import { useNavigationStore } from '../stores/navigation-store'
 import { useGoalStore } from '../stores/goal-store'
 import Icon from '../components/Icon'
+import Mascot from '../components/Mascot'
 
 const WEEKDAYS = [
   { value: 1, label: '周一' },
@@ -311,9 +312,7 @@ function EmptyGoals({
 }): React.ReactElement {
   return (
     <section className="goals-empty">
-      <span className="goals-orb" aria-hidden="true">
-        <span />
-      </span>
+      <Mascot mood="love" size={72} label="团子" />
       <span className="eyebrow">START A GOAL</span>
       <h2>让助理记住你想推进的事</h2>
       <p>

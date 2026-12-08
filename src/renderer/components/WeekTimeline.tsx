@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react'
 import type { DayColumn } from '@shared/domain/types'
 import { formatRange, formatTime } from '@shared/time-kit'
+import { pastelOf } from '@shared/pastel'
+import { usePreferencesStore } from '../stores/preferences-store'
 import { HOUR_HEIGHT, buildWeekTimeline, nowLineTop, type TimelineSegment } from '../schedule-insights'
 import { weekdayShort } from '../ui-text'
 import Icon from './Icon'
@@ -22,6 +24,7 @@ export default function WeekTimeline({
   focusTodaySignal,
   highlightEventId
 }: WeekTimelineProps): React.ReactElement {
+  const theme = usePreferencesStore((state) => state.theme)
   const [now, setNow] = useState(() => Date.now())
   const scrollRef = useRef<HTMLDivElement | null>(null)
   const layout = buildWeekTimeline(days)
@@ -131,6 +134,7 @@ export default function WeekTimeline({
                     const first = cluster[0]
                     if (!first) return null
                     if (cluster.length === 1) {
+                      const pastel = first.item.hasConflict ? undefined : pastelOf(first.item.eventId, theme)
                       return (
                         <button
                           key={`${first.item.eventId}-${first.startAt}`}
@@ -143,7 +147,15 @@ export default function WeekTimeline({
                             height: first.height,
                             left: '2px',
                             width: 'calc(100% - 4px)',
-                            zIndex: 1
+                            zIndex: 1,
+                            ...(pastel
+                              ? {
+                                  backgroundColor: pastel.bg,
+                                  color: pastel.fg,
+                                  borderColor: pastel.border,
+                                  borderLeftColor: pastel.border
+                                }
+                              : {})
                           }}
                           title={`${first.item.title} ${formatRange(first.item.startAt, first.item.endAt)}`}
                           onClick={() => onSelect(first.item.eventId)}

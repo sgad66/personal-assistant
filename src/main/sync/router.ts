@@ -2,6 +2,7 @@ import type { SyncErrorCode } from '@shared/sync/errors'
 import { syncFail, type SyncResult } from '@shared/sync/errors'
 import { SYNC_LIMITS, SYNC_PATHS, SYNC_PROTOCOL_MAX, SYNC_PROTOCOL_MIN, SYNC_PROTOCOL_VERSION } from '@shared/sync/protocol'
 import { verifyDevice, type DeviceSecretVault } from './device-registry'
+import type { MobileApi } from './mobile-api'
 import type { PairingService } from './pairing-service'
 import type { SyncHttpRequest, SyncHttpResponse } from './server'
 import type { SyncRepository } from './sync-repository'
@@ -47,6 +48,7 @@ export interface SyncRouterDeps {
   clock: () => number
   addresses?: () => readonly string[]
   serverFingerprintShort?: string
+  mobileApi?: MobileApi
 }
 
 function parseJson(body: Buffer): Record<string, unknown> | undefined {
@@ -109,15 +111,21 @@ export class SyncRouter {
     if (path === SYNC_PATHS.pairBegin) return this.pairBegin(request)
     if (path === SYNC_PATHS.pairComplete) return this.pairComplete(request)
 
-    if (!Object.values(SYNC_PATHS).includes(path as never)) return failure(404, 'E_M_NOT_ENABLED')
+    const isMobileApi = path.startsWith('/api/v1/')
+    if (!isMobileApi && !Object.values(SYNC_PATHS).includes(path as never)) {
+      return failure(404, 'E_M_NOT_ENABLED')
+    }
 
     const deviceId = request.headers['x-pa-device']
     if (deviceId === undefined || deviceId.length === 0) return failure(401, 'E_M_AUTH_EXPIRED')
 
+    const authHeader = request.headers['authorization']
+    const token = authHeader?.startsWith('Bearer ') ? authHeader.slice(7).trim() : ''
+    if (token.length === 0) return failure(401, 'E_M_AUTH_EXPIRED')
+
     const state = this.deps.repo.stateOf()
-    const secret = this.deps.vault.get(deviceId)
-    if (secret === undefined) return failure(401, 'E_M_AUTH_EXPIRED')
-    const verified = verifyDevice(state, deviceId, secret)
+    if (this.deps.vault.get(deviceId) === undefined) return failure(401, 'E_M_AUTH_EXPIRED')
+    const verified = verifyDevice(state, deviceId, token)
     if (!verified.ok) return failure(HTTP_STATUS_OF_SYNC_ERROR[verified.error.code], verified.error.code)
 
     this.deps.repo.updateSync((draft) => {
@@ -125,6 +133,11 @@ export class SyncRouter {
         device.deviceId === deviceId ? { ...device, lastSeenAt: this.deps.clock() } : device
       )
     })
+
+    if (isMobileApi) {
+      if (!this.deps.mobileApi) return failure(501, 'E_M_NOT_ENABLED')
+      return this.deps.mobileApi.dispatch(request, deviceId)
+    }
 
     if (path === SYNC_PATHS.deviceProfile) return this.deviceProfile(request, deviceId)
 

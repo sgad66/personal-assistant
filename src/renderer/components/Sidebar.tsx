@@ -1,9 +1,9 @@
 import React from 'react'
 import type { AccessStatus } from '@shared/ipc-contracts'
-import { UI_TEXT } from '@shared/message-catalog'
 import type { Page } from '../stores/navigation-store'
 import { aiStatusLabel } from '../ui-text'
 import Icon, { type IconName } from './Icon'
+import Mascot from './Mascot'
 
 interface SidebarProps {
   readonly page: Page
@@ -17,9 +17,10 @@ interface SidebarProps {
 const NAV_ITEMS: readonly { page: Page; label: string; icon: IconName }[] = [
   { page: 'home', label: '今日', icon: 'today' },
   { page: 'agent', label: '对话', icon: 'spark' },
-  { page: 'goals', label: '目标', icon: 'target' },
+  { page: 'darkroom', label: '暗房', icon: 'darkroom' },
+  { page: 'week', label: '本周', icon: 'week' },
   { page: 'board', label: '看板', icon: 'calendar' },
-  { page: 'week', label: '本周', icon: 'week' }
+  { page: 'goals', label: '目标', icon: 'target' }
 ]
 
 export default function Sidebar({
@@ -31,83 +32,62 @@ export default function Sidebar({
   onShowMini
 }: SidebarProps): React.ReactElement {
   return (
-    <aside className="sidebar">
-      <button type="button" className="brand" onClick={() => onNavigate('home')} aria-label="回到今日">
-        <span className="brand-mark" aria-hidden="true">
-          日
-        </span>
-        <span className="brand-copy">
-          <strong>{UI_TEXT.appName}</strong>
-          <em>PERSONAL ASSISTANT</em>
-        </span>
+    <header className="sidebar top-dock">
+      <button type="button" className="dock-brand" onClick={() => onNavigate('home')} aria-label="回到今日">
+        <Mascot mood="happy" size={28} />
+        <span className="dock-brand-name">AI 日程</span>
       </button>
 
-      <nav className="sidebar-nav" aria-label="主导航">
+      <nav className="dock-nav" aria-label="主导航">
         {NAV_ITEMS.map((item) => (
           <button
             key={item.page}
             type="button"
-            className={`nav-item ${page === item.page ? 'is-active' : ''}`}
+            data-page={item.page}
+            className={`dock-tab ${page === item.page ? 'is-active' : ''}`}
             aria-label={item.label}
             title={item.label}
             aria-current={page === item.page ? 'page' : undefined}
             onClick={() => onNavigate(item.page)}
           >
-            <span className="nav-icon" aria-hidden="true">
-              <Icon name={item.icon} size={19} />
-            </span>
-            <span className="nav-label">{item.label}</span>
-            <span className="nav-mark" aria-hidden="true" />
+            <Icon name={item.icon} size={15} />
+            <span>{item.label}</span>
           </button>
         ))}
       </nav>
 
-      <div className="sidebar-foot">
+      <div className="dock-actions">
         <button
           type="button"
-          className="ai-pod"
+          className={`dock-tool ${page === 'settings' ? 'is-active' : ''}`}
           onClick={() => onNavigate('settings')}
-          aria-label="查看 AI 与设置"
-          title={`${aiStatusLabel(aiStatus)} · 打开设置`}
+          aria-label="打开设置"
+          title={`设置 · ${aiStatusLabel(aiStatus)}`}
         >
-          <span className={`status-dot ${aiStatus === 'local' ? 'is-local' : 'is-online'}`} aria-hidden="true" />
-          <span className="ai-pod-copy">
-            <strong>{aiStatusLabel(aiStatus)}</strong>
-            <em>连接与偏好</em>
-          </span>
-          <Icon name="arrowRight" size={15} className="ai-pod-icon" />
+          <span className={`status-dot dock-status-dot ${aiStatus === 'local' ? 'is-local' : 'is-online'}`} aria-hidden="true" />
+          <Icon name="settings" size={16} />
         </button>
 
-        <div className="sidebar-tools">
-          <button
-            type="button"
-            className={`theme-toggle ${page === 'settings' ? 'is-active' : ''}`}
-            onClick={() => onNavigate('settings')}
-            aria-label="打开设置"
-            title="设置"
-          >
-            <Icon name="settings" size={17} />
-            <span>设置</span>
-          </button>
+        <button
+          type="button"
+          className="dock-tool"
+          onClick={onShowMini}
+          aria-label="打开右下角小窗"
+          title="小窗模式"
+        >
+          <Icon name="calendar" size={16} />
+        </button>
 
-          <button type="button" className="theme-toggle" onClick={onShowMini} aria-label="打开右下角小窗" title="打开右下角小窗">
-            <Icon name="calendar" size={17} />
-            <span>小窗模式</span>
-          </button>
-
-          <button
-            type="button"
-            className="theme-toggle"
-            onClick={onToggleTheme}
-            aria-label="切换主题"
-            title={theme === 'light' ? '切换到深色模式' : '切换到浅色模式'}
-          >
-            <Icon name={theme === 'light' ? 'moon' : 'sun'} size={17} />
-            <span>{theme === 'light' ? '深色模式' : '浅色模式'}</span>
-          </button>
-        </div>
-        <p className="sidebar-note">数据仅保存在本机</p>
+        <button
+          type="button"
+          className="dock-tool"
+          onClick={onToggleTheme}
+          aria-label="切换主题"
+          title={theme === 'light' ? '深色模式' : '浅色模式'}
+        >
+          <Icon name={theme === 'light' ? 'moon' : 'sun'} size={16} />
+        </button>
       </div>
-    </aside>
+    </header>
   )
 }

@@ -52,6 +52,7 @@ interface AgentState {
   initialized: boolean
   seedPrompt?: string
   init: () => Promise<void>
+  reload: () => Promise<void>
   sendText: (text: string) => Promise<boolean>
   sendParts: (parts: readonly InputPart[], options?: SendOptions) => Promise<boolean>
   resolve: (command: ResolutionCommand) => Promise<boolean>
@@ -203,6 +204,15 @@ export const useAgentStore = create<AgentState>((set, get) => {
       try {
         const history = await window.pa.agent.history({ limit: 100 })
         set((state) => (state.messages.length === 0 ? { messages: history } : {}))
+      } catch (error) {
+        set({ error: errorMessage(error) })
+      }
+    },
+
+    reload: async () => {
+      try {
+        const history = await window.pa.agent.history({ limit: 200 })
+        set({ messages: history })
       } catch (error) {
         set({ error: errorMessage(error) })
       }

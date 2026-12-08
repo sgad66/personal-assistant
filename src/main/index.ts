@@ -1,8 +1,11 @@
-import { app, BrowserWindow, ipcMain, Menu, nativeImage, screen, Tray } from 'electron'
+import { app, BrowserWindow, ipcMain, Menu, nativeImage, screen, shell, Tray } from 'electron'
 import { existsSync, mkdirSync, copyFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { createAppContext } from './app-context'
 import { registerIpcHandlers } from './ipc/handlers'
+import { createSyncRuntime } from './sync/runtime'
+import { DesktopMonitorService } from './monitor/monitor-service'
+import { MonitorScheduler } from './monitor/monitor-scheduler'
 import { Notifier } from './reminder/notifier'
 import { IPC_CHANNELS } from '@shared/ipc-contracts'
 import { PlainFileVault, type ICredentialVault } from './ai/credential-vault'
@@ -190,7 +193,7 @@ function createSplashWindow(): void {
     center: true,
     skipTaskbar: true,
     alwaysOnTop: true,
-    backgroundColor: '#f3f0e8',
+    backgroundColor: '#FAF9F6',
     webPreferences: {
       sandbox: true,
       contextIsolation: true,
@@ -232,7 +235,7 @@ function createWindow(): BrowserWindow {
     minHeight: Math.min(420, workAreaSize.height),
     show: false,
     title: process.env.PA_WINDOW_TITLE?.trim() || 'AI 日程助手',
-    backgroundColor: '#f3f0e8',
+    backgroundColor: '#FAF9F6',
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       contextIsolation: true,
@@ -310,7 +313,29 @@ function createTray(): void {
   tray.setContextMenu(
     Menu.buildFromTemplate([
       { label: '打开主窗口', click: () => showMainWindow() },
+      {
+        label: '打开思维暗房',
+        click: () => {
+          showMainWindow()
+          if (mainWindow && !mainWindow.isDestroyed()) {
+            mainWindow.webContents.send(IPC_CHANNELS.navigatePage, 'darkroom')
+          }
+        }
+      },
       { label: '小窗模式', click: () => showMiniWindow() },
+      { type: 'separator' },
+      {
+        label: '立即扫描桌面',
+        click: () => {
+          void context?.monitor?.scanNow({ force: true })
+        }
+      },
+      {
+        label: '发起一次询问',
+        click: () => {
+          void context?.monitor?.runCheckinNow()
+        }
+      },
       { type: 'separator' },
       { label: '退出', click: () => app.quit() }
     ])
@@ -354,11 +379,32 @@ function bootstrapApp(): void {
   } catch {
     vault = new PlainFileVault()
   }
-  context = createAppContext({ userDataDir, vault })
+  const baseContext = createAppContext({
+    userDataDir,
+    vault,
+    openExternalUrl: (url) => {
+      void shell.openExternal(url)
+    }
+  })
+  const syncRuntime = createSyncRuntime(baseContext, userDataDir)
+  let notifier: Notifier | null = null
+  const monitor = new DesktopMonitorService({
+    ctx: baseContext,
+    userDataDir,
+    onNotice: (notice) => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send(IPC_CHANNELS.monitorNotice, notice)
+      }
+      notifier?.presentMonitor(notice.title, notice.body, 'agent')
+    }
+  })
+  const monitorScheduler = new MonitorScheduler(monitor)
+  context = { ...baseContext, sync: syncRuntime, monitor, monitorScheduler }
   const ctx = context
-  const notifier = new Notifier(() => mainWindow, ctx.logger)
+  notifier = new Notifier(() => mainWindow, ctx.logger)
 
   registerIpcHandlers(ctx)
+  void syncRuntime.init()
 
   ipcMain.handle(IPC_CHANNELS.desktopHideToTray, () => {
     hideToTray()
@@ -397,7 +443,7 @@ function bootstrapApp(): void {
   })
 
   ctx.events.on('reminder-presented', (payload) => {
-    notifier.present(payload)
+    notifier?.present(payload)
   })
 
   ctx.events.on('goal-changed', (notice: unknown) => {
@@ -417,7 +463,7 @@ function bootstrapApp(): void {
       mainWindow.webContents.send(IPC_CHANNELS.careRan, notice)
     }
     const firstLine = notice.message?.content?.split('\n').find((line) => line.trim().length > 0) ?? ''
-    notifier.presentCare(
+    notifier?.presentCare(
       notice.kind === 'morning' ? '今日计划' : notice.kind === 'evening' ? '晚间回顾' : '每周回顾',
       firstLine
     )
@@ -426,7 +472,24 @@ function bootstrapApp(): void {
   ctx.events.on('goal-run-finished', (result: { goal?: { title?: string }; summary?: string }) => {
     const title = result.goal?.title ?? '目标'
     const summary = result.summary ?? '我完成了一次进度跟进，打开应用查看最新记录。'
-    notifier.presentGoal(title, summary)
+    notifier?.presentGoal(title, summary)
+  })
+
+  ctx.events.on('conversation-changed', (notice: unknown) => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send(IPC_CHANNELS.conversationChanged, notice)
+    }
+  })
+
+  ctx.events.on('mind-event', (notice: { kind: 'serendipity' | 'crystal' | 'kickoff' | 'rescue'; title: string; body: string }) => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send(IPC_CHANNELS.mindEvent, notice)
+    }
+    if (notice.kind === 'kickoff') {
+      notifier?.presentMind(notice.title, notice.body, 'home')
+    } else if (notice.kind === 'serendipity' || notice.kind === 'crystal') {
+      notifier?.presentMind(notice.title, notice.body, 'darkroom')
+    }
   })
 
   createSplashWindow()
@@ -439,6 +502,12 @@ function bootstrapApp(): void {
     event.preventDefault()
     hideToTray()
   })
+  mainWindow.on('hide', () => monitor.setBackground(true))
+  mainWindow.on('minimize', () => monitor.setBackground(true))
+  mainWindow.on('blur', () => monitor.setBackground(true))
+  mainWindow.on('show', () => monitor.setBackground(false))
+  mainWindow.on('focus', () => monitor.setBackground(false))
+  mainWindow.on('restore', () => monitor.setBackground(false))
 
   mainWindow.webContents.on('did-finish-load', () => {
     const expired = ctx.scheduler.emitExpiredSummary()
@@ -448,6 +517,8 @@ function bootstrapApp(): void {
     ctx.scheduler.start(15_000)
     ctx.goalScheduler.start(20_000)
     ctx.careScheduler.start(30_000)
+    monitorScheduler.start(30_000)
+    ctx.mindScheduler.start(60_000)
   })
 
   app.on('second-instance', () => {
@@ -481,6 +552,9 @@ app.on('before-quit', () => {
   if (miniWindow && !miniWindow.isDestroyed()) miniWindow.close()
   if (tray && !tray.isDestroyed()) tray.destroy()
   if (context) {
+    void context.sync?.close()
+    context.monitorScheduler?.stop()
+    context.mindScheduler.stop()
     context.scheduler.stop()
     context.goalScheduler.stop()
     context.careScheduler.stop()
