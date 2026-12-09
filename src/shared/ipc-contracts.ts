@@ -208,6 +208,7 @@ export const IPC_CHANNELS = {
   desktopOpenExternal: 'desktop:open-external',
   desktopReadClipboard: 'desktop:read-clipboard',
   desktopClipboardUfo: 'event:desktop-clipboard-ufo',
+  desktopOpenAgent: 'desktop:open-agent',
   webGetSettings: 'web:get-settings',
   webSetSettings: 'web:set-settings'
 } as const
@@ -709,6 +710,7 @@ export interface PaBridge {
     openExternal(url: string): Promise<{ readonly opened: boolean; readonly url?: string; readonly error?: string }>
     readClipboard(): Promise<ClipboardSnapshotDto>
     onClipboardUfo(callback: (payload: ClipboardSnapshotDto) => void): () => void
+    openAgent(): Promise<void>
     onNavigate(callback: (page: 'home' | 'agent' | 'darkroom' | 'week' | 'board' | 'goals' | 'settings') => void): () => void
   }
   web: {

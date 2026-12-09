@@ -7,7 +7,9 @@ import { createSyncRuntime } from './sync/runtime'
 import { DesktopMonitorService } from './monitor/monitor-service'
 import { MonitorScheduler } from './monitor/monitor-scheduler'
 import { Notifier } from './reminder/notifier'
-import { IPC_CHANNELS, type ClipboardSnapshotDto } from '@shared/ipc-contracts'
+import { IPC_CHANNELS, type ClipboardSnapshotDto, type SubmitEnvelope } from '@shared/ipc-contracts'
+import { summarizeUfoReply } from '@shared/capture/ufo-scene'
+import { destroyUfoOverlays, showDesktopUfoOverlay, showUfoCompletePopup } from './ufo-overlay'
 import { PlainFileVault, type ICredentialVault } from './ai/credential-vault'
 import { SafeStorageVault } from './ai/safe-storage-vault'
 
@@ -18,6 +20,7 @@ let tray: Tray | null = null
 let isQuitting = false
 let closeToTray = true
 let splashStartedAt = 0
+let ufoCaptureBusy = false
 
 const TRAY_ICON = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAJcEhZcwAADsMAAA7DAcdvqGQAAABjSURBVFhH7c6xCQAhFINh57lR3MqJrnMBy9viFtFeQUIUbf4HaR4kfCHHp95M6B+nAwDAFFDevy7dl4bNPgB0gDDmdAAA0AHOAdgKEMacDgAAOsA5AFsBwpjTmQJOBACA64AGPZAyNWzs46oAAAAASUVORK5CYII='
 let context: ReturnType<typeof createAppContext> | null = null
@@ -313,7 +316,7 @@ function createTray(): void {
   tray.setContextMenu(
     Menu.buildFromTemplate([
       { label: '打开主窗口', click: () => showMainWindow() },
-      { label: '🛸 UFO 捕获剪贴板 (Ctrl+Shift+V / Alt+V)', click: () => triggerGlobalUfoCapture() },
+      { label: '🛸 UFO 捕获剪贴板 (Ctrl+Shift+V / Alt+V)', click: () => { void triggerGlobalUfoCapture() } },
       {
         label: '打开思维暗房',
         click: () => {
@@ -431,22 +434,83 @@ function readSystemClipboard(): ClipboardSnapshotDto {
   return { kind: 'empty' }
 }
 
-function triggerGlobalUfoCapture(): void {
+async function triggerGlobalUfoCapture(): Promise<void> {
+  const cursor = screen.getCursorScreenPoint()
+  const display = screen.getDisplayNearestPoint(cursor)
   const payload = readSystemClipboard()
-  showMainWindow()
-  if (!mainWindow || mainWindow.isDestroyed()) return
-  try {
-    mainWindow.setAlwaysOnTop(true)
-    mainWindow.focus()
-    setTimeout(() => {
-      if (mainWindow && !mainWindow.isDestroyed()) {
-        mainWindow.setAlwaysOnTop(false)
-      }
-    }, 120)
-  } catch {
-    // ignore window raise failures
+
+  if (payload.kind === 'empty') {
+    showUfoCompletePopup(display, {
+      title: '🛸 剪贴板为空',
+      sentExcerpt: '请先在微信或任意窗口选中文字并 Ctrl+C 复制',
+      replyExcerpt: '复制后按 Ctrl+Shift+V 或 Alt+V，UFO 会从底栏飞出扫描并自动发送',
+      isError: true,
+      autoCloseMs: 4500
+    })
+    return
   }
-  mainWindow.webContents.send(IPC_CHANNELS.desktopClipboardUfo, payload)
+
+  const ctx = context
+  if (ufoCaptureBusy || !ctx) return
+  ufoCaptureBusy = true
+
+  try {
+    const animPromise = showDesktopUfoOverlay(display, cursor, payload)
+    const submitPromise = (async (): Promise<{ ok: boolean; replyText: string }> => {
+      try {
+        const clientMessageId = `ufo_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`
+        let envelope: SubmitEnvelope
+        if (payload.kind === 'image' && payload.imageBase64) {
+          const bytes = Buffer.from(payload.imageBase64, 'base64')
+          const mime = payload.imageMimeType ?? 'image/png'
+          const tempFilePath = ctx.tempFiles.stageBytes(payload.fileName || 'clipboard.png', bytes, 'image')
+          envelope = {
+            clientMessageId,
+            modality: 'image',
+            parts: [{ kind: 'image', tempFilePath, byteSize: bytes.byteLength, mimeType: mime }]
+          }
+        } else {
+          envelope = {
+            clientMessageId,
+            modality: 'text',
+            parts: [{ kind: 'text', text: payload.text ?? '' }]
+          }
+        }
+
+        const result = await ctx.conversation.submit(envelope)
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send(IPC_CHANNELS.conversationChanged, { revision: Date.now() })
+        }
+        if (!result.ok) {
+          return { ok: false, replyText: '参数校验未通过，未发送成功' }
+        }
+        const assistant = result.data.assistantMessage
+        return {
+          ok: assistant.status !== 'failed',
+          replyText: assistant.content || '已存入 AI 助手对话。'
+        }
+      } catch (err) {
+        return {
+          ok: false,
+          replyText: err instanceof Error && err.message ? err.message : '发送过程中发生异常'
+        }
+      }
+    })()
+
+    const [, submitResult] = await Promise.all([animPromise, submitPromise])
+    showUfoCompletePopup(display, {
+      title: submitResult.ok ? '✓ UFO 已完成投递' : '⚠ UFO 投递遇到问题',
+      sentExcerpt:
+        payload.kind === 'image'
+          ? '已发送：剪贴板截图（自动写入 AI 助手对话框）'
+          : `已发送：${summarizeUfoReply(payload.text ?? '', 34)}`,
+      replyExcerpt: summarizeUfoReply(submitResult.replyText, 78),
+      isError: !submitResult.ok,
+      autoCloseMs: 7500
+    })
+  } finally {
+    ufoCaptureBusy = false
+  }
 }
 
 function bootstrapApp(): void {
@@ -505,15 +569,23 @@ function bootstrapApp(): void {
     return undefined
   })
 
+  ipcMain.handle(IPC_CHANNELS.desktopOpenAgent, () => {
+    showMainWindow()
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send(IPC_CHANNELS.navigatePage, 'agent')
+    }
+    return undefined
+  })
+
   ipcMain.handle(IPC_CHANNELS.desktopReadClipboard, () => readSystemClipboard())
 
   try {
-    globalShortcut.register('CommandOrControl+Shift+V', () => triggerGlobalUfoCapture())
+    globalShortcut.register('CommandOrControl+Shift+V', () => { void triggerGlobalUfoCapture() })
   } catch {
     // ignore shortcut conflict
   }
   try {
-    globalShortcut.register('Alt+V', () => triggerGlobalUfoCapture())
+    globalShortcut.register('Alt+V', () => { void triggerGlobalUfoCapture() })
   } catch {
     // ignore shortcut conflict
   }
@@ -645,6 +717,7 @@ app.on('will-quit', () => {
 
 app.on('before-quit', () => {
   isQuitting = true
+  destroyUfoOverlays()
   if (miniWindow && !miniWindow.isDestroyed()) miniWindow.close()
   if (tray && !tray.isDestroyed()) tray.destroy()
   if (context) {

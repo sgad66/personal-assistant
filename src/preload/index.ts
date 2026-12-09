@@ -184,6 +184,7 @@ const api: PaBridge = {
       ipcRenderer.invoke(IPC_CHANNELS.desktopReadClipboard) as Promise<ClipboardSnapshotDto>,
     onClipboardUfo: (callback: (payload: ClipboardSnapshotDto) => void) =>
       subscribe<ClipboardSnapshotDto>(IPC_CHANNELS.desktopClipboardUfo, callback),
+    openAgent: () => ipcRenderer.invoke(IPC_CHANNELS.desktopOpenAgent) as Promise<void>,
     onNavigate: (callback: (page: 'home' | 'agent' | 'darkroom' | 'week' | 'board' | 'goals' | 'settings') => void) =>
       subscribe<'home' | 'agent' | 'darkroom' | 'week' | 'board' | 'goals' | 'settings'>(
         IPC_CHANNELS.navigatePage,
