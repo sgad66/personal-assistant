@@ -120,7 +120,7 @@ export default function Sidebar({
             onOpenWalkie()
           }}
           aria-label="打开长按空格对讲机"
-          title="长按空格对讲机（任意页面 Ctrl+V 召唤 UFO）"
+          title="长按空格对讲机 · 切回本页 Ctrl+V / 微信等外部软件按 Ctrl+Shift+V 或 Alt+V 召唤 UFO"
         >
           <span>🎙</span>
           <span className="px-hide-sm">对讲机</span>

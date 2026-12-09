@@ -204,9 +204,20 @@ export const IPC_CHANNELS = {
   mindPreviewRescue: 'mind:preview-rescue',
   mindEvent: 'event:mind-event',
   desktopOpenExternal: 'desktop:open-external',
+  desktopReadClipboard: 'desktop:read-clipboard',
+  desktopClipboardUfo: 'event:desktop-clipboard-ufo',
   webGetSettings: 'web:get-settings',
   webSetSettings: 'web:set-settings'
 } as const
+
+export interface ClipboardSnapshotDto {
+  readonly kind: 'text' | 'image' | 'empty'
+  readonly text?: string
+  readonly imageDataUrl?: string
+  readonly imageBase64?: string
+  readonly imageMimeType?: 'image/png' | 'image/jpeg' | 'image/webp'
+  readonly fileName?: string
+}
 
 export type IpcChannel = (typeof IPC_CHANNELS)[keyof typeof IPC_CHANNELS]
 
@@ -685,6 +696,8 @@ export interface PaBridge {
     showMini(): Promise<void>
     showMain(): Promise<void>
     openExternal(url: string): Promise<{ readonly opened: boolean; readonly url?: string; readonly error?: string }>
+    readClipboard(): Promise<ClipboardSnapshotDto>
+    onClipboardUfo(callback: (payload: ClipboardSnapshotDto) => void): () => void
     onNavigate(callback: (page: 'home' | 'agent' | 'darkroom' | 'week' | 'board' | 'goals' | 'settings') => void): () => void
   }
   web: {

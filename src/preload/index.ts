@@ -14,6 +14,7 @@ import {
   type BootstrapRequest,
   type CareNotice,
   type CareSettingsView,
+  type ClipboardSnapshotDto,
   type ConversationChangeNotice,
   type ConversationMessageDto,
   type ConversationTurn,
@@ -176,6 +177,10 @@ const api: PaBridge = {
         readonly url?: string
         readonly error?: string
       }>,
+    readClipboard: () =>
+      ipcRenderer.invoke(IPC_CHANNELS.desktopReadClipboard) as Promise<ClipboardSnapshotDto>,
+    onClipboardUfo: (callback: (payload: ClipboardSnapshotDto) => void) =>
+      subscribe<ClipboardSnapshotDto>(IPC_CHANNELS.desktopClipboardUfo, callback),
     onNavigate: (callback: (page: 'home' | 'agent' | 'darkroom' | 'week' | 'board' | 'goals' | 'settings') => void) =>
       subscribe<'home' | 'agent' | 'darkroom' | 'week' | 'board' | 'goals' | 'settings'>(
         IPC_CHANNELS.navigatePage,

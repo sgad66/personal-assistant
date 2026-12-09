@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
+import type { ClipboardSnapshotDto } from '@shared/ipc-contracts'
 import { parseClipboardCapture, type UfoCaptureDraft, type UfoCaptureTarget } from '@shared/capture/ufo-capture'
 import { formatDateLabel, formatTime } from '@shared/time-kit'
 import { useScheduleStore } from '../../stores/schedule-store'
@@ -43,6 +44,15 @@ function nextWholeHour(now: number): number {
   return d.getTime()
 }
 
+function base64ToFile(base64: string, fileName: string, mimeType: string): File {
+  const binary = atob(base64)
+  const bytes = new Uint8Array(binary.length)
+  for (let i = 0; i < binary.length; i += 1) {
+    bytes[i] = binary.charCodeAt(i)
+  }
+  return new File([bytes], fileName, { type: mimeType })
+}
+
 function kindLabel(kind: UfoCaptureTarget, isImage?: boolean): string {
   if (isImage) return '截图视觉捕获'
   if (kind === 'schedule') return '像素日程卡'
@@ -66,13 +76,16 @@ export default function ClipboardUfoRadar(): React.ReactElement | null {
   const [editNote, setEditNote] = useState('')
 
   const previewUrlRef = useRef<string | undefined>(undefined)
+  const lastTriggerAtRef = useRef(0)
   const beamTimerRef = useRef<number | null>(null)
   const warpTimerRef = useRef<number | null>(null)
   const toastTimerRef = useRef<number | null>(null)
 
   const revokePreview = useCallback(() => {
     if (previewUrlRef.current) {
-      URL.revokeObjectURL(previewUrlRef.current)
+      if (previewUrlRef.current.startsWith('blob:')) {
+        URL.revokeObjectURL(previewUrlRef.current)
+      }
       previewUrlRef.current = undefined
     }
   }, [])
@@ -137,8 +150,68 @@ export default function ClipboardUfoRadar(): React.ReactElement | null {
     [revokePreview]
   )
 
+  const openFromSnapshot = useCallback(
+    (snap: ClipboardSnapshotDto) => {
+      if (snap.kind === 'image' && snap.imageBase64 && snap.imageDataUrl) {
+        const mime = snap.imageMimeType ?? 'image/png'
+        const file = base64ToFile(snap.imageBase64, snap.fileName || 'clipboard.png', mime)
+        const validation = validateImage(file.size, file.type)
+        if (!validation.ok) {
+          showToast({
+            text: validation.message ?? '剪贴板图片过大或格式不支持',
+            targetPage: 'agent',
+            actionLabel: '知道了'
+          })
+          return
+        }
+        const imageDraft: UfoCaptureDraft = {
+          kind: 'schedule',
+          title: '剪贴板截图解析',
+          note: '确认后自动提取截图文字并入库',
+          rawText: '【剪贴板截图】',
+          tags: ['截图捕获', '像素光束'],
+          isImage: true
+        }
+        openWithDraft(imageDraft, file, snap.imageDataUrl)
+        return
+      }
+
+      if (snap.kind === 'text' && snap.text) {
+        const draft = parseClipboardCapture(snap.text, Date.now())
+        openWithDraft(draft)
+        return
+      }
+
+      showToast({
+        text: '剪贴板里还没有文字或截图，先 Ctrl+C 复制后再召唤 UFO',
+        targetPage: 'home',
+        actionLabel: '知道了'
+      })
+    },
+    [openWithDraft, showToast]
+  )
+
   useEffect(() => {
+    const offGlobal = window.pa?.desktop?.onClipboardUfo?.((snap) => {
+      lastTriggerAtRef.current = Date.now()
+      openFromSnapshot(snap)
+    })
+
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (!(event.ctrlKey || event.metaKey) || event.altKey) return
+      if (event.key.toLowerCase() !== 'v') return
+      if (document.querySelector('[aria-modal="true"]')) return
+      if (!event.shiftKey && (isEditableElement(event.target) || isEditableElement(document.activeElement))) {
+        return
+      }
+      if (!window.pa?.desktop?.readClipboard) return
+      event.preventDefault()
+      lastTriggerAtRef.current = Date.now()
+      void window.pa.desktop.readClipboard().then(openFromSnapshot)
+    }
+
     const onPaste = (event: ClipboardEvent): void => {
+      if (Date.now() - lastTriggerAtRef.current < 350) return
       if (document.querySelector('[aria-modal="true"]')) return
       if (isEditableElement(event.target) || isEditableElement(document.activeElement)) return
       const clipboard = event.clipboardData
@@ -155,6 +228,7 @@ export default function ClipboardUfoRadar(): React.ReactElement | null {
         const validation = validateImage(imageFile.size, imageFile.type)
         if (!validation.ok) return
         event.preventDefault()
+        lastTriggerAtRef.current = Date.now()
         const url = URL.createObjectURL(imageFile)
         const imageDraft: UfoCaptureDraft = {
           kind: 'schedule',
@@ -171,13 +245,19 @@ export default function ClipboardUfoRadar(): React.ReactElement | null {
       const text = clipboard.getData('text/plain')?.trim()
       if (!text) return
       event.preventDefault()
+      lastTriggerAtRef.current = Date.now()
       const draft = parseClipboardCapture(text, Date.now())
       openWithDraft(draft)
     }
 
+    window.addEventListener('keydown', onKeyDown, true)
     window.addEventListener('paste', onPaste)
-    return () => window.removeEventListener('paste', onPaste)
-  }, [openWithDraft])
+    return () => {
+      offGlobal?.()
+      window.removeEventListener('keydown', onKeyDown, true)
+      window.removeEventListener('paste', onPaste)
+    }
+  }, [openFromSnapshot, openWithDraft])
 
   const handleConfirm = useCallback(async () => {
     if (!capture || committing || phase === 'warping') return

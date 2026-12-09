@@ -1,13 +1,13 @@
-import { app, BrowserWindow, ipcMain, Menu, nativeImage, screen, shell, Tray } from 'electron'
-import { existsSync, mkdirSync, copyFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { app, BrowserWindow, clipboard, globalShortcut, ipcMain, Menu, nativeImage, screen, shell, Tray } from 'electron'
+import { existsSync, mkdirSync, copyFileSync, readFileSync, statSync } from 'node:fs'
+import { basename, dirname, extname, join } from 'node:path'
 import { createAppContext } from './app-context'
 import { registerIpcHandlers } from './ipc/handlers'
 import { createSyncRuntime } from './sync/runtime'
 import { DesktopMonitorService } from './monitor/monitor-service'
 import { MonitorScheduler } from './monitor/monitor-scheduler'
 import { Notifier } from './reminder/notifier'
-import { IPC_CHANNELS } from '@shared/ipc-contracts'
+import { IPC_CHANNELS, type ClipboardSnapshotDto } from '@shared/ipc-contracts'
 import { PlainFileVault, type ICredentialVault } from './ai/credential-vault'
 import { SafeStorageVault } from './ai/safe-storage-vault'
 
@@ -313,6 +313,7 @@ function createTray(): void {
   tray.setContextMenu(
     Menu.buildFromTemplate([
       { label: '打开主窗口', click: () => showMainWindow() },
+      { label: '🛸 UFO 捕获剪贴板 (Ctrl+Shift+V / Alt+V)', click: () => triggerGlobalUfoCapture() },
       {
         label: '打开思维暗房',
         click: () => {
@@ -370,6 +371,84 @@ function showMainWindow(): void {
   mainWindow.focus()
 }
 
+const MAX_CLIPBOARD_IMAGE_BYTES = 10 * 1024 * 1024
+const IMAGE_MIME_BY_EXT: Readonly<Record<string, 'image/png' | 'image/jpeg' | 'image/webp'>> = {
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp'
+}
+
+function readSystemClipboard(): ClipboardSnapshotDto {
+  try {
+    const img = clipboard.readImage()
+    if (!img.isEmpty()) {
+      const png = img.toPNG()
+      if (png.byteLength > 0 && png.byteLength <= MAX_CLIPBOARD_IMAGE_BYTES) {
+        const imageBase64 = png.toString('base64')
+        return {
+          kind: 'image',
+          imageBase64,
+          imageDataUrl: `data:image/png;base64,${imageBase64}`,
+          imageMimeType: 'image/png',
+          fileName: 'clipboard.png'
+        }
+      }
+    }
+  } catch {
+    // ignore native image read failures
+  }
+
+  try {
+    const fileBuf = clipboard.readBuffer('FileNameW')
+    if (fileBuf.length >= 2) {
+      const decoded = fileBuf.toString('utf16le')
+      const nullIdx = decoded.indexOf('\0')
+      const filePath = (nullIdx >= 0 ? decoded.slice(0, nullIdx) : decoded).trim()
+      if (filePath && existsSync(filePath)) {
+        const mime = IMAGE_MIME_BY_EXT[extname(filePath).toLowerCase()]
+        if (mime && statSync(filePath).size <= MAX_CLIPBOARD_IMAGE_BYTES) {
+          const bytes = readFileSync(filePath)
+          const imageBase64 = bytes.toString('base64')
+          return {
+            kind: 'image',
+            imageBase64,
+            imageDataUrl: `data:${mime};base64,${imageBase64}`,
+            imageMimeType: mime,
+            fileName: basename(filePath) || 'clipboard.png'
+          }
+        }
+      }
+    }
+  } catch {
+    // ignore FileNameW read failures
+  }
+
+  const text = clipboard.readText().trim()
+  if (text.length > 0) {
+    return { kind: 'text', text }
+  }
+  return { kind: 'empty' }
+}
+
+function triggerGlobalUfoCapture(): void {
+  const payload = readSystemClipboard()
+  showMainWindow()
+  if (!mainWindow || mainWindow.isDestroyed()) return
+  try {
+    mainWindow.setAlwaysOnTop(true)
+    mainWindow.focus()
+    setTimeout(() => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.setAlwaysOnTop(false)
+      }
+    }, 120)
+  } catch {
+    // ignore window raise failures
+  }
+  mainWindow.webContents.send(IPC_CHANNELS.desktopClipboardUfo, payload)
+}
+
 function bootstrapApp(): void {
   const userDataDir = app.getPath('userData')
   let vault: ICredentialVault = new PlainFileVault()
@@ -425,6 +504,19 @@ function bootstrapApp(): void {
     showMainWindow()
     return undefined
   })
+
+  ipcMain.handle(IPC_CHANNELS.desktopReadClipboard, () => readSystemClipboard())
+
+  try {
+    globalShortcut.register('CommandOrControl+Shift+V', () => triggerGlobalUfoCapture())
+  } catch {
+    // ignore shortcut conflict
+  }
+  try {
+    globalShortcut.register('Alt+V', () => triggerGlobalUfoCapture())
+  } catch {
+    // ignore shortcut conflict
+  }
 
   ctx.events.on('ai-config-changed', (notice: unknown) => {
     if (mainWindow && !mainWindow.isDestroyed()) {
@@ -545,6 +637,10 @@ app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') {
     app.quit()
   }
+})
+
+app.on('will-quit', () => {
+  globalShortcut.unregisterAll()
 })
 
 app.on('before-quit', () => {
