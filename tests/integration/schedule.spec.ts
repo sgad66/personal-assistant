@@ -42,6 +42,31 @@ describe('日程写入校验链与冲突处理', () => {
     expect(events.every((event) => event.hasConflict)).toBe(true)
   })
 
+  it('跨周事项能发现只发生在下一周的冲突，改期和取消后刷新双方标记', () => {
+    const harness = createHarness(at(2026, 11, 13, 10))
+    const monday = at(2026, 11, 16, 0)
+    const overnight = intent('跨周值班', at(2026, 11, 15, 23), at(2026, 11, 16, 3))
+    const nextWeek = harness.schedule.createEvent(intent('周一检查', monday, at(2026, 11, 16, 1)))
+    if (!nextWeek.ok) throw new Error(nextWeek.error.code)
+
+    const rejected = harness.schedule.createEvent(overnight)
+    expect(rejected).toMatchObject({ ok: false, error: { code: 'E_CONFLICT_EXISTS' } })
+    const created = harness.schedule.createEvent(overnight, { allowConflict: true })
+    if (!created.ok) throw new Error(created.error.code)
+    const eventId = created.data.eventId
+    const otherEventId = nextWeek.data.eventId
+    expect(harness.schedule.getDetail(eventId)).toMatchObject({ data: { hasConflict: true } })
+    expect(harness.schedule.getDetail(otherEventId)).toMatchObject({ data: { hasConflict: true } })
+
+    expect(harness.schedule.updateEvent(eventId, { startAt: at(2026, 11, 22, 23) }).ok).toBe(true)
+    expect(harness.schedule.getDetail(eventId)).toMatchObject({ data: { hasConflict: false } })
+    expect(harness.schedule.getDetail(otherEventId)).toMatchObject({ data: { hasConflict: false } })
+
+    expect(harness.schedule.updateEvent(eventId, { startAt: overnight.startAt }, { allowConflict: true }).ok).toBe(true)
+    expect(harness.schedule.cancelEvent(eventId).ok).toBe(true)
+    expect(harness.schedule.getDetail(otherEventId)).toMatchObject({ data: { hasConflict: false } })
+  })
+
   it('缺少开始时间不写入', () => {
     const harness = createHarness(at(2026, 11, 9, 10, 0))
     const result = harness.schedule.createEvent({ title: '无时间', sourceModality: 'text' })

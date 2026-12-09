@@ -7,6 +7,7 @@ import Icon from './Icon'
 export default function ReminderCenter(): React.ReactElement | null {
   const queue = useReminderStore((state) => state.queue)
   const error = useReminderStore((state) => state.error)
+  const responding = useReminderStore((state) => state.responding)
   const respond = useReminderStore((state) => state.respond)
   const clearError = useReminderStore((state) => state.clearError)
   const current = queue[0]
@@ -39,13 +40,13 @@ export default function ReminderCenter(): React.ReactElement | null {
           {translate('reminder.remaining', { minutes: current.remainingMinutes })}
         </p>
         <div className="reminder-actions">
-          <button type="button" className="btn btn-primary btn-sm" onClick={() => void respond('acknowledge')}>
+          <button type="button" className="btn btn-primary btn-sm" disabled={responding} onClick={() => void respond('acknowledge')}>
             知道了
           </button>
-          <button type="button" className="btn btn-ghost btn-sm" onClick={() => void respond('snooze')}>
+          <button type="button" className="btn btn-ghost btn-sm" disabled={responding} onClick={() => void respond('snooze')}>
             5 分钟后再提醒
           </button>
-          <button type="button" className="btn btn-quiet btn-sm" onClick={() => void respond('ignore')}>
+          <button type="button" className="btn btn-quiet btn-sm" disabled={responding} onClick={() => void respond('ignore')}>
             忽略
           </button>
         </div>

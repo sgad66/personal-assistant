@@ -23,6 +23,7 @@ import {
   normalizeSyncState
 } from '@shared/storage/normalize'
 import type { SyncState } from '@shared/sync/types'
+import { recalcConflictFlags } from '@shared/schedule-conflicts'
 
 export const SCHEMA_VERSION = 3
 
@@ -68,10 +69,12 @@ function normalizeDb(raw: unknown, now: number): DbShape {
   if (typeof value.session === 'object' && value.session !== null) {
     session = { ...session, ...value.session }
   }
+  const events = Array.isArray(value.events) ? value.events : []
+  recalcConflictFlags(events)
   return {
     schemaVersion: SCHEMA_VERSION,
     revision: typeof value.revision === 'number' ? value.revision : 0,
-    events: Array.isArray(value.events) ? value.events : [],
+    events,
     messages: Array.isArray(value.messages) ? value.messages : [],
     session,
     reminders: Array.isArray(value.reminders) ? value.reminders : [],

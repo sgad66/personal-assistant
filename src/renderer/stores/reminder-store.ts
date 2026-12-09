@@ -1,9 +1,11 @@
 import { create } from 'zustand'
 import type { ReminderPayload, ReminderResponse } from '@shared/ipc-contracts'
+import { errorText } from '@shared/message-catalog'
 
 interface ReminderState {
   queue: ReminderPayload[]
   error?: string
+  responding: boolean
   enqueue: (payload: ReminderPayload) => void
   respond: (action: 'acknowledge' | 'snooze' | 'ignore') => Promise<void>
   dismiss: () => void
@@ -12,6 +14,7 @@ interface ReminderState {
 
 export const useReminderStore = create<ReminderState>((set, get) => ({
   queue: [],
+  responding: false,
   enqueue: (payload) => {
     const exists = get().queue.some(
       (item) => item.eventId === payload.eventId && item.plannedAt === payload.plannedAt
@@ -21,7 +24,8 @@ export const useReminderStore = create<ReminderState>((set, get) => ({
   },
   respond: async (action) => {
     const current = get().queue[0]
-    if (!current) return
+    if (!current || get().responding) return
+    set({ responding: true, error: undefined })
     const response: ReminderResponse = {
       eventId: current.eventId,
       plannedAt: current.plannedAt,
@@ -29,12 +33,17 @@ export const useReminderStore = create<ReminderState>((set, get) => ({
     }
     try {
       await window.pa.reminder.respond(response)
-      set((state) => ({ queue: state.queue.slice(1), error: undefined }))
+      set((state) => ({ queue: state.queue.filter((item) => item !== current) }))
     } catch (error) {
-      set({
-        queue: get().queue.slice(1),
-        error: error instanceof Error ? error.message : '该提醒已处理'
-      })
+      const message = error instanceof Error ? error.message : '请求失败'
+      const writeFailure = errorText('E_STORE_WRITE_FAIL')
+      if (message.includes(writeFailure)) {
+        set({ error: writeFailure })
+      } else {
+        set((state) => ({ queue: state.queue.filter((item) => item !== current), error: message }))
+      }
+    } finally {
+      set({ responding: false })
     }
   },
   dismiss: () => set((state) => ({ queue: state.queue.slice(1) })),

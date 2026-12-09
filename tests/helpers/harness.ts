@@ -66,6 +66,7 @@ export interface HarnessOptions {
   readonly diagnostics?: AiFailureDiagnosticsSink
   readonly failureTracker?: FailureTracker
   readonly logger?: Logger
+  readonly presentReminder?: (payload: ReminderPayload) => void
 }
 
 export function createHarness(initialNow: number, options?: HarnessOptions): Harness {
@@ -177,12 +178,14 @@ export function createHarness(initialNow: number, options?: HarnessOptions): Har
 
   const presented: ReminderPayload[] = []
   const scheduler = new ReminderScheduler({
-    store,
     reminders: reminderRepo,
     schedule,
     logger,
     clock,
-    present: (payload) => presented.push(payload)
+    present: (payload) => {
+      options?.presentReminder?.(payload)
+      presented.push(payload)
+    }
   })
 
   const envelope = (text: string): SubmitEnvelope => ({

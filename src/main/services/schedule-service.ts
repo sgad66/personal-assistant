@@ -9,10 +9,11 @@ import type {
 } from '@shared/domain/types'
 import { messageKeyOf } from '@shared/error-catalog'
 import { clampText, LIMITS } from '@shared/schemas'
-import { addDays, getWeekStart, overlapsWith, REMINDER_LEAD_MS, truncateToMinute } from '@shared/time-kit'
+import { getWeekStart, overlapsWith, truncateToMinute } from '@shared/time-kit'
+import { recalcConflictFlags } from '@shared/schedule-conflicts'
 import { fail, ok, type Result } from '@shared/result'
 import type { DataStore } from '../storage/data-store'
-import { recalcConflictFlags } from '../storage/schedule-repository'
+import { scheduleEventReminder, voidEventReminders } from '../storage/reminder-repository'
 import { toEventDetail, toConflictItem, assembleWeekView } from './week-view-assembler'
 import type { Logger } from '../observability/logger'
 
@@ -53,17 +54,8 @@ export class ScheduleService {
 
   detectConflict(interval: { startAt: number; endAt: number }, excludeEventId?: string): ConflictItem[] {
     const snapshot = this.store.snapshot()
-    const weekStart = getWeekStart(interval.startAt)
-    const weekEnd = addDays(weekStart, 7)
-    const scoped = snapshot.events.filter(
-      (event) =>
-        event.status === 'active' &&
-        event.eventId !== excludeEventId &&
-        event.startAt < weekEnd &&
-        event.endAt > weekStart
-    )
-    const conflicts = scoped
-      .filter((event) => overlapsWith({ startAt: event.startAt, endAt: event.endAt }, interval))
+    const conflicts = snapshot.events
+      .filter((event) => event.status === 'active' && event.eventId !== excludeEventId && overlapsWith(event, interval))
       .map(toConflictItem)
       .sort((a, b) => a.startAt - b.startAt)
     if (conflicts.length > 0) {
@@ -138,22 +130,9 @@ export class ScheduleService {
 
     const written = this.store.write((draft) => {
       draft.events.push(event)
-      recalcConflictFlags(draft, startAt)
-      for (const reminder of draft.reminders) {
-        if (reminder.eventId === eventId && !reminder.handled) {
-          reminder.handled = true
-          reminder.response = 'none'
-        }
-      }
-      draft.reminders.push({
-        reminderId: `rem_${eventId}_${startAt}`,
-        eventId,
-        plannedAt: startAt - REMINDER_LEAD_MS,
-        channel: 'in_app',
-        handled: false
-      })
-      const stored = draft.events.find((item) => item.eventId === eventId) as ScheduleEvent
-      return { event: stored }
+      recalcConflictFlags(draft.events)
+      scheduleEventReminder(draft.reminders, event)
+      return { event }
     })
 
     if (!written.ok) {
@@ -190,6 +169,7 @@ export class ScheduleService {
       })
     }
 
+    const startChanged = startAt !== current.startAt
     const written = this.store.write((draft) => {
       const event = draft.events.find((item) => item.eventId === eventId)
       if (!event) throw new Error('event not found')
@@ -199,24 +179,13 @@ export class ScheduleService {
       if (patch.location !== undefined) event.location = clampText(patch.location, LIMITS.locationChars)
       if (patch.note !== undefined) event.note = clampText(patch.note, LIMITS.noteChars)
       event.updatedAt = now
-      event.snoozeCount = 0
-      event.reminderStatus = 'not_reminded'
-      recalcConflictFlags(draft, startAt)
-      for (const reminder of draft.reminders) {
-        if (reminder.eventId === eventId && !reminder.handled) {
-          reminder.handled = true
-          reminder.response = 'none'
-        }
+      if (startChanged) {
+        event.snoozeCount = 0
+        event.reminderStatus = 'not_reminded'
+        scheduleEventReminder(draft.reminders, event)
       }
-      draft.reminders.push({
-        reminderId: `rem_${eventId}_${startAt}`,
-        eventId,
-        plannedAt: startAt - REMINDER_LEAD_MS,
-        channel: 'in_app',
-        handled: false
-      })
-      const stored = draft.events.find((item) => item.eventId === eventId) as ScheduleEvent
-      return { event: stored }
+      if (startChanged || endAt !== current.endAt) recalcConflictFlags(draft.events)
+      return { event }
     })
 
     if (!written.ok) {
@@ -224,8 +193,10 @@ export class ScheduleService {
       return written
     }
     this.logger.success('schedule.written', 0)
-    this.logger.log({ eventType: 'reminder.voided', resultStatus: 'success', durationMs: 0 })
-    this.logger.success('reminder.scheduled', 0)
+    if (startChanged) {
+      this.logger.log({ eventType: 'reminder.voided', resultStatus: 'success', durationMs: 0 })
+      this.logger.success('reminder.scheduled', 0)
+    }
     this.emitChange(current.startAt, startAt)
     return ok({ eventId, event: written.data.event, conflicts })
   }
@@ -236,13 +207,8 @@ export class ScheduleService {
       if (!event) throw new Error('event not found')
       event.status = 'cancelled'
       event.updatedAt = now
-      for (const reminder of draft.reminders) {
-        if (reminder.eventId === eventId && !reminder.handled) {
-          reminder.handled = true
-          reminder.response = 'none'
-        }
-      }
-      recalcConflictFlags(draft, event.startAt)
+      voidEventReminders(draft.reminders, eventId)
+      recalcConflictFlags(draft.events)
       return event.startAt
     })
     if (!written.ok) {

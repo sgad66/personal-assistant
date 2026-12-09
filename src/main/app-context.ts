@@ -257,7 +257,6 @@ export function createAppContext(options: AppContextOptions): AppContext {
   const careScheduler = new CareScheduler({ care, logger, clock })
 
   const scheduler = new ReminderScheduler({
-    store,
     reminders: reminderRepo,
     schedule: scheduleService,
     logger,

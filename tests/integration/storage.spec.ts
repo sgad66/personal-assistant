@@ -4,6 +4,8 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { DataStore } from '@main/storage/data-store'
 import { ReminderRepository } from '@main/storage/reminder-repository'
+import { ScheduleService } from '@main/services/schedule-service'
+import { silentLogger } from '@main/observability/logger'
 import { TempFileManager } from '@main/temp-file-manager'
 
 const FIXED_NOW = new Date(2026, 10, 9, 10, 0, 0, 0).getTime()
@@ -33,6 +35,32 @@ describe('本地持久化', () => {
     expect(second.loadFailed).toBe(false)
     expect(second.snapshot().events).toHaveLength(1)
     expect(second.snapshot().events[0]?.title).toBe('重启完整性')
+  })
+
+  it('加载旧数据时重算嵌套日程的冲突标记', () => {
+    const filePath = join(mkdtempSync(join(tmpdir(), 'pa-store-')), 'data.json')
+    const clock = () => FIXED_NOW
+    const store = new DataStore({ filePath, clock })
+    const schedule = new ScheduleService(store, silentLogger)
+    for (const [title, startHours, endHours] of [
+      ['长会', 1, 5],
+      ['短会', 2, 3],
+      ['同起点', 2, 4],
+      ['首尾相接', 5, 6]
+    ] as const) {
+      const created = schedule.createEvent({
+        title,
+        startAt: FIXED_NOW + startHours * 3_600_000,
+        endAt: FIXED_NOW + endHours * 3_600_000,
+        sourceModality: 'text'
+      }, { allowConflict: true })
+      if (!created.ok) throw new Error(created.error.code)
+    }
+    store.write((draft) => {
+      for (const event of draft.events) event.hasConflict = event.title === '首尾相接'
+    })
+    const reloaded = new DataStore({ filePath, clock })
+    expect(reloaded.snapshot().events.map((event) => event.hasConflict)).toEqual([true, true, true, false])
   })
 
   it('文件损坏时降级为空库并标记读取失败', () => {

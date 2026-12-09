@@ -203,7 +203,7 @@ export function registerIpcHandlers(ctx: AppContext): void {
     const parsed = reminderResponseSchema.safeParse(response)
     if (!parsed.success) throwWith('请求参数有误')
     const result = ctx.scheduler.handleResponse(parsed.data)
-    if (!result.ok) throwWith('该提醒已处理')
+    if (!result.ok) throwWith(errorText(result.error.code))
     return result.data
   })
 

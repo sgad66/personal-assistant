@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { fail } from '@shared/result'
 import { at, createHarness } from '../helpers/harness'
 
 function intent(title: string, startAt: number, endAt: number) {
@@ -61,6 +62,76 @@ describe('提前十分钟提醒', () => {
     harness.scheduler.pollNow()
     expect(harness.presented).toHaveLength(2)
     expect(new Set(harness.presented.map((item) => item.title))).toEqual(new Set(['会议 A', '会议 B']))
+  })
+
+  it('投递失败在下一次轮询重试，当前轮次仍可投递其他提醒', () => {
+    let attempts = 0
+    const harness = createHarness(at(2026, 11, 9, 14, 55), {
+      presentReminder: (payload) => {
+        if (payload.title === '需重试' && ++attempts === 1) throw new Error('temporary failure')
+      }
+    })
+    harness.schedule.createEvent(intent('需重试', at(2026, 11, 9, 15), at(2026, 11, 9, 16)))
+    harness.schedule.createEvent(intent('正常', at(2026, 11, 9, 15, 5), at(2026, 11, 9, 16)), {
+      allowConflict: true
+    })
+    harness.scheduler.pollNow()
+    expect(attempts).toBe(1)
+    expect(harness.presented.map((item) => item.title)).toEqual(['正常'])
+    harness.scheduler.pollNow()
+    expect(attempts).toBe(2)
+    expect(harness.presented.map((item) => item.title)).toEqual(['正常', '需重试'])
+  })
+
+  it('改期后旧提醒失效，改回相同时间后只能处理新提醒一次', () => {
+    const harness = createHarness(at(2026, 11, 9, 14, 50))
+    const original = intent('改期事项', at(2026, 11, 9, 15), at(2026, 11, 9, 16))
+    const created = harness.schedule.createEvent(original)
+    if (!created.ok) throw new Error(created.error.code)
+    const { eventId } = created.data
+    harness.scheduler.pollNow()
+    const response = { eventId, plannedAt: harness.now(), action: 'acknowledge' as const }
+    expect(harness.schedule.updateEvent(eventId, { startAt: at(2026, 11, 9, 17) }).ok).toBe(true)
+    expect(harness.scheduler.handleResponse(response)).toMatchObject({
+      ok: false,
+      error: { code: 'E_REMINDER_NOT_PENDING' }
+    })
+    expect(harness.schedule.updateEvent(eventId, { startAt: original.startAt }).ok).toBe(true)
+    harness.scheduler.pollNow()
+    expect(harness.presented).toHaveLength(2)
+    expect(harness.scheduler.handleResponse(response).ok).toBe(true)
+    expect(harness.scheduler.handleResponse(response).ok).toBe(false)
+  })
+
+  it('仅修改日程标题时保留已确认的提醒', () => {
+    const harness = createHarness(at(2026, 11, 9, 14, 50))
+    const created = harness.schedule.createEvent(intent('旧标题', at(2026, 11, 9, 15), at(2026, 11, 9, 16)))
+    if (!created.ok) throw new Error(created.error.code)
+    const { eventId } = created.data
+    harness.scheduler.pollNow()
+    expect(harness.scheduler.handleResponse({ eventId, plannedAt: harness.now(), action: 'acknowledge' }).ok).toBe(true)
+    const updated = harness.schedule.updateEvent(eventId, { title: '新标题' })
+    expect(updated).toMatchObject({ data: { event: { title: '新标题', reminderStatus: 'reminded' } } })
+    harness.scheduler.pollNow()
+    expect(harness.presented).toHaveLength(1)
+  })
+
+  it('稍后提醒写入失败时保留待处理状态，可以重试', () => {
+    const harness = createHarness(at(2026, 11, 9, 14, 50))
+    const created = harness.schedule.createEvent(intent('需要重试', at(2026, 11, 9, 15), at(2026, 11, 9, 16)))
+    if (!created.ok) throw new Error(created.error.code)
+    harness.scheduler.pollNow()
+    const response = { eventId: created.data.eventId, plannedAt: harness.now(), action: 'snooze' as const }
+    const before = harness.store.snapshot()
+    const write = harness.store.write
+    harness.store.write = () => fail('E_STORE_WRITE_FAIL', 'storage.failed')
+    const failed = harness.scheduler.handleResponse(response)
+    harness.store.write = write
+    expect(failed).toMatchObject({ ok: false, error: { code: 'E_STORE_WRITE_FAIL' } })
+    expect(harness.store.snapshot()).toEqual(before)
+    expect(harness.scheduler.handleResponse(response)).toMatchObject({ data: { snoozeCount: 1 } })
+    expect(harness.store.revision).toBe(before.revision + 1)
+    expect(harness.store.snapshot().reminders).toHaveLength(2)
   })
 
   it('T12 连续三次稍后提醒后置为已忽略', () => {

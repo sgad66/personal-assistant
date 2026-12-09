@@ -1,39 +1,60 @@
 import type { ReminderRecord, ScheduleEvent } from '@shared/domain/types'
-import { REMINDER_LEAD_MS } from '@shared/time-kit'
-import { ok, type Result } from '@shared/result'
+import { messageKeyOf } from '@shared/error-catalog'
+import type { ReminderOutcome, ReminderResponse } from '@shared/ipc-contracts'
+import { REMINDER_LEAD_MS, truncateToMinute } from '@shared/time-kit'
+import { fail, ok, type Result } from '@shared/result'
 import type { DataStore } from './data-store'
+
+const SNOOZE_DELAY_MS = 5 * 60_000
+
+export function voidEventReminders(reminders: ReminderRecord[], eventId: string): void {
+  for (const reminder of reminders) {
+    if (reminder.eventId === eventId && (!reminder.handled || reminder.response === undefined)) {
+      reminder.handled = true
+      reminder.response = 'none'
+    }
+  }
+}
+
+export function scheduleEventReminder(reminders: ReminderRecord[], event: ScheduleEvent): ReminderRecord {
+  voidEventReminders(reminders, event.eventId)
+  const record: ReminderRecord = {
+    reminderId: `rem_${event.eventId}_${event.startAt}`,
+    eventId: event.eventId,
+    plannedAt: event.startAt - REMINDER_LEAD_MS,
+    channel: 'in_app',
+    handled: false
+  }
+  reminders.push(record)
+  return record
+}
+
+function findPendingRecord(
+  reminders: readonly ReminderRecord[],
+  eventId: string,
+  plannedAt: number
+): ReminderRecord | undefined {
+  // 旧数据可能保留改期前已经投递过的记录。每个事项只有最新记录可以响应。
+  for (let index = reminders.length - 1; index >= 0; index -= 1) {
+    const record = reminders[index]
+    if (record.eventId !== eventId) continue
+    if (record.plannedAt === plannedAt && record.firedAt !== undefined && record.response === undefined) return record
+    return undefined
+  }
+  return undefined
+}
 
 export class ReminderRepository {
   constructor(private readonly store: DataStore) {}
 
-  upsertForEvent(event: ScheduleEvent, now: number): Result<ReminderRecord[]> {
-    return this.store.write((draft) => {
-      this.voidDraft(draft, event.eventId, now)
-      const record: ReminderRecord = {
-        reminderId: `rem_${event.eventId}_${event.startAt}`,
-        eventId: event.eventId,
-        plannedAt: event.startAt - REMINDER_LEAD_MS,
-        channel: 'in_app',
-        handled: false
-      }
-      draft.reminders.push(record)
-      return [record]
-    })
+  upsertForEvent(event: ScheduleEvent, _now: number): Result<ReminderRecord[]> {
+    return this.store.write((draft) => [scheduleEventReminder(draft.reminders, event)])
   }
 
-  voidByEvent(eventId: string, now: number): Result<void> {
+  voidByEvent(eventId: string, _now: number): Result<void> {
     return this.store.write((draft) => {
-      this.voidDraft(draft, eventId, now)
+      voidEventReminders(draft.reminders, eventId)
     })
-  }
-
-  private voidDraft(draft: ReturnType<DataStore['snapshot']>, eventId: string, _now: number): void {
-    for (const reminder of draft.reminders) {
-      if (reminder.eventId === eventId && !reminder.handled) {
-        reminder.handled = true
-        reminder.response = 'none'
-      }
-    }
   }
 
   findDue(now: number): Result<ReminderRecord[]> {
@@ -58,15 +79,10 @@ export class ReminderRepository {
   }
 
   findPending(eventId: string, plannedAt: number): Result<ReminderRecord | undefined> {
-    return this.store.read((draft) =>
-      draft.reminders.find(
-        (reminder) =>
-          reminder.eventId === eventId &&
-          reminder.plannedAt === plannedAt &&
-          reminder.firedAt !== undefined &&
-          reminder.response === undefined
-      )
-    )
+    return this.store.read((draft) => {
+      const event = draft.events.find((item) => item.eventId === eventId && item.status === 'active')
+      return event ? findPendingRecord(draft.reminders, eventId, plannedAt) : undefined
+    })
   }
 
   markDelivered(eventId: string, plannedAt: number, channel: ReminderRecord['channel'], now: number): Result<void> {
@@ -83,32 +99,35 @@ export class ReminderRepository {
     })
   }
 
-  recordResponse(
-    eventId: string,
-    plannedAt: number,
-    response: ReminderRecord['response'],
-    now: number
-  ): Result<ReminderRecord | undefined> {
-    return this.store.write((draft) => {
-      const record = draft.reminders.find((reminder) => reminder.eventId === eventId && reminder.plannedAt === plannedAt)
-      if (!record) throw new Error('reminder not found')
-      record.response = response
-      record.respondedAt = now
-      return record
-    })
-  }
+  respond(response: ReminderResponse, now: number): Result<ReminderOutcome> {
+    const { eventId, plannedAt, action } = response
+    const pending = this.findPending(eventId, plannedAt)
+    if (!pending.ok) return pending
+    if (!pending.data) return fail('E_REMINDER_NOT_PENDING', messageKeyOf('E_REMINDER_NOT_PENDING'))
 
-  addSnoozeRecord(event: ScheduleEvent, plannedAt: number, _now: number): Result<ReminderRecord> {
-    return this.store.write((draft) => {
-      const record: ReminderRecord = {
-        reminderId: `rem_${event.eventId}_${plannedAt}`,
-        eventId: event.eventId,
-        plannedAt,
-        channel: 'in_app',
-        handled: false
+    return this.store.write<ReminderOutcome>((draft) => {
+      const record = findPendingRecord(draft.reminders, eventId, plannedAt)
+      const event = draft.events.find((item) => item.eventId === eventId && item.status === 'active')
+      if (!record || !event) throw new Error('reminder not pending')
+      record.response = action
+      record.respondedAt = now
+      event.updatedAt = now
+
+      if (action === 'snooze') event.snoozeCount += 1
+      if (action === 'snooze' && event.snoozeCount < 3) {
+        const nextPlannedAt = truncateToMinute(now + SNOOZE_DELAY_MS)
+        event.reminderStatus = 'not_reminded'
+        draft.reminders.push({
+          reminderId: `rem_${eventId}_${nextPlannedAt}`,
+          eventId,
+          plannedAt: nextPlannedAt,
+          channel: 'in_app',
+          handled: false
+        })
+        return { eventId, reminderStatus: event.reminderStatus, snoozeCount: event.snoozeCount, nextPlannedAt }
       }
-      draft.reminders.push(record)
-      return record
+      event.reminderStatus = action === 'acknowledge' ? 'reminded' : 'ignored'
+      return { eventId, reminderStatus: event.reminderStatus, snoozeCount: event.snoozeCount }
     })
   }
 
