@@ -5,13 +5,13 @@ import type { ConversationRepository } from '../storage/conversation-repository'
 import type { DataStore } from '../storage/data-store'
 import type { MemoryService } from './memory-service'
 
-const RECENT_LIMIT = 10
-const MEMORY_LIMIT = 8
-const GOAL_LIMIT = 5
-const SCHEDULE_LIMIT = 8
-const SUMMARY_CHARS = 900
-const RECENT_CHARS = 240
-const TOTAL_BUDGET = 5_200
+const RECENT_LIMIT = 6
+const MEMORY_LIMIT = 5
+const GOAL_LIMIT = 4
+const SCHEDULE_LIMIT = 6
+const SUMMARY_CHARS = 600
+const RECENT_CHARS = 180
+const TOTAL_BUDGET = 2_800
 
 export interface ContextAssemblerDeps {
   readonly store: DataStore

@@ -32,6 +32,7 @@ import type {
   Transcript
 } from '../providers/types'
 import type { ResolvedAccess, ResolvedChannel } from '../ai/provider-resolver'
+import { isVolcArkEndpoint } from '../providers/ark-helpers'
 import { withAutoRetry } from '../providers/request-runner'
 import type { TempFileManager, TempKind } from '../temp-file-manager'
 import type { Logger } from '../observability/logger'
@@ -65,6 +66,8 @@ export interface ParseContext {
   readonly timeZone: string
   readonly contextHints?: readonly string[]
   readonly conversationContext?: ConversationContext
+  readonly onProgress?: (stage: string) => void
+  readonly onReplyDelta?: (text: string) => void
 }
 
 export interface ParseOrchestratorOptions {
@@ -131,6 +134,11 @@ export class ParseOrchestrator {
     return this.lastImportMeta
       ? { label: translate('import.sourceLabel', { name: this.lastImportMeta.fileName }) }
       : undefined
+  }
+
+  usesNativeWebSearch(): boolean {
+    const access = this.accessProvider()
+    return access.text.kind === 'ready' && isVolcArkEndpoint(access.text.endpoint, access.text.presetId)
   }
 
   async parse(envelope: SubmitEnvelope, context: ParseContext): Promise<Result<ParseOutcome>> {
@@ -203,6 +211,225 @@ export class ParseOrchestrator {
         : undefined
 
     try {
+      const imageParts = envelope.parts.filter(
+        (part): part is Extract<SubmitEnvelope['parts'][number], { kind: 'image' }> => part.kind === 'image'
+      )
+      const voiceParts = envelope.parts.filter(
+        (part): part is Extract<SubmitEnvelope['parts'][number], { kind: 'voice' }> => part.kind === 'voice'
+      )
+      const textParts = envelope.parts.filter(
+        (part): part is Extract<SubmitEnvelope['parts'][number], { kind: 'text' }> => part.kind === 'text'
+      )
+      const hasImportHeader =
+        !envelope.attachment && textParts.some((part) => Boolean(stripImportHeader(part.text).header))
+
+      // Single-hop multimodal path for single image (with optional question)
+      if (
+        imageParts.length === 1 &&
+        voiceParts.length === 0 &&
+        !hasImportHeader &&
+        access.vision.kind === 'ready'
+      ) {
+        const imgPart = imageParts[0]!
+        if (imgPart.byteSize > 10 * 1024 * 1024) {
+          return fail('E_INPUT_TOO_LARGE', messageKeyOf('E_INPUT_TOO_LARGE'))
+        }
+        const visionProvider = (access.vision as Extract<ResolvedChannel, { kind: 'ready' }>)
+          .provider as IImageToTextProvider
+        if (typeof visionProvider.understandImage === 'function') {
+          const questionText = [
+            ...textParts.map((part) => part.text.trim()),
+            envelope.attachment?.question?.trim() ?? ''
+          ]
+            .filter((s) => s.length > 0)
+            .join('\n')
+          const promptDesc =
+            questionText.length > 0
+              ? questionText
+              : '请识别这张图片并总结内容，或提取其中的日程安排与待办。'
+          context.onProgress?.('正在识别图片并生成回复…')
+          const budget = budgetFor('vision', access.timeouts)
+          const singleHop = await withAutoRetry<ParseResult & { readonly extractedText?: string }>(
+            () =>
+              visionProvider.understandImage!(
+                imgPart.tempFilePath,
+                imgPart.mimeType,
+                {
+                  description: promptDesc,
+                  ...(envelope.attachment ? { attachment: envelope.attachment } : {}),
+                  referenceTime: context.referenceTime,
+                  timeZone: context.timeZone,
+                  ...(context.contextHints ? { contextHints: context.contextHints } : {}),
+                  ...(context.conversationContext ? { conversationContext: context.conversationContext } : {})
+                },
+                { onReplyDelta: context.onReplyDelta }
+              ),
+            {
+              channel: 'vision',
+              budget,
+              snapshotRevision: access.revision,
+              currentRevision: () => this.accessProvider().revision,
+              idempotent: true,
+              startedAt: parseStartedAt,
+              onBeforeRetry: (attempt) => this.logRetried('vision', access.vision, attempt, budget.tier)
+            }
+          )
+          const singleRes = singleHop.result
+          const elapsedSingle = Math.max(0, this.monotonic() - parseStartedAt)
+          if (singleRes.ok) {
+            const singleTrace: ChannelSourceTrace[] = [traceOf('vision', access.vision, 'success')]
+            this.lastTrace = singleTrace
+            const extracted = singleRes.data.extractedText?.trim()
+            const descOut =
+              questionText.length > 0 ? questionText : extracted && extracted.length > 0 ? extracted : promptDesc
+            const singleModality: InputModality = textParts.length > 0 ? 'composite' : 'image'
+            this.logger.success('parse.completed', elapsedSingle, {
+              channel: 'vision',
+              presetId: access.vision.presetId,
+              sourcePresetId: actualPresetIdOf(access.vision),
+              resolution: 'success'
+            })
+            return ok(
+              this.buildSuccessOutcome(
+                singleRes.data,
+                descOut,
+                singleModality,
+                extracted,
+                context,
+                !!envelope.attachment,
+                importSource(),
+                singleTrace
+              )
+            )
+          }
+          if (singleRes.error.failureCategory !== 'unparsable') {
+            trace.push(traceOf('vision', access.vision, 'failed'))
+            this.lastTrace = trace
+            this.noteFailure({
+              channel: 'vision',
+              presetId: access.vision.presetId ?? 'custom',
+              category: singleRes.error.failureCategory ?? 'serviceError',
+              stage: singleRes.error.failureMeta?.stage ?? 'connect_first_byte',
+              autoRetried: singleHop.autoRetried,
+              retryCount: singleHop.retryCount,
+              compositeMediaFailed: hasTextPart(envelope),
+              durationMs: elapsedSingle,
+              totalWaitMs: budget.totalWaitMs
+            })
+            this.logFailure(
+              'vision',
+              access.vision,
+              elapsedSingle,
+              singleRes.error.failureMeta?.stage ?? 'connect_first_byte',
+              singleHop.autoRetried,
+              singleHop.retryCount,
+              singleRes.error.failureCategory
+            )
+            return fail(singleRes.error.code, singleRes.error.messageKey, singleRes.error.retryable, {
+              failureCategory: singleRes.error.failureCategory ?? 'serviceError',
+              ...(singleRes.error.failureMeta ? { failureMeta: singleRes.error.failureMeta } : {})
+            })
+          }
+        }
+      }
+
+      // Single-hop audio path for Doubao Ark multimodal ASR
+      if (
+        voiceParts.length === 1 &&
+        imageParts.length === 0 &&
+        textParts.length === 0 &&
+        !envelope.attachment &&
+        access.asr.kind === 'ready' &&
+        isVolcArkEndpoint(access.asr.endpoint, access.asr.presetId)
+      ) {
+        const vPart = voiceParts[0]!
+        if (vPart.durationMs > 60_000) {
+          return fail('E_INPUT_TOO_LARGE', messageKeyOf('E_INPUT_TOO_LARGE'))
+        }
+        const asrProvider = (access.asr as Extract<ResolvedChannel, { kind: 'ready' }>)
+          .provider as ISpeechToTextProvider
+        if (typeof asrProvider.understandAudio === 'function') {
+          context.onProgress?.('正在聆听语音并生成回复…')
+          const budget = budgetFor('asr', access.timeouts)
+          const singleHop = await withAutoRetry<ParseResult & { readonly transcript: string }>(
+            () =>
+              asrProvider.understandAudio!(
+                vPart.tempFilePath,
+                vPart.durationMs,
+                {
+                  description: '请根据语音转写内容理解并回复',
+                  referenceTime: context.referenceTime,
+                  timeZone: context.timeZone,
+                  ...(context.contextHints ? { contextHints: context.contextHints } : {}),
+                  ...(context.conversationContext ? { conversationContext: context.conversationContext } : {})
+                },
+                { onReplyDelta: context.onReplyDelta }
+              ),
+            {
+              channel: 'asr',
+              budget,
+              snapshotRevision: access.revision,
+              currentRevision: () => this.accessProvider().revision,
+              idempotent: true,
+              startedAt: parseStartedAt,
+              onBeforeRetry: (attempt) => this.logRetried('asr', access.asr, attempt, budget.tier)
+            }
+          )
+          const singleRes = singleHop.result
+          const elapsedSingle = Math.max(0, this.monotonic() - parseStartedAt)
+          if (singleRes.ok) {
+            const singleTrace: ChannelSourceTrace[] = [traceOf('asr', access.asr, 'success')]
+            this.lastTrace = singleTrace
+            this.logger.success('parse.completed', elapsedSingle, {
+              channel: 'asr',
+              presetId: access.asr.presetId,
+              sourcePresetId: actualPresetIdOf(access.asr),
+              resolution: 'success'
+            })
+            return ok(
+              this.buildSuccessOutcome(
+                singleRes.data,
+                singleRes.data.transcript,
+                'voice',
+                undefined,
+                context,
+                false,
+                importSource(),
+                singleTrace
+              )
+            )
+          }
+          if (singleRes.error.failureCategory !== 'unparsable') {
+            trace.push(traceOf('asr', access.asr, 'failed'))
+            this.lastTrace = trace
+            this.noteFailure({
+              channel: 'asr',
+              presetId: access.asr.presetId ?? 'custom',
+              category: singleRes.error.failureCategory ?? 'serviceError',
+              stage: singleRes.error.failureMeta?.stage ?? 'connect_first_byte',
+              autoRetried: singleHop.autoRetried,
+              retryCount: singleHop.retryCount,
+              compositeMediaFailed: false,
+              durationMs: elapsedSingle,
+              totalWaitMs: budget.totalWaitMs
+            })
+            this.logFailure(
+              'asr',
+              access.asr,
+              elapsedSingle,
+              singleRes.error.failureMeta?.stage ?? 'connect_first_byte',
+              singleHop.autoRetried,
+              singleHop.retryCount,
+              singleRes.error.failureCategory
+            )
+            return fail(singleRes.error.code, singleRes.error.messageKey, singleRes.error.retryable, {
+              failureCategory: singleRes.error.failureCategory ?? 'serviceError',
+              ...(singleRes.error.failureMeta ? { failureMeta: singleRes.error.failureMeta } : {})
+            })
+          }
+        }
+      }
+
       for (const part of envelope.parts) {
         if (part.kind === 'text') {
           modalities.push('text')
@@ -410,16 +637,24 @@ export class ParseOrchestrator {
       const textBudget = budgetFor('text', access.timeouts)
       const textProvider = (access.text as Extract<ResolvedChannel, { kind: 'ready' }>)
         .provider as ITextUnderstandingProvider
+      if (voicePartsCount(envelope) > 0) {
+        context.onProgress?.('已听清语音，正在生成回复…')
+      } else if (ocrText !== undefined) {
+        context.onProgress?.('图片文字已识别，正在生成回复…')
+      }
       const run = await withAutoRetry<ParseResult>(
         () =>
-          textProvider.parse({
-            description,
-            attachment: envelope.attachment,
-            referenceTime: context.referenceTime,
-            timeZone: context.timeZone,
-            ...(context.contextHints ? { contextHints: context.contextHints } : {}),
-            ...(context.conversationContext ? { conversationContext: context.conversationContext } : {})
-          }),
+          textProvider.parse(
+            {
+              description,
+              attachment: envelope.attachment,
+              referenceTime: context.referenceTime,
+              timeZone: context.timeZone,
+              ...(context.contextHints ? { contextHints: context.contextHints } : {}),
+              ...(context.conversationContext ? { conversationContext: context.conversationContext } : {})
+            },
+            { onReplyDelta: context.onReplyDelta }
+          ),
         {
           channel: 'text',
           budget: textBudget,
@@ -465,37 +700,15 @@ export class ParseOrchestrator {
 
       trace.push(traceOf('text', access.text, 'success'))
       this.lastTrace = trace
-      const result = parsed.data
-      const goals = buildGoals(result.goals, description, context)
-      if (result.intentKind === 'chitchat' || result.intentKind === 'unknown' || result.intentKind === 'goal') {
-        this.logger.success('parse.completed', elapsed, {
-          channel: 'text',
-          presetId: access.text.presetId,
-          sourcePresetId: actualPresetIdOf(access.text),
-          resolution: 'success'
-        })
-        this.logImportOutcome(importMeta, elapsed, 'success', 0)
-        return ok({
-          description,
-          intentKind: result.intentKind,
-          replyText: result.replyText,
-          ...(result.quoteText ? { quoteText: result.quoteText } : {}),
-          confidence: result.confidence,
-          candidates: [],
-          goals,
-          ...(importSource() ? { importSource: importSource() } : {}),
-          ...(trace.length > 0 ? { sourceTrace: trace } : {})
-        })
-      }
-
-      const candidates = buildCandidates(
-        result.candidates,
+      const outcome = this.buildSuccessOutcome(
+        parsed.data,
         description,
         modality,
         envelope.attachment ? undefined : ocrText,
         context,
         !!envelope.attachment,
-        result.intentKind
+        importSource(),
+        trace
       )
       this.logger.success('parse.completed', elapsed, {
         channel: 'text',
@@ -503,18 +716,8 @@ export class ParseOrchestrator {
         sourcePresetId: actualPresetIdOf(access.text),
         resolution: 'success'
       })
-      this.logImportOutcome(importMeta, elapsed, 'success', candidates.length)
-      return ok({
-        description,
-        intentKind: result.intentKind,
-        replyText: result.replyText,
-        ...(result.quoteText ? { quoteText: result.quoteText } : {}),
-        confidence: result.confidence,
-        candidates,
-        goals,
-        ...(importSource() ? { importSource: importSource() } : {}),
-        ...(trace.length > 0 ? { sourceTrace: trace } : {})
-      })
+      this.logImportOutcome(importMeta, elapsed, 'success', outcome.candidates.length)
+      return ok(outcome)
     } catch (error) {
       const elapsed = Math.max(0, this.monotonic() - parseStartedAt)
       this.logger.failure('parse.failed', 'E_AI_UNAVAILABLE', elapsed, 'serviceError')
@@ -627,6 +830,56 @@ export class ParseOrchestrator {
     })
     void resolved
   }
+
+  private buildSuccessOutcome(
+    result: ParseResult,
+    description: string,
+    modality: InputModality,
+    ocrText: string | undefined,
+    context: ParseContext,
+    attachment: boolean,
+    importMeta: ParseOutcome['importSource'] | undefined,
+    trace: readonly ChannelSourceTrace[]
+  ): ParseOutcome {
+    const goals = buildGoals(result.goals, description, context)
+    if (result.intentKind === 'chitchat' || result.intentKind === 'unknown' || result.intentKind === 'goal') {
+      return {
+        description,
+        intentKind: result.intentKind,
+        replyText: result.replyText,
+        ...(result.quoteText ? { quoteText: result.quoteText } : {}),
+        confidence: result.confidence,
+        candidates: [],
+        goals,
+        ...(importMeta ? { importSource: importMeta } : {}),
+        ...(trace.length > 0 ? { sourceTrace: trace } : {})
+      }
+    }
+    const candidates = buildCandidates(
+      result.candidates,
+      description,
+      modality,
+      ocrText,
+      context,
+      attachment,
+      result.intentKind
+    )
+    return {
+      description,
+      intentKind: result.intentKind,
+      replyText: result.replyText,
+      ...(result.quoteText ? { quoteText: result.quoteText } : {}),
+      confidence: result.confidence,
+      candidates,
+      goals,
+      ...(importMeta ? { importSource: importMeta } : {}),
+      ...(trace.length > 0 ? { sourceTrace: trace } : {})
+    }
+  }
+}
+
+function voicePartsCount(envelope: SubmitEnvelope): number {
+  return envelope.parts.filter((part) => part.kind === 'voice').length
 }
 
 

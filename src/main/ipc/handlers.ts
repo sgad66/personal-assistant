@@ -93,7 +93,8 @@ export function registerIpcHandlers(ctx: AppContext): void {
     try {
       const result = await ctx.conversation.submit(parsed.data, {
         onAccepted: (userMessage) => send({ kind: 'accepted', clientMessageId, userMessage }),
-        onProgress: (stage) => send({ kind: 'progress', clientMessageId, stage })
+        onProgress: (stage) => send({ kind: 'progress', clientMessageId, stage }),
+        onDelta: (text) => send({ kind: 'delta', clientMessageId, text })
       })
       if (!result.ok) throwWith('请求参数有误')
       send({ kind: 'turn', clientMessageId, turn: result.data })

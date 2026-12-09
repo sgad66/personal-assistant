@@ -16,6 +16,7 @@ import { detectEndpointRisk } from '@shared/ai/endpoint-guard'
 import { formatDuration, validateImage, validateText, validateVoice } from '../input-collector'
 import { transcodeAudioBlobToWav } from '../audio-wav'
 import { getLocalMediaPreview, registerLocalMediaPreview } from '../media-preview-cache'
+import { compressImageFile } from '../chat-attachment'
 import Icon from './Icon'
 
 interface InputBarProps {
@@ -209,18 +210,18 @@ export default function InputBar({
       return
     }
     try {
-      const bytes = await file.arrayBuffer()
+      const compressed = await compressImageFile(file)
       const staged = await window.pa.agent.stageTempFile({
-        fileName: file.name || 'image.png',
-        mimeType: file.type,
-        bytes
+        fileName: compressed.fileName,
+        mimeType: compressed.mimeType,
+        bytes: compressed.bytes
       })
       registerLocalMediaPreview(staged.tempFilePath, URL.createObjectURL(file))
       const part: ImagePart = {
         kind: 'image',
         tempFilePath: staged.tempFilePath,
-        byteSize: file.size,
-        mimeType: file.type as ImagePart['mimeType']
+        byteSize: compressed.byteSize,
+        mimeType: compressed.mimeType
       }
       setAttachments((current) => [...current, part])
       setLocalError(undefined)

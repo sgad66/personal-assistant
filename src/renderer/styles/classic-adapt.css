@@ -335,6 +335,16 @@ html[data-ui-theme="classic"] .px-lightbox-close {
   top: 10px;
   right: 10px;
   z-index: 2;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line-strong);
+  box-shadow: var(--shadow-sm);
 }
 
 /* 5. Classic Theme: Adapt Clipboard UFO Radar & Space Walkie-Talkie Cards */

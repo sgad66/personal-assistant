@@ -22,6 +22,7 @@ export interface PendingAsk {
   readonly clientMessageId: string
   readonly localMessageId: string
   readonly stage: string
+  readonly streamingText?: string
   readonly startedAt: number
 }
 
@@ -134,12 +135,33 @@ function replaceUserMessage(
   return next
 }
 
+const streamedMessageIds = new Set<string>()
+
+export function wasMessageStreamed(messageId: string): boolean {
+  return streamedMessageIds.has(messageId)
+}
+
+function recordStreamedMessage(messageId: string): void {
+  if (streamedMessageIds.size >= 200) {
+    const first = streamedMessageIds.values().next().value
+    if (first !== undefined) streamedMessageIds.delete(first)
+  }
+  streamedMessageIds.add(messageId)
+}
+
 function applyTurn(
   set: (partial: Partial<AgentState> | ((state: AgentState) => Partial<AgentState>)) => void,
   turn: ConversationTurn,
   clientMessageId?: string
 ): void {
   set((state) => {
+    const prevPending =
+      clientMessageId !== undefined
+        ? state.pending.find((item) => item.clientMessageId === clientMessageId)
+        : undefined
+    if (prevPending?.streamingText && prevPending.streamingText.length > 0) {
+      recordStreamedMessage(turn.assistantMessage.messageId)
+    }
     let messages =
       clientMessageId !== undefined
         ? replaceUserMessage(state.messages, clientMessageId, turn.userMessage)
@@ -190,6 +212,16 @@ export const useAgentStore = create<AgentState>((set, get) => {
       set((state) => ({
         pending: state.pending.map((item) =>
           item.clientMessageId === event.clientMessageId ? { ...item, stage: event.stage } : item
+        )
+      }))
+      return
+    }
+    if (event.kind === 'delta') {
+      set((state) => ({
+        pending: state.pending.map((item) =>
+          item.clientMessageId === event.clientMessageId
+            ? { ...item, stage: '正在生成回复…', streamingText: event.text }
+            : item
         )
       }))
       return

@@ -1,18 +1,33 @@
 import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { basename, extname } from 'node:path'
+import { z } from 'zod'
 import { fail, ok, type Result } from '@shared/result'
 import { messageKeyOf } from '@shared/error-catalog'
+import { parseResultSchema } from '@shared/schemas'
+import { extractStreamingReplyText } from '@shared/ai/stream-json'
 import type { PresetId } from '@shared/ai/preset-catalog'
 import { budgetFor, type ChannelBudget } from '@shared/ai/timeout-policy'
-import { classifyUnsupportedModality, httpsJson, joinUrl, type HttpResult } from './http-client'
+import { classifyUnsupportedModality, httpsJson, httpsStreamChat, joinUrl, type HttpResult } from './http-client'
 import { extractArkOutputText, shouldRetryArkResponsesFallback } from './ark-helpers'
-import type { ISpeechToTextProvider, ProviderConfig, Transcript } from './types'
+import { buildParseInput, extractJson, SYSTEM_PROMPT } from './llm-provider'
+import type {
+  ISpeechToTextProvider,
+  ParseCallOptions,
+  ParseRequest,
+  ParseResult,
+  ProviderConfig,
+  Transcript
+} from './types'
 import { failFromCategory, notConfiguredFailure } from './error-mapping'
 import type { Logger } from '../observability/logger'
 
 const ASR_PROMPT =
   '请将这段音频准确转写为纯文字，保留自然的标点符号，只输出转写结果，不要添加任何解释或前缀。若音频中没有清晰人声，输出空字符串。'
+
+const audioUnderstandSchema = parseResultSchema.extend({
+  transcript: z.string().trim().min(1).max(4000)
+})
 
 export type AsrProtocol = 'openai_whisper' | 'doubao_ark_audio' | 'volc_openspeech_flash'
 
@@ -81,6 +96,8 @@ export function parseVolcSpeechAuthHeaders(apiKey: string): Record<string, strin
 }
 
 export class AsrProvider implements ISpeechToTextProvider {
+  private preferResponses = false
+
   constructor(
     private readonly config: ProviderConfig,
     private readonly logger: Logger,
@@ -149,6 +166,170 @@ export class AsrProvider implements ISpeechToTextProvider {
     return ok({ text })
   }
 
+  async understandAudio(
+    tempFilePath: string,
+    _durationMs: number,
+    request: ParseRequest,
+    options?: ParseCallOptions
+  ): Promise<Result<ParseResult & { readonly transcript: string }>> {
+    if (!this.config.apiKey) {
+      return notConfiguredFailure()
+    }
+    const protocol = detectAsrProtocol(this.config.baseUrl, this.config.presetId)
+    if (protocol !== 'doubao_ark_audio') {
+      return failFromCategory('unparsable')
+    }
+    const started = this.clock()
+    let bytes: Uint8Array
+    try {
+      bytes = readFileSync(tempFilePath)
+    } catch {
+      return failFromCategory('serviceError', {
+        stage: 'local_check',
+        receivedFirstByte: false,
+        elapsedMs: this.clock() - started
+      })
+    }
+
+    const audio = audioFormatInfo(tempFilePath)
+    const audioSystem = [
+      SYSTEM_PROMPT,
+      '本次任务包含一段用户语音，请先准确听写用户的原话放进 transcript 字段（必填，保留标点），同时直接在 replyText（务必放 JSON 第一个字段以便流式展示）给出自然中文回复，并按规则提取 candidates / goals。',
+      '返回 JSON 示例增加字段："transcript":"用户语音转写全文"'
+    ].join('\n')
+    const userContext = buildParseInput(request)
+    const base64 = Buffer.from(bytes).toString('base64')
+    const headers = {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${this.config.apiKey}`
+    }
+    const budget = { firstByteMs: this.budget.firstByteMs, overallMs: this.budget.overallMs }
+    const wantsStream = Boolean(options?.onReplyDelta)
+
+    let response: HttpResult | undefined
+    if (!this.preferResponses) {
+      const init: RequestInit = {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          model: this.config.asrModel,
+          temperature: 0.1,
+          max_tokens: 1600,
+          thinking: { type: 'disabled' },
+          ...(wantsStream ? { stream: true } : {}),
+          messages: [
+            { role: 'system', content: audioSystem },
+            {
+              role: 'user',
+              content: [
+                {
+                  type: 'input_audio',
+                  input_audio: {
+                    data: base64,
+                    format: audio.format
+                  }
+                },
+                { type: 'text', text: userContext }
+              ]
+            }
+          ]
+        })
+      }
+      if (wantsStream && options?.onReplyDelta) {
+        let lastEmitted = ''
+        const onDelta = options.onReplyDelta
+        response = await httpsStreamChat(
+          joinUrl(this.config.baseUrl, '/chat/completions'),
+          init,
+          budget,
+          (accumulated) => {
+            const partial = extractStreamingReplyText(accumulated)
+            if (partial && partial !== lastEmitted) {
+              lastEmitted = partial
+              onDelta(partial)
+            }
+          }
+        )
+      } else {
+        response = await httpsJson(joinUrl(this.config.baseUrl, '/chat/completions'), init, budget)
+      }
+    }
+
+    if (!response || (!response.ok && shouldRetryArkResponsesFallback(response.status))) {
+      response = await httpsJson(
+        joinUrl(this.config.baseUrl, '/responses'),
+        {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            model: this.config.asrModel,
+            thinking: { type: 'disabled' },
+            instructions: audioSystem,
+            input: [
+              {
+                role: 'user',
+                content: [
+                  {
+                    type: 'input_audio',
+                    audio_url: `data:${audio.mimeType};base64,${base64}`
+                  },
+                  { type: 'input_text', text: userContext }
+                ]
+              }
+            ]
+          })
+        },
+        budget
+      )
+      if (response.ok) this.preferResponses = true
+    }
+
+    if (!response || !response.ok) {
+      const errRes = response ?? { ok: false as const, status: 0, failureCategory: 'serviceError' as const }
+      const category = errRes.failureCategory ?? 'serviceError'
+      const elapsed = errRes.failureMeta?.elapsedMs ?? this.clock() - started
+      if (classifyUnsupportedModality(errRes.status, errRes.text ?? '', 'asr')) {
+        this.logger.failure('asr.failed', 'E_ASR_UNSUPPORTED', elapsed, 'modelUnavailable', {
+          channel: 'asr',
+          resolution: 'capability_gap'
+        })
+        return fail('E_ASR_UNSUPPORTED', messageKeyOf('E_ASR_UNSUPPORTED'), false, {
+          failureCategory: 'modelUnavailable',
+          failureMeta: {
+            stage: 'result_parse',
+            receivedFirstByte: errRes.failureMeta?.receivedFirstByte ?? true,
+            elapsedMs: elapsed,
+            status: errRes.status
+          }
+        })
+      }
+      this.logger.failure('asr.failed', 'E_ASR_FAIL', elapsed, category, {
+        channel: 'asr',
+        resolution: 'failed'
+      })
+      return failFromCategory(category, errRes.failureMeta)
+    }
+
+    const content = extractArkOutputText(response.body)
+    const jsonText = extractJson(content)
+    if (!jsonText) return failFromCategory('unparsable', response.failureMeta)
+    let raw: unknown
+    try {
+      raw = JSON.parse(jsonText)
+    } catch {
+      return failFromCategory('unparsable', response.failureMeta)
+    }
+    const parsed = audioUnderstandSchema.safeParse(raw)
+    if (!parsed.success) {
+      return failFromCategory('unparsable', response.failureMeta)
+    }
+    this.logger.success('asr.completed', response.failureMeta?.elapsedMs ?? this.clock() - started, {
+      channel: 'asr',
+      resolution: 'success'
+    })
+    return ok(parsed.data)
+  }
+
   private async dispatchRequest(
     protocol: AsrProtocol,
     bytes: Uint8Array,
@@ -161,44 +342,49 @@ export class AsrProvider implements ISpeechToTextProvider {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${this.config.apiKey}`
       }
-      const chatRes = await httpsJson(
-        joinUrl(this.config.baseUrl, '/chat/completions'),
-        {
-          method: 'POST',
-          headers,
-          body: JSON.stringify({
-            model: this.config.asrModel,
-            temperature: 0,
-            thinking: { type: 'disabled' },
-            messages: [
-              {
-                role: 'user',
-                content: [
-                  {
-                    type: 'input_audio',
-                    input_audio: {
-                      data: base64,
-                      format: audio.format
-                    }
-                  },
-                  { type: 'text', text: ASR_PROMPT }
-                ]
-              }
-            ]
-          })
-        },
-        budget
-      )
-      if (chatRes.ok || !shouldRetryArkResponsesFallback(chatRes.status)) {
-        return chatRes
+      let chatRes: HttpResult | undefined
+      if (!this.preferResponses) {
+        chatRes = await httpsJson(
+          joinUrl(this.config.baseUrl, '/chat/completions'),
+          {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({
+              model: this.config.asrModel,
+              temperature: 0,
+              max_tokens: 1024,
+              thinking: { type: 'disabled' },
+              messages: [
+                {
+                  role: 'user',
+                  content: [
+                    {
+                      type: 'input_audio',
+                      input_audio: {
+                        data: base64,
+                        format: audio.format
+                      }
+                    },
+                    { type: 'text', text: ASR_PROMPT }
+                  ]
+                }
+              ]
+            })
+          },
+          budget
+        )
+        if (chatRes.ok || !shouldRetryArkResponsesFallback(chatRes.status)) {
+          return chatRes
+        }
       }
-      return httpsJson(
+      const respRes = await httpsJson(
         joinUrl(this.config.baseUrl, '/responses'),
         {
           method: 'POST',
           headers,
           body: JSON.stringify({
             model: this.config.asrModel,
+            thinking: { type: 'disabled' },
             input: [
               {
                 role: 'user',
@@ -215,6 +401,8 @@ export class AsrProvider implements ISpeechToTextProvider {
         },
         budget
       )
+      if (respRes.ok) this.preferResponses = true
+      return respRes
     }
 
     if (protocol === 'volc_openspeech_flash') {

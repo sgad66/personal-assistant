@@ -11,7 +11,7 @@ import { formatTime } from '@shared/time-kit'
 import { UI_TEXT } from '@shared/message-catalog'
 import { extractHttpUrls } from '@shared/web/rules'
 import { resolveMediaPreviewUrl } from '../media-preview-cache'
-import type { PendingAsk } from '../stores/agent-store'
+import { wasMessageStreamed, type PendingAsk } from '../stores/agent-store'
 import Icon from './Icon'
 import Mascot from './Mascot'
 
@@ -122,7 +122,8 @@ export default function MessageList({
         const animate =
           message.role === 'assistant' &&
           message.messageId === lastAssistantId &&
-          message.status !== 'failed'
+          message.status !== 'failed' &&
+          !wasMessageStreamed(message.messageId)
         return (
           <div key={message.messageId} className={`message-row ${message.role}`}>
             {message.role === 'assistant' && (
@@ -252,14 +253,21 @@ export default function MessageList({
           <span className="message-avatar" aria-hidden="true">
             <Mascot mood="thinking" size={28} />
           </span>
-          <div className="bubble assistant is-pending">
-            <span className="pending-stage">{item.stage}</span>
-            <span className="typing" aria-label={item.stage}>
-              <span />
-              <span />
-              <span />
-            </span>
-          </div>
+          {item.streamingText && item.streamingText.length > 0 ? (
+            <div className="bubble assistant is-streaming">
+              <RichMessageText text={item.streamingText} />
+              <span className="stream-caret" aria-hidden="true" />
+            </div>
+          ) : (
+            <div className="bubble assistant is-pending">
+              <span className="pending-stage">{item.stage}</span>
+              <span className="typing" aria-label={item.stage}>
+                <span />
+                <span />
+                <span />
+              </span>
+            </div>
+          )}
         </div>
       ))}
       {busy && pending.length === 0 && (
@@ -443,13 +451,13 @@ function RevealText({ text }: { readonly text: string }): React.ReactElement {
   useEffect(() => {
     setShown(0)
     if (text.length === 0) return undefined
-    const chunk = Math.max(2, Math.ceil(text.length / 70))
+    const chunk = Math.max(6, Math.ceil(text.length / 18))
     let index = 0
     const timer = window.setInterval(() => {
       index = Math.min(text.length, index + chunk)
       setShown(index)
       if (index >= text.length) window.clearInterval(timer)
-    }, 28)
+    }, 16)
     return () => window.clearInterval(timer)
   }, [text])
 

@@ -12,8 +12,8 @@ import {
   type WebSettings
 } from '@shared/web/rules'
 
-const SEARCH_TIMEOUT_MS = 6_000
-const PAGE_TIMEOUT_MS = 7_000
+const SEARCH_TIMEOUT_MS = 3_000
+const PAGE_TIMEOUT_MS = 3_500
 const MAX_HTML_CHARS = 260_000
 
 const BROWSER_HEADERS = {
@@ -116,14 +116,25 @@ export class WebAccessService {
       }
     ]
 
-    for (const engine of engines) {
-      const html = await this.fetchHtml(engine.url, SEARCH_TIMEOUT_MS)
-      if (!html) continue
-      const items = engine.parse(html)
-      if (items.length > 0) return items
+    const controllers = engines.map(() => new AbortController())
+    try {
+      const winner = await Promise.any(
+        engines.map(async (engine, idx) => {
+          const controller = controllers[idx]!
+          const html = await this.fetchHtml(engine.url, SEARCH_TIMEOUT_MS, controller.signal)
+          if (!html) throw new Error('empty')
+          const items = engine.parse(html)
+          if (items.length === 0) throw new Error('no_results')
+          for (let j = 0; j < controllers.length; j += 1) {
+            if (j !== idx) controllers[j]?.abort()
+          }
+          return items
+        })
+      )
+      return winner
+    } catch {
+      return []
     }
-
-    return []
   }
 
   async fetchPage(rawUrl: string, maxChars = 2800): Promise<WebPageSnapshot | undefined> {
@@ -135,8 +146,15 @@ export class WebAccessService {
     return extractReadableHtmlText(html, safe, maxChars)
   }
 
-  private async fetchHtml(url: string, timeoutMs: number): Promise<string | undefined> {
+  private async fetchHtml(
+    url: string,
+    timeoutMs: number,
+    externalSignal?: AbortSignal
+  ): Promise<string | undefined> {
+    if (externalSignal?.aborted) return undefined
     const controller = new AbortController()
+    const onExternalAbort = (): void => controller.abort()
+    externalSignal?.addEventListener('abort', onExternalAbort, { once: true })
     const timer = setTimeout(() => controller.abort(), timeoutMs)
     try {
       const response = await this.fetcher(url, {
@@ -157,6 +175,7 @@ export class WebAccessService {
       return undefined
     } finally {
       clearTimeout(timer)
+      externalSignal?.removeEventListener('abort', onExternalAbort)
     }
   }
 }

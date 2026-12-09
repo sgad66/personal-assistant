@@ -1296,6 +1296,10 @@
   animation: blink 1s steps(1) infinite;
 }
 
+.bubble.is-streaming > p {
+  display: inline;
+}
+
 .composer-quotes {
   display: flex;
   flex-wrap: wrap;

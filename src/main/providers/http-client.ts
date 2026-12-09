@@ -192,6 +192,152 @@ export async function httpsJson(
   }
 }
 
+function appendSseLine(line: string, onDelta: (delta: string) => void): void {
+  const trimmed = line.trim()
+  if (!trimmed || trimmed.startsWith(':')) return
+  if (!trimmed.startsWith('data:')) return
+  const payload = trimmed.slice(5).trim()
+  if (!payload || payload === '[DONE]') return
+  try {
+    const parsed = JSON.parse(payload) as {
+      choices?: Array<{ delta?: { content?: unknown } }>
+    }
+    const delta = parsed.choices?.[0]?.delta?.content
+    if (typeof delta === 'string' && delta.length > 0) {
+      onDelta(delta)
+    }
+  } catch {
+    // Ignore malformed/partial event line; remaining chunks may carry valid content.
+  }
+}
+
+export async function httpsStreamChat(
+  url: string,
+  init: RequestInit,
+  budget: RequestBudget,
+  onContentDelta: (accumulated: string) => void
+): Promise<HttpResult> {
+  if (!url.startsWith('https://')) {
+    return {
+      ok: false,
+      status: 0,
+      failureCategory: 'serviceError',
+      failureMeta: { stage: 'local_check', receivedFirstByte: false, elapsedMs: 0 }
+    }
+  }
+
+  const doFetch: HttpFetchImpl = customFetchImpl ?? ((u, i) => fetch(u, i))
+  const outcome = await runWithTwoPhaseBudget(budget, async (signal, markFirstByte) => {
+    const response = await doFetch(url, { ...init, signal })
+    markFirstByte()
+
+    if (!response.ok) {
+      return {
+        response,
+        isStream: false as const,
+        text: await response.text()
+      }
+    }
+
+    const contentType = response.headers.get('content-type') ?? ''
+    if (contentType.includes('text/event-stream') && response.body) {
+      const reader = response.body.getReader()
+      const decoder = new TextDecoder('utf-8')
+      let buffer = ''
+      let accumulated = ''
+
+      while (true) {
+        const { done, value } = await reader.read()
+        if (done) break
+        buffer += decoder.decode(value, { stream: true })
+        let newlineIdx = buffer.indexOf('\n')
+        while (newlineIdx !== -1) {
+          const line = buffer.slice(0, newlineIdx)
+          buffer = buffer.slice(newlineIdx + 1)
+          appendSseLine(line, (delta) => {
+            accumulated += delta
+            onContentDelta(accumulated)
+          })
+          newlineIdx = buffer.indexOf('\n')
+        }
+      }
+
+      buffer += decoder.decode()
+      if (buffer.trim().length > 0) {
+        appendSseLine(buffer, (delta) => {
+          accumulated += delta
+          onContentDelta(accumulated)
+        })
+      }
+
+      return {
+        response,
+        isStream: true as const,
+        accumulated
+      }
+    }
+
+    return {
+      response,
+      isStream: false as const,
+      text: await response.text()
+    }
+  })
+
+  if (!outcome.ok) {
+    return {
+      ok: false,
+      status: 0,
+      failureCategory: outcome.failureCategory,
+      failureMeta: {
+        stage: outcome.stage,
+        receivedFirstByte: outcome.receivedFirstByte,
+        elapsedMs: outcome.elapsedMs
+      }
+    }
+  }
+
+  const result = outcome.value
+  const meta = {
+    stage: 'result_parse' as const,
+    receivedFirstByte: true,
+    elapsedMs: outcome.elapsedMs,
+    status: result.response.status
+  }
+
+  if (!result.response.ok) {
+    return {
+      ok: false,
+      status: result.response.status,
+      failureCategory: classifyStatus(result.response.status, result.text),
+      text: result.text,
+      failureMeta: meta
+    }
+  }
+
+  if (result.isStream) {
+    return {
+      ok: true,
+      status: result.response.status,
+      body: { choices: [{ message: { content: result.accumulated } }] },
+      failureMeta: meta
+    }
+  }
+
+  try {
+    const body = JSON.parse(result.text) as {
+      choices?: Array<{ message?: { content?: unknown } }>
+    }
+    const content = body?.choices?.[0]?.message?.content
+    if (typeof content === 'string' && content.length > 0) {
+      onContentDelta(content)
+    }
+    return { ok: true, status: result.response.status, body, failureMeta: meta }
+  } catch {
+    return { ok: false, status: result.response.status, failureCategory: 'unparsable', text: result.text, failureMeta: meta }
+  }
+}
+
 export async function httpsMultipart(
   url: string,
   form: FormData,

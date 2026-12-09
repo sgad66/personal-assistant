@@ -57,7 +57,7 @@ const OPEN_TRIGGER = /(?:打开|跳转|访问|前往|浏览器打开|网页打�
 const SEARCH_OPEN_TRIGGER = /(?:打开网页搜索|打开浏览器搜索|去(?:网页|网上|必应|百度)搜(?:索)?|用浏览器搜(?:索)?)/
 
 const WEB_SEARCH_CUE =
-  /(?:查一下|查询|搜一下|搜索|网上搜|联网|实时|最新|最近|今日|今天天气|天气|新闻|热搜|股价|汇率|价格|多少钱|版本|更新|攻略|解锁|条件|机制|羁绊|出装|阵容|官网|排名|榜单|是谁|是什么|什么是|怎么样|怎么解|为什么|为何|哪里买|怎么去|区别|对比|教程|文档|报错|bug|S\d{1,2}|202[4-9])/i
+  /(?:查一下|查询|搜一下|搜索|网上搜|联网|实时|最新|今日|今天天气|天气|新闻|热搜|股价|汇率|价格|多少钱|版本|更新|攻略|解锁|条件|机制|羁绊|出装|阵容|官网|排名|榜单|哪里买|怎么去|S\d{1,2}|202[5-9])/i
 
 export function isSafeHttpUrl(raw: string): string | undefined {
   const trimmed = raw.trim()
@@ -200,8 +200,7 @@ export function shouldTriggerWebSearch(text: string): { readonly shouldSearch: b
     return { shouldSearch: false, query: '' }
   }
 
-  const looksLikeQuestion = /[?？]$/.test(trimmed) && trimmed.length >= 6 && !SCHEDULE_TIME_ANCHOR.test(trimmed)
-  if (!WEB_SEARCH_CUE.test(trimmed) && !looksLikeQuestion) {
+  if (!WEB_SEARCH_CUE.test(trimmed)) {
     return { shouldSearch: false, query: '' }
   }
 

@@ -75,7 +75,7 @@ export default function AgentPage({ onOpenSettings }: AgentPageProps): React.Rea
     const node = scrollRef.current
     if (!node || messages.length === 0) return
     node.scrollTo({ top: node.scrollHeight, behavior: 'auto' })
-  }, [messages.length, pending.length, pending[0]?.stage, conversationState])
+  }, [messages.length, pending.length, pending[0]?.stage, pending[0]?.streamingText?.length, conversationState])
 
   useEffect(() => {
     if (!busy || retryStartedAt === undefined) {

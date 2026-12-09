@@ -408,6 +408,12 @@ export interface AgentProgressEvent {
   readonly stage: string
 }
 
+export interface AgentDeltaEvent {
+  readonly kind: 'delta'
+  readonly clientMessageId: string
+  readonly text: string
+}
+
 export interface AgentTurnEvent {
   readonly kind: 'turn'
   readonly clientMessageId: string
@@ -420,7 +426,12 @@ export interface AgentFailedEvent {
   readonly errorText: string
 }
 
-export type AgentStreamEvent = AgentAcceptedEvent | AgentProgressEvent | AgentTurnEvent | AgentFailedEvent
+export type AgentStreamEvent =
+  | AgentAcceptedEvent
+  | AgentProgressEvent
+  | AgentDeltaEvent
+  | AgentTurnEvent
+  | AgentFailedEvent
 
 export interface ConflictItemDto {
   readonly eventId: string

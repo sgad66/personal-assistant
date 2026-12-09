@@ -41,8 +41,12 @@ export interface KickoffPackLlmInput {
   readonly goalLines: readonly string[]
 }
 
+export interface ParseCallOptions {
+  readonly onReplyDelta?: (partialReplyText: string) => void
+}
+
 export interface ITextUnderstandingProvider {
-  parse(request: ParseRequest): Promise<Result<ParseResult>>
+  parse(request: ParseRequest, options?: ParseCallOptions): Promise<Result<ParseResult>>
   recommend?(request: RecommendationRequest): Promise<Result<readonly RecommendationIdea[]>>
   checkGoal?(request: GoalCheckRequest): Promise<Result<GoalCheckResult>>
   summarizeConversation?(request: SummaryRequest): Promise<Result<string>>
@@ -147,10 +151,22 @@ export interface RecommendationIdea {
 
 export interface ISpeechToTextProvider {
   transcribe(tempFilePath: string, durationMs: number): Promise<Result<Transcript>>
+  understandAudio?(
+    tempFilePath: string,
+    durationMs: number,
+    request: ParseRequest,
+    options?: ParseCallOptions
+  ): Promise<Result<ParseResult & { readonly transcript: string }>>
 }
 
 export interface IImageToTextProvider {
   extract(tempFilePath: string, mimeType: string): Promise<Result<OcrResult>>
+  understandImage?(
+    tempFilePath: string,
+    mimeType: string,
+    request: ParseRequest,
+    options?: ParseCallOptions
+  ): Promise<Result<ParseResult & { readonly extractedText?: string }>>
 }
 
 export interface ProviderConfig {

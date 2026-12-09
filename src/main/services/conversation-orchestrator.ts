@@ -78,6 +78,7 @@ const CONTEXT_HINT_CHARS = 200
 export interface SubmitHooks {
   readonly onAccepted?: (userMessage: ConversationMessageDto) => void
   readonly onProgress?: (stage: string) => void
+  readonly onDelta?: (text: string) => void
 }
 
 export class ConversationOrchestrator {
@@ -178,9 +179,9 @@ export class ConversationOrchestrator {
         const urls = extractHttpUrls(plainText)
         if (urls.length > 0) {
           hooks?.onProgress?.('正在读取网页正文…')
+          const fetched = await Promise.all(urls.slice(0, 2).map((url) => this.deps.web!.fetchPage(url, 2400)))
           const pages: WebPageSnapshot[] = []
-          for (const url of urls.slice(0, 2)) {
-            const snap = await this.deps.web.fetchPage(url, 2400)
+          for (const snap of fetched) {
             if (snap) {
               pages.push(snap)
               webHints.push(`【实时网页正文】标题：${snap.title}\n链接：${snap.url}\n内容：${snap.text}`)
@@ -189,7 +190,7 @@ export class ConversationOrchestrator {
           if (pages.length > 0) {
             this.activeWebBundle = { results: [], pages }
           }
-        } else {
+        } else if (!this.deps.parser.usesNativeWebSearch?.()) {
           const check = shouldTriggerWebSearch(plainText)
           if (check.shouldSearch) {
             hooks?.onProgress?.('正在联网检索最新资料…')
@@ -229,7 +230,9 @@ export class ConversationOrchestrator {
         referenceTime: now,
         timeZone: this.deps.timeZone,
         ...(contextHints.length > 0 ? { contextHints } : {}),
-        ...(assembled ? { conversationContext: assembled } : {})
+        ...(assembled ? { conversationContext: assembled } : {}),
+        ...(hooks?.onProgress ? { onProgress: hooks.onProgress } : {}),
+        ...(hooks?.onDelta ? { onReplyDelta: hooks.onDelta } : {})
       })
 
       const modality: InputModality = envelope.modality

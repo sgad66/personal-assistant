@@ -7,7 +7,7 @@ import { DOCUMENT_ACCEPT, IMAGE_ACCEPT, readChatAttachment } from '../../chat-at
 import { LIMITS } from '@shared/schemas'
 import { transcodeAudioBlobToWav } from '../../audio-wav'
 import { registerLocalMediaPreview } from '../../media-preview-cache'
-import { pixelEvents, usePixelStore } from '../../pixel/pixel-store'
+import { pixelEvents } from '../../pixel/pixel-store'
 import './quick-attachment.css'
 import Icon from '../Icon'
 
@@ -38,7 +38,6 @@ export default function QuickCapture({
   const navigate = useNavigationStore((state) => state.navigate)
   const sendParts = useAgentStore((state) => state.sendParts)
   const uiStyle = usePreferencesStore((state) => state.uiStyle)
-  const playSfx = usePixelStore((state) => state.playSfx)
 
   const [text, setText] = useState('')
   const [feedback, setFeedback] = useState<Feedback | undefined>(undefined)
@@ -127,7 +126,6 @@ export default function QuickCapture({
       const previewUrl = kind === 'image' ? URL.createObjectURL(file) : undefined
       setAttachment({ file, kind, previewUrl })
       setFeedback(undefined)
-      playSfx('coin')
     }
   }
 
@@ -135,7 +133,6 @@ export default function QuickCapture({
     setText(prompt)
     setMenuOpen(false)
     pulseInput()
-    playSfx('blip')
     inputRef.current?.focus()
   }
 
@@ -163,8 +160,7 @@ export default function QuickCapture({
         tempFilePath: staged.tempFilePath,
         durationMs: Math.max(1_000, Math.min(MAX_RECORD_MS, durationMs))
       }
-      playSfx('coin')
-      pixelEvents.notifySubmit()
+      if (uiStyle === 'pixel16') pixelEvents.notifySubmit()
       void useAgentStore.getState().init()
       navigate('agent')
       void sendParts([part])
@@ -180,7 +176,6 @@ export default function QuickCapture({
       if (rec && rec.state !== 'inactive') rec.stop()
       return
     }
-    playSfx('blip')
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
       if (text.trim()) useAgentStore.getState().setSeedPrompt(text)
       onMore()
@@ -219,7 +214,6 @@ export default function QuickCapture({
     event?.preventDefault()
     const trimmed = text.trim()
     if (!trimmed && !attachment) {
-      playSfx('blip')
       inputRef.current?.focus()
       return
     }
@@ -244,7 +238,6 @@ export default function QuickCapture({
       )
     }
     if (uiStyle === 'pixel16') {
-      playSfx('coin')
       pixelEvents.notifySubmit()
       pixelEvents.pokeMascot(false)
     }
@@ -455,7 +448,6 @@ export default function QuickCapture({
             aria-expanded={menuOpen}
             onClick={() => {
               setMenuOpen((v) => !v)
-              playSfx('blip')
             }}
           >
             +
@@ -507,7 +499,6 @@ export default function QuickCapture({
             type="button"
             className="pixel-btn px-more-input-btn px-hide-xs"
             onClick={() => {
-              playSfx('blip')
               if (text.trim()) useAgentStore.getState().setSeedPrompt(text)
               onMore()
             }}
