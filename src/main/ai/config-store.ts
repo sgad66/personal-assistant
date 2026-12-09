@@ -3,12 +3,17 @@ import { dirname } from 'node:path'
 import { messageKeyOf } from '@shared/error-catalog'
 import { fail, ok, type AppError, type Result } from '@shared/result'
 import {
-  migrateLegacyConfig, emptyShellConfig, localMediaBinding,
+  deriveAvailability,
+  deriveStatus,
+  migrateLegacyConfig,
+  emptyShellConfig,
+  localMediaBinding,
   type AiAccessConfig,
   type AiConfigWarning,
+  type ChannelBinding,
   type PresetKeyRecord
 } from '@shared/ai/access-config'
-import type { PresetCatalog } from '@shared/ai/preset-catalog'
+import { AI_CHANNELS, type AiChannelKind, type PresetCatalog, type PresetId } from '@shared/ai/preset-catalog'
 import type { ICredentialVault, SealedSecret } from './credential-vault'
 
 export interface ConfigLoadResult {
@@ -91,22 +96,47 @@ export class VersionedConfigStore {
         ? (raw as Record<string, unknown>).lastSavedAt as number
         : migration.config.lastSavedAt
     }
-    const keys = config.keys.filter(key => key.presetId === 'deepseek')
-    const deepseek = config.channels.text.enabled && config.channels.text.mode === 'ai' &&
-      config.channels.text.presetId === 'deepseek' && keys.length > 0
-    const localText = emptyShellConfig(now).channels.text
-    const normalized: AiAccessConfig = {
-      ...config,
-      channels: {
-        text: deepseek
-          ? { ...config.channels.text, endpoint: 'https://api.deepseek.com/v1', model: 'deepseek-flash', availability: 'available' }
-          : { ...localText, presetId: keys.length ? 'deepseek' : 'custom' },
-        vision: localMediaBinding('vision'),
-        asr: localMediaBinding('asr')
-      },
-      keys,
-      solution: undefined,
-      status: deepseek ? 'deepseek_solution' : 'local'
+    let normalized: AiAccessConfig
+    if (migration.migrated) {
+      const shell = emptyShellConfig(now)
+      normalized = {
+        ...config,
+        channels: {
+          text: { ...shell.channels.text, presetId: 'custom' },
+          vision: localMediaBinding('vision'),
+          asr: localMediaBinding('asr')
+        },
+        keys: [],
+        solution: undefined,
+        status: 'local'
+      }
+    } else {
+      const entries = new Map(this.options.catalog.entries.map((entry) => [entry.presetId, entry]))
+      const hasKey = (presetId: PresetId): boolean =>
+        config.keys.some((key) => key.presetId === presetId && this.options.vault.open(key) !== undefined)
+      const isLegacyStrict = config.solution === 'deepseek_strict'
+      const channels = {} as Record<AiChannelKind, ChannelBinding>
+      for (const channel of AI_CHANNELS) {
+        const binding = config.channels[channel]
+        if (
+          isLegacyStrict &&
+          (channel === 'vision' || channel === 'asr') &&
+          (binding.mode === 'local' || !binding.enabled || binding.presetId === 'deepseek')
+        ) {
+          channels[channel] = localMediaBinding(channel)
+          continue
+        }
+        channels[channel] = {
+          ...binding,
+          availability: deriveAvailability(binding, entries.get(binding.presetId), hasKey(binding.presetId), entries)
+        }
+      }
+      normalized = {
+        ...config,
+        channels,
+        solution: isLegacyStrict ? undefined : config.solution,
+        status: deriveStatus(channels, entries, hasKey)
+      }
     }
     this.config = normalized
     return {

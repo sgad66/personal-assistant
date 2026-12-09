@@ -412,4 +412,48 @@ describe('超时档位与诊断视图', () => {
     expect(view.diagnostics?.records).toHaveLength(0)
     expect(view.diagnostics?.readError).toBe(false)
   })
+
+  it('保存豆包 API 后重新 load 或重启读取仍保留豆包配置与密钥', async () => {
+    const { service, vault, filePath } = createService()
+    const doubaoBinding = {
+      enabled: true,
+      mode: 'ai' as const,
+      presetId: 'doubao' as const,
+      endpoint: 'https://ark.cn-beijing.volces.com/api/v3',
+      model: 'doubao-seed-2-1-lite-260915',
+      source: 'preset_default' as const
+    }
+    const saved = await service.save({
+      expectedVersion: 2,
+      channels: {
+        text: doubaoBinding,
+        vision: doubaoBinding,
+        asr: doubaoBinding
+      },
+      keyOps: [{ op: 'set', presetId: 'doubao', secret: 'ark-doubao-test-9876' }]
+    })
+    expect(saved.ok).toBe(true)
+
+    const reloaded = service.load()
+    expect(reloaded.ok).toBe(true)
+    expect(reloaded.view?.status).not.toBe('local')
+    expect(reloaded.view?.channels.text.mode).toBe('ai')
+    expect(reloaded.view?.channels.text.presetId).toBe('doubao')
+    expect(reloaded.view?.channels.text.hasKey).toBe(true)
+    expect(reloaded.view?.channels.text.keyMask).toBe('••••9876')
+    expect(reloaded.view?.channels.vision.presetId).toBe('doubao')
+    expect(reloaded.view?.channels.vision.hasKey).toBe(true)
+    expect(reloaded.view?.channels.asr.presetId).toBe('doubao')
+    expect(reloaded.view?.channels.asr.hasKey).toBe(true)
+
+    const freshStore = new VersionedConfigStore({ filePath, vault, clock: () => NOW, catalog })
+    const fromDisk = freshStore.read()
+    expect(fromDisk.config.channels.text.mode).toBe('ai')
+    expect(fromDisk.config.channels.text.presetId).toBe('doubao')
+    expect(fromDisk.config.channels.vision.mode).toBe('ai')
+    expect(fromDisk.config.channels.vision.presetId).toBe('doubao')
+    expect(fromDisk.config.channels.asr.mode).toBe('ai')
+    expect(fromDisk.config.channels.asr.presetId).toBe('doubao')
+    expect(fromDisk.config.keys.some((key) => key.presetId === 'doubao')).toBe(true)
+  })
 })
