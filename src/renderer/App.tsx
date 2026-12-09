@@ -199,7 +199,7 @@ export default function App(): React.ReactElement {
     })
     const offMind = window.pa.mind.onEvent((notice) => {
       useMindStore.getState().applyEvent(notice)
-      if (notice.kind === 'rescue') return
+      if (notice.kind === 'rescue' || notice.silent) return
       const current = useNavigationStore.getState().page
       if (notice.kind === 'kickoff' || current !== 'darkroom') {
         showProactiveToast({

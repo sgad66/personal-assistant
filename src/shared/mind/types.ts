@@ -132,6 +132,7 @@ export interface MindEventNotice {
   readonly title: string
   readonly body: string
   readonly at: number
+  readonly silent?: boolean
   readonly spark?: SerendipitySpark
   readonly crystal?: CrystalCard
   readonly kickoff?: KickoffPack

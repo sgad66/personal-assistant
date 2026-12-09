@@ -970,17 +970,26 @@ function bootstrapApp(): void {
   })
 
   ctx.events.on('mind-event', (notice: { kind: 'serendipity' | 'crystal' | 'kickoff' | 'rescue'; title: string; body: string }) => {
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.webContents.send(IPC_CHANNELS.mindEvent, notice)
+    if (notice.kind === 'rescue') {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send(IPC_CHANNELS.mindEvent, notice)
+      }
+      return
     }
-    if (notice.kind === 'rescue') return
     const channel =
       notice.kind === 'kickoff'
         ? 'mind_kickoff'
         : notice.kind === 'crystal'
           ? 'mind_crystal'
           : 'mind_spark'
-    if (!ctx.proactive.tryConsume(channel, ctx.clock())) return
+    const allowPopup = ctx.proactive.tryConsume(channel, ctx.clock())
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send(
+        IPC_CHANNELS.mindEvent,
+        allowPopup ? notice : { ...notice, silent: true }
+      )
+    }
+    if (!allowPopup) return
     if (notice.kind === 'kickoff') {
       notifier?.presentMind(notice.title, notice.body, 'home')
     } else if (notice.kind === 'serendipity' || notice.kind === 'crystal') {
