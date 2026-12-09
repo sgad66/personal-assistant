@@ -27,9 +27,12 @@ export default function WeekTimeline({
   highlightEventId
 }: WeekTimelineProps): React.ReactElement {
   const theme = usePreferencesStore((state) => state.theme)
+  const uiStyle = usePreferencesStore((state) => state.uiStyle)
   const minutesOfDay = usePixelStore((state) => state.minutesOfDay)
   const effectiveTheme: PastelTheme =
-    skyModeOfHour(minutesOfDay / 60) === 'day' && theme !== 'dark' ? 'light' : 'dark'
+    uiStyle === 'pixel16'
+      ? (skyModeOfHour(minutesOfDay / 60) === 'day' && theme !== 'dark' ? 'light' : 'dark')
+      : theme
   const [now, setNow] = useState(() => Date.now())
   const scrollRef = useRef<HTMLDivElement | null>(null)
   const layout = buildWeekTimeline(days)

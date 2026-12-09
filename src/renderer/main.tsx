@@ -12,9 +12,12 @@ import './styles/darkroom.css'
 import './styles/more.css'
 import './styles/pixel16.css'
 import './styles/pixel-radar.css'
+import './styles/classic-adapt.css'
 
 const savedTheme = localStorage.getItem('pa-theme-v2')
 document.documentElement.dataset.theme = savedTheme === 'dark' ? 'dark' : 'light'
+const savedUiStyle = localStorage.getItem('pa-ui-style-v1')
+document.documentElement.dataset.uiTheme = savedUiStyle === 'classic' ? 'classic' : 'pixel16'
 
 const container = document.getElementById('root')
 if (container) {

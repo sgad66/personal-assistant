@@ -1,8 +1,13 @@
 import React, { useEffect, useRef } from 'react'
 import type { Page } from '../stores/navigation-store'
-import { playSFX } from './sfx'
 import { getSkyBands, skyModeOfHour } from './sky-math'
 import { pixelEvents, usePixelStore } from './pixel-store'
+import {
+  clampToPlatform,
+  findDropSnapPlatform,
+  findLandingPlatform,
+  isSupportedOnPlatform
+} from './platform-math'
 
 interface PixelWorldCanvasProps {
   readonly currentPage: Page
@@ -33,12 +38,12 @@ interface AnimalSpec {
 
 interface UiPlatform {
   readonly id: string
-  readonly kind: 'nav' | 'input' | 'cloud' | 'solar' | 'word'
+  readonly kind: 'nav' | 'input' | 'cloud' | 'solar' | 'word' | 'card' | 'panel'
   readonly el: HTMLElement
-  readonly left: number
-  readonly right: number
-  readonly top: number
-  readonly bottom: number
+  left: number
+  right: number
+  top: number
+  bottom: number
 }
 
 interface PixelAnimal {
@@ -88,6 +93,37 @@ interface ClickMeteor {
   vy: number
   col: string
   life: number
+  maxLife: number
+  delay: number
+  hero: boolean
+  trail: Array<{ x: number; y: number }>
+}
+
+interface MeteorDust {
+  x: number
+  y: number
+  vx: number
+  vy: number
+  col: string
+  life: number
+  seed: number
+}
+
+interface FireworkRocket {
+  x: number
+  y: number
+  tx: number
+  ty: number
+  vy: number
+  col: string
+  trail: Array<{ x: number; y: number }>
+}
+
+interface FireworkFlash {
+  x: number
+  y: number
+  col: string
+  life: number
 }
 
 interface FireworkSpark {
@@ -97,6 +133,12 @@ interface FireworkSpark {
   vy: number
   col: string
   life: number
+  maxLife: number
+  size: 1 | 2
+  gravity: number
+  drag: number
+  twinkleSeed: number
+  trail: Array<{ x: number; y: number }>
 }
 
 interface AnimalBubble {
@@ -199,6 +241,9 @@ export default function PixelWorldCanvas({ currentPage }: PixelWorldCanvasProps)
 
     const ufos: PixelUfo[] = []
     const clickMeteors: ClickMeteor[] = []
+    const meteorDust: MeteorDust[] = []
+    const fireworkRockets: FireworkRocket[] = []
+    const fireworkFlashes: FireworkFlash[] = []
     const fireworks: FireworkSpark[] = []
     const animals: PixelAnimal[] = []
     const animalBubbles: AnimalBubble[] = []
@@ -236,8 +281,6 @@ export default function PixelWorldCanvas({ currentPage }: PixelWorldCanvasProps)
       bx += bw + Math.floor(Math.random() * 2)
     }
 
-    const sfxOn = (): boolean => usePixelStore.getState().sfxEnabled
-
     const spawnBubble = (x: number, y: number, text: string, color = '#FFFFFF'): void => {
       animalBubbles.push({ x, y, text, color, life: 1 })
     }
@@ -262,17 +305,69 @@ export default function PixelWorldCanvas({ currentPage }: PixelWorldCanvasProps)
       fxCtx.imageSmoothingEnabled = false
     }
 
+    const isTopEdgeVisible = (el: HTMLElement, r: DOMRect, allowTopNav = false): boolean => {
+      if (r.width < 20 || r.height < 10) return false
+      if (!allowTopNav && r.top < 16) return false
+      if (allowTopNav && r.top < -2) return false
+      if (r.top > window.innerHeight - 16 || r.bottom < 8 || r.right < 8 || r.left > window.innerWidth - 8) {
+        return false
+      }
+      const style = window.getComputedStyle(el)
+      if (style.display === 'none' || style.visibility === 'hidden' || parseFloat(style.opacity || '1') <= 0.05) {
+        return false
+      }
+      let parent = el.parentElement
+      while (parent && parent !== document.body) {
+        const ps = window.getComputedStyle(parent)
+        const oy = ps.overflowY
+        const ox = ps.overflowX
+        if (
+          oy === 'auto' ||
+          oy === 'scroll' ||
+          oy === 'hidden' ||
+          oy === 'clip' ||
+          ox === 'auto' ||
+          ox === 'scroll' ||
+          ox === 'hidden' ||
+          ox === 'clip'
+        ) {
+          const pr = parent.getBoundingClientRect()
+          if (pr.width <= 0 || pr.height <= 0) return false
+          if (r.top < pr.top - 1 || r.top > pr.bottom - 6) return false
+          if (r.right < pr.left + 8 || r.left > pr.right - 8) return false
+        }
+        parent = parent.parentElement
+      }
+      return true
+    }
+
+    const syncLivePlatform = (p: UiPlatform): boolean => {
+      if (!p.el.isConnected || p.el.offsetParent === null) return false
+      const r = p.el.getBoundingClientRect()
+      if (!isTopEdgeVisible(p.el, r, p.kind === 'nav')) return false
+      p.left = r.left / PIXEL_SCALE
+      p.right = r.right / PIXEL_SCALE
+      p.top = r.top / PIXEL_SCALE
+      p.bottom = r.bottom / PIXEL_SCALE
+      return true
+    }
+
+    const getWalkablePlatforms = (): readonly UiPlatform[] =>
+      uiPlatforms.filter((p) => p.kind !== 'word' && p.top >= 9)
+
     const refreshUIPlatforms = (force = false): void => {
       const now = performance.now()
-      if (!force && now - lastPlatformScan < 320) return
+      if (!force && now - lastPlatformScan < 240) return
       lastPlatformScan = now
 
       const list: UiPlatform[] = []
+      const seen = new Set<HTMLElement>()
       const addEl = (id: string, kind: UiPlatform['kind'], elOverride?: HTMLElement): void => {
         const el = elOverride ?? document.getElementById(id)
-        if (!el || el.offsetParent === null) return
+        if (!el || seen.has(el) || el.offsetParent === null) return
         const r = el.getBoundingClientRect()
-        if (r.width < 20 || r.height < 10 || r.bottom < 0 || r.top > window.innerHeight) return
+        if (!isTopEdgeVisible(el, r, kind === 'nav')) return
+        seen.add(el)
         list.push({
           id,
           kind,
@@ -284,10 +379,33 @@ export default function PixelWorldCanvas({ currentPage }: PixelWorldCanvasProps)
         })
       }
 
+      const addSelector = (selector: string, kind: UiPlatform['kind'], prefix: string, limit = 24): void => {
+        const nodes = document.querySelectorAll<HTMLElement>(selector)
+        let added = 0
+        for (let i = 0; i < nodes.length && added < limit; i += 1) {
+          const el = nodes[i]!
+          if (seen.has(el)) continue
+          const before = list.length
+          addEl(`${prefix}_${i}`, kind, el)
+          if (list.length > before) added += 1
+        }
+      }
+
       addEl('top-nav-bar', 'nav')
       addEl('main-input-bar', 'input')
       addEl('word-cloud-stage', 'cloud')
       addEl('solar-arc-container', 'solar')
+
+      addSelector('.composer', 'input', 'composer', 4)
+      addSelector('.bubble', 'card', 'bubble', 18)
+      addSelector('.agent-empty', 'card', 'agent_empty', 2)
+      addSelector('.px-status-pill', 'card', 'status_pill', 4)
+      addSelector('.event-card, .timeline-event', 'card', 'sched_item', 24)
+      addSelector('.day-column', 'card', 'day_col', 8)
+      addSelector('.week-controls, .week-overview, .week-shell, .empty-week-banner', 'panel', 'week_panel', 8)
+      addSelector('.goal-card, .goal-example, .goals-summary', 'card', 'goal_card', 18)
+      addSelector('.board-card, .darkroom-card, .setting-card, .more-row', 'card', 'page_card', 18)
+      addSelector('.quick-card, .modal-card, .dialog-card, .pixel-panel', 'panel', 'panel', 14)
 
       document.querySelectorAll<HTMLElement>('.focus-node').forEach((nodeEl, idx) => {
         if (idx % 2 === 0) addEl(`word_${idx}`, 'word', nodeEl)
@@ -360,7 +478,6 @@ export default function PixelWorldCanvas({ currentPage }: PixelWorldCanvasProps)
       if (!isManual) {
         if (animals.length >= 2) return
       } else {
-        playSFX('coin', sfxOn())
         if (animals.length >= MAX_ANIMALS) {
           const oldest = animals.find((a) => a.state !== 'leaving' && a !== draggedAnimal) ?? animals[0]
           if (oldest) {
@@ -406,44 +523,137 @@ export default function PixelWorldCanvas({ currentPage }: PixelWorldCanvasProps)
         beamAlpha: 0,
         abductY: 34
       })
-      playSFX('ufo', sfxOn())
       pixelEvents.pokeMascot(false)
+    }
+
+    const spawnMeteorStreak = (
+      x: number,
+      y: number,
+      vx: number,
+      vy: number,
+      col: string,
+      hero: boolean,
+      delay = 0
+    ): void => {
+      const maxLife = hero ? 1.15 : 0.92
+      clickMeteors.push({
+        x,
+        y,
+        vx,
+        vy,
+        col,
+        life: maxLife,
+        maxLife,
+        delay,
+        hero,
+        trail: []
+      })
     }
 
     const summonPixelMeteors = (clientX: number, clientY: number): void => {
       const tx = Math.floor(clientX / PIXEL_SCALE)
       const ty = Math.floor(clientY / PIXEL_SCALE)
       const pal = getPixelPalette()
-      for (let i = 0; i < 6; i += 1) {
-        clickMeteors.push({
-          x: tx - 30 - i * 10,
-          y: ty - 35 - i * 5,
-          vx: 2.5 + Math.random() * 1.2,
-          vy: 1.5 + Math.random() * 0.8,
-          col: pal[i % pal.length]!,
-          life: 1
-        })
+      const total = 8
+      for (let i = 0; i < total; i += 1) {
+        const hero = i === 0 || i === 3
+        const spreadX = (i - 3.5) * 9 + (Math.random() - 0.5) * 6
+        const spreadY = (i % 3 - 1) * 7 + (Math.random() - 0.5) * 5
+        spawnMeteorStreak(
+          tx - 38 + spreadX,
+          ty - 34 + spreadY,
+          2.2 + Math.random() * 0.95 + (hero ? 0.35 : 0),
+          1.25 + Math.random() * 0.55 + (hero ? 0.15 : 0),
+          hero ? '#7DD3FC' : pal[i % pal.length]!,
+          hero,
+          i * 3
+        )
       }
-      playSFX('coin', sfxOn())
     }
 
-    const summonPixelFirework = (clientX: number, clientY: number): void => {
-      const tx = Math.floor(clientX / PIXEL_SCALE)
-      const ty = Math.floor(clientY / PIXEL_SCALE)
+    const burstFirework = (tx: number, ty: number, baseCol?: string): void => {
       const pal = getPixelPalette()
-      for (let i = 0; i < 24; i += 1) {
-        const ang = (Math.PI * 2 * i) / 24
-        const spd = 0.8 + Math.random() * 1.4
+      const primary = baseCol ?? pal[Math.floor(Math.random() * pal.length)]!
+      const secondary = pal[(pal.indexOf(primary) + 1) % pal.length]!
+
+      fireworkFlashes.push({ x: tx, y: ty, col: primary, life: 1 })
+
+      const outerCount = 28
+      for (let i = 0; i < outerCount; i += 1) {
+        const ang = (Math.PI * 2 * i) / outerCount + (Math.random() - 0.5) * 0.08
+        const spd = 1.25 + Math.random() * 0.85
+        const maxLife = 1.15 + Math.random() * 0.35
+        fireworks.push({
+          x: tx,
+          y: ty,
+          vx: Math.cos(ang) * spd,
+          vy: Math.sin(ang) * spd - 0.15,
+          col: i % 3 === 0 ? '#FFFFFF' : i % 2 === 0 ? primary : secondary,
+          life: maxLife,
+          maxLife,
+          size: i % 2 === 0 ? 2 : 1,
+          gravity: 0.03,
+          drag: 0.965,
+          twinkleSeed: Math.random() * 100,
+          trail: []
+        })
+      }
+
+      const innerCount = 14
+      for (let i = 0; i < innerCount; i += 1) {
+        const ang = (Math.PI * 2 * i) / innerCount + 0.15
+        const spd = 0.65 + Math.random() * 0.38
+        const maxLife = 1.05 + Math.random() * 0.25
+        fireworks.push({
+          x: tx,
+          y: ty,
+          vx: Math.cos(ang) * spd,
+          vy: Math.sin(ang) * spd - 0.1,
+          col: i % 2 === 0 ? '#FACC15' : secondary,
+          life: maxLife,
+          maxLife,
+          size: 1,
+          gravity: 0.024,
+          drag: 0.96,
+          twinkleSeed: Math.random() * 100,
+          trail: []
+        })
+      }
+
+      for (let i = 0; i < 8; i += 1) {
+        const ang = Math.random() * Math.PI * 2
+        const spd = 0.22 + Math.random() * 0.32
         fireworks.push({
           x: tx,
           y: ty,
           vx: Math.cos(ang) * spd,
           vy: Math.sin(ang) * spd,
-          col: pal[i % pal.length]!,
-          life: 1
+          col: '#FFFBEB',
+          life: 0.95,
+          maxLife: 0.95,
+          size: 1,
+          gravity: 0.014,
+          drag: 0.95,
+          twinkleSeed: Math.random() * 100,
+          trail: []
         })
       }
-      playSFX('boom', sfxOn())
+    }
+
+    const summonPixelFirework = (clientX: number, clientY: number): void => {
+      const tx = Math.max(16, Math.min(PW - 16, Math.floor(clientX / PIXEL_SCALE)))
+      const ty = Math.max(18, Math.min(PH - 28, Math.floor(clientY / PIXEL_SCALE)))
+      const pal = getPixelPalette()
+      const launchY = Math.min(PH - 6, ty + 44)
+      fireworkRockets.push({
+        x: tx,
+        y: launchY,
+        tx,
+        ty,
+        vy: -2.4,
+        col: pal[Math.floor(Math.random() * pal.length)]!,
+        trail: []
+      })
     }
 
     const drawDitherBand = (
@@ -505,6 +715,12 @@ export default function PixelWorldCanvas({ currentPage }: PixelWorldCanvasProps)
             skyCtx.fillRect(sx, sy - 1, 1, 3)
           }
         })
+
+        if (nightAlpha > 0.65 && clickMeteors.length < 3 && Math.random() < 0.0045) {
+          const sx = 18 + Math.random() * Math.max(40, PW * 0.65)
+          const sy = 10 + Math.random() * Math.max(20, PH * 0.25)
+          spawnMeteorStreak(sx, sy, 2.0 + Math.random() * 0.7, 0.95 + Math.random() * 0.4, '#BAE6FD', true, 0)
+        }
       }
 
       if (hour >= 5.3 && hour <= 18.7) {
@@ -884,7 +1100,6 @@ export default function PixelWorldCanvas({ currentPage }: PixelWorldCanvasProps)
               a.petAccum = 0
               a.petCooldown = 550
               spawnBubble(a.x, a.y - a.h - 2, '♥', '#FF4D6D')
-              playSFX('purr', sfxOn())
             }
           }
         } else {
@@ -927,6 +1142,24 @@ export default function PixelWorldCanvas({ currentPage }: PixelWorldCanvasProps)
         }
 
         if (a.layer === 'ground') {
+          if (a.platform && a.state !== 'falling' && a.state !== 'flee' && a.state !== 'leaving') {
+            if (!syncLivePlatform(a.platform) || !isSupportedOnPlatform(a.x, a.platform.top, a.platform, a.w, 28)) {
+              a.platform = null
+              a.state = 'falling'
+              a.vy = Math.max(a.vy, 0.25)
+            } else {
+              a.y = a.platform.top
+            }
+          }
+          if (a.platform === null && a.state !== 'falling' && a.state !== 'flee' && a.state !== 'leaving') {
+            if (a.y < PH - 4 - 0.5) {
+              a.state = 'falling'
+              a.vy = Math.max(a.vy, 0.25)
+            } else {
+              a.y = PH - 4
+            }
+          }
+
           if (a.state === 'falling') {
             const prevY = a.y
             a.vy += 0.14
@@ -936,19 +1169,16 @@ export default function PixelWorldCanvas({ currentPage }: PixelWorldCanvasProps)
 
             let landed = false
             if (a.vy > 0) {
-              for (const p of uiPlatforms) {
-                if (p.kind === 'word') continue
-                if (a.x >= p.left + 2 && a.x <= p.right - 2 && prevY <= p.top + 3 && a.y >= p.top) {
-                  a.y = p.top
-                  a.vy = 0
-                  a.vx = 0
-                  a.platform = p
-                  a.state = 'roam'
-                  triggerUIBounce(p.el)
-                  playSFX('blip', sfxOn())
-                  landed = true
-                  break
-                }
+              const hit = findLandingPlatform(a.x, prevY, a.y, a.w, getWalkablePlatforms())
+              if (hit) {
+                a.y = hit.top
+                a.x = clampToPlatform(a.x, hit, a.w)
+                a.vy = 0
+                a.vx = 0
+                a.platform = hit
+                a.state = 'roam'
+                triggerUIBounce(hit.el)
+                landed = true
               }
             }
             if (!landed && a.y >= PH - 4) {
@@ -975,7 +1205,9 @@ export default function PixelWorldCanvas({ currentPage }: PixelWorldCanvasProps)
               a.vy += 0.14
               a.y = Math.min(PH - 4, a.y + a.vy)
             }
-            if (a.stateTimer <= 0) a.state = 'roam'
+            if (a.stateTimer <= 0) {
+              a.state = a.y < PH - 4 - 0.5 ? 'falling' : 'roam'
+            }
           } else if (a.state === 'leaving') {
             a.x += a.dir * a.speed * 1.8
           } else {
@@ -984,23 +1216,30 @@ export default function PixelWorldCanvas({ currentPage }: PixelWorldCanvasProps)
             }
 
             if (a.platform) {
-              if (a.x < a.platform.left + 4 || a.x > a.platform.right - 4) {
-                if (Math.random() < 0.65) {
+              const clamped = clampToPlatform(a.x, a.platform, a.w)
+              if (clamped !== a.x) {
+                if (Math.random() < 0.68) {
                   a.dir *= -1
-                  a.x = Math.max(a.platform.left + 4, Math.min(a.platform.right - 4, a.x))
+                  a.x = clamped
                 } else {
                   a.platform = null
                   a.state = 'falling'
-                  a.vy = -0.8
+                  a.vy = -0.7
                 }
-              } else if (a.canNap && a.platform.kind === 'input' && Math.random() < 0.004) {
+              } else if (
+                a.canNap &&
+                (a.platform.kind === 'input' || a.platform.kind === 'card' || a.platform.kind === 'panel') &&
+                Math.random() < 0.004
+              ) {
                 a.state = 'nap'
                 a.stateTimer = 4500 + Math.random() * 3500
               }
             } else if (Math.random() < 0.0028) {
-              const target = uiPlatforms.find(
+              const walkable = getWalkablePlatforms()
+              const target = walkable.find(
                 (p) =>
-                  (p.kind === 'input' || p.kind === 'cloud') &&
+                  (p.kind === 'input' || p.kind === 'cloud' || p.kind === 'card' || p.kind === 'panel') &&
+                  p.top >= 12 &&
                   a.x > p.left + 6 &&
                   a.x < p.right - 6 &&
                   a.y - p.top > 8 &&
@@ -1008,6 +1247,7 @@ export default function PixelWorldCanvas({ currentPage }: PixelWorldCanvasProps)
               )
               if (target) {
                 a.platform = target
+                a.x = clampToPlatform(a.x, target, a.w)
                 a.y = target.top
                 triggerUIBounce(target.el)
                 spawnBubble(a.x, a.y - a.h - 2, '♪', '#FACC15')
@@ -1032,6 +1272,14 @@ export default function PixelWorldCanvas({ currentPage }: PixelWorldCanvasProps)
         } else {
           if (a.state === 'perched') {
             a.stateTimer -= 16
+            if (a.platform) {
+              if (!syncLivePlatform(a.platform) || !isSupportedOnPlatform(a.x, a.platform.top, a.platform, a.w, 18)) {
+                a.state = 'roam'
+                a.platform = null
+              } else {
+                a.y = a.platform.top
+              }
+            }
             if (a.stateTimer <= 0 || (mouse.speed > 3.5 && distMouse < 22)) {
               a.state = 'roam'
               a.platform = null
@@ -1064,7 +1312,7 @@ export default function PixelWorldCanvas({ currentPage }: PixelWorldCanvasProps)
             if (Math.random() < 0.005) {
               const perch = uiPlatforms.find(
                 (p) =>
-                  (p.kind === 'nav' || p.kind === 'solar' || p.kind === 'word') &&
+                  (p.kind === 'nav' || p.kind === 'solar' || p.kind === 'word' || p.kind === 'card') &&
                   a.x > p.left + 4 &&
                   a.x < p.right - 4 &&
                   Math.abs(a.y - p.top) < 16
@@ -1156,6 +1404,31 @@ export default function PixelWorldCanvas({ currentPage }: PixelWorldCanvasProps)
 
     const drawPixelEffects = (time: number): void => {
       fxCtx.clearRect(0, 0, PW, PH)
+
+      if (draggedAnimal) {
+        refreshUIPlatforms(true)
+        const snap = findDropSnapPlatform(
+          draggedAnimal.x,
+          draggedAnimal.y,
+          draggedAnimal.w,
+          getWalkablePlatforms(),
+          16
+        )
+        if (snap) {
+          const lx = Math.round(snap.left + 2)
+          const rx = Math.round(snap.right - 2)
+          const ty = Math.round(snap.top)
+          const pulse = 0.55 + Math.sin(time * 0.014) * 0.25
+          fxCtx.save()
+          fxCtx.globalAlpha = pulse
+          fxCtx.fillStyle = '#22D3EE'
+          fxCtx.fillRect(lx, ty - 1, Math.max(4, rx - lx), 1)
+          fxCtx.fillRect(lx, ty - 2, 2, 2)
+          fxCtx.fillRect(rx - 2, ty - 2, 2, 2)
+          fxCtx.restore()
+        }
+      }
+
       updateAndDrawAnimals(time)
 
       for (let i = ufos.length - 1; i >= 0; i -= 1) {
@@ -1186,38 +1459,150 @@ export default function PixelWorldCanvas({ currentPage }: PixelWorldCanvasProps)
 
       for (let i = clickMeteors.length - 1; i >= 0; i -= 1) {
         const m = clickMeteors[i]!
+        if (m.delay > 0) {
+          m.delay -= 1
+          continue
+        }
+        m.trail.push({ x: m.x, y: m.y })
+        if (m.trail.length > (m.hero ? 11 : 8)) m.trail.shift()
         m.x += m.vx
         m.y += m.vy
-        m.life -= 0.022
+        m.life -= m.hero ? 0.018 : 0.022
+        if (Math.random() < (m.hero ? 0.65 : 0.35)) {
+          meteorDust.push({
+            x: m.x + (Math.random() - 0.5) * 2,
+            y: m.y + (Math.random() - 0.5) * 2,
+            vx: -m.vx * 0.1 + (Math.random() - 0.5) * 0.12,
+            vy: 0.08 + Math.random() * 0.14,
+            col: Math.random() < 0.4 ? '#FFFFFF' : m.col,
+            life: 0.55 + Math.random() * 0.25,
+            seed: Math.random() * 10
+          })
+        }
         if (m.life <= 0) {
           clickMeteors.splice(i, 1)
           continue
         }
+
+        const alphaRatio = Math.max(0, Math.min(1, m.life / m.maxLife))
         fxCtx.save()
-        fxCtx.globalAlpha = Math.max(0, m.life)
+        for (let t = 0; t < m.trail.length; t += 1) {
+          const tp = m.trail[t]!
+          const ratio = (t + 1) / m.trail.length
+          fxCtx.globalAlpha = alphaRatio * ratio * (m.hero ? 0.85 : 0.7)
+          fxCtx.fillStyle = t >= m.trail.length - 2 ? '#FFFFFF' : m.col
+          const sz = m.hero && t >= m.trail.length - 3 ? 2 : 1
+          fxCtx.fillRect(Math.round(tp.x), Math.round(tp.y), sz, sz)
+        }
+        const hx = Math.round(m.x)
+        const hy = Math.round(m.y)
+        fxCtx.globalAlpha = alphaRatio
         fxCtx.fillStyle = m.col
-        fxCtx.fillRect(Math.round(m.x), Math.round(m.y), 2, 2)
-        fxCtx.fillRect(Math.round(m.x - m.vx * 1.5), Math.round(m.y - m.vy * 1.5), 2, 1)
+        if (m.hero) {
+          fxCtx.fillRect(hx - 1, hy - 1, 3, 3)
+          fxCtx.fillStyle = '#FFFFFF'
+          fxCtx.fillRect(hx - 2, hy, 5, 1)
+          fxCtx.fillRect(hx, hy - 2, 1, 5)
+        } else {
+          fxCtx.fillRect(hx - 1, hy - 1, 2, 2)
+          fxCtx.fillStyle = '#FFFFFF'
+          fxCtx.fillRect(hx, hy, 1, 1)
+        }
+        fxCtx.restore()
+      }
+
+      for (let i = meteorDust.length - 1; i >= 0; i -= 1) {
+        const d = meteorDust[i]!
+        d.x += d.vx
+        d.y += d.vy
+        d.life -= 0.028
+        if (d.life <= 0) {
+          meteorDust.splice(i, 1)
+          continue
+        }
+        if (d.life < 0.3 && Math.floor(time / 65 + d.seed) % 2 === 0) continue
+        fxCtx.save()
+        fxCtx.globalAlpha = Math.max(0, d.life)
+        fxCtx.fillStyle = d.col
+        fxCtx.fillRect(Math.round(d.x), Math.round(d.y), 1, 1)
+        fxCtx.restore()
+      }
+
+      for (let i = fireworkRockets.length - 1; i >= 0; i -= 1) {
+        const rk = fireworkRockets[i]!
+        rk.trail.push({ x: rk.x, y: rk.y })
+        if (rk.trail.length > 7) rk.trail.shift()
+        rk.y += rk.vy
+        rk.vy = Math.min(-1.1, rk.vy * 0.985)
+        if (rk.y <= rk.ty) {
+          burstFirework(rk.tx, rk.ty, rk.col)
+          fireworkRockets.splice(i, 1)
+          continue
+        }
+        fxCtx.save()
+        for (let t = 0; t < rk.trail.length; t += 1) {
+          const tp = rk.trail[t]!
+          fxCtx.globalAlpha = ((t + 1) / rk.trail.length) * 0.75
+          fxCtx.fillStyle = t >= rk.trail.length - 2 ? '#FEF08A' : '#F97316'
+          fxCtx.fillRect(Math.round(tp.x), Math.round(tp.y), 1, 2)
+        }
+        fxCtx.globalAlpha = 1
         fxCtx.fillStyle = '#FFFFFF'
-        fxCtx.fillRect(Math.round(m.x), Math.round(m.y), 1, 1)
+        fxCtx.fillRect(Math.round(rk.x), Math.round(rk.y), 2, 2)
+        fxCtx.restore()
+      }
+
+      for (let i = fireworkFlashes.length - 1; i >= 0; i -= 1) {
+        const fl = fireworkFlashes[i]!
+        fl.life -= 0.11
+        if (fl.life <= 0) {
+          fireworkFlashes.splice(i, 1)
+          continue
+        }
+        const fx = Math.round(fl.x)
+        const fy = Math.round(fl.y)
+        const rad = Math.round((1 - fl.life) * 8) + 2
+        fxCtx.save()
+        fxCtx.globalAlpha = fl.life * 0.9
+        fxCtx.fillStyle = '#FFFFFF'
+        fxCtx.fillRect(fx - 2, fy - 2, 4, 4)
+        fxCtx.fillStyle = fl.col
+        fxCtx.fillRect(fx - rad, fy, rad * 2 + 1, 1)
+        fxCtx.fillRect(fx, fy - rad, 1, rad * 2 + 1)
         fxCtx.restore()
       }
 
       for (let i = fireworks.length - 1; i >= 0; i -= 1) {
         const f = fireworks[i]!
+        f.trail.push({ x: f.x, y: f.y })
+        if (f.trail.length > 5) f.trail.shift()
         f.x += f.vx
         f.y += f.vy
-        f.vy += 0.04
-        f.vx *= 0.97
-        f.life -= 0.024
+        f.vy += f.gravity
+        f.vx *= f.drag
+        f.vy *= f.drag
+        f.life -= 0.017
         if (f.life <= 0) {
           fireworks.splice(i, 1)
           continue
         }
+        const lifeNorm = f.life / f.maxLife
+        if (lifeNorm < 0.35 && Math.floor(time / 55 + f.twinkleSeed) % 2 === 0) continue
+
         fxCtx.save()
-        fxCtx.globalAlpha = Math.max(0, f.life)
+        for (let t = 0; t < f.trail.length; t += 1) {
+          const tp = f.trail[t]!
+          fxCtx.globalAlpha = Math.max(0, lifeNorm * ((t + 1) / f.trail.length) * 0.55)
+          fxCtx.fillStyle = f.col
+          fxCtx.fillRect(Math.round(tp.x), Math.round(tp.y), 1, 1)
+        }
+        fxCtx.globalAlpha = Math.max(0, Math.min(1, lifeNorm * 1.2))
         fxCtx.fillStyle = f.col
-        fxCtx.fillRect(Math.round(f.x), Math.round(f.y), 2, 2)
+        fxCtx.fillRect(Math.round(f.x), Math.round(f.y), f.size, f.size)
+        if (f.size === 2 && lifeNorm > 0.45) {
+          fxCtx.fillStyle = '#FFFFFF'
+          fxCtx.fillRect(Math.round(f.x), Math.round(f.y), 1, 1)
+        }
         fxCtx.restore()
       }
     }
@@ -1242,11 +1627,24 @@ export default function PixelWorldCanvas({ currentPage }: PixelWorldCanvasProps)
         const spec = ANIMAL_SPECS[a.type] ?? ANIMAL_SPECS.cat!
         const msg = spec.bubbles[Math.floor(Math.random() * spec.bubbles.length)]!
         spawnBubble(a.x, a.y - a.h - 2, msg, msg === '♥' ? '#FF4D6D' : '#FACC15')
-        playSFX('pet', sfxOn())
       } else {
-        a.state = 'falling'
-        a.vy = 0.2
-        a.vx = Math.max(-1.2, Math.min(1.2, (mouse.x - mouse.lastX) * 0.35))
+        refreshUIPlatforms(true)
+        const snap = findDropSnapPlatform(a.x, a.y, a.w, getWalkablePlatforms(), 14)
+        if (snap) {
+          a.x = clampToPlatform(a.x, snap, a.w)
+          a.y = snap.top
+          a.vy = 0
+          a.vx = 0
+          a.platform = snap
+          a.state = 'roam'
+          triggerUIBounce(snap.el)
+          spawnBubble(a.x, a.y - a.h - 2, '♪', '#38BDF8')
+        } else {
+          a.platform = null
+          a.state = 'falling'
+          a.vy = 0.25
+          a.vx = Math.max(-1.2, Math.min(1.2, (mouse.x - mouse.lastX) * 0.35))
+        }
       }
     }
 
@@ -1266,10 +1664,10 @@ export default function PixelWorldCanvas({ currentPage }: PixelWorldCanvasProps)
       const hit = hitTestAnimal(px, py)
       if (hit && hit.layer === 'ground') {
         e.preventDefault()
+        refreshUIPlatforms(true)
         draggedAnimal = hit
         hit.state = 'dragged'
         hit.platform = null
-        playSFX('pickup', sfxOn())
       }
     }
 
@@ -1329,7 +1727,6 @@ export default function PixelWorldCanvas({ currentPage }: PixelWorldCanvasProps)
         const spec = ANIMAL_SPECS[hit.type] ?? ANIMAL_SPECS.bird!
         const msg = spec.bubbles[Math.floor(Math.random() * spec.bubbles.length)]!
         spawnBubble(hit.x, hit.y - hit.h - 2, msg, '#FACC15')
-        playSFX('pet', sfxOn())
         return
       }
 
@@ -1338,14 +1735,18 @@ export default function PixelWorldCanvas({ currentPage }: PixelWorldCanvasProps)
         summonUFOAt(e.clientX, e.clientY)
       } else {
         const r = Math.random()
-        if (r < 0.58) summonUFOAt(e.clientX, e.clientY)
-        else if (r < 0.8) summonPixelMeteors(e.clientX, e.clientY)
+        if (r < 0.36) summonUFOAt(e.clientX, e.clientY)
+        else if (r < 0.68) summonPixelMeteors(e.clientX, e.clientY)
         else summonPixelFirework(e.clientX, e.clientY)
       }
     }
 
     const onResize = (): void => {
       resizeCanvases()
+      refreshUIPlatforms(true)
+    }
+
+    const onScroll = (): void => {
       refreshUIPlatforms(true)
     }
 
@@ -1363,7 +1764,6 @@ export default function PixelWorldCanvas({ currentPage }: PixelWorldCanvasProps)
             if (a.state === 'nap') {
               a.state = 'roam'
               spawnBubble(a.x, a.y - a.h - 2, '!', '#FACC15')
-              playSFX('blip', sfxOn())
             } else if (Math.random() < 0.25 && a.bubbleCooldown <= 0) {
               spawnBubble(a.x, a.y - a.h - 2, '♪', '#38BDF8')
               a.bubbleCooldown = 1200
@@ -1416,6 +1816,7 @@ export default function PixelWorldCanvas({ currentPage }: PixelWorldCanvasProps)
     window.addEventListener('blur', onWindowBlur)
     window.addEventListener('click', onWindowClick)
     window.addEventListener('resize', onResize)
+    window.addEventListener('scroll', onScroll, { passive: true, capture: true })
 
     return () => {
       unsubscribeEvents()
@@ -1428,6 +1829,7 @@ export default function PixelWorldCanvas({ currentPage }: PixelWorldCanvasProps)
       window.removeEventListener('blur', onWindowBlur)
       window.removeEventListener('click', onWindowClick)
       window.removeEventListener('resize', onResize)
+      window.removeEventListener('scroll', onScroll, { capture: true })
       document.body.classList.remove('mouse-down', 'hover-animal')
     }
   }, [])

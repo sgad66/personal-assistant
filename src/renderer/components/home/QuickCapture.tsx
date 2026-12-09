@@ -2,11 +2,13 @@ import React, { useCallback, useEffect, useRef, useState } from 'react'
 import type { VoicePart } from '@shared/ipc-contracts'
 import { useNavigationStore } from '../../stores/navigation-store'
 import { useAgentStore } from '../../stores/agent-store'
+import { usePreferencesStore } from '../../stores/preferences-store'
 import { DOCUMENT_ACCEPT, IMAGE_ACCEPT, readChatAttachment } from '../../chat-attachment'
 import { LIMITS } from '@shared/schemas'
 import { transcodeAudioBlobToWav } from '../../audio-wav'
 import { registerLocalMediaPreview } from '../../media-preview-cache'
 import { pixelEvents, usePixelStore } from '../../pixel/pixel-store'
+import './quick-attachment.css'
 import Icon from '../Icon'
 
 interface QuickCaptureProps {
@@ -35,6 +37,7 @@ export default function QuickCapture({
 }: QuickCaptureProps): React.ReactElement {
   const navigate = useNavigationStore((state) => state.navigate)
   const sendParts = useAgentStore((state) => state.sendParts)
+  const uiStyle = usePreferencesStore((state) => state.uiStyle)
   const playSfx = usePixelStore((state) => state.playSfx)
 
   const [text, setText] = useState('')
@@ -240,13 +243,148 @@ export default function QuickCapture({
         attachment.previewUrl ?? URL.createObjectURL(attachment.file)
       )
     }
-    playSfx('coin')
-    pixelEvents.notifySubmit()
-    pixelEvents.pokeMascot(false)
+    if (uiStyle === 'pixel16') {
+      playSfx('coin')
+      pixelEvents.notifySubmit()
+      pixelEvents.pokeMascot(false)
+    }
     setText('')
     setAttachment(undefined)
     navigate('agent')
     void sendParts(parts, attachmentMeta ? { attachment: attachmentMeta } : undefined)
+  }
+
+  if (uiStyle === 'classic') {
+    return (
+      <div className="quick-capture-block">
+        {attachment && (
+          <div className="capture-attachment">
+            {attachment.kind === 'image' && attachment.previewUrl ? (
+              <img className="px-quick-thumb" src={attachment.previewUrl} alt="待发送图片预览" />
+            ) : (
+              <Icon name={attachment.kind === 'image' ? 'image' : 'note'} size={16} />
+            )}
+            <span title={attachment.file.name}>{attachment.file.name}</span>
+            <button type="button" onClick={() => setAttachment(undefined)} aria-label="移除附件">
+              <Icon name="close" size={14} />
+            </button>
+          </div>
+        )}
+        <form className="quick-capture-field" onSubmit={(e) => void submit(e)}>
+          <div className="capture-add" ref={menuRef}>
+            <button
+              type="button"
+              className="quick-mark"
+              ref={addRef}
+              aria-label="添加附件或快捷模板"
+              title="添加文件、图片或快捷指令"
+              aria-expanded={menuOpen}
+              onClick={() => setMenuOpen((v) => !v)}
+            >
+              <Icon name="plus" size={18} />
+            </button>
+            {menuOpen && (
+              <div className="capture-menu" role="group" aria-label="附件与快捷指令">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMenuOpen(false)
+                    imageRef.current?.click()
+                  }}
+                >
+                  <Icon name="image" size={16} />
+                  选择图片
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMenuOpen(false)
+                    fileRef.current?.click()
+                  }}
+                >
+                  <Icon name="note" size={16} />
+                  选择文件
+                </button>
+                {PROMPT_TEMPLATES.map((tpl) => (
+                  <button
+                    key={tpl.label}
+                    type="button"
+                    onClick={() => {
+                      setMenuOpen(false)
+                      setText(tpl.text)
+                      inputRef.current?.focus()
+                    }}
+                  >
+                    <Icon name="spark" size={15} />
+                    {tpl.label.replace(/^[^\u4e00-\u9fa5A-Za-z0-9]+\s*/, '')}
+                  </button>
+                ))}
+              </div>
+            )}
+            <input type="file" hidden accept={DOCUMENT_ACCEPT} ref={fileRef} onChange={(e) => choose(e, 'file')} />
+            <input type="file" hidden accept={IMAGE_ACCEPT} ref={imageRef} onChange={(e) => choose(e, 'image')} />
+          </div>
+          <input
+            ref={inputRef}
+            value={text}
+            onChange={(event) => setText(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+                event.preventDefault()
+                void submit()
+              }
+            }}
+            maxLength={LIMITS.textChars}
+            placeholder={
+              recording
+                ? '正在聆听语音，再次点击停止发送…'
+                : attachment
+                  ? '可附上问题，或直接发送附件'
+                  : '记一件事，或向助理提问…'
+            }
+            aria-label="快速记录一件事"
+            spellCheck={false}
+          />
+          <div className="quick-field-actions">
+            <button
+              type="button"
+              className={`tool-button quick-voice-btn ${recording ? 'is-recording' : ''}`}
+              onClick={() => void toggleVoice()}
+              title={recording ? '点击停止录音并发送' : '点击开始语音录入'}
+              disabled={!!attachment}
+            >
+              <Icon name="mic" size={16} />
+              <span>{recording ? '录音中' : '语音'}</span>
+            </button>
+            <button
+              type="button"
+              className="tool-button"
+              onClick={() => {
+                if (text.trim()) useAgentStore.getState().setSeedPrompt(text)
+                onMore()
+              }}
+              title="前往完整对话页面"
+            >
+              <span>更多</span>
+            </button>
+            <button
+              type="submit"
+              className="send-button"
+              disabled={!attachment && !text.trim()}
+              aria-label="发送"
+            >
+              <Icon name="send" size={17} />
+            </button>
+          </div>
+        </form>
+
+        {feedback && (
+          <div className={`quick-feedback is-${feedback.tone}`} role="status">
+            <span>{feedback.text}</span>
+          </div>
+        )}
+      </div>
+    )
   }
 
   return (

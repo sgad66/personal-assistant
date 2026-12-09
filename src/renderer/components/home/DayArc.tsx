@@ -1,7 +1,8 @@
-import React, { useMemo, useRef } from 'react'
+import React, { useId, useMemo, useRef } from 'react'
 import type { WeekItem } from '@shared/domain/types'
 import { DAY_MS, formatRange, formatTime, startOfDay } from '@shared/time-kit'
 import { monthLabel, weekdayLong } from '../../ui-text'
+import { usePreferencesStore } from '../../stores/preferences-store'
 import { usePixelStore } from '../../pixel/pixel-store'
 import { formatMinutesClock, skyPhaseLabelOfHour } from '../../pixel/sky-math'
 
@@ -25,7 +26,28 @@ function arcPoint(ratio: number): { x: number; y: number } {
   }
 }
 
+const CLASSIC_CX = 180
+const CLASSIC_CY = 132
+const CLASSIC_R = 116
+
+function classicPolar(ratio: number): { x: number; y: number } {
+  const clamped = Math.max(0, Math.min(1, ratio))
+  const angle = Math.PI * (1 - clamped)
+  return {
+    x: CLASSIC_CX + CLASSIC_R * Math.cos(angle),
+    y: CLASSIC_CY - CLASSIC_R * Math.sin(angle)
+  }
+}
+
+function classicArcPath(startRatio: number, endRatio: number): string {
+  const s = classicPolar(startRatio)
+  const e = classicPolar(endRatio)
+  return `M ${s.x.toFixed(2)} ${s.y.toFixed(2)} A ${CLASSIC_R} ${CLASSIC_R} 0 0 1 ${e.x.toFixed(2)} ${e.y.toFixed(2)}`
+}
+
 export default function DayArc({ now, items, onSelect }: DayArcProps): React.ReactElement {
+  const uid = useId().replace(/:/g, '')
+  const uiStyle = usePreferencesStore((state) => state.uiStyle)
   const svgRef = useRef<SVGSVGElement | null>(null)
   const draggingRef = useRef(false)
 
@@ -35,7 +57,6 @@ export default function DayArc({ now, items, onSelect }: DayArcProps): React.Rea
   const setMinutesOfDay = usePixelStore((state) => state.setMinutesOfDay)
   const resetToRealTime = usePixelStore((state) => state.resetToRealTime)
   const toggleTimeLapse = usePixelStore((state) => state.toggleTimeLapse)
-  const playSfx = usePixelStore((state) => state.playSfx)
 
   const ratio = Math.max(0, Math.min(1, minutesOfDay / 1440))
   const sun = arcPoint(ratio)
@@ -69,6 +90,88 @@ export default function DayArc({ now, items, onSelect }: DayArcProps): React.Rea
     ? skyPhaseLabelOfHour(minutesOfDay / 60).replace('拖拽日晷', '双击复位')
     : skyPhaseLabelOfHour(minutesOfDay / 60)
 
+  if (uiStyle === 'classic') {
+    const gradId = `dayArcGrad-${uid}`
+    const progress = Math.max(0.015, Math.min(0.985, (now - dayStart) / DAY_MS))
+    const classicSun = classicPolar(progress)
+    return (
+      <div className="day-arc-wrap" aria-label={`当前时间 ${formatTime(now)}`}>
+        <svg className="day-arc-svg" viewBox="0 0 360 148" fill="none">
+          <defs>
+            <linearGradient id={gradId} x1="60" y1="132" x2="300" y2="132" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stopColor="var(--ink)" stopOpacity="0.22" />
+              <stop offset="60%" stopColor="var(--ink)" stopOpacity="0.58" />
+              <stop offset="100%" stopColor="var(--accent)" stopOpacity="0.95" />
+            </linearGradient>
+          </defs>
+
+          <line x1="48" y1={CLASSIC_CY} x2="312" y2={CLASSIC_CY} stroke="var(--line)" strokeWidth="1" />
+
+          <path d={classicArcPath(0, 1)} stroke="var(--line-strong)" strokeWidth="1.5" strokeLinecap="round" />
+
+          <path d={classicArcPath(0, progress)} stroke={`url(#${gradId})`} strokeWidth="2.4" strokeLinecap="round" />
+
+          {[0.25, 0.5, 0.75].map((tick) => {
+            const pt = classicPolar(tick)
+            return <circle key={tick} cx={pt.x} cy={pt.y} r="2" fill="var(--muted-2)" fillOpacity="0.65" />
+          })}
+
+          {timedItems.map((item) => {
+            const itemRatio = Math.max(0.02, Math.min(0.98, (item.startAt - dayStart) / DAY_MS))
+            const pt = classicPolar(itemRatio)
+            return (
+              <g
+                key={item.eventId}
+                className="day-arc-event"
+                onClick={() => onSelect(item.eventId)}
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault()
+                    onSelect(item.eventId)
+                  }
+                }}
+              >
+                <title>{`${item.title} · ${formatRange(item.startAt, item.endAt)}`}</title>
+                <circle cx={pt.x} cy={pt.y} r="8" fill="transparent" />
+                <circle
+                  cx={pt.x}
+                  cy={pt.y}
+                  r="4"
+                  fill="var(--surface)"
+                  stroke={item.hasConflict ? 'var(--warn)' : 'var(--ink)'}
+                  strokeWidth="2"
+                />
+              </g>
+            )
+          })}
+
+          <circle cx={classicSun.x} cy={classicSun.y} r="9" fill="var(--accent)" fillOpacity="0.16" />
+          <circle cx={classicSun.x} cy={classicSun.y} r="4.5" fill="var(--accent)" stroke="var(--surface)" strokeWidth="2" />
+
+          <text x="52" y="145" fontSize="9.5" fill="var(--muted-2)" fontFamily="inherit">
+            00:00
+          </text>
+          <text x="180" y="10" textAnchor="middle" fontSize="9.5" fill="var(--muted-2)" fontFamily="inherit">
+            12:00
+          </text>
+          <text x="308" y="145" textAnchor="end" fontSize="9.5" fill="var(--muted-2)" fontFamily="inherit">
+            24:00
+          </text>
+        </svg>
+
+        <div className="day-arc-readout">
+          <strong className="day-arc-clock">{formatTime(now)}</strong>
+          <span className="day-arc-date">
+            {monthLabel(now)}
+            {dayNum}日 · {weekdayLong(now)}
+          </span>
+        </div>
+      </div>
+    )
+  }
+
   return (
     <div
       id="solar-arc-container"
@@ -87,7 +190,6 @@ export default function DayArc({ now, items, onSelect }: DayArcProps): React.Rea
           e.currentTarget.setPointerCapture(e.pointerId)
           if (isTimeLapsePlaying) toggleTimeLapse()
           updateFromPointer(e.clientX, e.clientY)
-          playSfx('blip')
         }}
         onPointerMove={(e) => {
           if (!draggingRef.current) return
@@ -181,7 +283,6 @@ export default function DayArc({ now, items, onSelect }: DayArcProps): React.Rea
               tabIndex={0}
               onClick={(e) => {
                 e.stopPropagation()
-                playSfx('blip')
                 onSelect(item.eventId)
               }}
               onKeyDown={(e) => {

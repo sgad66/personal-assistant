@@ -8,14 +8,17 @@ import { useGoalStore } from '../stores/goal-store'
 import { useMemoryStore } from '../stores/memory-store'
 import { useAgentStore } from '../stores/agent-store'
 import { useMindStore } from '../stores/mind-store'
+import { usePreferencesStore } from '../stores/preferences-store'
 import { busyMinutesOf, formatCountdown, formatDuration, focusOf, freeBlocksOf } from '../schedule-insights'
 import { pixelEvents, usePixelStore } from '../pixel/pixel-store'
 import { greetingOfMinutes } from '../pixel/sky-math'
+import { greetingOf } from '../ui-text'
 import DayArc from '../components/home/DayArc'
 import QuickCapture from '../components/home/QuickCapture'
 import FocusCloud from '../components/home/FocusCloud'
 import KickoffCard from '../components/mind/KickoffCard'
 import Icon from '../components/Icon'
+import Mascot from '../components/Mascot'
 
 const MASCOT_QUOTES = [
   '喵！今天也要元气满满~',
@@ -40,8 +43,8 @@ export default function HomePage(): React.ReactElement {
   const latestKickoff = useMindStore((state) => state.view?.latestKickoff)
   const acknowledgeKickoff = useMindStore((state) => state.acknowledgeKickoff)
 
+  const uiStyle = usePreferencesStore((state) => state.uiStyle)
   const minutesOfDay = usePixelStore((state) => state.minutesOfDay)
-  const playSfx = usePixelStore((state) => state.playSfx)
 
   const [now, setNow] = useState(() => Date.now())
   const [speech, setSpeech] = useState<string | null>(null)
@@ -81,7 +84,6 @@ export default function HomePage(): React.ReactElement {
     }
     setHeartId((n) => n + 1)
     if (showQuote) {
-      playSfx('coin')
       const next = MASCOT_QUOTES[quoteIdxRef.current % MASCOT_QUOTES.length]!
       quoteIdxRef.current += 1
       setSpeech(next)
@@ -154,6 +156,88 @@ export default function HomePage(): React.ReactElement {
     latestKickoff && !latestKickoff.acknowledgedAt && now - latestKickoff.generatedAt < 36 * 60 * MINUTE_MS
   )
 
+  if (uiStyle === 'classic') {
+    const hour = new Date(now).getHours()
+    const sleepy = hour >= 22 || hour < 7
+    return (
+      <main className="page home-page zen-home">
+        <div className="home-stage zen-stage">
+          <header className="home-hero zen-hero">
+            <DayArc now={now} items={items} onSelect={(eventId) => void openDetail(eventId)} />
+
+            <div className="zen-greeting-row">
+              <button
+                type="button"
+                className="zen-mascot-btn"
+                onClick={() => navigate('agent')}
+                title="和团子聊聊"
+                aria-label="和团子聊聊"
+              >
+                <Mascot mood={sleepy ? 'sleepy' : 'happy'} size={42} />
+              </button>
+              <h1>{greetingOf(now)}</h1>
+            </div>
+
+            <div className="zen-status-line">
+              {focus ? (
+                <button
+                  type="button"
+                  className={`zen-next-pill ${focus.kind === 'ongoing' ? 'is-now' : ''}`}
+                  onClick={() => void openDetail(focus.item.eventId)}
+                >
+                  <span className="zen-next-dot" aria-hidden="true" />
+                  <strong>{focus.item.title}</strong>
+                  <span>
+                    {focus.kind === 'ongoing'
+                      ? `还剩 ${formatDuration(focus.minutes * MINUTE_MS)}`
+                      : `${formatCountdown(focus.minutes)} · ${formatTime(focus.item.startAt)}`}
+                  </span>
+                </button>
+              ) : (
+                <p className="zen-quiet-note">
+                  {items.length > 0
+                    ? `今日 ${items.length} 项 · ${formatDuration(busyMinutes * MINUTE_MS)} 已排，接下来可以慢下来`
+                    : freeBlocks.length > 0
+                      ? `今日留白 · 还有 ${freeBlocks.length} 段整块空档`
+                      : '今日留白，随时记下一件想做的事'}
+                </p>
+              )}
+            </div>
+          </header>
+
+          {error && (
+            <div className="banner banner-danger" role="alert">
+              <Icon name="alert" size={18} />
+              <span>{error}</span>
+              <button type="button" className="btn btn-quiet btn-sm" onClick={() => window.location.reload()}>
+                重新加载
+              </button>
+            </div>
+          )}
+
+          <section className="capture-block zen-capture">
+            <QuickCapture onMore={() => navigate('agent')} />
+            {hasKickoff && latestKickoff && (
+              <KickoffCard
+                pack={latestKickoff}
+                compact
+                onStartStep={startWith}
+                onAcknowledge={(id) => void acknowledgeKickoff(id)}
+              />
+            )}
+          </section>
+
+          <FocusCloud
+            words={focusWords}
+            recordCount={focusSources.length}
+            onPick={talkAbout}
+            onQuickPrompt={startWith}
+          />
+        </div>
+      </main>
+    )
+  }
+
   return (
     <main className="page home-page px-home-page">
       <div className="px-home-stage">
@@ -212,7 +296,6 @@ export default function HomePage(): React.ReactElement {
                 type="button"
                 className={`px-status-pill pixel-panel ${focus.kind === 'ongoing' ? 'is-now' : ''}`}
                 onClick={() => {
-                  playSfx('blip')
                   void openDetail(focus.item.eventId)
                 }}
               >
@@ -230,7 +313,6 @@ export default function HomePage(): React.ReactElement {
                 type="button"
                 className="px-status-pill pixel-panel"
                 onClick={() => {
-                  playSfx('blip')
                   navigate('week')
                 }}
               >
@@ -251,7 +333,6 @@ export default function HomePage(): React.ReactElement {
                 type="button"
                 className="pixel-btn px-kickoff-chip"
                 onClick={() => {
-                  playSfx('coin')
                   setKickoffOpen(true)
                 }}
               >

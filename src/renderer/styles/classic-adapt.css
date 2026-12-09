@@ -1,0 +1,547 @@
+/* ==========================================================================
+   Shared Theme Picker & Classic Warm-Paper Adaptations for All New Features
+   ========================================================================== */
+
+/* 1. Settings Page: Visual Theme Style Picker (both Classic & Pixel16) */
+.settings-row-theme {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+}
+
+.theme-style-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.theme-style-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  text-align: left;
+  border-radius: var(--r-md);
+  border: 1.5px solid var(--line-strong);
+  background: var(--surface-2);
+  color: var(--ink);
+  transition: border-color 160ms ease, background 160ms ease, box-shadow 160ms ease, transform 140ms ease;
+}
+
+.theme-style-card:hover {
+  border-color: var(--accent);
+  background: var(--surface);
+}
+
+.theme-style-card.is-active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.theme-style-swatch {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  grid-template-rows: 1fr auto;
+  gap: 4px;
+  width: 48px;
+  height: 36px;
+  padding: 6px;
+  flex-shrink: 0;
+  border-radius: 8px;
+  border: 1px solid rgba(0, 0, 0, 0.14);
+}
+
+.theme-style-swatch.is-classic {
+  background: linear-gradient(135deg, #faf9f6 0%, #f1ece2 100%);
+}
+
+.theme-style-swatch.is-classic .swatch-dot.is-a {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #e06d53;
+}
+
+.theme-style-swatch.is-classic .swatch-dot.is-b {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #3d8b74;
+}
+
+.theme-style-swatch.is-classic .swatch-bar {
+  grid-column: 1 / -1;
+  height: 5px;
+  border-radius: 999px;
+  background: #191816;
+  opacity: 0.72;
+}
+
+.theme-style-swatch.is-pixel16 {
+  border-radius: 0;
+  border: 2px solid #170d21;
+  background: linear-gradient(180deg, #2e1f3d 0%, #6d3a5c 55%, #ff8a5b 100%);
+  box-shadow: 2px 2px 0 rgba(0, 0, 0, 0.35);
+}
+
+.theme-style-swatch.is-pixel16 .swatch-dot.is-a {
+  width: 8px;
+  height: 8px;
+  background: #ffca3a;
+  border: 1px solid #170d21;
+}
+
+.theme-style-swatch.is-pixel16 .swatch-dot.is-b {
+  width: 8px;
+  height: 8px;
+  background: #38bdf8;
+  border: 1px solid #170d21;
+}
+
+.theme-style-swatch.is-pixel16 .swatch-bar {
+  grid-column: 1 / -1;
+  height: 5px;
+  background: #fff9eb;
+  border: 1px solid #170d21;
+}
+
+.theme-style-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.theme-style-meta strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.theme-style-meta > span {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.theme-style-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-text);
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+html[data-ui-theme="pixel16"] .theme-style-card {
+  border-radius: 0 !important;
+  border: 3px solid var(--px-border) !important;
+  background: var(--px-bg-alt) !important;
+  box-shadow: 3px 3px 0 0 rgba(0, 0, 0, 0.36);
+}
+
+html[data-ui-theme="pixel16"] .theme-style-card.is-active {
+  border-color: var(--px-accent) !important;
+  background: color-mix(in srgb, var(--px-accent) 22%, var(--px-bg)) !important;
+}
+
+html[data-ui-theme="pixel16"] .theme-style-tag {
+  border-radius: 0;
+}
+
+@media (max-width: 640px) {
+  .theme-style-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* 2. Classic Theme: Week Schedule Card High-Contrast Text Inheritance */
+html[data-ui-theme="classic"] .timeline-event .timeline-event-title,
+html[data-ui-theme="classic"] .timeline-event .timeline-event-time,
+html[data-ui-theme="classic"] .timeline-event .timeline-event-location,
+html[data-ui-theme="classic"] .overview-event .overview-title,
+html[data-ui-theme="classic"] .overview-event .overview-time {
+  color: inherit !important;
+}
+
+html[data-ui-theme="classic"] .timeline-event .timeline-event-title,
+html[data-ui-theme="classic"] .overview-event .overview-title {
+  font-weight: 650;
+}
+
+html[data-ui-theme="classic"] .timeline-event .timeline-event-time,
+html[data-ui-theme="classic"] .overview-event .overview-time {
+  opacity: 0.86;
+}
+
+/* 3. Classic Theme: End-Time Clarification ActionPanel Quick Duration Row */
+html[data-ui-theme="classic"] .decision-quick-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+/* 4. Classic Theme: Image Preview, Voice Recording & Audio Playback + Lightbox */
+html[data-ui-theme="classic"] .px-quick-thumb {
+  width: 28px;
+  height: 28px;
+  object-fit: cover;
+  border-radius: 6px;
+  border: 1px solid var(--line-strong);
+  flex: none;
+}
+
+html[data-ui-theme="classic"] .quick-voice-btn.is-recording {
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 40%, transparent);
+}
+
+html[data-ui-theme="classic"] .attachment-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 6px 10px 0;
+}
+
+html[data-ui-theme="classic"] .attachment-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  background: var(--surface-2);
+  color: var(--ink);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  font-size: 12px;
+}
+
+html[data-ui-theme="classic"] .px-attach-thumb {
+  width: 44px;
+  height: 44px;
+  object-fit: cover;
+  border-radius: 6px;
+  border: 1px solid var(--line-strong);
+}
+
+html[data-ui-theme="classic"] .px-attach-audio {
+  height: 28px;
+  max-width: 210px;
+}
+
+html[data-ui-theme="classic"] .msg-media-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+html[data-ui-theme="classic"] .msg-image-btn {
+  display: inline-block;
+  padding: 3px;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  box-shadow: var(--shadow-sm);
+  max-width: 260px;
+  overflow: hidden;
+}
+
+html[data-ui-theme="classic"] .msg-image-preview {
+  display: block;
+  max-width: 100%;
+  max-height: 220px;
+  border-radius: 6px;
+  object-fit: contain;
+}
+
+html[data-ui-theme="classic"] .msg-voice-player {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  background: var(--surface-2);
+  color: var(--ink);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  min-width: 220px;
+}
+
+html[data-ui-theme="classic"] .bubble.user .msg-voice-player {
+  background: rgba(255, 255, 255, 0.14);
+  border-color: rgba(255, 255, 255, 0.22);
+  color: inherit;
+}
+
+html[data-ui-theme="classic"] .msg-voice-label {
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+html[data-ui-theme="classic"] .msg-voice-audio {
+  width: 240px;
+  max-width: 100%;
+  height: 30px;
+}
+
+html[data-ui-theme="classic"] .msg-media-fallback {
+  font-size: 12px;
+  opacity: 0.78;
+}
+
+html[data-ui-theme="classic"] .px-lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(18, 18, 20, 0.72);
+  backdrop-filter: blur(6px);
+}
+
+html[data-ui-theme="classic"] .px-lightbox-inner {
+  position: relative;
+  max-width: 90vw;
+  max-height: 88vh;
+  padding: 12px;
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  box-shadow: var(--shadow-lg);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+html[data-ui-theme="classic"] .px-lightbox-inner img {
+  display: block;
+  max-width: 84vw;
+  max-height: 80vh;
+  border-radius: var(--r-sm);
+  object-fit: contain;
+}
+
+html[data-ui-theme="classic"] .px-lightbox-close {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 2;
+}
+
+/* 5. Classic Theme: Adapt Clipboard UFO Radar & Space Walkie-Talkie Cards */
+html[data-ui-theme="classic"] .pixel-task-card {
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-xl);
+  box-shadow: var(--shadow-lg);
+  image-rendering: auto;
+  padding: 18px 20px;
+}
+
+html[data-ui-theme="classic"] .pixel-card-header {
+  border-bottom: 1px solid var(--line);
+}
+
+html[data-ui-theme="classic"] .pixel-pill {
+  border-radius: 999px;
+  border: 1px solid var(--line-strong);
+  box-shadow: none;
+  font-weight: 600;
+  background: var(--surface-2);
+  color: var(--ink);
+}
+
+html[data-ui-theme="classic"] .pixel-pill.is-schedule {
+  background: var(--peach);
+  color: var(--ink);
+}
+
+html[data-ui-theme="classic"] .pixel-pill.is-todo {
+  background: var(--lav);
+  color: var(--ink);
+}
+
+html[data-ui-theme="classic"] .pixel-pill.is-note {
+  background: var(--mint);
+  color: var(--ink);
+}
+
+html[data-ui-theme="classic"] .pixel-close-btn {
+  border-radius: 999px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface-2);
+  color: var(--muted);
+  box-shadow: none;
+}
+
+html[data-ui-theme="classic"] .pixel-close-btn:hover {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+html[data-ui-theme="classic"] .pixel-card-meta-line {
+  color: var(--muted);
+}
+
+html[data-ui-theme="classic"] .pixel-card-note {
+  background: var(--surface-2);
+  border-left: 3px solid var(--accent);
+  border-radius: var(--r-sm);
+  color: var(--ink-2);
+}
+
+html[data-ui-theme="classic"] .pixel-card-thumb {
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+}
+
+html[data-ui-theme="classic"] .pixel-adjust-field input,
+html[data-ui-theme="classic"] .pixel-adjust-field select {
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  color: var(--ink);
+}
+
+html[data-ui-theme="classic"] .pixel-card-actions {
+  border-top: 1px solid var(--line);
+}
+
+html[data-ui-theme="classic"] .pixel-btn {
+  border-radius: 999px;
+  border: 1px solid var(--line-strong);
+  box-shadow: var(--shadow-sm);
+  font-weight: 600;
+  padding: 8px 16px;
+}
+
+html[data-ui-theme="classic"] .pixel-btn:hover {
+  transform: translateY(-1px);
+  box-shadow: var(--shadow-md);
+}
+
+html[data-ui-theme="classic"] .pixel-btn:active {
+  transform: translateY(0);
+  box-shadow: var(--shadow-sm);
+}
+
+html[data-ui-theme="classic"] .pixel-btn.is-confirm {
+  background: var(--accent);
+  color: var(--accent-text);
+  border-color: var(--accent);
+}
+
+html[data-ui-theme="classic"] .pixel-btn.is-adjust {
+  background: var(--surface-2);
+  color: var(--ink);
+}
+
+html[data-ui-theme="classic"] .pixel-btn-link {
+  color: var(--muted);
+}
+
+html[data-ui-theme="classic"] .walkie-hud {
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-xl);
+  box-shadow: var(--shadow-lg);
+  padding: 14px 18px;
+}
+
+html[data-ui-theme="classic"] .walkie-hud-antenna {
+  display: none;
+}
+
+html[data-ui-theme="classic"] .walkie-led {
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 8px var(--accent);
+}
+
+html[data-ui-theme="classic"] .walkie-led.is-idle {
+  background: var(--sage);
+  box-shadow: 0 0 6px var(--sage);
+}
+
+html[data-ui-theme="classic"] .walkie-eq span {
+  border-radius: 999px;
+  background: var(--accent);
+}
+
+html[data-ui-theme="classic"] .walkie-transcript {
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  color: var(--ink);
+}
+
+html[data-ui-theme="classic"] .walkie-compose-row input {
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  color: var(--ink);
+}
+
+html[data-ui-theme="classic"] .walkie-demo-btn {
+  border-radius: 999px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface-2);
+  color: var(--ink-2);
+  font-weight: 500;
+}
+
+html[data-ui-theme="classic"] .walkie-demo-btn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+html[data-ui-theme="classic"] .walkie-bubble {
+  border-radius: var(--r-md);
+  border: 1px solid var(--line-strong);
+  box-shadow: var(--shadow-md);
+  background: var(--surface);
+  color: var(--ink);
+}
+
+html[data-ui-theme="classic"] .walkie-bubble.is-schedule {
+  background: var(--peach);
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--line-strong));
+}
+
+html[data-ui-theme="classic"] .walkie-bubble.is-leisure {
+  background: var(--sky);
+  border-color: color-mix(in srgb, var(--sage) 45%, var(--line-strong));
+}
+
+html[data-ui-theme="classic"] .walkie-bubble.is-todo {
+  background: var(--lav);
+  border-color: var(--line-strong);
+}
+
+html[data-ui-theme="classic"] .pixel-radar-toast {
+  border-radius: var(--r-md);
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line-strong);
+  box-shadow: var(--shadow-lg);
+}
+
+html[data-ui-theme="classic"] .pixel-radar-toast button {
+  border-radius: 999px;
+  border: 0;
+  background: var(--accent);
+  color: var(--accent-text);
+  font-weight: 600;
+}

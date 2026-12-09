@@ -1,8 +1,10 @@
 import { create } from 'zustand'
 
 export type Theme = 'light' | 'dark'
+export type UiStyle = 'pixel16' | 'classic'
 
 const THEME_KEY = 'pa-theme-v2'
+const UI_STYLE_KEY = 'pa-ui-style-v1'
 const CLOSE_TO_TRAY_KEY = 'pa-close-to-tray'
 const MEMORY_KEY = 'pa-memories-v1'
 
@@ -11,10 +13,12 @@ const MEMORY_CHARS = 200
 
 interface PreferencesState {
   theme: Theme
+  uiStyle: UiStyle
   closeToTray: boolean
   memories: readonly string[]
   setTheme: (theme: Theme) => void
   toggleTheme: () => void
+  setUiStyle: (style: UiStyle) => void
   setCloseToTray: (enabled: boolean) => void
   addMemory: (text: string) => boolean
   removeMemory: (text: string) => void
@@ -41,8 +45,17 @@ function writeMemories(memories: readonly string[]): void {
   localStorage.setItem(MEMORY_KEY, JSON.stringify(memories))
 }
 
+function readUiStyle(): UiStyle {
+  try {
+    return localStorage.getItem(UI_STYLE_KEY) === 'classic' ? 'classic' : 'pixel16'
+  } catch {
+    return 'pixel16'
+  }
+}
+
 export const usePreferencesStore = create<PreferencesState>((set, get) => ({
   theme: localStorage.getItem(THEME_KEY) === 'dark' ? 'dark' : 'light',
+  uiStyle: readUiStyle(),
   closeToTray: localStorage.getItem(CLOSE_TO_TRAY_KEY) !== 'false',
   memories: readMemories(),
 
@@ -52,6 +65,11 @@ export const usePreferencesStore = create<PreferencesState>((set, get) => ({
   },
 
   toggleTheme: () => get().setTheme(get().theme === 'light' ? 'dark' : 'light'),
+
+  setUiStyle: (uiStyle) => {
+    localStorage.setItem(UI_STYLE_KEY, uiStyle)
+    set({ uiStyle })
+  },
 
   setCloseToTray: (enabled) => {
     localStorage.setItem(CLOSE_TO_TRAY_KEY, String(enabled))

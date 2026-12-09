@@ -18,9 +18,12 @@ interface WeekOverviewProps {
 
 export default function WeekOverview({ days, onSelect, onCreate, highlightEventId }: WeekOverviewProps): React.ReactElement {
   const theme = usePreferencesStore((state) => state.theme)
+  const uiStyle = usePreferencesStore((state) => state.uiStyle)
   const minutesOfDay = usePixelStore((state) => state.minutesOfDay)
   const effectiveTheme: PastelTheme =
-    skyModeOfHour(minutesOfDay / 60) === 'day' && theme !== 'dark' ? 'light' : 'dark'
+    uiStyle === 'pixel16'
+      ? (skyModeOfHour(minutesOfDay / 60) === 'day' && theme !== 'dark' ? 'light' : 'dark')
+      : theme
   return (
     <div className="week-overview">
       {days.map((day) => {

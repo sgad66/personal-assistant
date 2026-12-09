@@ -1,8 +1,6 @@
 import { create } from 'zustand'
-import { playSFX, type SfxKind } from './sfx'
 import { normalizeMinutes } from './sky-math'
 
-const SFX_KEY = 'pa-px-sfx'
 const CRT_KEY = 'pa-px-crt'
 
 function currentMinutesNow(): number {
@@ -57,17 +55,14 @@ interface PixelState {
   minutesOfDay: number
   isManualTime: boolean
   isTimeLapsePlaying: boolean
-  sfxEnabled: boolean
   crtEnabled: boolean
   setMinutesOfDay: (minutes: number, manual?: boolean) => void
   stepTimeLapse: (deltaMinutes: number) => void
   syncRealTime: () => void
   resetToRealTime: () => void
   toggleTimeLapse: () => void
-  toggleSfx: () => void
   toggleCrt: () => void
   quickSwitchDayNight: () => void
-  playSfx: (kind: SfxKind) => void
 }
 
 let dayNightRaf: number | null = null
@@ -76,7 +71,6 @@ export const usePixelStore = create<PixelState>((set, get) => ({
   minutesOfDay: currentMinutesNow(),
   isManualTime: false,
   isTimeLapsePlaying: false,
-  sfxEnabled: localStorage.getItem(SFX_KEY) !== 'false',
   crtEnabled: localStorage.getItem(CRT_KEY) !== 'false',
 
   setMinutesOfDay: (minutes, manual = true) => {
@@ -108,7 +102,6 @@ export const usePixelStore = create<PixelState>((set, get) => ({
       isManualTime: false,
       isTimeLapsePlaying: false
     })
-    get().playSfx('coin')
   },
 
   toggleTimeLapse: () => {
@@ -121,21 +114,12 @@ export const usePixelStore = create<PixelState>((set, get) => ({
       isTimeLapsePlaying: next,
       isManualTime: next ? true : get().isManualTime
     })
-    get().playSfx('coin')
-  },
-
-  toggleSfx: () => {
-    const next = !get().sfxEnabled
-    localStorage.setItem(SFX_KEY, String(next))
-    set({ sfxEnabled: next })
-    if (next) playSFX('coin', true)
   },
 
   toggleCrt: () => {
     const next = !get().crtEnabled
     localStorage.setItem(CRT_KEY, String(next))
     set({ crtEnabled: next })
-    get().playSfx('blip')
   },
 
   quickSwitchDayNight: () => {
@@ -154,7 +138,6 @@ export const usePixelStore = create<PixelState>((set, get) => ({
     if (diff > 720) diff -= 1440
 
     const t0 = performance.now()
-    get().playSfx('coin')
     set({ isManualTime: true })
 
     const step = (now: number): void => {
@@ -168,9 +151,5 @@ export const usePixelStore = create<PixelState>((set, get) => ({
       }
     }
     dayNightRaf = window.requestAnimationFrame(step)
-  },
-
-  playSfx: (kind) => {
-    playSFX(kind, get().sfxEnabled)
   }
 }))

@@ -42,6 +42,8 @@ interface SettingsPageProps {
 export default function SettingsPage({ onOpenAiSettings }: SettingsPageProps): React.ReactElement {
   const theme = usePreferencesStore((state) => state.theme)
   const toggleTheme = usePreferencesStore((state) => state.toggleTheme)
+  const uiStyle = usePreferencesStore((state) => state.uiStyle)
+  const setUiStyle = usePreferencesStore((state) => state.setUiStyle)
   const closeToTray = usePreferencesStore((state) => state.closeToTray)
   const setCloseToTray = usePreferencesStore((state) => state.setCloseToTray)
   const memories = useMemoryStore((state) => state.items)
@@ -285,12 +287,64 @@ export default function SettingsPage({ onOpenAiSettings }: SettingsPageProps): R
         <section className="settings-card">
           <header className="settings-head">
             <h2>偏好</h2>
-            <p>影响每天打开应用时的默认状态。</p>
+            <p>界面主题与日常默认状态，切换后立即生效。</p>
           </header>
+          <div className="settings-row settings-row-theme">
+            <div className="settings-row-copy">
+              <strong>界面主题</strong>
+              <p>可在简约暖纸经典主题与 16-Bit 像素 RPG 主题之间随时切换，全部功能均已适配。</p>
+            </div>
+            <div className="theme-style-grid" role="radiogroup" aria-label="界面主题">
+              <button
+                type="button"
+                role="radio"
+                aria-checked={uiStyle === 'classic'}
+                className={`theme-style-card ${uiStyle === 'classic' ? 'is-active' : ''}`}
+                onClick={() => setUiStyle('classic')}
+              >
+                <span className="theme-style-swatch is-classic" aria-hidden="true">
+                  <i className="swatch-dot is-a" />
+                  <i className="swatch-dot is-b" />
+                  <i className="swatch-bar" />
+                </span>
+                <span className="theme-style-meta">
+                  <strong>
+                    简约暖纸
+                    {uiStyle === 'classic' && <span className="theme-style-tag">当前</span>}
+                  </strong>
+                  <span>留白纸感 · 浅色/深色</span>
+                </span>
+              </button>
+              <button
+                type="button"
+                role="radio"
+                aria-checked={uiStyle === 'pixel16'}
+                className={`theme-style-card ${uiStyle === 'pixel16' ? 'is-active' : ''}`}
+                onClick={() => setUiStyle('pixel16')}
+              >
+                <span className="theme-style-swatch is-pixel16" aria-hidden="true">
+                  <i className="swatch-dot is-a" />
+                  <i className="swatch-dot is-b" />
+                  <i className="swatch-bar" />
+                </span>
+                <span className="theme-style-meta">
+                  <strong>
+                    16-Bit 像素 RPG
+                    {uiStyle === 'pixel16' && <span className="theme-style-tag">当前</span>}
+                  </strong>
+                  <span>昼夜天空 · 像素小动物</span>
+                </span>
+              </button>
+            </div>
+          </div>
           <div className="settings-row">
             <div className="settings-row-copy">
               <strong>深色模式</strong>
-              <p>夜间使用更柔和，配色与浅色模式一一对应。</p>
+              <p>
+                {uiStyle === 'pixel16'
+                  ? '像素主题默认跟随昼夜天空自动切换，也可在顶栏手动切换日夜。'
+                  : '夜间使用更柔和，配色与浅色模式一一对应。'}
+              </p>
             </div>
             <Toggle on={theme === 'dark'} label="切换深色模式" onClick={toggleTheme} />
           </div>

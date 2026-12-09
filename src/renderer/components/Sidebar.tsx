@@ -2,9 +2,10 @@ import React from 'react'
 import type { AccessStatus } from '@shared/ipc-contracts'
 import type { Page } from '../stores/navigation-store'
 import { aiStatusLabel } from '../ui-text'
+import { usePreferencesStore } from '../stores/preferences-store'
 import { usePixelStore } from '../pixel/pixel-store'
 import { skyModeOfHour } from '../pixel/sky-math'
-import Icon from './Icon'
+import Icon, { type IconName } from './Icon'
 
 interface SidebarProps {
   readonly page: Page
@@ -16,12 +17,12 @@ interface SidebarProps {
   readonly onOpenWalkie: () => void
 }
 
-const NAV_ITEMS: readonly { page: Page; label: string; glyph: string }[] = [
-  { page: 'home', label: '今天', glyph: '☀' },
-  { page: 'agent', label: '对话', glyph: '✦' },
-  { page: 'week', label: '日程', glyph: '📅' },
-  { page: 'goals', label: '目标', glyph: '◎' },
-  { page: 'more', label: '更多', glyph: '⊞' }
+const NAV_ITEMS: readonly { page: Page; label: string; glyph: string; icon: IconName }[] = [
+  { page: 'home', label: '今天', glyph: '☀', icon: 'today' },
+  { page: 'agent', label: '对话', glyph: '✦', icon: 'spark' },
+  { page: 'week', label: '日程', glyph: '📅', icon: 'week' },
+  { page: 'goals', label: '目标', glyph: '◎', icon: 'target' },
+  { page: 'more', label: '更多', glyph: '⊞', icon: 'more' }
 ]
 
 const SECONDARY_PAGES: readonly Page[] = ['board', 'darkroom', 'settings']
@@ -29,22 +30,103 @@ const SECONDARY_PAGES: readonly Page[] = ['board', 'darkroom', 'settings']
 export default function Sidebar({
   page,
   aiStatus,
+  theme,
   onNavigate,
+  onToggleTheme,
   onShowMini,
   onOpenWalkie
 }: SidebarProps): React.ReactElement {
+  const uiStyle = usePreferencesStore((state) => state.uiStyle)
   const minutesOfDay = usePixelStore((state) => state.minutesOfDay)
-  const sfxEnabled = usePixelStore((state) => state.sfxEnabled)
   const crtEnabled = usePixelStore((state) => state.crtEnabled)
-  const toggleSfx = usePixelStore((state) => state.toggleSfx)
   const toggleCrt = usePixelStore((state) => state.toggleCrt)
   const quickSwitchDayNight = usePixelStore((state) => state.quickSwitchDayNight)
-  const playSfx = usePixelStore((state) => state.playSfx)
 
   const isNight = skyModeOfHour(minutesOfDay / 60) === 'night'
 
+  if (uiStyle === 'classic') {
+    return (
+      <header className="sidebar top-dock">
+        <button type="button" className="dock-brand" onClick={() => onNavigate('home')} aria-label="回到今天">
+          <span className="dock-brand-name">AI 日程</span>
+        </button>
+
+        <nav className="dock-nav" aria-label="主导航">
+          {NAV_ITEMS.map((item) => {
+            const active = page === item.page || (item.page === 'more' && SECONDARY_PAGES.includes(page))
+            return (
+              <button
+                key={item.page}
+                type="button"
+                data-page={item.page}
+                className={`dock-tab ${active ? 'is-active' : ''}`}
+                aria-label={item.label}
+                title={item.page === 'more' ? `更多 · AI ${aiStatusLabel(aiStatus)}` : item.label}
+                aria-current={active ? 'page' : undefined}
+                onClick={() => onNavigate(item.page)}
+              >
+                <Icon name={item.icon} size={15} />
+                <span>{item.label}</span>
+                {item.page === 'more' && (
+                  <span
+                    className={`status-dot dock-status-dot ${aiStatus === 'local' ? 'is-local' : 'is-online'}`}
+                    aria-hidden="true"
+                  />
+                )}
+              </button>
+            )
+          })}
+        </nav>
+
+        <div className="dock-actions">
+          {SECONDARY_PAGES.includes(page) && (
+            <button
+              type="button"
+              className="dock-back"
+              onClick={() => onNavigate('more')}
+              aria-label="返回更多"
+              title="返回更多"
+            >
+              <Icon name="chevronLeft" size={15} />
+              <span>更多</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            className="dock-tool"
+            onClick={onOpenWalkie}
+            aria-label="打开长按空格对讲机"
+            title="语音对讲机（按住空格）· Ctrl+V / Alt+V 召唤 UFO 吸取剪贴板"
+          >
+            <Icon name="mic" size={16} />
+          </button>
+
+          <button
+            type="button"
+            className="dock-tool"
+            onClick={onShowMini}
+            aria-label="打开右下角小窗"
+            title="小窗模式"
+          >
+            <Icon name="calendar" size={16} />
+          </button>
+
+          <button
+            type="button"
+            className="dock-tool"
+            onClick={onToggleTheme}
+            aria-label="切换深浅模式"
+            title={theme === 'light' ? '深色模式' : '浅色模式'}
+          >
+            <Icon name={theme === 'light' ? 'moon' : 'sun'} size={16} />
+          </button>
+        </div>
+      </header>
+    )
+  }
+
   const go = (target: Page): void => {
-    playSfx('blip')
     onNavigate(target)
   }
 
@@ -113,25 +195,12 @@ export default function Sidebar({
         <button
           type="button"
           className="pixel-btn px-tool-pill"
-          onClick={() => {
-            playSfx('blip')
-            onOpenWalkie()
-          }}
+          onClick={() => onOpenWalkie()}
           aria-label="打开长按空格对讲机"
           title="长按空格对讲机 · 切回本页 Ctrl+V / 微信等外部软件按 Ctrl+Shift+V 或 Alt+V 召唤 UFO"
         >
           <span>🎙</span>
           <span className="px-hide-sm">对讲机</span>
-        </button>
-
-        <button
-          type="button"
-          className="pixel-btn px-tool-sq"
-          onClick={toggleSfx}
-          aria-label="开关 8-bit 芯片音效"
-          title="开关 8-bit 芯片音效"
-        >
-          {sfxEnabled ? '🔊' : '🔇'}
         </button>
 
         <button
@@ -157,10 +226,7 @@ export default function Sidebar({
         <button
           type="button"
           className="pixel-btn px-tool-sq"
-          onClick={() => {
-            playSfx('blip')
-            onShowMini()
-          }}
+          onClick={() => onShowMini()}
           aria-label="打开右下角小窗"
           title="小窗模式"
         >

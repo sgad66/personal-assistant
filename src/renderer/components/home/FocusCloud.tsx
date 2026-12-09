@@ -1,7 +1,8 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { FocusSourceKind, FocusWord } from '@shared/focus-words'
-import { usePixelStore } from '../../pixel/pixel-store'
+import { usePreferencesStore } from '../../stores/preferences-store'
 import { layoutFocusCloud } from './focus-cloud-layout'
+import '../../styles/focus-cloud.css'
 
 interface FocusCloudProps {
   readonly words: readonly FocusWord[]
@@ -60,7 +61,195 @@ function summaryOf(word: FocusWord): string {
   return kinds ? `来自「${kinds}」高频聚焦 · 近 14 天出现 ${word.count} 次` : `近 14 天出现 ${word.count} 次`
 }
 
-export default function FocusCloud({
+function classicLimitForWidth(width: number): number {
+  if (width >= 760) return 19
+  if (width >= 620) return 16
+  if (width >= 500) return 13
+  if (width >= 410) return 11
+  return 10
+}
+
+function classicToneOf(index: number): string {
+  if (index === 0) return 'is-lead'
+  if (index < 4) return 'is-warm'
+  if (index < 7) return 'is-sage'
+  if (index < 11) return 'is-ink'
+  return 'is-muted'
+}
+
+function classicFontSizeOf(words: readonly FocusWord[], weight: number, index: number): number {
+  const first = words[0]?.weight ?? 1
+  const last = words[words.length - 1]?.weight ?? 1
+  const span = first - last
+  const ratio = span <= 0 ? 1 : Math.min(1, Math.max(0, (weight - last) / span))
+  const base = 14 + Math.pow(ratio, 0.85) * 16
+  const rankLift = index < 10 ? (10 - index) * 0.16 : 0
+  return Math.round(Math.min(30, base + rankLift) * 10) / 10
+}
+
+function classicHintOf(word: FocusWord): string {
+  const kinds = word.kinds.map((kind) => KIND_LABEL[kind]).join(' / ')
+  const base = kinds.length > 0 ? `来自${kinds} · 出现 ${word.count} 次` : `出现 ${word.count} 次`
+  return `${base}，点击和助理聊聊`
+}
+
+function classicEstimateWidth(word: string, fontSize: number): number {
+  const length = Array.from(word).length
+  return Math.round(fontSize * Math.max(2, length) * 0.96)
+}
+
+function ClassicFocusCloud({ words, recordCount, onPick, onQuickPrompt }: FocusCloudProps): React.ReactElement {
+  const visible = words.length >= MIN_VISIBLE_WORDS
+  const hostRef = useRef<HTMLElement | null>(null)
+  const measureRefs = useRef<Array<HTMLSpanElement | null>>([])
+  const [width, setWidth] = useState(0)
+  const [sizes, setSizes] = useState<readonly WordBox[]>([])
+  const [measureTick, setMeasureTick] = useState(0)
+
+  const limit = useMemo(() => classicLimitForWidth(width || 720), [width])
+  const shown = useMemo(() => (visible ? words.slice(0, limit) : []), [visible, words, limit])
+
+  useLayoutEffect(() => {
+    const host = hostRef.current
+    if (!host) return undefined
+    const update = (): void => {
+      const next = Math.floor(host.clientWidth)
+      setWidth((current) => (Math.abs(current - next) > 1 ? next : current))
+    }
+    update()
+    const observer = new ResizeObserver(update)
+    observer.observe(host)
+    return () => observer.disconnect()
+  }, [visible])
+
+  useLayoutEffect(() => {
+    if (shown.length === 0) {
+      setSizes((current) => (current.length === 0 ? current : []))
+      return
+    }
+    const next = shown.map((_, index) => {
+      const element = measureRefs.current[index]
+      return {
+        width: element?.offsetWidth ?? 0,
+        height: element?.offsetHeight ?? 0
+      }
+    })
+    setSizes((current) => {
+      const same =
+        current.length === next.length &&
+        current.every((item, index) => item.width === next[index].width && item.height === next[index].height)
+      return same ? current : next
+    })
+  }, [shown, width, measureTick])
+
+  useEffect(() => {
+    let active = true
+    void document.fonts?.ready.then(() => {
+      if (active) setMeasureTick((value) => value + 1)
+    })
+    return () => {
+      active = false
+    }
+  }, [])
+
+  const layout = useMemo(() => {
+    if (shown.length === 0) return { placements: [], height: 0 }
+    const boxes = shown.map((word, index) => {
+      const size = sizes[index]
+      const fontSize = classicFontSizeOf(shown, word.weight, index)
+      return {
+        width: size && size.width > 0 ? size.width : classicEstimateWidth(word.word, fontSize),
+        height: size && size.height > 0 ? size.height : Math.round(fontSize * 1.45)
+      }
+    })
+    return layoutFocusCloud(boxes, {
+      width: width || 720,
+      gap: 14,
+      minHeight: 240,
+      aspect: 0.48,
+      maxWords: limit
+    })
+  }, [shown, sizes, width, limit])
+
+  return (
+    <section className="focus-cloud" ref={hostRef} aria-labelledby="focus-cloud-title">
+      {visible && (
+        <header className="focus-cloud-head">
+          <div className="focus-cloud-label">
+            <h2 id="focus-cloud-title">近期焦点</h2>
+          </div>
+          <span className="focus-cloud-meta">近 14 天 · {recordCount} 条记录</span>
+        </header>
+      )}
+
+      {visible ? (
+        <div className="focus-cloud-canvas" style={{ height: `${layout.height}px` }}>
+          <div className="focus-cloud-measure" aria-hidden="true">
+            {shown.map((word, index) => (
+              <span
+                key={word.word}
+                ref={(element) => {
+                  measureRefs.current[index] = element
+                }}
+                className="focus-cloud-measure-word"
+                style={{ fontSize: `${classicFontSizeOf(shown, word.weight, index)}px` }}
+              >
+                {word.word}
+              </span>
+            ))}
+          </div>
+          {shown.map((word, index) => {
+            const placement = layout.placements[index]
+            if (!placement) return null
+            return (
+              <button
+                key={word.word}
+                type="button"
+                className={`focus-word ${classicToneOf(index)}`}
+                style={
+                  {
+                    fontSize: `${classicFontSizeOf(shown, word.weight, index)}px`,
+                    animationDelay: `${Math.min(index * 24, 260)}ms`,
+                    '--cloud-x': `${placement.x}px`,
+                    '--cloud-y': `${placement.y}px`,
+                    '--cloud-rotate': `${placement.rotate}deg`
+                  } as React.CSSProperties
+                }
+                title={classicHintOf(word)}
+                onClick={() => onPick(word.word)}
+              >
+                {word.word}
+              </button>
+            )
+          })}
+        </div>
+      ) : (
+        <div className="zen-starters" aria-label="快捷灵感">
+          {STARTER_PROMPTS.map((prompt) => (
+            <button
+              key={prompt}
+              type="button"
+              className="zen-starter-chip"
+              onClick={() => (onQuickPrompt ? onQuickPrompt(prompt) : onPick(prompt))}
+            >
+              {prompt}
+            </button>
+          ))}
+        </div>
+      )}
+    </section>
+  )
+}
+
+export default function FocusCloud(props: FocusCloudProps): React.ReactElement {
+  const uiStyle = usePreferencesStore((state) => state.uiStyle)
+  if (uiStyle === 'classic') {
+    return <ClassicFocusCloud {...props} />
+  }
+  return <PixelFocusCloud {...props} />
+}
+
+function PixelFocusCloud({
   words,
   recordCount,
   onPick,
@@ -74,8 +263,6 @@ export default function FocusCloud({
   const [stageSize, setStageSize] = useState<{ width: number; height: number }>({ width: 720, height: 220 })
   const [sizes, setSizes] = useState<readonly WordBox[]>([])
   const [selectedWord, setSelectedWord] = useState<FocusWord | null>(null)
-
-  const playSfx = usePixelStore((state) => state.playSfx)
 
   const limit = useMemo(() => limitForWidth(stageSize.width), [stageSize.width])
   const shown = useMemo(() => (visible ? words.slice(0, limit) : []), [visible, words, limit])
@@ -270,7 +457,6 @@ export default function FocusCloud({
               id="reset-cloud-btn"
               className="pixel-btn px-reset-btn"
               onClick={() => {
-                playSfx('blip')
                 setSelectedWord(null)
               }}
             >
@@ -345,7 +531,6 @@ export default function FocusCloud({
                     }}
                     onClick={(e) => {
                       e.stopPropagation()
-                      playSfx('coin')
                       setSelectedWord(pos.word)
                     }}
                   >
@@ -375,7 +560,6 @@ export default function FocusCloud({
                     type="button"
                     className="pixel-btn px-insight-ask"
                     onClick={() => {
-                      playSfx('coin')
                       const target = selectedWord.word
                       setSelectedWord(null)
                       onPick(target)
@@ -388,7 +572,6 @@ export default function FocusCloud({
                     className="pixel-btn px-chip-close"
                     aria-label="关闭洞察"
                     onClick={() => {
-                      playSfx('blip')
                       setSelectedWord(null)
                     }}
                   >
@@ -408,7 +591,6 @@ export default function FocusCloud({
                   type="button"
                   className="pixel-btn px-starter-pill"
                   onClick={() => {
-                    playSfx('coin')
                     if (onQuickPrompt) onQuickPrompt(prompt)
                     else onPick(prompt)
                   }}

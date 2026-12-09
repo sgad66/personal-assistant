@@ -69,6 +69,7 @@ export default function App(): React.ReactElement {
   const setAiStatus = useAppStore((state) => state.setAiStatus)
   const theme = usePreferencesStore((state) => state.theme)
   const toggleTheme = usePreferencesStore((state) => state.toggleTheme)
+  const uiStyle = usePreferencesStore((state) => state.uiStyle)
   const closeToTray = usePreferencesStore((state) => state.closeToTray)
 
   const bodyRef = useRef<HTMLDivElement>(null)
@@ -93,6 +94,14 @@ export default function App(): React.ReactElement {
   useEffect(() => {
     document.documentElement.dataset.theme = theme
   }, [theme])
+
+  useEffect(() => {
+    document.documentElement.dataset.uiTheme = uiStyle
+    if (uiStyle === 'classic') {
+      delete document.documentElement.dataset.skyMode
+      document.body.classList.remove('crt-on', 'hover-animal', 'mouse-down')
+    }
+  }, [uiStyle])
 
   useEffect(() => {
     if (page === 'agent') {
@@ -254,8 +263,8 @@ export default function App(): React.ReactElement {
 
   return (
     <ErrorBoundary>
-      <div className={`app-shell ${page === 'home' ? 'is-home-locked' : ''}`}>
-        <PixelWorldCanvas currentPage={page} />
+      <div className={`app-shell ${uiStyle === 'pixel16' && page === 'home' ? 'is-home-locked' : ''}`}>
+        {uiStyle === 'pixel16' && <PixelWorldCanvas currentPage={page} />}
         <div className="app-body" ref={bodyRef}>
           <Sidebar
             page={page}
