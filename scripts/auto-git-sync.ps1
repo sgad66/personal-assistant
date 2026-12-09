@@ -28,6 +28,26 @@ function Trim-SyncLog {
   }
 }
 
+function Invoke-Git {
+  param(
+    [Parameter(Mandatory = $true)]
+    [string[]]$GitArgs
+  )
+  $prevEAP = $ErrorActionPreference
+  $ErrorActionPreference = 'Continue'
+  try {
+    $lines = @(& git @GitArgs 2>&1 | ForEach-Object { $_.ToString() })
+    $code = $LASTEXITCODE
+  } finally {
+    $ErrorActionPreference = $prevEAP
+  }
+  return [pscustomobject]@{
+    ExitCode = $code
+    Lines    = $lines
+    Text     = ($lines -join "`n").Trim()
+  }
+}
+
 # Acquire simple lock (expire stale locks after 10 minutes)
 if (Test-Path $lockPath) {
   $lockAge = (Get-Date) - (Get-Item $lockPath).LastWriteTime
@@ -51,8 +71,9 @@ try {
     exit 0
   }
 
-  $branch = (& git rev-parse --abbrev-ref HEAD 2>$null).Trim()
-  if (-not $branch) {
+  $branchRes = Invoke-Git -GitArgs @('rev-parse', '--abbrev-ref', 'HEAD')
+  $branch = $branchRes.Text
+  if ($branchRes.ExitCode -ne 0 -or -not $branch) {
     Write-SyncLog 'ERROR: cannot determine current git branch.'
     exit 1
   }
@@ -61,42 +82,44 @@ try {
     exit 0
   }
 
-  $statusLines = @(& git status --porcelain | Where-Object { $_ -and $_.Trim().Length -gt 0 })
+  $statusRes = Invoke-Git -GitArgs @('status', '--porcelain')
+  $statusLines = @($statusRes.Lines | Where-Object { $_ -and $_.Trim().Length -gt 0 })
   if ($statusLines.Count -gt 0) {
     if ($DryRun) {
       Write-SyncLog "DRY-RUN: would stage and commit $($statusLines.Count) changed file(s)."
     } else {
-      & git add -A
-      if ($LASTEXITCODE -ne 0) {
-        Write-SyncLog 'ERROR: git add -A failed.'
+      $addRes = Invoke-Git -GitArgs @('add', '-A')
+      if ($addRes.ExitCode -ne 0) {
+        Write-SyncLog "ERROR: git add -A failed: $($addRes.Text)"
         exit 1
       }
 
       # Scan newly added lines for real secrets before committing
-      $diffLines = @(& git diff --cached --unified=0 2>$null | Where-Object { $_ -match '^\+[^+]' })
+      $diffRes = Invoke-Git -GitArgs @('diff', '--cached', '--unified=0')
+      $diffLines = @($diffRes.Lines | Where-Object { $_ -match '^\+[^+]' })
       $secretPattern = 'ark-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|sk-[A-Za-z0-9]{30,}|ghp_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|-----BEGIN (RSA |OPENSSH |EC )?PRIVATE KEY-----'
       $matched = $diffLines | Where-Object { $_ -match $secretPattern } | Select-Object -First 1
       if ($matched) {
-        & git reset -q
+        Invoke-Git -GitArgs @('reset', '-q') | Out-Null
         Write-SyncLog 'BLOCKED: potential API key or private key detected in staged diff; commit aborted.'
         exit 2
       }
 
-      $stagedCount = @(& git diff --cached --name-only | Where-Object { $_ -and $_.Trim().Length -gt 0 }).Count
+      $stagedRes = Invoke-Git -GitArgs @('diff', '--cached', '--name-only')
+      $stagedCount = @($stagedRes.Lines | Where-Object { $_ -and $_.Trim().Length -gt 0 }).Count
       if ($stagedCount -gt 0) {
         $stamp = Get-Date -Format 'yyyy-MM-dd HH:mm'
         $msg = "chore(auto-sync): $stamp ($stagedCount files)"
         $prevSkip = $env:PA_SKIP_POST_COMMIT_PUSH
         $env:PA_SKIP_POST_COMMIT_PUSH = '1'
         try {
-          & git commit -m $msg 2>&1 | Out-Null
-          $commitCode = $LASTEXITCODE
+          $commitRes = Invoke-Git -GitArgs @('commit', '-m', $msg)
         } finally {
           $env:PA_SKIP_POST_COMMIT_PUSH = $prevSkip
         }
-        if ($commitCode -ne 0) {
-          Write-SyncLog "ERROR: git commit failed with exit code $commitCode."
-          exit $commitCode
+        if ($commitRes.ExitCode -ne 0) {
+          Write-SyncLog "ERROR: git commit failed ($($commitRes.ExitCode)): $($commitRes.Text)"
+          exit $commitRes.ExitCode
         }
         Write-SyncLog "Committed $stagedCount file(s): $msg"
       }
@@ -104,35 +127,37 @@ try {
   }
 
   # Sync with remote origin/main
-  & git fetch origin main 2>&1 | Out-Null
-  if ($LASTEXITCODE -ne 0) {
-    Write-SyncLog 'ERROR: git fetch origin main failed (check network/auth).'
+  $fetchRes = Invoke-Git -GitArgs @('fetch', 'origin', 'main')
+  if ($fetchRes.ExitCode -ne 0) {
+    Write-SyncLog "ERROR: git fetch origin main failed: $($fetchRes.Text)"
     exit 1
   }
 
-  $behind = [int](& git rev-list --count HEAD..origin/main 2>$null)
+  $behindRes = Invoke-Git -GitArgs @('rev-list', '--count', 'HEAD..origin/main')
+  $behind = [int]($behindRes.Text)
   if ($behind -gt 0 -and -not $DryRun) {
-    & git pull --rebase --autostash origin main 2>&1 | Out-Null
-    if ($LASTEXITCODE -ne 0) {
-      & git rebase --abort 2>$null | Out-Null
-      Write-SyncLog 'ERROR: git pull --rebase failed; aborted rebase for safety.'
+    $pullRes = Invoke-Git -GitArgs @('pull', '--rebase', '--autostash', 'origin', 'main')
+    if ($pullRes.ExitCode -ne 0) {
+      Invoke-Git -GitArgs @('rebase', '--abort') | Out-Null
+      Write-SyncLog "ERROR: git pull --rebase failed; aborted rebase for safety: $($pullRes.Text)"
       exit 1
     }
     Write-SyncLog "Pulled and rebased $behind upstream commit(s) from origin/main."
   }
 
-  $ahead = [int](& git rev-list --count origin/main..HEAD 2>$null)
+  $aheadRes = Invoke-Git -GitArgs @('rev-list', '--count', 'origin/main..HEAD')
+  $ahead = [int]($aheadRes.Text)
   if ($ahead -gt 0) {
     if ($DryRun) {
       Write-SyncLog "DRY-RUN: would push $ahead commit(s) to origin/main."
     } else {
-      $pushOut = & git push origin main 2>&1
-      if ($LASTEXITCODE -ne 0) {
-        Write-SyncLog ("ERROR: git push origin main failed: " + ($pushOut -join ' '))
+      $pushRes = Invoke-Git -GitArgs @('push', 'origin', 'main')
+      if ($pushRes.ExitCode -ne 0) {
+        Write-SyncLog "ERROR: git push origin main failed: $($pushRes.Text)"
         exit 1
       }
-      $headSha = (& git rev-parse --short HEAD 2>$null).Trim()
-      Write-SyncLog "Pushed $ahead commit(s) to origin/main (HEAD=$headSha)."
+      $headRes = Invoke-Git -GitArgs @('rev-parse', '--short', 'HEAD')
+      Write-SyncLog "Pushed $ahead commit(s) to origin/main (HEAD=$($headRes.Text))."
     }
   } elseif ($statusLines.Count -eq 0) {
     Write-SyncLog 'OK: working tree clean and up-to-date with origin/main.'
