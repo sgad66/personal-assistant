@@ -70,7 +70,8 @@ export function toEventDetail(event: ScheduleEvent): ScheduleEventDetail {
     reminderStatus: event.reminderStatus,
     createdAt: event.createdAt,
     updatedAt: event.updatedAt,
-    ...(event.importSourceLabel ? { importSourceLabel: event.importSourceLabel } : {})
+    ...(event.importSourceLabel ? { importSourceLabel: event.importSourceLabel } : {}),
+    ...(event.sourceMediaId ? { sourceMediaId: event.sourceMediaId } : {})
   }
 }
 

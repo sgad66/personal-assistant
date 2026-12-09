@@ -347,7 +347,8 @@ export function registerIpcHandlers(ctx: AppContext): void {
 
   ipcMain.handle(IPC_CHANNELS.agentReadMedia, (_event, mediaId: unknown) => {
     if (typeof mediaId !== 'string' || !mediaId.trim()) return null
-    const loaded = ctx.chatMedia?.read(mediaId.trim())
+    const id = mediaId.trim()
+    const loaded = ctx.screenshots.read(id) ?? ctx.chatMedia?.read(id)
     if (!loaded) return null
     const arrayBuffer = loaded.bytes.buffer.slice(
       loaded.bytes.byteOffset,
@@ -479,6 +480,33 @@ export function registerIpcHandlers(ctx: AppContext): void {
     const parsed = proactiveSettingsPatchSchema.safeParse(patch)
     if (!parsed.success) throwWith('消息频率参数有误')
     return ctx.proactive.updateSettings(parsed.data)
+  })
+
+  ipcMain.handle(IPC_CHANNELS.screenshotsList, () => {
+    return ctx.screenshots.list(ctx.store.snapshot().events, ctx.clock())
+  })
+
+  ipcMain.handle(IPC_CHANNELS.screenshotsPrune, () => {
+    const events = ctx.store.snapshot().events
+    const now = ctx.clock()
+    const result = ctx.screenshots.prune(events, now)
+    const view = ctx.screenshots.list(events, now)
+    return { view, result }
+  })
+
+  ipcMain.handle(IPC_CHANNELS.screenshotsDelete, (_event, screenshotId: unknown) => {
+    if (typeof screenshotId === 'string' && screenshotId.trim()) {
+      ctx.screenshots.delete(screenshotId.trim())
+    }
+    return ctx.screenshots.list(ctx.store.snapshot().events, ctx.clock())
+  })
+
+  ipcMain.handle(IPC_CHANNELS.screenshotsOpenFolder, (_event, screenshotId: unknown) => {
+    if (typeof screenshotId !== 'string' || !screenshotId.trim()) return { opened: false }
+    const filePath = ctx.screenshots.filePathOf(screenshotId.trim())
+    if (!filePath || !ctx.openFileInFolder) return { opened: false }
+    ctx.openFileInFolder(filePath)
+    return { opened: true }
   })
 
   void presence

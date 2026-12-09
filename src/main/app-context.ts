@@ -44,6 +44,7 @@ import type { MonitorScheduler } from './monitor/monitor-scheduler'
 import { MindService } from './mind/mind-service'
 import { MindScheduler } from './mind/mind-scheduler'
 import { ProactiveService } from './proactive/proactive-service'
+import { ScreenshotArchiveService } from './services/screenshot-archive'
 import { WebAccessService } from './web/web-service'
 import { ChatMediaStore } from './services/chat-media-store'
 
@@ -64,6 +65,8 @@ export interface AppContext {
   readonly logger: Logger
   readonly tempFiles: TempFileManager
   readonly chatMedia: ChatMediaStore
+  readonly screenshots: ScreenshotArchiveService
+  readonly openFileInFolder?: (filePath: string) => void
   readonly aiConfig: AiConfigService
   readonly aiRegistry: ProviderRegistry
   readonly aiFailureTracker: FailureTracker
@@ -94,6 +97,7 @@ export interface AppContextOptions {
   readonly syncEnabled?: boolean
   readonly webFetcher?: typeof fetch
   readonly openExternalUrl?: (url: string) => Promise<void> | void
+  readonly openFileInFolder?: (filePath: string) => void
 }
 
 export function createAppContext(options: AppContextOptions): AppContext {
@@ -105,6 +109,11 @@ export function createAppContext(options: AppContextOptions): AppContext {
   const reminderRepo = new ReminderRepository(store)
   const tempFiles = new TempFileManager(`${options.userDataDir}/media-temp`, clock)
   const chatMedia = new ChatMediaStore(`${options.userDataDir}/chat-media`)
+  const screenshots = new ScreenshotArchiveService({
+    dir: `${options.userDataDir}/screenshots`,
+    clock
+  })
+  screenshots.prune(store.snapshot().events, clock())
   const diagnostics = new AiDiagnosticsStore(`${options.userDataDir}/ai-diagnostics.json`, clock)
   diagnostics.load()
   const events = new EventEmitter()
@@ -115,6 +124,7 @@ export function createAppContext(options: AppContextOptions): AppContext {
   const catalogState: 'ok' | 'degraded' = validated.ok ? 'ok' : 'degraded'
 
   const scheduleService = new ScheduleService(store, logger, (notice) => {
+    screenshots.prune(store.snapshot().events, clock())
     events.emit('schedule-changed', notice)
     events.emit('reminder-poll')
   })
@@ -239,6 +249,7 @@ export function createAppContext(options: AppContextOptions): AppContext {
     clock,
     tempFiles,
     chatMedia,
+    screenshots,
     onUserTurnObserved: (text, ts) => mind.observeConversationTurn(text, ts)
   })
 
@@ -285,6 +296,8 @@ export function createAppContext(options: AppContextOptions): AppContext {
     logger,
     tempFiles,
     chatMedia,
+    screenshots,
+    ...(options.openFileInFolder ? { openFileInFolder: options.openFileInFolder } : {}),
     aiConfig: aiService,
     aiRegistry: registry,
     aiFailureTracker: failureTracker,

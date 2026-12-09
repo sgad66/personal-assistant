@@ -7,11 +7,14 @@ import type {
   ProactivePace,
   ProactiveSettings,
   ProactiveView,
+  ScreenshotArchiveView,
+  ScreenshotRecordDto,
   SyncPairingChallengeView,
   SyncStateView
 } from '@shared/ipc-contracts'
 import { PROACTIVE_PRESETS } from '@shared/proactive/pacing'
 import { formatDateLabel, formatTime } from '@shared/time-kit'
+import { resolveMediaPreviewUrl } from '../media-preview-cache'
 import { useAppStore } from '../stores/app-store'
 import { usePreferencesStore } from '../stores/preferences-store'
 import { useNavigationStore } from '../stores/navigation-store'
@@ -98,6 +101,42 @@ export default function SettingsPage({ onOpenAiSettings }: SettingsPageProps): R
   const [webEnabled, setWebEnabled] = useState(true)
   const [proactiveView, setProactiveView] = useState<ProactiveView | undefined>(undefined)
   const [careSettings, setCareSettings] = useState<CareSettingsView | undefined>(undefined)
+  const [shotView, setShotView] = useState<ScreenshotArchiveView | undefined>(undefined)
+  const [shotBusy, setShotBusy] = useState(false)
+  const [shotTip, setShotTip] = useState<string | undefined>(undefined)
+  const [shotLightbox, setShotLightbox] = useState<{ readonly url: string; readonly id: string; readonly title: string } | undefined>(undefined)
+
+  const refreshShots = async (): Promise<void> => {
+    try {
+      const next = await window.pa.screenshots?.list?.()
+      if (next) setShotView(next)
+    } catch {
+      // ignore
+    }
+  }
+
+  const openShotById = async (screenshotId: string, title = '原始截图'): Promise<void> => {
+    const url = await resolveMediaPreviewUrl(screenshotId)
+    if (url) {
+      setShotLightbox({ url, id: screenshotId, title })
+    } else {
+      setShotTip('该截图已过期或重复，系统已自动清理')
+      void refreshShots()
+    }
+  }
+
+  useEffect(() => {
+    void refreshShots()
+  }, [])
+
+  useEffect(() => {
+    if (!shotLightbox) return
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') setShotLightbox(undefined)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [shotLightbox])
 
   useEffect(() => {
     let active = true
@@ -305,6 +344,7 @@ export default function SettingsPage({ onOpenAiSettings }: SettingsPageProps): R
       setMonitorTip(res.summary)
       const latest = await window.pa.monitor.getState()
       setMonitorView(latest)
+      void refreshShots()
     } catch (error) {
       setMonitorTip(error instanceof Error ? error.message : '桌面扫描失败')
     } finally {
@@ -321,6 +361,7 @@ export default function SettingsPage({ onOpenAiSettings }: SettingsPageProps): R
       setMonitorTip(`已发送：${notice.title}，可在「对话」页查看并回复`)
       const latest = await window.pa.monitor.getState()
       setMonitorView(latest)
+      void refreshShots()
     } catch (error) {
       setMonitorTip(error instanceof Error ? error.message : '发起询问失败')
     } finally {
@@ -739,12 +780,88 @@ export default function SettingsPage({ onOpenAiSettings }: SettingsPageProps): R
               {monitorView.state.recentLogs.slice(0, 5).map((item) => (
                 <li key={item.id} className="monitor-log-item">
                   <span>{item.summary}</span>
-                  <em>
-                    {formatDateLabel(item.at)} {formatTime(item.at)}
-                  </em>
+                  <div className="monitor-log-tail">
+                    {item.screenshotId && (
+                      <button
+                        type="button"
+                        className="btn btn-quiet btn-sm"
+                        onClick={() => void openShotById(item.screenshotId!, item.summary)}
+                      >
+                        看原图
+                      </button>
+                    )}
+                    <em>
+                      {formatDateLabel(item.at)} {formatTime(item.at)}
+                    </em>
+                  </div>
                 </li>
               ))}
             </ul>
+          )}
+        </section>
+
+        <section className="settings-card">
+          <header className="settings-head">
+            <h2>原始截图存档</h2>
+            <p>
+              桌面监听、主动扫描与对话中识别过的原始截图都会完整留档，方便核对模糊细节；
+              日程结束/取消后自动删除过期截图，重复或内容相同的截图也会自动去重清理。
+            </p>
+          </header>
+
+          <div className="settings-row">
+            <div className="settings-row-copy">
+              <strong>当前保留的原始截图</strong>
+              <p>
+                {shotView && shotView.items.length > 0
+                  ? `共 ${shotView.items.length} 张 · 占用 ${formatShotSize(shotView.totalBytes)}`
+                  : '当前没有保留中的原始截图'}
+              </p>
+            </div>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              disabled={shotBusy}
+              onClick={async () => {
+                setShotBusy(true)
+                setShotTip(undefined)
+                try {
+                  const res = await window.pa.screenshots?.pruneNow?.()
+                  if (res) {
+                    setShotView(res.view)
+                    const total = res.result.removedExpired + res.result.removedDuplicate + res.result.removedOrphanFiles
+                    setShotTip(
+                      total > 0
+                        ? `已清理 ${res.result.removedExpired} 张过期截图、${res.result.removedDuplicate} 张重复截图`
+                        : '暂无过期或重复截图需要清理'
+                    )
+                  }
+                } finally {
+                  setShotBusy(false)
+                }
+              }}
+            >
+              清理过期与重复
+            </button>
+          </div>
+
+          {shotTip && <p className="settings-note">{shotTip}</p>}
+
+          {shotView && shotView.items.length > 0 && (
+            <div className="shot-gallery" aria-label="原始截图列表">
+              {shotView.items.map((item) => (
+                <ScreenshotGalleryItem
+                  key={item.screenshotId}
+                  item={item}
+                  onPreview={(url) => setShotLightbox({ url, id: item.screenshotId, title: item.summary })}
+                  onOpenFolder={() => void window.pa.screenshots?.openInFolder?.(item.screenshotId)}
+                  onDelete={async () => {
+                    const next = await window.pa.screenshots?.remove?.(item.screenshotId)
+                    if (next) setShotView(next)
+                  }}
+                />
+              ))}
+            </div>
           )}
         </section>
 
@@ -989,12 +1106,126 @@ export default function SettingsPage({ onOpenAiSettings }: SettingsPageProps): R
             <p>日程、记忆与布局都保存在本机用户数据目录。</p>
           </header>
           <p className="settings-note">
-            语音与图片只在解析时临时使用；没有配置 AI 服务时，除本地规则解析外不会联网。
-            对话摘要、记忆与回顾记录同样只保存在本机。
+            语音仅在识别时临时使用；获取的原始截图会保存在本机存档目录以便随时核对原图，过期或内容重复时自动删除。
+            没有配置 AI 服务时，除本地规则解析外不会联网。对话摘要、记忆与回顾记录同样只保存在本机。
           </p>
         </section>
       </div>
+
+      {shotLightbox && (
+        <div
+          className="px-lightbox"
+          role="dialog"
+          aria-modal="true"
+          aria-label="原始截图预览"
+          onClick={() => setShotLightbox(undefined)}
+        >
+          <div className="px-lightbox-inner pixel-panel" onClick={(e) => e.stopPropagation()}>
+            <div className="px-lightbox-bar">
+              <span className="px-lightbox-title">{shotLightbox.title}</span>
+              <button
+                type="button"
+                className="btn btn-quiet btn-sm"
+                onClick={() => void window.pa.screenshots?.openInFolder?.(shotLightbox.id)}
+              >
+                定位原文件
+              </button>
+              <button
+                type="button"
+                className="pixel-btn px-chip-close px-lightbox-close"
+                aria-label="关闭预览"
+                onClick={() => setShotLightbox(undefined)}
+              >
+                ✕
+              </button>
+            </div>
+            <img src={shotLightbox.url} alt={shotLightbox.title} />
+          </div>
+        </div>
+      )}
     </main>
+  )
+}
+
+function shotSourceLabel(source: ScreenshotRecordDto['source']): string {
+  if (source === 'monitor') return '桌面监听'
+  if (source === 'scan') return '桌面扫描'
+  if (source === 'ufo') return 'UFO 捕获'
+  return '对话截图'
+}
+
+function formatShotSize(bytes: number): string {
+  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+  return `${Math.max(1, Math.round(bytes / 1024))} KB`
+}
+
+function ScreenshotGalleryItem({
+  item,
+  onPreview,
+  onOpenFolder,
+  onDelete
+}: {
+  readonly item: ScreenshotRecordDto
+  readonly onPreview: (url: string) => void
+  readonly onOpenFolder: () => void
+  readonly onDelete: () => Promise<void>
+}): React.ReactElement {
+  const [url, setUrl] = useState<string | null>(null)
+
+  useEffect(() => {
+    let active = true
+    void resolveMediaPreviewUrl(item.screenshotId).then((resolved) => {
+      if (active) setUrl(resolved)
+    })
+    return () => {
+      active = false
+    }
+  }, [item.screenshotId])
+
+  return (
+    <article className="shot-card">
+      <button
+        type="button"
+        className="shot-thumb-btn"
+        disabled={!url}
+        title="点击放大查看原始截图"
+        onClick={() => {
+          if (url) onPreview(url)
+        }}
+      >
+        {url ? <img src={url} alt={item.summary} /> : <span className="shot-thumb-loading">加载中…</span>}
+      </button>
+      <div className="shot-card-body">
+        <div className="shot-card-top">
+          <span className="shot-source-tag">{shotSourceLabel(item.source)}</span>
+          <span className="shot-size">{formatShotSize(item.byteSize)}</span>
+        </div>
+        <strong className="shot-summary" title={item.summary}>
+          {item.summary}
+        </strong>
+        <span className="shot-expiry">
+          {formatDateLabel(item.expiresAt)} {formatTime(item.expiresAt)} 后自动删除
+        </span>
+        <div className="shot-card-actions">
+          <button
+            type="button"
+            className="btn btn-quiet btn-sm"
+            disabled={!url}
+            onClick={() => {
+              if (url) onPreview(url)
+            }}
+          >
+            看大图
+          </button>
+          <button type="button" className="btn btn-quiet btn-sm" onClick={onOpenFolder}>
+            原文件
+          </button>
+          <button type="button" className="btn btn-quiet btn-sm is-danger-text" onClick={() => void onDelete()}>
+            删除
+          </button>
+        </div>
+      </div>
+    </article>
   )
 }
 

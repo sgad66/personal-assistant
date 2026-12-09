@@ -1,7 +1,13 @@
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import type { ConversationMessage, Goal, PendingIntent, ScheduleEvent } from '@shared/domain/types'
+import type {
+  ConversationMessage,
+  Goal,
+  MessageMediaAttachment,
+  PendingIntent,
+  ScheduleEvent
+} from '@shared/domain/types'
 import {
   checkinPeriodLabel,
   createMonitorState,
@@ -63,6 +69,7 @@ export interface MonitorScanResult {
   readonly summary: string
   readonly createdCount: number
   readonly details?: string
+  readonly screenshot?: MessageMediaAttachment
 }
 
 interface PersistedMonitorFile {
@@ -170,6 +177,13 @@ export class DesktopMonitorService {
       ...this.state,
       recentLogs: [entry, ...this.state.recentLogs].slice(0, MAX_RECENT_LOGS)
     }
+  }
+
+  pruneScreenshots(): void {
+    this.options.ctx.screenshots.prune(
+      this.options.ctx.store.snapshot().events,
+      this.options.ctx.clock()
+    )
   }
 
   async scanIfDue(): Promise<MonitorScanResult | undefined> {
@@ -352,11 +366,30 @@ export class DesktopMonitorService {
 
         if (!parseResult.ok || parseResult.data.intentKind !== 'schedule' || parseResult.data.candidates.length === 0) {
           const summary = '已扫描桌面，未发现需要安排的新日程'
+          let fallbackShot: MessageMediaAttachment | undefined
+          if (opts.force && extractedText.length >= 4) {
+            const saved = this.options.ctx.screenshots.save({
+              bytes: capture.bytes,
+              mimeType: capture.mimeType,
+              fileName: `desktop-${now}.jpg`,
+              source: 'scan',
+              contentText: extractedText,
+              summary: extractedText.replace(/\s+/g, ' ').slice(0, 40),
+              now
+            })
+            fallbackShot = saved.attachment
+          }
           this.state = { ...this.state, lastScanSummary: summary }
           this.persist()
-          return { status: 'no_schedule', summary, createdCount: 0 }
+          return {
+            status: 'no_schedule',
+            summary,
+            createdCount: 0,
+            ...(fallbackShot ? { screenshot: fallbackShot } : {})
+          }
         }
 
+        dedupText = extractedText
         rawCandidates = enrichDateOnlyCandidates(parseResult.data.candidates, extractedText, now)
       }
 
@@ -370,10 +403,46 @@ export class DesktopMonitorService {
 
       if (qualified.length === 0) {
         const summary = '已扫描桌面，发现的事项已存在或缺少明确未来时间'
+        let fallbackShot: MessageMediaAttachment | undefined
+        if (opts.force && dedupText.length >= 4) {
+          const saved = this.options.ctx.screenshots.save({
+            bytes: capture.bytes,
+            mimeType: capture.mimeType,
+            fileName: `desktop-${now}.jpg`,
+            source: 'scan',
+            contentText: dedupText,
+            summary: dedupText.replace(/\s+/g, ' ').slice(0, 40),
+            now
+          })
+          fallbackShot = saved.attachment
+        }
         this.state = { ...this.state, lastScanSummary: summary }
         this.persist()
-        return { status: 'no_schedule', summary, createdCount: 0 }
+        return {
+          status: 'no_schedule',
+          summary,
+          createdCount: 0,
+          ...(fallbackShot ? { screenshot: fallbackShot } : {})
+        }
       }
+
+      const maxCandidateEndAt = qualified
+        .slice(0, 3)
+        .reduce((max, item) => Math.max(max, item.endAt), 0)
+      const savedShot = this.options.ctx.screenshots.save({
+        bytes: capture.bytes,
+        mimeType: capture.mimeType,
+        fileName: `desktop-${now}.jpg`,
+        source: opts.force ? 'scan' : 'monitor',
+        contentText: dedupText || qualified.map((item) => item.title).join('\n'),
+        summary: qualified
+          .slice(0, 2)
+          .map((item) => item.title)
+          .join(' / '),
+        ...(maxCandidateEndAt > now ? { expiresAt: maxCandidateEndAt } : {}),
+        now
+      })
+      const screenshotId = savedShot.record.screenshotId
 
       const createdLines: string[] = []
       const createdIds: string[] = []
@@ -389,7 +458,8 @@ export class DesktopMonitorService {
               ...(candidate.location ? { location: candidate.location } : {}),
               note: candidate.note ? `${candidate.note}（后台桌面监听自动安排）` : '由后台桌面监听自动识别安排',
               sourceModality: 'image',
-              importSourceLabel: '桌面监听'
+              importSourceLabel: '桌面监听',
+              sourceMediaId: screenshotId
             },
             { allowConflict: true, allowPast: false, now }
           )
@@ -405,7 +475,8 @@ export class DesktopMonitorService {
               at: now,
               kind: 'auto_scheduled',
               summary: `自动安排：${candidate.title}（${timeDesc}）`,
-              eventId: outcome.data.eventId
+              eventId: outcome.data.eventId,
+              screenshotId
             })
           }
         } else {
@@ -416,16 +487,25 @@ export class DesktopMonitorService {
             id: `mon_det_${now}_${Math.random().toString(36).slice(2, 6)}`,
             at: now,
             kind: 'detected',
-            summary: `发现待办：${candidate.title}（${timeDesc}）`
+            summary: `发现待办：${candidate.title}（${timeDesc}）`,
+            screenshotId
           })
         }
+      }
+
+      if (createdIds.length > 0) {
+        this.options.ctx.screenshots.enrich(screenshotId, {
+          eventIds: createdIds,
+          ...(maxCandidateEndAt > now ? { expiresAt: maxCandidateEndAt } : {}),
+          now
+        })
       }
 
       if (createdLines.length === 0) {
         const summary = '已扫描桌面，未写入新日程'
         this.state = { ...this.state, lastScanSummary: summary }
         this.persist()
-        return { status: 'no_schedule', summary, createdCount: 0 }
+        return { status: 'no_schedule', summary, createdCount: 0, screenshot: savedShot.attachment }
       }
 
       this.state = {
@@ -451,7 +531,8 @@ export class DesktopMonitorService {
         createdAt: now,
         status: 'parsed',
         ...(createdIds[0] ? { relatedEventId: createdIds[0] } : {}),
-        sourceLabel: this.settings.autoSchedule ? '桌面监听 · 自动安排' : '桌面监听 · 发现事项'
+        sourceLabel: this.settings.autoSchedule ? '桌面监听 · 自动安排' : '桌面监听 · 发现事项',
+        media: [savedShot.attachment]
       }
       if (!opts.skipChatAppend) {
         if (!opts.force) {
@@ -476,7 +557,8 @@ export class DesktopMonitorService {
         status: this.settings.autoSchedule ? 'scheduled' : 'detected',
         summary: this.state.lastScanSummary ?? '已完成扫描',
         createdCount: createdIds.length,
-        details: createdLines.join('\n')
+        details: createdLines.join('\n'),
+        screenshot: savedShot.attachment
       }
     } catch {
       const summary = '本次桌面扫描发生异常，稍后会自动重试'

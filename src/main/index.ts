@@ -837,6 +837,9 @@ function bootstrapApp(): void {
     vault,
     openExternalUrl: (url) => {
       void shell.openExternal(url)
+    },
+    openFileInFolder: (filePath) => {
+      shell.showItemInFolder(filePath)
     }
   })
   const syncRuntime = createSyncRuntime(baseContext, userDataDir)

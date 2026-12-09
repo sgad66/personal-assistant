@@ -21,6 +21,7 @@ export interface MonitorActivityItem {
   readonly kind: 'auto_scheduled' | 'detected' | 'checkin' | 'scan_info'
   readonly summary: string
   readonly eventId?: string
+  readonly screenshotId?: string
 }
 
 export interface DesktopMonitorState {

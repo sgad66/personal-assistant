@@ -43,6 +43,12 @@ import type {
 import type { WebSettings } from './web/rules'
 import type { ProactivePace, ProactiveSettings, ProactiveView } from './proactive/pacing'
 import type {
+  ScreenshotArchiveView,
+  ScreenshotPruneResult,
+  ScreenshotRecordDto,
+  ScreenshotSource
+} from './media/screenshot-archive'
+import type {
   AiAccessConfigInput,
   AiAccessConfigView,
   AiDiagnosticsView,
@@ -69,6 +75,10 @@ export type {
   ProactivePace,
   ProactiveSettings,
   ProactiveView,
+  ScreenshotArchiveView,
+  ScreenshotPruneResult,
+  ScreenshotRecordDto,
+  ScreenshotSource,
   WebSettings
 }
 
@@ -217,7 +227,11 @@ export const IPC_CHANNELS = {
   webGetSettings: 'web:get-settings',
   webSetSettings: 'web:set-settings',
   proactiveGetView: 'proactive:get-view',
-  proactiveUpdateSettings: 'proactive:update-settings'
+  proactiveUpdateSettings: 'proactive:update-settings',
+  screenshotsList: 'screenshots:list',
+  screenshotsPrune: 'screenshots:prune',
+  screenshotsDelete: 'screenshots:delete',
+  screenshotsOpenFolder: 'screenshots:open-folder'
 } as const
 
 export interface ClipboardSnapshotDto {
@@ -739,6 +753,12 @@ export interface PaBridge {
   proactive: {
     getView(): Promise<ProactiveView>
     updateSettings(patch: Partial<ProactiveSettings>): Promise<ProactiveView>
+  }
+  screenshots: {
+    list(): Promise<ScreenshotArchiveView>
+    pruneNow(): Promise<{ readonly view: ScreenshotArchiveView; readonly result: ScreenshotPruneResult }>
+    remove(screenshotId: string): Promise<ScreenshotArchiveView>
+    openInFolder(screenshotId: string): Promise<{ readonly opened: boolean }>
   }
   monitor: {
     getState(): Promise<MonitorViewDto>

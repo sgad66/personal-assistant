@@ -1,10 +1,12 @@
 import type { DesktopMonitorService } from './monitor-service'
 
 const POLL_INTERVAL_MS = 30_000
+const PRUNE_EVERY_MS = 10 * 60_000
 
 export class MonitorScheduler {
   private timer: NodeJS.Timeout | null = null
   private busy = false
+  private lastPruneAt = 0
 
   constructor(private readonly monitor: DesktopMonitorService) {}
 
@@ -29,6 +31,11 @@ export class MonitorScheduler {
     if (this.busy) return
     this.busy = true
     try {
+      const now = Date.now()
+      if (now - this.lastPruneAt >= PRUNE_EVERY_MS) {
+        this.lastPruneAt = now
+        this.monitor.pruneScreenshots()
+      }
       await this.monitor.runDueCheckin()
       await this.monitor.scanIfDue()
     } catch {

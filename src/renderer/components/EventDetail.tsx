@@ -4,6 +4,7 @@ import { useScheduleStore } from '../stores/schedule-store'
 import { useNavigationStore } from '../stores/navigation-store'
 import { useAgentStore } from '../stores/agent-store'
 import { formatDuration } from '../schedule-insights'
+import { resolveMediaPreviewUrl } from '../media-preview-cache'
 import EventForm from './EventForm'
 import Icon from './Icon'
 
@@ -23,6 +24,9 @@ export default function EventDetail({ onClose }: EventDetailProps): React.ReactE
   const [saving, setSaving] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [conflictTip, setConflictTip] = useState<string | undefined>(undefined)
+  const [shotUrl, setShotUrl] = useState<string | null>(null)
+  const [shotLoaded, setShotLoaded] = useState(false)
+  const [lightboxOpen, setLightboxOpen] = useState(false)
 
   useEffect(() => {
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null
@@ -47,7 +51,27 @@ export default function EventDetail({ onClose }: EventDetailProps): React.ReactE
     setEditing(false)
     setConfirmDelete(false)
     setConflictTip(undefined)
+    setLightboxOpen(false)
   }, [detail?.eventId])
+
+  useEffect(() => {
+    const mediaId = detail?.sourceMediaId
+    if (!mediaId) {
+      setShotUrl(null)
+      setShotLoaded(false)
+      return
+    }
+    let active = true
+    setShotLoaded(false)
+    void resolveMediaPreviewUrl(mediaId).then((url) => {
+      if (!active) return
+      setShotUrl(url)
+      setShotLoaded(true)
+    })
+    return () => {
+      active = false
+    }
+  }, [detail?.sourceMediaId])
 
   useEffect(() => {
     if (!confirmDelete) return undefined
@@ -197,6 +221,48 @@ export default function EventDetail({ onClose }: EventDetailProps): React.ReactE
               </div>
             </dl>
 
+            {detail.sourceMediaId && (
+              <div className="drawer-shot-card">
+                <div className="drawer-shot-head">
+                  <strong>原始截图</strong>
+                  <div className="drawer-shot-actions">
+                    {shotUrl && (
+                      <button
+                        type="button"
+                        className="btn btn-quiet btn-sm"
+                        onClick={() => setLightboxOpen(true)}
+                      >
+                        查看大图
+                      </button>
+                    )}
+                    {shotUrl && detail.sourceMediaId.startsWith('img_shot_') && (
+                      <button
+                        type="button"
+                        className="btn btn-quiet btn-sm"
+                        onClick={() => void window.pa.screenshots?.openInFolder?.(detail.sourceMediaId!)}
+                      >
+                        定位原文件
+                      </button>
+                    )}
+                  </div>
+                </div>
+                {shotUrl ? (
+                  <button
+                    type="button"
+                    className="drawer-shot-thumb-btn"
+                    title="点击放大查看原始截图"
+                    onClick={() => setLightboxOpen(true)}
+                  >
+                    <img src={shotUrl} alt="事项关联的原始截图" />
+                  </button>
+                ) : (
+                  <p className="drawer-shot-expired">
+                    {shotLoaded ? '关联的原始截图已过期，系统已自动清理' : '正在加载原始截图…'}
+                  </p>
+                )}
+              </div>
+            )}
+
             <footer className="drawer-actions">
               <button
                 type="button"
@@ -226,6 +292,42 @@ export default function EventDetail({ onClose }: EventDetailProps): React.ReactE
           </>
         )}
       </aside>
+
+      {lightboxOpen && shotUrl && (
+        <div
+          className="px-lightbox"
+          role="dialog"
+          aria-modal="true"
+          aria-label="原始截图放大预览"
+          onClick={(e) => {
+            e.stopPropagation()
+            setLightboxOpen(false)
+          }}
+        >
+          <div className="px-lightbox-inner pixel-panel" onClick={(e) => e.stopPropagation()}>
+            <div className="px-lightbox-bar">
+              {detail.sourceMediaId?.startsWith('img_shot_') && (
+                <button
+                  type="button"
+                  className="btn btn-quiet btn-sm"
+                  onClick={() => void window.pa.screenshots?.openInFolder?.(detail.sourceMediaId!)}
+                >
+                  定位原文件
+                </button>
+              )}
+              <button
+                type="button"
+                className="pixel-btn px-chip-close px-lightbox-close"
+                aria-label="关闭预览"
+                onClick={() => setLightboxOpen(false)}
+              >
+                ✕
+              </button>
+            </div>
+            <img src={shotUrl} alt="事项关联的原始截图" />
+          </div>
+        </div>
+      )}
     </div>
   )
 }

@@ -55,6 +55,8 @@ import {
   type ResolutionCommand,
   type ScheduleCancelInput,
   type ScheduleChangeNotice,
+  type ScreenshotArchiveView,
+  type ScreenshotPruneResult,
   type ScheduleCreateInput,
   type ScheduleUpdateInput,
   type StageTempFileRequest,
@@ -261,6 +263,18 @@ const api: PaBridge = {
     getView: () => ipcRenderer.invoke(IPC_CHANNELS.proactiveGetView) as Promise<ProactiveView>,
     updateSettings: (patch: Partial<ProactiveSettings>) =>
       ipcRenderer.invoke(IPC_CHANNELS.proactiveUpdateSettings, patch) as Promise<ProactiveView>
+  },
+  screenshots: {
+    list: () => ipcRenderer.invoke(IPC_CHANNELS.screenshotsList) as Promise<ScreenshotArchiveView>,
+    pruneNow: () =>
+      ipcRenderer.invoke(IPC_CHANNELS.screenshotsPrune) as Promise<{
+        readonly view: ScreenshotArchiveView
+        readonly result: ScreenshotPruneResult
+      }>,
+    remove: (screenshotId: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.screenshotsDelete, screenshotId) as Promise<ScreenshotArchiveView>,
+    openInFolder: (screenshotId: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.screenshotsOpenFolder, screenshotId) as Promise<{ readonly opened: boolean }>
   }
 }
 

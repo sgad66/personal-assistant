@@ -25,6 +25,7 @@ export interface ConfirmedIntent {
   readonly note?: string
   readonly sourceModality: InputModality
   readonly importSourceLabel?: string
+  readonly sourceMediaId?: string
 }
 
 export interface CreateOptions {
@@ -125,7 +126,8 @@ export class ScheduleService {
       snoozeCount: 0,
       createdAt: now,
       updatedAt: now,
-      ...(intent.importSourceLabel ? { importSourceLabel: intent.importSourceLabel } : {})
+      ...(intent.importSourceLabel ? { importSourceLabel: intent.importSourceLabel } : {}),
+      ...(intent.sourceMediaId ? { sourceMediaId: intent.sourceMediaId } : {})
     }
 
     const written = this.store.write((draft) => {

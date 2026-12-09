@@ -48,6 +48,7 @@ export interface ScheduleEvent {
   createdAt: number
   updatedAt: number
   importSourceLabel?: string
+  sourceMediaId?: string
   contentRevision?: number
   originDevice?: OriginDevice
   syncStatus?: SyncStatus
@@ -195,6 +196,7 @@ export interface PendingIntent {
   originalText: string
   missingFields: string[]
   confidence: number
+  sourceMediaId?: string
 }
 
 export interface ConversationSession {
@@ -262,6 +264,7 @@ export interface ScheduleEventDetail extends WeekItem {
   createdAt: number
   updatedAt: number
   importSourceLabel?: string
+  sourceMediaId?: string
 }
 
 export interface CreateOutcome {

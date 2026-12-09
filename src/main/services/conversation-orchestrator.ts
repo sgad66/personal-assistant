@@ -49,6 +49,7 @@ import {
 import type { Logger } from '../observability/logger'
 import type { TempFileManager } from '../temp-file-manager'
 import type { ChatMediaStore } from './chat-media-store'
+import type { ScreenshotArchiveService } from './screenshot-archive'
 import type { WebAccessService } from '../web/web-service'
 import type { ConflictItem } from '@shared/domain/types'
 
@@ -67,6 +68,7 @@ export interface ConversationDeps {
   readonly clock: () => number
   readonly tempFiles?: TempFileManager
   readonly chatMedia?: ChatMediaStore
+  readonly screenshots?: ScreenshotArchiveService
   readonly onUserTurnObserved?: (text: string, now: number) => void
 }
 
@@ -83,6 +85,7 @@ export type ScreenScanFn = (opts: {
   readonly summary: string
   readonly createdCount: number
   readonly details?: string
+  readonly screenshot?: MessageMediaAttachment
 }>
 
 export interface SubmitHooks {
@@ -104,6 +107,7 @@ function isScreenScanIntent(text: string): boolean {
 export class ConversationOrchestrator {
   private activeTrace: readonly ChannelSourceTrace[] | undefined = undefined
   private activeImportLabel: string | undefined = undefined
+  private activeSourceMediaId: string | undefined = undefined
   private activeQuotes: readonly MessageQuote[] | undefined = undefined
   private activeWebBundle:
     | { readonly results: readonly WebSearchResult[]; readonly pages: readonly WebPageSnapshot[] }
@@ -129,13 +133,14 @@ export class ConversationOrchestrator {
     }
 
     const placeholder = buildPlaceholder(envelope)
-    const media = collectMessageMedia(envelope, this.deps.chatMedia)
+    const media = collectMessageMedia(envelope, this.deps.chatMedia, this.deps.screenshots, now)
     const userMessage = this.appendUserMessage(placeholder, envelope.modality, now, envelope.quotes, media)
+    const turnImageMediaId = media.find((item) => item.kind === 'image')?.mediaId
     this.setSession({ state: 'parsing', lastClientMessageId: envelope.clientMessageId }, now)
     this.deps.logger.log({ eventType: 'input.submitted', resultStatus: 'success', durationMs: 0 })
     hooks?.onAccepted?.(toDto(userMessage))
 
-    const run = this.chain.then(() => this.runSubmit(envelope, userMessage, now, hooks))
+    const run = this.chain.then(() => this.runSubmit(envelope, userMessage, now, hooks, turnImageMediaId))
     this.chain = run.then(
       () => undefined,
       () => undefined
@@ -155,10 +160,12 @@ export class ConversationOrchestrator {
     envelope: SubmitEnvelope,
     userMessage: ConversationMessage,
     now: number,
-    hooks?: SubmitHooks
+    hooks?: SubmitHooks,
+    turnImageMediaId?: string
   ): Promise<Result<ConversationTurn>> {
     this.activeQuotes = envelope.quotes
     this.activeWebBundle = undefined
+    this.activeSourceMediaId = turnImageMediaId
     try {
       const plainText =
         envelope.modality === 'text' && !envelope.attachment
@@ -214,7 +221,9 @@ export class ConversationOrchestrator {
           scan.status === 'error' || scan.status === 'need_vision' ? 'failed' : 'parsed',
           now,
           undefined,
-          '桌面扫描'
+          '桌面扫描',
+          undefined,
+          scan.screenshot ? [scan.screenshot] : undefined
         )
         return ok(this.turn('idle', userMessage, assistant))
       }
@@ -308,6 +317,20 @@ export class ConversationOrchestrator {
       }
 
       const outcome = parsed.data
+      if (this.activeSourceMediaId && this.deps.screenshots) {
+        const enriched = this.deps.screenshots.enrich(this.activeSourceMediaId, {
+          contentText: outcome.description || outcome.replyText || '',
+          now
+        })
+        if (enriched.removedDuplicateId && enriched.canonicalId !== this.activeSourceMediaId) {
+          const oldId = this.activeSourceMediaId
+          this.activeSourceMediaId = enriched.canonicalId
+          this.replaceMessageMediaId(userMessage.messageId, oldId, enriched.canonicalId)
+        }
+        for (const cand of outcome.candidates) {
+          if (!cand.sourceMediaId) cand.sourceMediaId = this.activeSourceMediaId
+        }
+      }
       const outcomeQuotes: MessageQuote[] = [
         ...(envelope.quotes ?? []),
         ...(outcome.quoteText
@@ -375,6 +398,7 @@ export class ConversationOrchestrator {
     } finally {
       this.activeQuotes = undefined
       this.activeWebBundle = undefined
+      this.activeSourceMediaId = undefined
     }
   }
 
@@ -1086,7 +1110,8 @@ export class ConversationOrchestrator {
     allowConflict: boolean,
     now: number
   ): Result<{ eventId: string; event: import('@shared/domain/types').ScheduleEvent }> {
-    return this.deps.schedule.createEvent(
+    const sourceMediaId = candidate.sourceMediaId ?? this.activeSourceMediaId
+    const res = this.deps.schedule.createEvent(
       {
         title: candidate.title,
         ...(candidate.startAt !== undefined ? { startAt: candidate.startAt } : {}),
@@ -1096,10 +1121,20 @@ export class ConversationOrchestrator {
         sourceModality: candidate.sourceModality,
         ...(this.deps.store.session.importContext?.label
           ? { importSourceLabel: this.deps.store.session.importContext.label }
-          : {})
+          : {}),
+        ...(sourceMediaId ? { sourceMediaId } : {})
       },
       { allowConflict, now }
     )
+    if (res.ok && sourceMediaId && this.deps.screenshots) {
+      this.deps.screenshots.enrich(sourceMediaId, {
+        eventIds: [res.data.eventId],
+        expiresAt: res.data.event.endAt,
+        summary: res.data.event.title,
+        now
+      })
+    }
+    return res
   }
 
   private stateMismatch(userMessage: ConversationMessage, now: number): Result<ConversationTurn> {
@@ -1137,24 +1172,36 @@ export class ConversationOrchestrator {
     now: number,
     relatedEventId?: string,
     sourceLabel?: string,
-    relatedGoalId?: string
+    relatedGoalId?: string,
+    media?: readonly MessageMediaAttachment[]
   ): ConversationMessage {
     const message: ConversationMessage = {
       messageId: `msg_${now.toString(36)}_${Math.random().toString(36).slice(2, 8)}`,
       role: 'assistant',
       content: content.slice(0, 1000),
-      modality: 'text',
+      modality: media && media.length > 0 ? 'image' : 'text',
       createdAt: now,
       status,
       ...(relatedEventId ? { relatedEventId } : {}),
       ...(relatedGoalId ? { relatedGoalId } : {}),
       ...(sourceLabel ? { sourceLabel } : {}),
+      ...(media && media.length > 0 ? { media: media.map((item) => ({ ...item })) } : {}),
       ...(this.activeQuotes && this.activeQuotes.length > 0
         ? { quotes: this.activeQuotes.map((quote) => ({ ...quote })) }
         : {})
     }
     this.deps.conversation.appendMessage(message)
     return message
+  }
+
+  private replaceMessageMediaId(messageId: string, oldId: string, newId: string): void {
+    this.deps.store.write((draft) => {
+      const msg = draft.messages.find((item) => item.messageId === messageId)
+      if (!msg?.media) return
+      msg.media = msg.media.map((item) =>
+        item.mediaId === oldId ? { ...item, mediaId: newId } : item
+      )
+    })
   }
 
   private updateMessage(
@@ -1299,18 +1346,33 @@ function toDto(message: ConversationMessage): ConversationMessageDto {
 
 function collectMessageMedia(
   envelope: SubmitEnvelope,
-  chatMedia?: ChatMediaStore
+  chatMedia?: ChatMediaStore,
+  screenshots?: ScreenshotArchiveService,
+  now?: number
 ): MessageMediaAttachment[] {
-  if (!chatMedia) return []
+  if (!chatMedia && !screenshots) return []
   const saved: MessageMediaAttachment[] = []
+  const imageSource = envelope.clientMessageId.startsWith('ufo_') ? 'ufo' : 'chat'
   for (const part of envelope.parts) {
     if (part.kind === 'image') {
-      const item = chatMedia.saveFromFile(part.tempFilePath, 'image', part.mimeType, {
+      if (screenshots) {
+        const archived = screenshots.saveFromFile(part.tempFilePath, {
+          mimeType: part.mimeType,
+          fileName: envelope.attachment?.name || 'screenshot.png',
+          source: imageSource,
+          now
+        })
+        if (archived) {
+          saved.push(archived.attachment)
+          continue
+        }
+      }
+      const item = chatMedia?.saveFromFile(part.tempFilePath, 'image', part.mimeType, {
         fileName: envelope.attachment?.name
       })
       if (item) saved.push(item)
     } else if (part.kind === 'voice') {
-      const item = chatMedia.saveFromFile(part.tempFilePath, 'voice', 'audio/wav', {
+      const item = chatMedia?.saveFromFile(part.tempFilePath, 'voice', 'audio/wav', {
         durationMs: part.durationMs
       })
       if (item) saved.push(item)
