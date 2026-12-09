@@ -156,8 +156,8 @@ public final class TearPerforationTracker {
 
 @MainActor
 public final class KonbiniFeedbackEngine {
-    public var hapticsEnabled: () -> Bool = { true }
-    public var soundEnabled: () -> Bool = { true }
+    public var hapticsEnabled: @MainActor () -> Bool = { true }
+    public var soundEnabled: @MainActor () -> Bool = { true }
 
     private var hapticEngine: CHHapticEngine?
     private let audioEngine = AVAudioEngine()
@@ -174,7 +174,9 @@ public final class KonbiniFeedbackEngine {
         do {
             let engine = try CHHapticEngine()
             engine.resetHandler = { [weak self] in
-                try? self?.hapticEngine?.start()
+                Task { @MainActor in
+                    try? self?.hapticEngine?.start()
+                }
             }
             try engine.start()
             self.hapticEngine = engine

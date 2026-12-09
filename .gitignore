@@ -31,5 +31,15 @@ mobile-android/.kotlin/
 mobile-android/build/
 mobile-android/app/build/
 mobile-android/local.properties
+mobile-konbini/.gradle/
+mobile-konbini/.kotlin/
+mobile-konbini/build/
+mobile-konbini/app/build/
+mobile-konbini/local.properties
 *.apk
 *.aab
+
+# iOS
+mobile-konbini-ios/build/
+mobile-konbini-ios/*.xcodeproj/
+*.ipa

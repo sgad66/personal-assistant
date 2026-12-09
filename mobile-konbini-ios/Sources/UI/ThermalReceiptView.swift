@@ -61,23 +61,7 @@ public struct ThermalReceiptView: View {
                     .opacity(stubOpacity)
             }
 
-            // Layer 2: Lifted 3D cast shadow on the dark counter behind bending paper
-            if currentPose.curlIntensity > 0.02 {
-                Rectangle()
-                    .fill(Color(hex: 0x040711))
-                    .padding(.horizontal, 4)
-                    .padding(.vertical, 6)
-                    .rotation3DEffect(.degrees(currentPose.rotationX * 0.65), axis: (x: 1, y: 0, z: 0), anchor: hinge, perspective: 0.45)
-                    .rotation3DEffect(.degrees(currentPose.rotationY * 0.72), axis: (x: 0, y: 1, z: 0), anchor: hinge, perspective: 0.45)
-                    .rotationEffect(.degrees(currentPose.rotationZ * 0.92), anchor: hinge)
-                    .offset(
-                        x: currentPose.translationX + currentPose.direction * (currentPose.shadowElevation * 0.45),
-                        y: currentPose.translationY + currentPose.shadowElevation * 0.85
-                    )
-                    .opacity(min(0.55, currentPose.curlIntensity * 0.52) * max(0, 1.0 - abs(dragX) / (cardWidth * 1.55)))
-            }
-
-            // Layer 3: 3D perspective-curled thermal paper sheet
+            // Layer 2 & 3: 3D perspective-curled thermal paper sheet + matched lifted cast shadow behind it
             ZStack {
                 VStack(spacing: 0) {
                     SerratedPaperEdgeView(isTop: true, pose: currentPose, isDetached: tearingOut)
@@ -100,6 +84,24 @@ public struct ThermalReceiptView: View {
             .rotationEffect(.degrees(currentPose.rotationZ), anchor: hinge)
             .offset(x: currentPose.translationX, y: currentPose.translationY)
             .opacity(tearingOut ? max(0.12, 1.0 - (abs(dragX) - snapThreshold) / (cardWidth * 1.15)) : 1.0)
+            .background(
+                Group {
+                    if currentPose.curlIntensity > 0.02 {
+                        Rectangle()
+                            .fill(Color(hex: 0x040711))
+                            .padding(.horizontal, 4)
+                            .padding(.vertical, 6)
+                            .rotation3DEffect(.degrees(currentPose.rotationX * 0.65), axis: (x: 1, y: 0, z: 0), anchor: hinge, perspective: 0.45)
+                            .rotation3DEffect(.degrees(currentPose.rotationY * 0.72), axis: (x: 0, y: 1, z: 0), anchor: hinge, perspective: 0.45)
+                            .rotationEffect(.degrees(currentPose.rotationZ * 0.92), anchor: hinge)
+                            .offset(
+                                x: currentPose.translationX + currentPose.direction * (currentPose.shadowElevation * 0.45),
+                                y: currentPose.translationY + currentPose.shadowElevation * 0.85
+                            )
+                            .opacity(min(0.55, currentPose.curlIntensity * 0.52) * max(0, 1.0 - abs(dragX) / (cardWidth * 1.55)))
+                    }
+                }
+            )
         }
         .background(
             GeometryReader { geo in
