@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Midnight konbini backdrop -->
+    <path android:fillColor="#0E152E" android:pathData="M0,0h24v24h-24z" />
+    <!-- Subtle warm store window glow -->
+    <path android:fillColor="#263357" android:pathData="M2,2h20v10h-20z" />
+    <path android:fillColor="#FFBE5C" android:pathData="M3,3h4v1h-4z" />
+    <path android:fillColor="#38BDF8" android:pathData="M18,3h3v1h-3z" />
+    <!-- Thermal paper coming out -->
+    <path android:fillColor="#FAF5E8" android:pathData="M6,5h12v10h-12z" />
+    <path android:fillColor="#1E2230" android:pathData="M8,7h8v1h-8zM8,9h6v1h-6zM8,11h7v1h-7z" />
+    <path android:fillColor="#E05A47" android:pathData="M15,9h1v1h-1z" />
+    <!-- Barcode strip on receipt -->
+    <path android:fillColor="#1E2230" android:pathData="M8,13h1v1h-1zM10,13h2v1h-2zM13,13h1v1h-1zM15,13h1v1h-1z" />
+    <!-- Retro cash register chassis -->
+    <path android:fillColor="#080B14" android:pathData="M3,14h18v8h-18z" />
+    <path android:fillColor="#2F3952" android:pathData="M4,15h16v6h-16z" />
+    <path android:fillColor="#5B6B8F" android:pathData="M4,15h16v1h-16z" />
+    <!-- LED & scan button -->
+    <path android:fillColor="#4ADE80" android:pathData="M6,17h2v1h-2z" />
+    <path android:fillColor="#FF7B47" android:pathData="M14,17h4v3h-4z" />
+    <path android:fillColor="#FFE09E" android:pathData="M6,19h6v1h-6z" />
+</vector>
