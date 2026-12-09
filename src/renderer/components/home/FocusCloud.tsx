@@ -160,8 +160,8 @@ export default function FocusCloud({
 
     const spanX = Math.max(1, maxX - minX)
     const spanY = Math.max(1, maxY - minY)
-    const scaleX = Math.min(1, Math.max(0.55, (stageSize.width - 28) / spanX))
-    const scaleY = Math.min(1, Math.max(0.55, (stageSize.height - 28) / spanY))
+    const scaleX = Math.min(1, Math.max(0.55, (stageSize.width - 36) / spanX))
+    const scaleY = Math.min(1, Math.max(0.55, (stageSize.height - 40) / spanY))
     const midX = (minX + maxX) / 2
     const midY = (minY + maxY) / 2
     const offsetX = stageSize.width / 2 - midX * scaleX
@@ -171,8 +171,8 @@ export default function FocusCloud({
       const placement = raw.placements[index]
       const box = boxes[index]
       if (!placement || !box) return null
-      const marginX = box.width / 2 + 10
-      const marginY = box.height / 2 + 10
+      const marginX = box.width / 2 + 14
+      const marginY = box.height / 2 + 16
       const cx = offsetX + placement.x * scaleX
       const cy = offsetY + placement.y * scaleY
       return {

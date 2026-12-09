@@ -1171,6 +1171,15 @@ body.crt-on #crt-overlay {
   border-color: var(--px-accent) !important;
 }
 
+.timeline-legend,
+.composer-hint {
+  background-color: var(--px-bg) !important;
+  color: var(--px-text-sub) !important;
+  border: 2px solid var(--px-border) !important;
+  padding: 4px 10px !important;
+  box-shadow: 2px 2px 0 0 rgba(0, 0, 0, 0.35);
+}
+
 /* Chat Bubbles & Meta Contrasts */
 .bubble.assistant {
   border-radius: 0 !important;

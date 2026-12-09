@@ -141,8 +141,14 @@ export default function MessageList({
                 {message.media && message.media.length > 0 && (
                   <MessageMediaStrip media={message.media} onPreviewImage={setLightboxUrl} />
                 )}
-                {!(message.media && message.media.length > 0 && message.content.trim() === '【图片】') &&
-                  (animate ? <RevealText text={message.content} /> : <RichMessageText text={message.content} />)}
+                {(() => {
+                  const hasImg = message.media?.some((m) => m.kind === 'image') ?? false
+                  const displayText = hasImg
+                    ? message.content.replace(/\s*【图片】/g, '').trim()
+                    : message.content
+                  if (!displayText) return null
+                  return animate ? <RevealText text={displayText} /> : <RichMessageText text={displayText} />
+                })()}
                 <WebLinkChips text={message.content} />
                 {message.role === 'assistant' && message.relatedGoalId && onOpenGoals && (
                   <button type="button" className="goal-chip" onClick={onOpenGoals}>
