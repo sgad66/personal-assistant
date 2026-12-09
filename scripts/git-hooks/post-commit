@@ -1,0 +1,16 @@
+#!/bin/sh
+# Auto-push committed changes on main to origin/main (installed by setup-auto-git-sync.ps1)
+
+if [ "$PA_SKIP_POST_COMMIT_PUSH" = "1" ]; then
+  exit 0
+fi
+
+BRANCH=$(git rev-parse --abbrev-ref HEAD 2>/dev/null)
+if [ "$BRANCH" = "main" ]; then
+  REPO_ROOT=$(git rev-parse --show-toplevel 2>/dev/null)
+  LOG_DIR="$REPO_ROOT/.launcher"
+  mkdir -p "$LOG_DIR"
+  git push origin main >> "$LOG_DIR/post-commit-push.log" 2>&1 &
+fi
+
+exit 0

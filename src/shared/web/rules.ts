@@ -109,7 +109,7 @@ export function isSafeFetchUrl(raw: string): string | undefined {
 }
 
 export function extractHttpUrls(text: string): string[] {
-  const matches = text.match(/https?:\/\/[^\s<>"'`]+/gi) ?? []
+  const matches = text.match(/https?:\/\/[^\s<>"'`\])）}，。、；；！？!?\u4e00-\u9fff\u3000-\u303f\uff00-\uffef]+/gi) ?? []
   const urls: string[] = []
   const seen = new Set<string>()
   for (const raw of matches) {
@@ -251,7 +251,9 @@ function resolveBingRedirectUrl(rawHref: string): string | undefined {
     try {
       const b64 = uMatch[1].replace(/-/g, '+').replace(/_/g, '/')
       const padded = b64 + '='.repeat((4 - (b64.length % 4)) % 4)
-      const target = Buffer.from(padded, 'base64').toString('utf-8')
+      const binary = atob(padded)
+      const bytes = Uint8Array.from(binary, (ch) => ch.charCodeAt(0))
+      const target = new TextDecoder('utf-8').decode(bytes)
       const safe = isSafeHttpUrl(target)
       if (safe) return safe
     } catch {
@@ -306,16 +308,17 @@ export function parseDuckDuckGoHtml(html: string, limit = 5): WebSearchResult[] 
   for (let i = 0; i < linkMatches.length; i += 1) {
     const match = linkMatches[i]!
     const rawHref = decodeHtmlEntities(match[1] ?? '')
-    let resolved = isSafeHttpUrl(rawHref)
-    if (!resolved) {
-      const uddg = /[?&]uddg=([^&]+)/.exec(rawHref)
-      if (uddg?.[1]) {
-        try {
-          resolved = isSafeHttpUrl(decodeURIComponent(uddg[1]))
-        } catch {
-          resolved = undefined
-        }
+    let resolved: string | undefined
+    const uddg = /[?&]uddg=([^&]+)/.exec(rawHref)
+    if (uddg?.[1]) {
+      try {
+        resolved = isSafeHttpUrl(decodeURIComponent(uddg[1]))
+      } catch {
+        resolved = undefined
       }
+    }
+    if (!resolved) {
+      resolved = isSafeHttpUrl(rawHref)
     }
     const title = stripTags(match[2] ?? '')
     if (!resolved || !title || seenUrls.has(resolved)) continue

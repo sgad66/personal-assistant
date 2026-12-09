@@ -39,6 +39,8 @@ export function sourceDisplayNameOf(presetId: PresetId, fallbackName?: string): 
   switch (presetId) {
     case 'deepseek':
       return 'DeepSeek'
+    case 'doubao':
+      return '豆包'
     case 'groq':
       return 'Groq'
     case 'gemini':

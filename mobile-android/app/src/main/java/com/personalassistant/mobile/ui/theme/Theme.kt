@@ -11,47 +11,53 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
+/**
+ * Neutral "paper + single accent" palette, kept in sync with the desktop renderer
+ * (`src/renderer/styles/theme.css`). The object name is intentionally preserved so
+ * existing call sites keep compiling.
+ */
 object MacaronPalette {
-    val Paper = Color(0xFFFFF8F3)
-    val Paper2 = Color(0xFFFFF3F0)
+    val Paper = Color(0xFFFAF9F6)
+    val Paper2 = Color(0xFFF4F2ED)
     val Surface = Color(0xFFFFFFFF)
-    val Surface2 = Color(0xFFFFF6F8)
-    val Ink = Color(0xFF4A3F4F)
-    val Ink2 = Color(0xFF6A5D6E)
-    val Muted = Color(0xFF9A8C98)
-    val Line = Color(0x29FF8FAB)
-    val LineStrong = Color(0x4DFF8FAB)
-    val Accent = Color(0xFFFF8FAB)
-    val Accent2 = Color(0xFFFFB3C6)
-    val Peach = Color(0xFFFFD3B8)
-    val PeachDeep = Color(0xFFFFB38A)
-    val Mint = Color(0xFFBDEBDC)
-    val Sage = Color(0xFF4FB892)
-    val Butter = Color(0xFFFFE8A3)
-    val Warn = Color(0xFFE9A93A)
-    val Lav = Color(0xFFB9A7F5)
-    val Sky = Color(0xFFBFE3FF)
-    val Pink = Color(0xFFFFD1DC)
-    val Danger = Color(0xFFF07A7A)
+    val Surface2 = Color(0xFFF6F5F1)
+    val Ink = Color(0xFF191816)
+    val Ink2 = Color(0xFF4A4742)
+    val Muted = Color(0xFF847F77)
+    val Line = Color(0x12191816)
+    val LineStrong = Color(0x24191816)
+    val Accent = Color(0xFFE06D53)
+    val Accent2 = Color(0xFFEC8871)
+    val Sage = Color(0xFF3D8B74)
+    val Warn = Color(0xFFC98A2E)
+    val Danger = Color(0xFFD15B5B)
+
+    // Former candy fills — now neutral card backgrounds.
+    val Peach = Color(0xFFF6F5F1)
+    val PeachDeep = Color(0xFFF4F2ED)
+    val Mint = Color(0xFFF6F5F1)
+    val Butter = Color(0xFFF6F5F1)
+    val Lav = Color(0xFFF6F5F1)
+    val Sky = Color(0xFFF6F5F1)
+    val Pink = Color(0xFFF6F5F1)
 }
 
 private val LightColors = lightColorScheme(
     primary = MacaronPalette.Accent,
     onPrimary = Color.White,
-    primaryContainer = MacaronPalette.Pink,
+    primaryContainer = MacaronPalette.Surface2,
     onPrimaryContainer = MacaronPalette.Ink,
-    secondary = MacaronPalette.Lav,
+    secondary = MacaronPalette.Sage,
     onSecondary = Color.White,
-    secondaryContainer = MacaronPalette.Mint,
+    secondaryContainer = MacaronPalette.Surface2,
     onSecondaryContainer = MacaronPalette.Ink,
-    tertiary = MacaronPalette.Sage,
+    tertiary = MacaronPalette.Accent2,
     background = MacaronPalette.Paper,
     onBackground = MacaronPalette.Ink,
     surface = MacaronPalette.Surface,
@@ -59,7 +65,11 @@ private val LightColors = lightColorScheme(
     surfaceVariant = MacaronPalette.Surface2,
     onSurfaceVariant = MacaronPalette.Muted,
     outline = MacaronPalette.LineStrong,
-    error = MacaronPalette.Danger
+    outlineVariant = MacaronPalette.Line,
+    error = MacaronPalette.Danger,
+    onError = Color.White,
+    errorContainer = MacaronPalette.Surface2,
+    onErrorContainer = MacaronPalette.Danger
 )
 
 private val DarkColors = darkColorScheme(
@@ -80,9 +90,9 @@ private val DarkColors = darkColorScheme(
 
 private val AppShapes = Shapes(
     small = RoundedCornerShape(14.dp),
-    medium = RoundedCornerShape(20.dp),
-    large = RoundedCornerShape(24.dp),
-    extraLarge = RoundedCornerShape(30.dp)
+    medium = RoundedCornerShape(16.dp),
+    large = RoundedCornerShape(16.dp),
+    extraLarge = RoundedCornerShape(28.dp)
 )
 
 private val AppTypography = Typography(
@@ -112,15 +122,7 @@ fun MacaronBackground(content: @Composable () -> Unit) {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(
-                        MacaronPalette.Paper,
-                        Color(0xFFFFF1F5),
-                        MacaronPalette.Paper2
-                    )
-                )
-            )
+            .background(MacaronPalette.Paper)
     ) {
         content()
     }

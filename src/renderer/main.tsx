@@ -9,6 +9,7 @@ import './styles/week.css'
 import './styles/responsive.css'
 import './styles/cute.css'
 import './styles/darkroom.css'
+import './styles/more.css'
 
 const savedTheme = localStorage.getItem('pa-theme-v2')
 document.documentElement.dataset.theme = savedTheme === 'dark' ? 'dark' : 'light'

@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 
-export type Page = 'home' | 'board' | 'agent' | 'darkroom' | 'goals' | 'week' | 'settings'
+export type Page = 'home' | 'agent' | 'week' | 'goals' | 'more' | 'board' | 'darkroom' | 'settings'
 
 interface NavigationState {
   page: Page

@@ -1,0 +1,101 @@
+/* =========================================================
+   更多 · 二级入口列表
+   ========================================================= */
+.more-page > * {
+  max-width: 640px;
+  margin-inline: auto;
+  width: 100%;
+}
+
+.more-list {
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  overflow: hidden;
+}
+
+.more-list li + li {
+  border-top: 1px solid var(--line);
+}
+
+.more-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  padding: 16px 18px;
+  text-align: left;
+  transition: background 160ms ease;
+}
+
+.more-row:hover {
+  background: var(--surface-2);
+}
+
+.more-row-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: var(--surface-2);
+  color: var(--ink-2);
+}
+
+.more-row-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+
+.more-row-copy strong {
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.more-row-copy span {
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.more-row > svg {
+  flex-shrink: 0;
+  color: var(--muted-2);
+}
+
+/* =========================================================
+   Dock · 二级页面返回与状态点
+   ========================================================= */
+.dock-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 34px;
+  padding: 0 12px 0 8px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--surface) 78%, transparent);
+  color: var(--muted);
+  font-size: 13px;
+  white-space: nowrap;
+  transition: color 160ms ease, background 160ms ease, border-color 160ms ease;
+}
+
+.dock-back:hover {
+  color: var(--ink);
+  background: var(--surface);
+  border-color: var(--line-strong);
+}
+
+.dock-tab .dock-status-dot {
+  position: static;
+  width: 5px;
+  height: 5px;
+  margin-left: 1px;
+}

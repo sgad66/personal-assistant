@@ -29,6 +29,7 @@ export type IconName =
   | 'repeat'
   | 'target'
   | 'darkroom'
+  | 'more'
   | 'play'
   | 'pause'
 
@@ -82,6 +83,15 @@ export default function Icon({ name, size = 20, strokeWidth = 1.7, className }: 
           <path d="M4 7h6M14 7h6M4 17h10M18 17h2" />
           <circle cx="12" cy="7" r="2.2" />
           <circle cx="16" cy="17" r="2.2" />
+        </svg>
+      )
+    case 'more':
+      return (
+        <svg {...common}>
+          <rect x="4" y="4" width="6.5" height="6.5" rx="2" />
+          <rect x="13.5" y="4" width="6.5" height="6.5" rx="2" />
+          <rect x="4" y="13.5" width="6.5" height="6.5" rx="2" />
+          <rect x="13.5" y="13.5" width="6.5" height="6.5" rx="2" />
         </svg>
       )
     case 'plus':

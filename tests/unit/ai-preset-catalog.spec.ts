@@ -11,13 +11,25 @@ import {
 import { validatePresetCatalog, safeCatalog } from '@shared/ai/preset-catalog-validator'
 
 describe('预设服务商目录', () => {
-  it('内置 6 条预设且端点均为 HTTPS', () => {
+  it('内置 7 条预设且端点均为 HTTPS', () => {
     const catalog = getPresetCatalog()
-    expect(catalog.entries).toHaveLength(6)
+    expect(catalog.entries).toHaveLength(7)
     expect(catalog.catalogVersion).toBe(2)
     for (const entry of catalog.entries) {
       expect(entry.endpoint.startsWith('https://')).toBe(true)
     }
+  })
+
+  it('豆包预设同时支持文字、视觉与语音能力', () => {
+    const doubao = findPreset('doubao')
+    expect(doubao !== undefined).toBe(true)
+    if (!doubao) return
+    expect(doubao.endpoint).toBe('https://ark.cn-beijing.volces.com/api/v3')
+    expect(supportsChannel(doubao, 'text')).toBe(true)
+    expect(supportsChannel(doubao, 'vision')).toBe(true)
+    expect(supportsChannel(doubao, 'asr')).toBe(true)
+    expect(doubao.models.vision).toBeTruthy()
+    expect(doubao.models.asr).toBeTruthy()
   })
 
   it('DeepSeek 仅声明文字能力且不设视觉与语音模型', () => {

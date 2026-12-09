@@ -137,11 +137,13 @@ function resolveChannel(
     apiKey: secret,
     model: binding.model,
     visionModel: binding.model,
-    asrModel: binding.model
+    asrModel: binding.model,
+    presetId: binding.presetId
   }
   return {
     kind: 'ready',
     presetId: binding.presetId,
+    actualPresetId: binding.presetId,
     ...(entry ? { presetName: entry.displayName } : {}),
     endpoint: binding.endpoint,
     model: binding.model,

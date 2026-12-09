@@ -2431,6 +2431,14 @@
   margin-top: 12px;
 }
 
+.settings-subgrid {
+  margin-top: 10px;
+}
+
+.settings-subtabs {
+  margin-bottom: 8px;
+}
+
 .settings-footer {
   justify-content: flex-end;
   padding-block: 12px;

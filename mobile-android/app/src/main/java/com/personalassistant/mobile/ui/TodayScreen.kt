@@ -167,8 +167,8 @@ fun TodayScreen(
                 item {
                     Surface(
                         shape = RoundedCornerShape(999.dp),
-                        color = MacaronPalette.Peach.copy(alpha = 0.72f),
-                        border = BorderStroke(1.2.dp, MacaronPalette.Accent.copy(alpha = 0.55f)),
+                        color = MacaronPalette.Surface2,
+                        border = BorderStroke(1.dp, MacaronPalette.Line),
                         modifier = Modifier.tactileClickable(
                             pattern = HapticPattern.PRIMARY_PRESS,
                             pressedScale = 0.94f
@@ -190,7 +190,7 @@ fun TodayScreen(
                     Surface(
                         shape = RoundedCornerShape(999.dp),
                         color = Color.White,
-                        border = BorderStroke(1.2.dp, MacaronPalette.LineStrong),
+                        border = BorderStroke(1.dp, MacaronPalette.LineStrong),
                         modifier = Modifier.tactileClickable(
                             pattern = HapticPattern.SOFT_TAP,
                             pressedScale = 0.95f
@@ -224,9 +224,9 @@ fun TodayScreen(
             Spacer(Modifier.height(8.dp))
             if (todayEvents.isEmpty()) {
                 Card(
-                    shape = RoundedCornerShape(22.dp),
-                    colors = CardDefaults.cardColors(containerColor = Color.White.copy(alpha = 0.9f)),
-                    border = BorderStroke(1.5.dp, MacaronPalette.Line),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = MacaronPalette.Surface),
+                    border = BorderStroke(1.dp, MacaronPalette.Line),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
@@ -258,9 +258,9 @@ fun TodayScreen(
         if (feedEntries.isEmpty()) {
             item {
                 Card(
-                    shape = RoundedCornerShape(22.dp),
+                    shape = RoundedCornerShape(16.dp),
                     colors = CardDefaults.cardColors(containerColor = Color.White),
-                    border = BorderStroke(1.5.dp, MacaronPalette.Line),
+                    border = BorderStroke(1.dp, MacaronPalette.Line),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
@@ -293,9 +293,9 @@ private fun VoiceMorningDigestCard(
 ) {
     val fmt = remember { SimpleDateFormat("M/d HH:mm", Locale.getDefault()) }
     Card(
-        shape = RoundedCornerShape(22.dp),
+        shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = Color.White),
-        border = BorderStroke(1.5.dp, MacaronPalette.Accent2),
+        border = BorderStroke(1.dp, MacaronPalette.Line),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -347,14 +347,14 @@ private fun VoiceMorningDigestCard(
 @Composable
 private fun ConnectionPill(state: AppUiState, onOpenPairing: () -> Unit) {
     val desktop = state.snapshot.desktopName.ifBlank { state.pairing.desktopName }.ifBlank { "电脑" }
-    val (dotColor, label, bg) = when (state.conn) {
-        ConnectionStatus.Online -> Triple(Color(0xFF4FB892), "已连接「$desktop」", MacaronPalette.Mint.copy(alpha = 0.45f))
-        ConnectionStatus.Standalone -> Triple(MacaronPalette.Accent, "本地独立模式 · 点此可随时配对电脑", MacaronPalette.Peach.copy(alpha = 0.55f))
+    val (dotColor, label) = when (state.conn) {
+        ConnectionStatus.Online -> MacaronPalette.Sage to "已连接「$desktop」"
+        ConnectionStatus.Standalone -> MacaronPalette.Accent to "本地独立模式 · 点此可随时配对电脑"
         ConnectionStatus.Offline -> {
             val outboxHint = if (state.outbox.isNotEmpty()) " · ${state.outbox.size} 条待发送" else ""
-            Triple(Color(0xFF9A8C98), "离线$outboxHint", Color.White.copy(alpha = 0.85f))
+            MacaronPalette.Muted to "离线$outboxHint"
         }
-        ConnectionStatus.Unpaired -> Triple(Color(0xFFE9A93A), "未配对 · 点此连接电脑", MacaronPalette.Butter.copy(alpha = 0.5f))
+        ConnectionStatus.Unpaired -> MacaronPalette.Warn to "未配对 · 点此连接电脑"
     }
     val clickableMod = if (state.conn == ConnectionStatus.Standalone || state.conn == ConnectionStatus.Unpaired) {
         Modifier.tactileClickable(HapticPattern.SOFT_TAP) { onOpenPairing() }
@@ -363,7 +363,7 @@ private fun ConnectionPill(state: AppUiState, onOpenPairing: () -> Unit) {
     }
     Surface(
         shape = RoundedCornerShape(999.dp),
-        color = bg,
+        color = MacaronPalette.Surface,
         border = BorderStroke(1.dp, MacaronPalette.Line),
         modifier = clickableMod
     ) {
@@ -386,15 +386,15 @@ private fun ConnectionPill(state: AppUiState, onOpenPairing: () -> Unit) {
 @Composable
 private fun TodayEventCard(event: ScheduleEvent, onClick: () -> Unit) {
     val pastel = PastelColors.of(event.eventId)
-    val bg = if (event.hasConflict) Color(0xFFFFF3DC) else pastel.bg
+    val bg = if (event.hasConflict) MacaronPalette.Surface2 else pastel.bg
     val border = if (event.hasConflict) MacaronPalette.Warn else pastel.border
-    val fg = if (event.hasConflict) Color(0xFF704B09) else pastel.fg
+    val fg = if (event.hasConflict) MacaronPalette.Ink else pastel.fg
     val fmt = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
 
     Card(
-        shape = RoundedCornerShape(22.dp),
+        shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = bg),
-        border = BorderStroke(1.5.dp, border),
+        border = BorderStroke(1.dp, border),
         modifier = Modifier
             .width(190.dp)
             .tactileClickable(pattern = HapticPattern.SOFT_TAP, pressedScale = 0.965f) { onClick() }
@@ -437,9 +437,9 @@ private fun TodayEventCard(event: ScheduleEvent, onClick: () -> Unit) {
 private fun FeedCard(entry: FeedEntry, onClick: () -> Unit) {
     val fmt = remember { SimpleDateFormat("MM/dd HH:mm", Locale.getDefault()) }
     Card(
-        shape = RoundedCornerShape(22.dp),
+        shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = Color.White),
-        border = BorderStroke(1.5.dp, MacaronPalette.Line),
+        border = BorderStroke(1.dp, MacaronPalette.Line),
         modifier = Modifier
             .fillMaxWidth()
             .tactileClickable(pattern = HapticPattern.SOFT_TAP, pressedScale = 0.98f) { onClick() }
@@ -450,7 +450,11 @@ private fun FeedCard(entry: FeedEntry, onClick: () -> Unit) {
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Surface(shape = RoundedCornerShape(999.dp), color = entry.badgeColor) {
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = entry.badgeColor,
+                    border = BorderStroke(1.dp, MacaronPalette.Line)
+                ) {
                     Text(
                         text = entry.badge,
                         style = MaterialTheme.typography.labelMedium,

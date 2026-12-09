@@ -79,7 +79,7 @@ describe('DeepSeek 文案护栏', () => {
 
   it('通道与预设数量稳定，DeepSeek 不声明视觉与语音', () => {
     expect(AI_CHANNELS).toHaveLength(3)
-    expect(PRESET_IDS).toHaveLength(6)
+    expect(PRESET_IDS).toHaveLength(7)
     const deepseek = findPreset('deepseek')
     expect(deepseek !== undefined).toBe(true)
     if (!deepseek) return

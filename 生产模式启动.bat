@@ -2,8 +2,15 @@
 setlocal enabledelayedexpansion
 chcp 65001 >nul 2>nul
 pushd "%~dp0"
+call "%~dp0scripts\launcher\ensure-node.bat"
+if errorlevel 1 (
+  set "EXIT_CODE=!ERRORLEVEL!"
+  pause
+  popd
+  exit /b !EXIT_CODE!
+)
 call node "scripts\launcher\launch.cjs" --mode prod %*
-set "EXIT_CODE=%ERRORLEVEL%"
+set "EXIT_CODE=!ERRORLEVEL!"
 if not "!EXIT_CODE!"=="0" pause
 popd
 exit /b !EXIT_CODE!

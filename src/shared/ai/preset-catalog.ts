@@ -1,10 +1,18 @@
 // 预设服务商目录：编译期常量，零网络依赖，只提供建议值，永不反写用户配置
 
 export type AiChannelKind = 'text' | 'vision' | 'asr'
-export type PresetId = 'groq' | 'deepseek' | 'gemini' | 'glm' | 'openrouter' | 'custom'
+export type PresetId = 'groq' | 'deepseek' | 'doubao' | 'gemini' | 'glm' | 'openrouter' | 'custom'
 
 export const AI_CHANNELS: readonly AiChannelKind[] = ['text', 'vision', 'asr']
-export const PRESET_IDS: readonly PresetId[] = ['groq', 'deepseek', 'gemini', 'glm', 'openrouter', 'custom']
+export const PRESET_IDS: readonly PresetId[] = [
+  'groq',
+  'deepseek',
+  'doubao',
+  'gemini',
+  'glm',
+  'openrouter',
+  'custom'
+]
 
 export type CapabilityLevel = 'supported' | 'unsupported'
 export type PresetBadge = 'free_recommended' | 'domestic_direct' | 'official_api' | 'none'
@@ -105,6 +113,21 @@ const BUILTIN_ENTRIES: readonly PresetCatalogEntry[] = [
     sortWeight: 5,
     capabilityTags: Object.freeze(['text_only', 'official_api'] as PresetCapabilityTag[]),
     keyHelpKey: 'ai.keyHelp.deepseek'
+  },
+  {
+    presetId: 'doubao',
+    displayName: '豆包 / 火山方舟（国内直连）',
+    endpoint: 'https://ark.cn-beijing.volces.com/api/v3',
+    models: Object.freeze({
+      text: 'doubao-seed-2-1-lite-260915',
+      vision: 'doubao-seed-2-1-lite-260915',
+      asr: 'doubao-seed-2-1-lite-260915'
+    }),
+    capabilities: caps(SUPPORTED, SUPPORTED, SUPPORTED),
+    keyRequirement: 'required',
+    badge: 'domestic_direct',
+    sortWeight: 8,
+    keyHelpKey: 'ai.keyHelp.doubao'
   },
   {
     presetId: 'gemini',

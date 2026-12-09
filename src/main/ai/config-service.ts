@@ -208,7 +208,7 @@ export class AiConfigService {
     const started = this.deps.clock()
     const channel = request.channel
     const binding = request.binding
-    if (channel === 'text' && binding.mode === 'local') {
+    if (binding.mode === 'local') {
       return { channel, resultStatus: 'success', durationMs: 0 }
     }
     if (!binding.endpoint.startsWith('https://')) {

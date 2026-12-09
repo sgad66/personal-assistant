@@ -12,7 +12,7 @@ const capabilityLevelSchema = z.enum(['supported', 'unsupported'])
 const capabilityTagSchema = z.enum(['text_only', 'official_api'])
 
 const entrySchema = z.object({
-  presetId: z.enum(['groq', 'deepseek', 'gemini', 'glm', 'openrouter', 'custom']),
+  presetId: z.enum(['groq', 'deepseek', 'doubao', 'gemini', 'glm', 'openrouter', 'custom']),
   displayName: z.string().min(1).max(30),
   endpoint: z.string().min(1),
   models: z.object({
@@ -46,7 +46,7 @@ const entrySchema = z.object({
 const catalogSchema = z.object({
   catalogVersion: z.number().int().positive(),
   entries: z.array(entrySchema).min(6),
-  recommendedPresetId: z.enum(['groq', 'deepseek', 'gemini', 'glm', 'openrouter', 'custom'])
+  recommendedPresetId: z.enum(['groq', 'deepseek', 'doubao', 'gemini', 'glm', 'openrouter', 'custom'])
 })
 
 function semanticIssue(entry: PresetCatalogEntry): boolean {

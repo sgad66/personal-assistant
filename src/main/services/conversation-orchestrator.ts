@@ -553,16 +553,31 @@ export class ConversationOrchestrator {
     now: number
   ): Result<ConversationTurn> {
     const goalNote = this.createGoalsOf(outcome, now)
-    if (outcome.intentKind === 'chitchat' || outcome.intentKind === 'unknown' || outcome.intentKind === 'goal') {
+    const aiTextUsed =
+      outcome.sourceTrace?.some(
+        (item) => item.channel === 'text' && item.result === 'success' && item.actualPresetId !== 'local'
+      ) ?? false
+    const webBundle = this.activeWebBundle
+    const localWebFallback =
+      !aiTextUsed &&
+      Boolean(webBundle && (webBundle.pages.length > 0 || webBundle.results.length > 0)) &&
+      outcome.intentKind === 'schedule' &&
+      outcome.candidates.every((candidate) => candidate.startAt === undefined)
+
+    if (
+      outcome.intentKind === 'chitchat' ||
+      outcome.intentKind === 'unknown' ||
+      outcome.intentKind === 'goal' ||
+      localWebFallback
+    ) {
       this.setSession({ state: 'idle', pendingIntent: undefined }, now)
-      const aiTextUsed = outcome.sourceTrace?.some((item) => item.channel === 'text' && item.result === 'success') ?? false
-      const webBundle = this.activeWebBundle
       let replyText = outcome.replyText
       let sourceOverride: string | undefined
 
       if (!aiTextUsed && webBundle && (webBundle.pages.length > 0 || webBundle.results.length > 0)) {
         replyText = formatLocalWebReply(webBundle.results, webBundle.pages)
-        sourceOverride = '实时联网检索'
+        sourceOverride =
+          webBundle.pages.length > 0 && webBundle.results.length === 0 ? '网页读取' : '联网检索'
       } else if (webBundle && (webBundle.results.length > 0 || webBundle.pages.length > 0)) {
         const refUrl = webBundle.pages[0]?.url ?? webBundle.results[0]?.url
         if (refUrl && !replyText.includes('http')) {
@@ -1075,18 +1090,18 @@ function toDto(message: ConversationMessage): ConversationMessageDto {
 
 function sourceLabelOf(trace: ChannelSourceTrace): string {
   if (trace.channel === 'text') {
-    return trace.actualPresetId === 'deepseek'
-      ? translate('ai.source.deepseekText')
-      : `文字理解：${trace.actualName}`
+    if (trace.actualPresetId === 'deepseek') return translate('ai.source.deepseekText')
+    if (trace.actualPresetId === 'doubao') return translate('ai.source.doubaoText')
+    return `文字理解：${trace.actualName}`
   }
   if (trace.channel === 'vision') {
-    return trace.actualPresetId === 'groq'
-      ? translate('ai.source.groqVision')
-      : `图片识别：${trace.actualName}`
+    if (trace.actualPresetId === 'groq') return translate('ai.source.groqVision')
+    if (trace.actualPresetId === 'doubao') return translate('ai.source.doubaoVision')
+    return `图片识别：${trace.actualName}`
   }
-  return trace.actualPresetId === 'groq'
-    ? translate('ai.source.groqAsr')
-    : `语音转写：${trace.actualName}`
+  if (trace.actualPresetId === 'groq') return translate('ai.source.groqAsr')
+  if (trace.actualPresetId === 'doubao') return translate('ai.source.doubaoAsr')
+  return `语音转写：${trace.actualName}`
 }
 
 function sourceLineOfTrace(trace: readonly ChannelSourceTrace[]): string | undefined {

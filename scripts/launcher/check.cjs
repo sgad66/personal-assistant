@@ -6,6 +6,7 @@ const { LAUNCHER_VERSION, CONTRACT_VERSION } = require('./lib/messages.cjs')
 const { load } = require('./lib/config.cjs')
 const { probeAll, summarize, deriveMode } = require('./lib/env-probe.cjs')
 const { status: shortcutStatus } = require('./lib/shell-link.cjs')
+const { probeMediaEnv } = require('./lib/repair.cjs')
 const { log, logPath } = require('./lib/logger.cjs')
 const { section, item, line, waitAnyKey } = require('./lib/ui.cjs')
 
@@ -75,6 +76,8 @@ async function main() {
       item(probe.order, probe.name, resultText(probe.result) + (probe.detail ? `（${probe.detail}）` : ''))
     }
     item(8, '桌面快捷方式', shortcutText(shortcut))
+    const media = probeMediaEnv(ROOT)
+    item(9, '离线媒体环境', media.ready ? '已就绪' : `未配置（${media.detail}；首次启动将自动下载，不影响打开应用）`)
     section('自检结论')
     line(`结论：${conclusionLabel}`)
     line(`将采用的模式：${modeLabel}`)

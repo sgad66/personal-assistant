@@ -13,6 +13,7 @@ const { CONFIG_FILE } = require('./messages.cjs')
  * @property {number} portRange
  * @property {boolean} autoInstall
  * @property {boolean} autoRepairBinary
+ * @property {boolean} autoSetupMedia
  * @property {number} launchTimeoutSec
  * @property {number} selfCheckTimeoutSec
  * @property {number} logRetentionDays
@@ -27,6 +28,7 @@ const DEFAULTS = {
   portRange: 5173,
   autoInstall: true,
   autoRepairBinary: true,
+  autoSetupMedia: true,
   launchTimeoutSec: 180,
   selfCheckTimeoutSec: 10,
   logRetentionDays: 30,
@@ -93,6 +95,10 @@ function normalize(raw, warnings) {
     if (typeof record.autoRepairBinary === 'boolean') config.autoRepairBinary = record.autoRepairBinary
     else warnings.push('autoRepairBinary 取值无效，已使用默认值')
   }
+  if (record.autoSetupMedia !== undefined) {
+    if (typeof record.autoSetupMedia === 'boolean') config.autoSetupMedia = record.autoSetupMedia
+    else warnings.push('autoSetupMedia 取值无效，已使用默认值')
+  }
   if (record.launchTimeoutSec !== undefined) {
     const seconds = toIntInRange(record.launchTimeoutSec, 30, 600)
     if (seconds === undefined) warnings.push('launchTimeoutSec 超出 30~600，已使用默认值 180')
@@ -156,6 +162,7 @@ function load(root, overrides) {
     if (overrides.defaultMode && MODES.includes(overrides.defaultMode)) config.defaultMode = overrides.defaultMode
     if (typeof overrides.launchTimeoutSec === 'number') config.launchTimeoutSec = overrides.launchTimeoutSec
     if (typeof overrides.debugWindow === 'boolean') config.debugWindow = overrides.debugWindow
+    if (typeof overrides.autoSetupMedia === 'boolean') config.autoSetupMedia = overrides.autoSetupMedia
   }
   return { config, warnings }
 }

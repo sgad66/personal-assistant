@@ -3,6 +3,7 @@ import { fail, ok, type Result } from '@shared/result'
 import { messageKeyOf } from '@shared/error-catalog'
 import { budgetFor, type ChannelBudget } from '@shared/ai/timeout-policy'
 import { classifyUnsupportedModality, httpsJson, joinUrl } from './http-client'
+import { extractArkOutputText, isVolcArkEndpoint, shouldRetryArkResponsesFallback } from './ark-helpers'
 import type { IImageToTextProvider, OcrResult, ProviderConfig } from './types'
 import { failFromCategory, notConfiguredFailure } from './error-mapping'
 import type { Logger } from '../observability/logger'
@@ -10,11 +11,8 @@ import type { Logger } from '../observability/logger'
 const OCR_PROMPT =
   '请提取这张图片中的全部文字，保持原有分行结构，只输出提取到的文字，不要添加解释。若图片中没有任何文字，输出空字符串。'
 
-interface ChatChoice {
-  message?: { content?: string }
-}
-interface ChatResponse {
-  choices?: ChatChoice[]
+export function extractChatMessageText(content: unknown): string {
+  return extractArkOutputText({ choices: [{ message: { content } }] })
 }
 
 export class OcrProvider implements IImageToTextProvider {
@@ -41,14 +39,18 @@ export class OcrProvider implements IImageToTextProvider {
       })
     }
 
-    const response = await httpsJson(
+    const headers = {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${this.config.apiKey}`
+    }
+    const budget = { firstByteMs: this.budget.firstByteMs, overallMs: this.budget.overallMs }
+    const dataUrl = `data:${mimeType};base64,${base64}`
+
+    let response = await httpsJson(
       joinUrl(this.config.baseUrl, '/chat/completions'),
       {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${this.config.apiKey}`
-        },
+        headers,
         body: JSON.stringify({
           model: this.config.visionModel,
           temperature: 0,
@@ -57,14 +59,41 @@ export class OcrProvider implements IImageToTextProvider {
               role: 'user',
               content: [
                 { type: 'text', text: OCR_PROMPT },
-                { type: 'image_url', image_url: { url: `data:${mimeType};base64,${base64}` } }
+                { type: 'image_url', image_url: { url: dataUrl } }
               ]
             }
           ]
         })
       },
-      { firstByteMs: this.budget.firstByteMs, overallMs: this.budget.overallMs }
+      budget
     )
+
+    if (
+      !response.ok &&
+      isVolcArkEndpoint(this.config.baseUrl, this.config.presetId) &&
+      shouldRetryArkResponsesFallback(response.status)
+    ) {
+      response = await httpsJson(
+        joinUrl(this.config.baseUrl, '/responses'),
+        {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            model: this.config.visionModel,
+            input: [
+              {
+                role: 'user',
+                content: [
+                  { type: 'input_text', text: OCR_PROMPT },
+                  { type: 'input_image', image_url: dataUrl }
+                ]
+              }
+            ]
+          })
+        },
+        budget
+      )
+    }
 
     if (!response.ok) {
       const category = response.failureCategory ?? 'serviceError'
@@ -91,8 +120,7 @@ export class OcrProvider implements IImageToTextProvider {
       return failFromCategory(category, response.failureMeta)
     }
 
-    const body = response.body as ChatResponse
-    const text = (body.choices?.[0]?.message?.content ?? '').trim()
+    const text = extractArkOutputText(response.body)
     if (text.length === 0) {
       const elapsed = response.failureMeta?.elapsedMs ?? this.clock() - started
       this.logger.failure('ocr.failed', 'E_OCR_NO_TEXT', elapsed, 'unparsable', {

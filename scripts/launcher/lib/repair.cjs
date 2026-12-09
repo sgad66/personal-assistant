@@ -13,6 +13,10 @@ const INSTALL_TIMEOUT_MS = 30 * 60 * 1000
 const BINARY_TIMEOUT_MS = 10 * 60 * 1000
 const BUILD_TIMEOUT_MS = 10 * 60 * 1000
 const FALLBACK_MIRROR = 'https://npmmirror.com/mirrors/electron/'
+const NPM_MIRROR_REGISTRY = 'https://registry.npmmirror.com'
+const REQUIRED_MEDIA_PACKAGES = ['rapidocr_onnxruntime', 'sherpa_onnx', 'imageio_ffmpeg', 'numpy', 'pypdf']
+const MIN_ONNX_BYTES = 100 * 1024 * 1024
+const MIN_TOKENS_BYTES = 100 * 1024
 
 // 硬约束自检锚点：修复模块只允许官方安装与既有构建入口
 const FORBIDDEN_PATTERNS = ['ci', 'audit fix', 'update -g', 'registry=']
@@ -48,7 +52,7 @@ function readNpmrcValue(root, key) {
 /**
  * @param {string} command
  * @param {string[]} args
- * @param {{ cwd: string, timeoutMs: number, env?: NodeJS.ProcessEnv }} options
+ * @param {{ cwd: string, timeoutMs: number, env?: NodeJS.ProcessEnv, live?: boolean }} options
  * @returns {{ ok: boolean, timedOut: boolean, output: string }}
  */
 function runCommand(command, args, options) {
@@ -59,9 +63,9 @@ function runCommand(command, args, options) {
       encoding: 'utf-8',
       windowsHide: true,
       env: options.env || process.env,
-      stdio: ['ignore', 'pipe', 'pipe']
+      stdio: options.live ? 'inherit' : ['ignore', 'pipe', 'pipe']
     })
-    return { ok: true, timedOut: false, output: String(output).slice(-2000) }
+    return { ok: true, timedOut: false, output: String(output || '').slice(-2000) }
   } catch (error) {
     const timedOut = Boolean(error && typeof error === 'object' && error.killed)
     return {
@@ -83,15 +87,29 @@ async function repairDeps(root, options) {
     return { ok: false, code: 'E_LAUNCH_DEPS_MISSING', detail: '已关闭自动安装，请手动执行依赖安装' }
   }
   console.log('首次运行需要安装依赖，预计 3-10 分钟，请勿关闭窗口')
-  const proceed = await countdown(10, true)
+  const proceed = await countdown(3, true)
   if (!proceed) {
     return { ok: false, cancelled: true, detail: '已取消依赖安装' }
   }
   console.log('正在安装依赖，请稍候…')
-  const result = runCommand('cmd.exe', ['/d', '/c', 'npm.cmd install --no-audit --no-fund'], {
+  const projectMirror = readNpmrcValue(root, 'electron_mirror')
+  const mirror = projectMirror || FALLBACK_MIRROR
+  const baseEnv = { ...process.env, ELECTRON_MIRROR: mirror, npm_config_electron_mirror: mirror }
+  let result = runCommand('cmd.exe', ['/d', '/c', 'npm.cmd install --no-audit --no-fund'], {
     cwd: root,
-    timeoutMs: INSTALL_TIMEOUT_MS
+    timeoutMs: INSTALL_TIMEOUT_MS,
+    env: baseEnv,
+    live: true
   })
+  if (!result.ok && !result.timedOut && !process.env.npm_config_registry) {
+    console.log('默认源安装失败，正在自动切换国内镜像重试…')
+    result = runCommand('cmd.exe', ['/d', '/c', 'npm.cmd install --no-audit --no-fund'], {
+      cwd: root,
+      timeoutMs: INSTALL_TIMEOUT_MS,
+      env: { ...baseEnv, npm_config_registry: NPM_MIRROR_REGISTRY },
+      live: true
+    })
+  }
   const durationMs = Date.now() - started
   log(root, { phase: '修复', item: '依赖安装', result: result.ok ? '已修复' : '失败', durationMs, detail: result.timedOut ? '安装超时' : '' })
   if (result.timedOut) {
@@ -130,7 +148,7 @@ async function repairBinary(root, options) {
   const mirror = projectMirror || FALLBACK_MIRROR
   const source = projectMirror ? 'project' : 'convention'
   const env = { ...process.env, ELECTRON_MIRROR: mirror, npm_config_electron_mirror: mirror }
-  const result = runCommand(process.execPath, [installer], { cwd: root, timeoutMs: BINARY_TIMEOUT_MS, env })
+  const result = runCommand(process.execPath, [installer], { cwd: root, timeoutMs: BINARY_TIMEOUT_MS, env, live: true })
   const durationMs = Date.now() - started
   log(root, {
     phase: '修复',
@@ -164,7 +182,7 @@ async function buildArtifacts(root) {
     return { ok: false, code: 'E_LAUNCH_BUILD_INCOMPLETE', detail: '未找到构建入口' }
   }
   console.log('正在构建应用，预计 1-10 分钟…')
-  const result = runCommand(process.execPath, [entry, 'build'], { cwd: root, timeoutMs: BUILD_TIMEOUT_MS })
+  const result = runCommand(process.execPath, [entry, 'build'], { cwd: root, timeoutMs: BUILD_TIMEOUT_MS, live: true })
   const durationMs = Date.now() - started
   log(root, {
     phase: '修复',
@@ -183,10 +201,95 @@ async function buildArtifacts(root) {
   return { ok: true, detail: '构建完成' }
 }
 
+/**
+ * 快速检查本地离线识别环境（.media-env 与 models/），仅做文件存在与大小校验，不拉起 Python 子进程。
+ * @param {string} root
+ * @returns {{ ready: boolean, missing: string[], detail: string }}
+ */
+function probeMediaEnv(root) {
+  /** @type {string[]} */
+  const missing = []
+  const pythonExe = path.join(root, '.media-env', 'python.exe')
+  if (!fs.existsSync(pythonExe)) {
+    missing.push('嵌入式 Python')
+  } else {
+    const sitePackages = path.join(root, '.media-env', 'Lib', 'site-packages')
+    for (const pkg of REQUIRED_MEDIA_PACKAGES) {
+      if (!fs.existsSync(path.join(sitePackages, pkg))) {
+        missing.push(`Python包:${pkg}`)
+      }
+    }
+  }
+
+  const onnxFile = path.join(root, 'models', 'model.int8.onnx')
+  let onnxOk = false
+  try {
+    onnxOk = fs.statSync(onnxFile).size >= MIN_ONNX_BYTES
+  } catch {
+    onnxOk = false
+  }
+  if (!onnxOk) missing.push('语音模型(model.int8.onnx)')
+
+  const tokensFile = path.join(root, 'models', 'tokens.txt')
+  let tokensOk = false
+  try {
+    tokensOk = fs.statSync(tokensFile).size >= MIN_TOKENS_BYTES
+  } catch {
+    tokensOk = false
+  }
+  if (!tokensOk) missing.push('词表(tokens.txt)')
+
+  if (missing.length === 0) {
+    return { ready: true, missing, detail: '本地离线识别环境与语音模型已就绪' }
+  }
+  return { ready: false, missing, detail: `缺少：${missing.join('、')}` }
+}
+
+/**
+ * @param {string} root
+ * @param {{ autoSetupMedia?: boolean }} [options]
+ * @returns {Promise<RepairResult>}
+ */
+async function repairMedia(root, options) {
+  const started = Date.now()
+  if (options && options.autoSetupMedia === false) {
+    return { ok: false, detail: '已关闭自动配置离线媒体环境' }
+  }
+  const scriptPath = path.join(__dirname, '..', 'bootstrap-media.ps1')
+  if (!fs.existsSync(scriptPath)) {
+    return { ok: false, detail: '未找到离线媒体安装脚本' }
+  }
+  console.log('正在配置本地离线识别环境与语音模型（首次约需 2-10 分钟，下载失败也不影响打开应用）…')
+  const result = runCommand(
+    'powershell.exe',
+    ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', scriptPath, '-Root', root],
+    { cwd: root, timeoutMs: INSTALL_TIMEOUT_MS, live: true }
+  )
+  const durationMs = Date.now() - started
+  const check = probeMediaEnv(root)
+  const ok = result.ok && check.ready
+  log(root, {
+    phase: '修复',
+    item: '离线媒体环境',
+    result: ok ? '已修复' : '失败',
+    durationMs,
+    detail: ok ? '已就绪' : result.timedOut ? '下载超时' : check.detail
+  })
+  if (!ok) {
+    return {
+      ok: false,
+      detail: result.timedOut ? '下载超时' : check.detail || '配置未完成'
+    }
+  }
+  return { ok: true, detail: '离线媒体环境配置完成' }
+}
+
 module.exports = {
   repairDeps,
   repairBinary,
   buildArtifacts,
+  probeMediaEnv,
+  repairMedia,
   FORBIDDEN_PATTERNS,
   readNpmrcValue,
   describe

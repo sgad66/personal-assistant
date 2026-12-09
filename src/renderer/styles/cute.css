@@ -8,19 +8,6 @@ body {
     system-ui, sans-serif;
 }
 
-body::before {
-  background:
-    radial-gradient(840px 420px at 50% -12%, rgba(224, 109, 83, 0.055), transparent 68%),
-    radial-gradient(620px 380px at 88% 96%, rgba(61, 139, 116, 0.045), transparent 70%);
-  opacity: 1;
-}
-
-[data-theme="dark"] body::before {
-  background:
-    radial-gradient(840px 420px at 50% -12%, rgba(238, 130, 107, 0.07), transparent 68%),
-    radial-gradient(620px 380px at 88% 96%, rgba(106, 194, 165, 0.05), transparent 70%);
-}
-
 /* =========================================================
    Shell · Top Floating Island Dock
    ========================================================= */
@@ -80,7 +67,7 @@ body::before {
   border-radius: 999px;
   background: color-mix(in srgb, var(--surface) 84%, transparent);
   border: 1px solid var(--line);
-  box-shadow: 0 6px 24px rgba(20, 18, 16, 0.045);
+  box-shadow: none;
   backdrop-filter: blur(20px) saturate(160%);
 }
 
@@ -108,7 +95,7 @@ body::before {
   background: var(--ink);
   color: var(--paper);
   font-weight: 600;
-  box-shadow: 0 3px 12px rgba(20, 18, 16, 0.14);
+  box-shadow: none;
 }
 
 .dock-actions {
@@ -230,12 +217,12 @@ body::before {
   background: var(--ink);
   color: var(--paper);
   border: 0;
-  box-shadow: 0 4px 14px rgba(20, 18, 16, 0.12);
+  box-shadow: none;
 }
 
 .btn-primary:hover:not(:disabled) {
   background: color-mix(in srgb, var(--ink) 86%, var(--accent));
-  box-shadow: 0 6px 18px rgba(20, 18, 16, 0.16);
+  box-shadow: none;
 }
 
 .btn-ghost {
@@ -441,13 +428,13 @@ body::before {
   border-radius: 999px;
   border: 1px solid var(--line);
   background: var(--surface);
-  box-shadow: 0 10px 32px rgba(20, 18, 16, 0.055);
+  box-shadow: var(--shadow-sm);
   transition: border-color 180ms ease, box-shadow 180ms ease;
 }
 
 .zen-capture .quick-capture-field:focus-within {
   border-color: var(--line-strong);
-  box-shadow: 0 12px 36px rgba(20, 18, 16, 0.085);
+  box-shadow: var(--shadow-md);
 }
 
 .zen-capture .quick-mark {
@@ -525,7 +512,7 @@ body::before {
   border-radius: 22px;
   border: 1px solid var(--line-strong);
   background: var(--surface);
-  box-shadow: 0 8px 28px rgba(20, 18, 16, 0.05);
+  box-shadow: var(--shadow-sm);
 }
 
 .send-button {

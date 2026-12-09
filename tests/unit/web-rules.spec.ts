@@ -77,7 +77,7 @@ describe('web rules', () => {
     expect(bing[0]).toMatchObject({
       title: '金铲铲 S19 史密奇解锁条件',
       url: 'https://jcc.qq.com/guide/1',
-      source: 'bing'
+      source: 'Bing'
     })
 
     const ddgHtml = `

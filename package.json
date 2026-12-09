@@ -15,7 +15,11 @@
     "test:watch": "vitest",
     "test:cov": "vitest run --coverage",
     "e2e": "playwright test",
-    "package": "npm run build && electron-builder --win --x64"
+    "package": "npm run build && electron-builder --win --x64",
+    "git:sync": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/auto-git-sync.ps1",
+    "git:auto-on": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/setup-auto-git-sync.ps1",
+    "git:auto-off": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/setup-auto-git-sync.ps1 -Uninstall",
+    "git:auto-status": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/setup-auto-git-sync.ps1 -Status"
   },
   "dependencies": {
     "@types/qrcode": "^1.5.6",

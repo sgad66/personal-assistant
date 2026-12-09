@@ -165,13 +165,36 @@ const EMPTY_CATALOG: PresetCatalog = Object.freeze({
 })
 
 export function setChannelMode(draft: AiDraft, channel: AiChannelKind, mode: 'ai' | 'local'): AiDraft {
-  if (channel !== 'text') return draft
   const current = draft.bindings[channel]
+  if (channel === 'text') {
+    return {
+      ...draft,
+      bindings: {
+        ...draft.bindings,
+        [channel]: { ...current, mode, enabled: mode === 'local' ? true : current.enabled }
+      },
+      touchedChannels: markTouched(draft.touchedChannels, channel)
+    }
+  }
+  const nextBinding: ChannelBindingInput =
+    mode === 'local'
+      ? {
+          ...current,
+          mode: 'local',
+          enabled: true,
+          endpoint: 'local',
+          model: channel === 'vision' ? 'PP-OCRv4' : 'SenseVoiceSmall'
+        }
+      : {
+          ...current,
+          mode: 'ai',
+          enabled: true
+        }
   return {
     ...draft,
     bindings: {
       ...draft.bindings,
-      [channel]: { ...current, mode, enabled: mode === 'local' ? true : current.enabled }
+      [channel]: nextBinding
     },
     touchedChannels: markTouched(draft.touchedChannels, channel)
   }

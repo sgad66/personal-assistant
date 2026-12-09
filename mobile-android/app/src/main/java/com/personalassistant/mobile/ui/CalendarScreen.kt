@@ -37,6 +37,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -80,6 +81,8 @@ import java.util.Date
 import java.util.Locale
 
 private const val DAY_MS = 24 * 3600_000L
+
+private val FieldShape = RoundedCornerShape(14.dp)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -188,8 +191,8 @@ fun CalendarScreen(
                     val bgColor by animateColorAsState(
                         targetValue = when {
                             isSelected -> MacaronPalette.Accent
-                            isToday -> MacaronPalette.Pink.copy(alpha = 0.7f)
-                            else -> Color.White.copy(alpha = 0.8f)
+                            isToday -> MacaronPalette.Surface2
+                            else -> MacaronPalette.Surface
                         },
                         label = "dayPillBg"
                     )
@@ -199,7 +202,7 @@ fun CalendarScreen(
                         label = "dayPillScale"
                     )
                     Surface(
-                        shape = RoundedCornerShape(18.dp),
+                        shape = RoundedCornerShape(14.dp),
                         color = bgColor,
                         border = BorderStroke(1.dp, if (isSelected) MacaronPalette.Accent else MacaronPalette.Line),
                         modifier = Modifier
@@ -243,8 +246,9 @@ fun CalendarScreen(
 
             if (isOfflinePaired) {
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MacaronPalette.Butter.copy(alpha = 0.55f),
+                    shape = RoundedCornerShape(14.dp),
+                    color = MacaronPalette.Surface2,
+                    border = BorderStroke(1.dp, MacaronPalette.Line),
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 8.dp)
@@ -266,9 +270,9 @@ fun CalendarScreen(
                 if (dayEvents.isEmpty()) {
                     item {
                         Card(
-                            shape = RoundedCornerShape(24.dp),
+                            shape = RoundedCornerShape(16.dp),
                             colors = CardDefaults.cardColors(containerColor = Color.White),
-                            border = BorderStroke(1.5.dp, MacaronPalette.Line),
+                            border = BorderStroke(1.dp, MacaronPalette.Line),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(
@@ -278,7 +282,7 @@ fun CalendarScreen(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Mascot(mood = MascotMood.HAPPY, size = 58.dp)
+                                Mascot(mood = MascotMood.HAPPY, size = 56.dp)
                                 Text("这一天还没有安排", style = MaterialTheme.typography.titleMedium, color = MacaronPalette.Ink)
                                 Text(
                                     text = if (online) "点右下角 ＋ 按钮即可手动新建" else "连上电脑后可随时新建日程",
@@ -329,8 +333,14 @@ fun CalendarScreen(
                 }
             },
             interactionSource = fabInteraction,
-            containerColor = if (online) MacaronPalette.Accent else Color(0xFFD5CBD3),
-            contentColor = Color.White,
+            containerColor = if (online) MacaronPalette.Accent else MacaronPalette.Surface2,
+            contentColor = if (online) Color.White else MacaronPalette.Muted,
+            elevation = FloatingActionButtonDefaults.elevation(
+                defaultElevation = 0.dp,
+                pressedElevation = 0.dp,
+                focusedElevation = 0.dp,
+                hoveredElevation = 0.dp
+            ),
             shape = CircleShape,
             modifier = Modifier
                 .align(Alignment.BottomEnd)
@@ -445,15 +455,15 @@ fun CalendarScreen(
 @Composable
 private fun CalendarEventCard(event: ScheduleEvent, onClick: () -> Unit) {
     val pastel = PastelColors.of(event.eventId)
-    val bg = if (event.hasConflict) Color(0xFFFFF3DC) else pastel.bg
+    val bg = if (event.hasConflict) MacaronPalette.Surface2 else pastel.bg
     val border = if (event.hasConflict) MacaronPalette.Warn else pastel.border
-    val fg = if (event.hasConflict) Color(0xFF704B09) else pastel.fg
+    val fg = if (event.hasConflict) MacaronPalette.Ink else pastel.fg
     val fmt = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
 
     Card(
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = bg),
-        border = BorderStroke(1.5.dp, border),
+        border = BorderStroke(1.dp, border),
         modifier = Modifier
             .fillMaxWidth()
             .tactileClickable(pattern = HapticPattern.SOFT_TAP, pressedScale = 0.975f) { onClick() }
@@ -570,6 +580,7 @@ private fun EventFormSheet(
                 onValueChange = { title = it.take(50) },
                 label = { Text("标题") },
                 singleLine = true,
+                shape = FieldShape,
                 modifier = Modifier.fillMaxWidth()
             )
             Row(
@@ -589,14 +600,14 @@ private fun EventFormSheet(
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                 OutlinedButton(
                     onClick = { pickingStart = true },
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(999.dp),
                     modifier = Modifier.weight(1f)
                 ) {
                     Text("开始 %02d:%02d".format(startHour, startMin))
                 }
                 OutlinedButton(
                     onClick = { pickingEnd = true },
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(999.dp),
                     modifier = Modifier.weight(1f)
                 ) {
                     Text("结束 %02d:%02d".format(endHour, endMin))
@@ -607,6 +618,7 @@ private fun EventFormSheet(
                 onValueChange = { location = it.take(100) },
                 label = { Text("地点（可选）") },
                 singleLine = true,
+                shape = FieldShape,
                 modifier = Modifier.fillMaxWidth()
             )
             OutlinedTextField(
@@ -614,6 +626,7 @@ private fun EventFormSheet(
                 onValueChange = { note = it.take(500) },
                 label = { Text("备注（可选）") },
                 maxLines = 3,
+                shape = FieldShape,
                 modifier = Modifier.fillMaxWidth()
             )
             if (!errorText.isNullOrBlank()) {

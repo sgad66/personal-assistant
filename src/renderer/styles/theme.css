@@ -19,9 +19,9 @@
   --warn-soft: rgba(201, 138, 46, 0.11);
   --danger: #D15B5B;
   --danger-soft: rgba(209, 91, 91, 0.10);
-  --shadow-sm: 0 1px 3px rgba(20, 18, 16, 0.035);
-  --shadow-md: 0 10px 30px rgba(20, 18, 16, 0.055);
-  --shadow-lg: 0 24px 60px rgba(20, 18, 16, 0.11);
+  --shadow-sm: 0 1px 2px rgba(20, 18, 16, 0.04);
+  --shadow-md: 0 6px 20px rgba(20, 18, 16, 0.06);
+  --shadow-lg: 0 18px 48px rgba(20, 18, 16, 0.10);
   --card-dark: #1F1E1C;
   --card-dark-text: #FAF9F6;
   --lav: #EEEAFB;
@@ -30,10 +30,10 @@
   --sky: #E7F1FB;
   --peach: #FCEEE6;
   --pink: #FBE9EE;
-  --r-xl: 28px;
-  --r-lg: 20px;
-  --r-md: 14px;
-  --r-sm: 10px;
+  --r-xl: 20px;
+  --r-lg: 16px;
+  --r-md: 12px;
+  --r-sm: 8px;
   --sidebar-w: 236px;
   color-scheme: light;
 }
@@ -59,9 +59,9 @@
   --warn-soft: rgba(226, 174, 91, 0.13);
   --danger: #E57E7E;
   --danger-soft: rgba(229, 126, 126, 0.13);
-  --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.28);
-  --shadow-md: 0 12px 32px rgba(0, 0, 0, 0.36);
-  --shadow-lg: 0 26px 64px rgba(0, 0, 0, 0.52);
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.32);
+  --shadow-md: 0 6px 20px rgba(0, 0, 0, 0.40);
+  --shadow-lg: 0 18px 48px rgba(0, 0, 0, 0.50);
   --card-dark: #25252B;
   --card-dark-text: #F2F1EC;
   --lav: #2E2942;

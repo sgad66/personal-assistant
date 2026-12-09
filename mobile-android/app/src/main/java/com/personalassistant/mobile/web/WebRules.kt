@@ -26,17 +26,17 @@ object WebRules {
     private val httpUrlRegex = Regex("""https?://[^\s<>"'`\])）}，。、；；！？!?]+""")
 
     private val knownSiteShortcuts: List<Pair<Regex, Pair<String, String>>> = listOf(
-        Regex("""(?:打开|访问|前往|进入|去|看下?|逛逛)\s*(?:哔哩哔哩|[Bb]站|bilibili)\b""") to ("https://www.bilibili.com/" to "哔哩哔哩"),
-        Regex("""(?:打开|访问|前往|进入)\s*(?:知乎|zhihu)\b""", RegexOption.IGNORE_CASE) to ("https://www.zhihu.com/" to "知乎"),
-        Regex("""(?:打开|访问|前往|进入)\s*(?:微博|weibo)\b""", RegexOption.IGNORE_CASE) to ("https://weibo.com/" to "微博"),
-        Regex("""(?:打开|访问|前往|进入)\s*(?:小红书|xiaohongshu)\b""", RegexOption.IGNORE_CASE) to ("https://www.xiaohongshu.com/" to "小红书"),
-        Regex("""(?:打开|访问|前往|进入)\s*(?:抖音|douyin)\b""", RegexOption.IGNORE_CASE) to ("https://www.douyin.com/" to "抖音"),
-        Regex("""(?:打开|访问|前往|进入)\s*(?:百度|baidu)\b""", RegexOption.IGNORE_CASE) to ("https://www.baidu.com/" to "百度"),
-        Regex("""(?:打开|访问|前往|进入)\s*(?:谷歌|google)\b""", RegexOption.IGNORE_CASE) to ("https://www.google.com/" to "Google"),
-        Regex("""(?:打开|访问|前往|进入)\s*(?:必应|bing)\b""", RegexOption.IGNORE_CASE) to ("https://cn.bing.com/" to "必应搜索"),
-        Regex("""(?:打开|访问|前往|进入)\s*(?:GitHub|github)\b""") to ("https://github.com/" to "GitHub"),
-        Regex("""(?:打开|访问|前往|进入)\s*(?:淘宝|taobao)\b""", RegexOption.IGNORE_CASE) to ("https://www.taobao.com/" to "淘宝"),
-        Regex("""(?:打开|访问|前往|进入)\s*(?:京东|jd)\b""", RegexOption.IGNORE_CASE) to ("https://www.jd.com/" to "京东")
+        Regex("""(?:打开|访问|前往|进入|去|看下?|逛逛)\s*(?:哔哩哔哩|[Bb]\s*站|bilibili\b)""") to ("https://www.bilibili.com/" to "哔哩哔哩"),
+        Regex("""(?:打开|访问|前往|进入)\s*(?:知乎|zhihu\b)""", RegexOption.IGNORE_CASE) to ("https://www.zhihu.com/" to "知乎"),
+        Regex("""(?:打开|访问|前往|进入)\s*(?:微博|weibo\b)""", RegexOption.IGNORE_CASE) to ("https://weibo.com/" to "微博"),
+        Regex("""(?:打开|访问|前往|进入)\s*(?:小红书|xiaohongshu\b)""", RegexOption.IGNORE_CASE) to ("https://www.xiaohongshu.com/" to "小红书"),
+        Regex("""(?:打开|访问|前往|进入)\s*(?:抖音|douyin\b)""", RegexOption.IGNORE_CASE) to ("https://www.douyin.com/" to "抖音"),
+        Regex("""(?:打开|访问|前往|进入)\s*(?:百度|baidu\b)""", RegexOption.IGNORE_CASE) to ("https://www.baidu.com/" to "百度"),
+        Regex("""(?:打开|访问|前往|进入)\s*(?:谷歌|google\b)""", RegexOption.IGNORE_CASE) to ("https://www.google.com/" to "Google"),
+        Regex("""(?:打开|访问|前往|进入)\s*(?:必应|bing\b)""", RegexOption.IGNORE_CASE) to ("https://cn.bing.com/" to "必应搜索"),
+        Regex("""(?:打开|访问|前往|进入)\s*(?:GitHub|github\b)""") to ("https://github.com/" to "GitHub"),
+        Regex("""(?:打开|访问|前往|进入)\s*(?:淘宝|taobao\b)""", RegexOption.IGNORE_CASE) to ("https://www.taobao.com/" to "淘宝"),
+        Regex("""(?:打开|访问|前往|进入)\s*(?:京东|jd\b)""", RegexOption.IGNORE_CASE) to ("https://www.jd.com/" to "京东")
     )
 
     private val explicitSearchPrefix = Regex("""^(?:帮我|请)?(?:联网|上网)?(?:搜一下|搜索一下|搜搜|搜索|查一下|查询|查查|百度一下|bing一下|必应一下|google一下)\s*(.+)$""", RegexOption.IGNORE_CASE)

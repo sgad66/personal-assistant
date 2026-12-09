@@ -10,13 +10,14 @@ data class PastelColor(
 )
 
 object PastelColors {
+    // Neutral, low-saturation tints: the UI only keeps paper white + ink + one accent.
     val lightPalette: List<PastelColor> = listOf(
-        PastelColor("pink", Color(0xFFFFE6EE), Color(0xFF7A2E46), Color(0xFFFFB3C6)),
-        PastelColor("mint", Color(0xFFE3F7EF), Color(0xFF205E47), Color(0xFF9BE0C7)),
-        PastelColor("butter", Color(0xFFFFF5D6), Color(0xFF6E5010), Color(0xFFF6D57A)),
-        PastelColor("lavender", Color(0xFFEFEAFF), Color(0xFF46338A), Color(0xFFC9B8FA)),
-        PastelColor("sky", Color(0xFFE3F2FF), Color(0xFF1D4F7A), Color(0xFFA3D3FB)),
-        PastelColor("peach", Color(0xFFFFECE0), Color(0xFF7A3E1E), Color(0xFFFFC19E))
+        PastelColor("pink", Color(0xFFF6F5F1), Color(0xFF191816), Color(0x1F191816)),
+        PastelColor("mint", Color(0xFFF4F2ED), Color(0xFF191816), Color(0x1F191816)),
+        PastelColor("butter", Color(0xFFF6F5F1), Color(0xFF4A4742), Color(0x1F191816)),
+        PastelColor("lavender", Color(0xFFF4F2ED), Color(0xFF4A4742), Color(0x1F191816)),
+        PastelColor("sky", Color(0xFFF6F5F1), Color(0xFF191816), Color(0x24191816)),
+        PastelColor("peach", Color(0xFFF4F2ED), Color(0xFF191816), Color(0x24191816))
     )
 
     val darkPalette: List<PastelColor> = listOf(

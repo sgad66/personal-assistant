@@ -30,8 +30,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CalendarMonth
-import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.Icon
@@ -58,9 +58,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.personalassistant.mobile.context.PlaceAnchor
@@ -134,14 +132,14 @@ fun MainScaffold(viewModel: MainViewModel) {
             snackbarHost = { SnackbarHost(snackbarHostState) },
             bottomBar = {
                 NavigationBar(
-                    containerColor = Color.White.copy(alpha = 0.94f),
+                    containerColor = MacaronPalette.Surface,
                     tonalElevation = 0.dp
                 ) {
                     val tabs = listOf(
                         Triple("今天", Icons.Rounded.WbSunny, 0),
                         Triple("对话", Icons.Rounded.AutoAwesome, 1),
                         Triple("日程", Icons.Rounded.CalendarMonth, 2),
-                        Triple("空间", Icons.Rounded.GridView, 3)
+                        Triple("我的", Icons.Rounded.Person, 3)
                     )
                     tabs.forEach { (label, icon, idx) ->
                         val iconScale by animateFloatAsState(
@@ -169,9 +167,9 @@ fun MainScaffold(viewModel: MainViewModel) {
                             },
                             label = { Text(label) },
                             colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = MacaronPalette.Accent,
+                                selectedIconColor = MacaronPalette.Ink,
                                 selectedTextColor = MacaronPalette.Ink,
-                                indicatorColor = MacaronPalette.Pink.copy(alpha = 0.7f),
+                                indicatorColor = Color.Transparent,
                                 unselectedIconColor = MacaronPalette.Muted,
                                 unselectedTextColor = MacaronPalette.Muted
                             )
@@ -210,7 +208,7 @@ fun MainScaffold(viewModel: MainViewModel) {
                         onUpdateEvent = { id, t, s, e, l, n, cb -> viewModel.updateEvent(id, t, s, e, l, n, cb) },
                         onCancelEvent = { id, cb -> viewModel.cancelEvent(id, cb) }
                     )
-                    else -> SpacesScreen(
+                    else -> ProfileScreen(
                         state = state,
                         onCreateGoal = { t, i, c, h, m, w, iv, cb -> viewModel.createGoal(t, i, c, h, m, w, iv, cb) },
                         onSetGoalStatus = { id, act -> viewModel.setGoalStatus(id, act) },
@@ -312,9 +310,9 @@ private fun FloatingComposer(
 
     Surface(
         shape = RoundedCornerShape(999.dp),
-        color = Color.White,
-        shadowElevation = 10.dp,
-        border = BorderStroke(1.5.dp, if (recording) MacaronPalette.Accent else MacaronPalette.LineStrong),
+        color = MacaronPalette.Surface,
+        shadowElevation = 0.dp,
+        border = BorderStroke(1.dp, if (recording) MacaronPalette.Accent else MacaronPalette.LineStrong),
         modifier = modifier.fillMaxWidth()
     ) {
         Row(
@@ -340,7 +338,7 @@ private fun FloatingComposer(
                         value = text,
                         onValueChange = onTextChange,
                         singleLine = true,
-                        textStyle = TextStyle(color = MacaronPalette.Ink, fontSize = 15.sp),
+                        textStyle = MaterialTheme.typography.bodyLarge.copy(color = MacaronPalette.Ink),
                         modifier = Modifier.fillMaxWidth()
                     )
                 }

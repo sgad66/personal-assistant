@@ -3,6 +3,7 @@ import HomePage from './pages/HomePage'
 import BoardPage from './pages/BoardPage'
 import AgentPage from './pages/AgentPage'
 import GoalsPage from './pages/GoalsPage'
+import MorePage from './pages/MorePage'
 import WeekPage from './pages/WeekPage'
 import SettingsPage from './pages/SettingsPage'
 import DarkroomPage from './pages/DarkroomPage'
@@ -204,13 +205,10 @@ export default function App(): React.ReactElement {
         navigate('week')
       } else if (key === '4') {
         event.preventDefault()
-        navigate('board')
+        navigate('goals')
       } else if (key === '5') {
         event.preventDefault()
-        navigate('goals')
-      } else if (key === '6') {
-        event.preventDefault()
-        navigate('darkroom')
+        navigate('more')
       } else if (key === ',') {
         event.preventDefault()
         navigate('settings')
@@ -264,11 +262,12 @@ export default function App(): React.ReactElement {
           />
           <div className="app-main">
             {page === 'home' && <HomePage />}
-            {page === 'board' && <BoardPage onOpenSettings={() => setSettingsOpen(true)} />}
             {page === 'agent' && <AgentPage onOpenSettings={() => setSettingsOpen(true)} />}
-            {page === 'darkroom' && <DarkroomPage />}
-            {page === 'goals' && <GoalsPage />}
             {page === 'week' && <WeekPage />}
+            {page === 'goals' && <GoalsPage />}
+            {page === 'more' && <MorePage />}
+            {page === 'board' && <BoardPage onOpenSettings={() => setSettingsOpen(true)} />}
+            {page === 'darkroom' && <DarkroomPage />}
             {page === 'settings' && <SettingsPage onOpenAiSettings={() => setSettingsOpen(true)} />}
           </div>
         </div>

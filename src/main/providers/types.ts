@@ -1,5 +1,6 @@
 import type { FailureCategory, Result } from '@shared/result'
 import type { CareKind, MemoryCandidate } from '@shared/domain/types'
+import type { PresetId } from '@shared/ai/preset-catalog'
 import type { ParseRequest, ParseResult } from '@shared/parse/types'
 
 export type {
@@ -158,6 +159,7 @@ export interface ProviderConfig {
   readonly model: string
   readonly visionModel: string
   readonly asrModel: string
+  readonly presetId?: PresetId
 }
 
 /** 仅兼容旧引用；新代码只用 `ChannelBudget`（shared/ai/timeout-policy）。 */

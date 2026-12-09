@@ -48,6 +48,8 @@ export const MESSAGES: Readonly<Record<string, string>> = {
   aiStatusDeepseekTextOnly: 'AI 已接入（DeepSeek 仅文字）',
   aiStatusOnlineUnknown: 'AI 已接入',
   'ai.keyHelp.deepseek': '在 DeepSeek 开放平台注册并创建 API Key；按量计费，额度与模型可用性以官方政策为准。',
+  'ai.keyHelp.doubao':
+    '在火山方舟控制台创建 API Key（视觉与语音模型可填模型 ID 或 ep- 推理接入点 ID）；若使用火山语音极速版，请填写语音服务 API Key 或 AppID:AccessToken。',
   'ai.gap.deepseekVision': 'DeepSeek 官方 API 不支持图片识别；图片可由具备视觉能力的服务承接，或改用文字描述。',
   'ai.gap.deepseekAsr': 'DeepSeek 官方 API 不支持语音转写；语音可由具备转写能力的服务承接，或改用文字输入。',
   'ai.gap.keepFallback': '图片与语音继续由具备相应能力的服务承接，文字理解仍走 DeepSeek。',
@@ -63,8 +65,13 @@ export const MESSAGES: Readonly<Record<string, string>> = {
   'ai.source.deepseekText': '文字理解：DeepSeek',
   'ai.source.groqVision': '图片识别：Groq',
   'ai.source.groqAsr': '语音转写：Groq',
+  'ai.source.doubaoText': '文字理解：豆包',
+  'ai.source.doubaoVision': '图片识别：豆包',
+  'ai.source.doubaoAsr': '语音转写：豆包',
   'ai.strict.exit': '退出严格模式（恢复图片与语音）',
   'aiAdvancedHint.deepseek': 'DeepSeek 官方 API 仅提供文字模型，修改模型不会带来图片或语音能力',
+  'aiAdvancedHint.doubao':
+    '火山方舟支持填写模型 ID（如 doubao-seed-2-1-lite-260915、doubao-1-5-vision-pro-32k-250115）或推理接入点 ID（ep- 开头）',
   'ai.fail.network.text': '无法连接文字理解服务（{source}），请检查网络后重试。',
   'ai.fail.network.vision': '无法连接图片识别服务（{source}），请检查网络后重试。',
   'ai.fail.network.asr': '无法连接语音转写服务（{source}），请检查网络后重试。',

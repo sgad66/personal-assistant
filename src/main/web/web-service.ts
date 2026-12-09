@@ -145,6 +145,7 @@ export class WebAccessService {
         redirect: 'follow',
         signal: controller.signal
       })
+      if (response.url && !isSafeFetchUrl(response.url)) return undefined
       if (!response.ok) return undefined
       const contentType = response.headers.get('content-type') ?? ''
       if (contentType && !/(text\/html|text\/plain|application\/xhtml)/i.test(contentType)) {

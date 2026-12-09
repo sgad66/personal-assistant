@@ -28,16 +28,18 @@ describe('Desktop WebAccessService and Conversation integration', () => {
       webFetcher: (async () => new Response('', { status: 200 })) as unknown as typeof fetch
     })
 
-    const turn = await ctx.conversation.submit({
+    const res = await ctx.conversation.submit({
       clientMessageId: 'web-open-1',
       modality: 'text',
       parts: [{ kind: 'text', text: '帮我打开 B 站' }]
     })
 
     expect(opened).toEqual(['https://www.bilibili.com/'])
-    expect(turn.state).toBe('done')
-    expect(turn.assistantMessage.content).toContain('https://www.bilibili.com')
-    expect(turn.assistantMessage.sourceLabel).toBe('桌面浏览器')
+    expect(res.ok).toBe(true)
+    if (!res.ok) throw new Error('expected ok result')
+    expect(res.data.state).toBe('idle')
+    expect(res.data.assistantMessage.content).toContain('https://www.bilibili.com')
+    expect(res.data.assistantMessage.sourceLabel).toBe('网页打开')
   })
 
   it('performs real-time web search and webpage reading in local mode cleanly', async () => {
@@ -74,23 +76,27 @@ describe('Desktop WebAccessService and Conversation integration', () => {
       webFetcher: fakeFetch
     })
 
-    const searchTurn = await ctx.conversation.submit({
+    const searchRes = await ctx.conversation.submit({
       clientMessageId: 'web-search-1',
       modality: 'text',
       parts: [{ kind: 'text', text: '《金铲铲之战》S19 史密奇的解锁条件是什么？' }]
     })
-    expect(searchTurn.assistantMessage.content).toContain('金铲铲 S19 史密奇解锁条件全解')
-    expect(searchTurn.assistantMessage.content).toContain('https://jcc.qq.com/s19/smeech')
-    expect(searchTurn.assistantMessage.sourceLabel).toBe('联网检索')
+    expect(searchRes.ok).toBe(true)
+    if (!searchRes.ok) throw new Error('expected search ok result')
+    expect(searchRes.data.assistantMessage.content).toContain('金铲铲 S19 史密奇解锁条件全解')
+    expect(searchRes.data.assistantMessage.content).toContain('https://jcc.qq.com/s19/smeech')
+    expect(searchRes.data.assistantMessage.sourceLabel).toBe('联网检索')
 
-    const readTurn = await ctx.conversation.submit({
+    const readRes = await ctx.conversation.submit({
       clientMessageId: 'web-read-1',
       modality: 'text',
       parts: [{ kind: 'text', text: '帮我读取并总结 https://example.com/article' }]
     })
-    expect(readTurn.assistantMessage.content).toContain('深度长文标题')
-    expect(readTurn.assistantMessage.content).toContain('实时检索补全外部知识')
-    expect(readTurn.assistantMessage.sourceLabel).toBe('网页读取')
+    expect(readRes.ok).toBe(true)
+    if (!readRes.ok) throw new Error('expected read ok result')
+    expect(readRes.data.assistantMessage.content).toContain('深度长文标题')
+    expect(readRes.data.assistantMessage.content).toContain('实时检索补全外部知识')
+    expect(readRes.data.assistantMessage.sourceLabel).toBe('网页读取')
   })
 
   it('persists WebSettings toggle and blocks SSRF fetches against private networks', async () => {

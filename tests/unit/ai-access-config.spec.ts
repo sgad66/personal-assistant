@@ -267,7 +267,7 @@ describe('配置视图投影', () => {
     expect(view.apiKey).toBe('')
     expect(JSON.stringify(view).includes('SECRET_SEALED_VALUE')).toBe(false)
     expect(view.channels.text.keyMask).toBe('••••1234')
-    expect(view.presets.length).toBe(6)
+    expect(view.presets.length).toBe(7)
   })
 })
 

@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -43,7 +44,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -123,10 +123,6 @@ fun ChatScreen(
                     color = MacaronPalette.Muted
                 )
             }
-            Mascot(
-                mood = if (state.sending) MascotMood.THINKING else MascotMood.HAPPY,
-                size = 42.dp
-            )
         }
 
         if (messages.isEmpty() && state.outbox.isEmpty() && !state.sending) {
@@ -167,8 +163,9 @@ fun ChatScreen(
                 items(state.outbox, key = { it.clientMessageId }) { item ->
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                         Surface(
-                            shape = RoundedCornerShape(18.dp),
-                            color = MacaronPalette.Pink.copy(alpha = 0.7f),
+                            shape = RoundedCornerShape(16.dp),
+                            color = MacaronPalette.Surface2,
+                            border = BorderStroke(1.dp, MacaronPalette.Line),
                             modifier = Modifier.widthIn(max = 280.dp)
                         ) {
                             Column(modifier = Modifier.padding(12.dp)) {
@@ -189,11 +186,10 @@ fun ChatScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Mascot(mood = MascotMood.THINKING, size = 34.dp)
                             Surface(
-                                shape = RoundedCornerShape(18.dp),
-                                color = Color.White,
-                                border = BorderStroke(1.2.dp, MacaronPalette.Line)
+                                shape = RoundedCornerShape(16.dp),
+                                color = MacaronPalette.Surface,
+                                border = BorderStroke(1.dp, MacaronPalette.Line)
                             ) {
                                 Text(
                                     "正在思考中…",
@@ -234,28 +230,27 @@ private fun ChatBubble(
         horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start,
         verticalAlignment = Alignment.Top
     ) {
-        if (!isUser) {
-            Mascot(
-                mood = if (message.status == "failed") MascotMood.SURPRISED else MascotMood.HAPPY,
-                size = 34.dp,
-                modifier = Modifier.padding(top = 2.dp, end = 8.dp)
-            )
-        }
         Column(horizontalAlignment = if (isUser) Alignment.End else Alignment.Start) {
             Box(
                 modifier = Modifier
                     .widthIn(max = 286.dp)
                     .background(
-                        brush = if (isUser) {
-                            Brush.linearGradient(listOf(MacaronPalette.Accent, MacaronPalette.PeachDeep))
-                        } else {
-                            Brush.linearGradient(listOf(Color.White, Color.White))
-                        },
+                        color = if (isUser) MacaronPalette.Accent else MacaronPalette.Surface,
                         shape = RoundedCornerShape(
-                            topStart = if (isUser) 20.dp else 6.dp,
-                            topEnd = if (isUser) 6.dp else 20.dp,
-                            bottomStart = 20.dp,
-                            bottomEnd = 20.dp
+                            topStart = if (isUser) 16.dp else 6.dp,
+                            topEnd = if (isUser) 6.dp else 16.dp,
+                            bottomStart = 16.dp,
+                            bottomEnd = 16.dp
+                        )
+                    )
+                    .border(
+                        width = if (isUser) 0.dp else 1.dp,
+                        color = if (isUser) Color.Transparent else MacaronPalette.Line,
+                        shape = RoundedCornerShape(
+                            topStart = if (isUser) 16.dp else 6.dp,
+                            topEnd = if (isUser) 6.dp else 16.dp,
+                            bottomStart = 16.dp,
+                            bottomEnd = 16.dp
                         )
                     )
                     .combinedClickable(onClick = {}, onLongClick = onLongClick)
@@ -283,7 +278,7 @@ private fun ChatBubble(
                         }
                         Surface(
                             shape = RoundedCornerShape(999.dp),
-                            color = MacaronPalette.Sky.copy(alpha = 0.72f),
+                            color = MacaronPalette.Surface2,
                             border = BorderStroke(1.dp, MacaronPalette.Line),
                             modifier = Modifier.tactileClickable(HapticPattern.SOFT_TAP, pressedScale = 0.94f) {
                                 try {
@@ -327,9 +322,9 @@ private fun ApprovalCard(
     when (turn.state) {
         "clarifying" -> {
             Card(
-                shape = RoundedCornerShape(22.dp),
-                colors = CardDefaults.cardColors(containerColor = MacaronPalette.Butter.copy(alpha = 0.55f)),
-                border = BorderStroke(1.5.dp, MacaronPalette.Warn.copy(alpha = 0.45f)),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = MacaronPalette.Surface),
+                border = BorderStroke(1.dp, MacaronPalette.Line),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -344,9 +339,9 @@ private fun ApprovalCard(
         }
         "duplicate" -> {
             Card(
-                shape = RoundedCornerShape(22.dp),
-                colors = CardDefaults.cardColors(containerColor = MacaronPalette.Sky.copy(alpha = 0.45f)),
-                border = BorderStroke(1.5.dp, MacaronPalette.Line),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = MacaronPalette.Surface),
+                border = BorderStroke(1.dp, MacaronPalette.Line),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -362,9 +357,9 @@ private fun ApprovalCard(
         "confirming" -> {
             val preview = turn.parsePreview ?: return
             Card(
-                shape = RoundedCornerShape(22.dp),
+                shape = RoundedCornerShape(16.dp),
                 colors = CardDefaults.cardColors(containerColor = Color.White),
-                border = BorderStroke(1.5.dp, MacaronPalette.LineStrong),
+                border = BorderStroke(1.dp, MacaronPalette.LineStrong),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -399,9 +394,9 @@ private fun ApprovalCard(
                 mutableStateListOf<Int>().apply { addAll(candidates.indices) }
             }
             Card(
-                shape = RoundedCornerShape(22.dp),
+                shape = RoundedCornerShape(16.dp),
                 colors = CardDefaults.cardColors(containerColor = Color.White),
-                border = BorderStroke(1.5.dp, MacaronPalette.LineStrong),
+                border = BorderStroke(1.dp, MacaronPalette.LineStrong),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -449,9 +444,9 @@ private fun ApprovalCard(
             val conflicts = turn.conflicts ?: return
             if (conflicts.isEmpty()) return
             Card(
-                shape = RoundedCornerShape(22.dp),
-                colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF8E8)),
-                border = BorderStroke(1.5.dp, MacaronPalette.Warn.copy(alpha = 0.55f)),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = MacaronPalette.Surface),
+                border = BorderStroke(1.dp, MacaronPalette.Warn),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -9,7 +9,7 @@ const { CONTRACT_VERSION, LAUNCHER_VERSION, LOG_DIR, describe } = require('./lib
 const { load } = require('./lib/config.cjs')
 const { probeAll, deriveMode } = require('./lib/env-probe.cjs')
 const { findFreePort, parsePort } = require('./lib/port-probe.cjs')
-const { repairDeps, repairBinary, buildArtifacts } = require('./lib/repair.cjs')
+const { repairDeps, repairBinary, buildArtifacts, probeMediaEnv, repairMedia } = require('./lib/repair.cjs')
 const { read, writeAtomic, clear, evaluate, describeSuppression, idleMark } = require('./lib/state-mark.cjs')
 const { isPidAlive, snapshotElectronPids, findNewMainPid, hasWindowTitle, waitForWindow } = require('./lib/process-observe.cjs')
 const { log, logPath, rotate } = require('./lib/logger.cjs')
@@ -24,6 +24,7 @@ const WINDOW_TITLE = 'AI 日程助手'
  * @property {'auto' | 'dev' | 'prod'} mode
  * @property {boolean} debugWindow
  * @property {boolean} noPause
+ * @property {boolean} skipMedia
  * @property {boolean} contractVersion
  */
 
@@ -33,7 +34,7 @@ const WINDOW_TITLE = 'AI 日程助手'
  */
 function parseArgs(argv) {
   /** @type {LaunchArgs} */
-  const args = { mode: 'auto', debugWindow: false, noPause: false, contractVersion: false }
+  const args = { mode: 'auto', debugWindow: false, noPause: false, skipMedia: false, contractVersion: false }
   for (let index = 0; index < argv.length; index += 1) {
     const value = argv[index]
     if (value === '--mode') {
@@ -46,6 +47,8 @@ function parseArgs(argv) {
       args.debugWindow = true
     } else if (value === '--no-pause') {
       args.noPause = true
+    } else if (value === '--skip-media') {
+      args.skipMedia = true
     } else if (value === '--contract-version') {
       args.contractVersion = true
     }
@@ -249,8 +252,18 @@ async function main() {
     return 2
   }
 
+  let autoBuilt = false
   const artifactsItem = finalReport.items.find((entry) => entry.order === 6)
-  if (mode === 'prod' && artifactsItem && artifactsItem.result === 'incomplete') {
+  if (args.mode === 'auto' && artifactsItem && artifactsItem.result === 'incomplete') {
+    const built = await buildArtifacts(root)
+    if (built.ok) {
+      mode = 'prod'
+      autoBuilt = true
+    } else {
+      line('首次构建未成功，将改用开发模式启动')
+      log(root, { phase: '修复', item: '首次构建', result: '失败', detail: built.detail || '回退开发模式' })
+    }
+  } else if (mode === 'prod' && artifactsItem && artifactsItem.result === 'incomplete') {
     const built = await buildArtifacts(root)
     if (!built.ok) {
       clear(root)
@@ -259,8 +272,20 @@ async function main() {
     }
   }
 
+  if (config.autoSetupMedia && !args.skipMedia) {
+    const media = probeMediaEnv(root)
+    if (!media.ready) {
+      section('离线识别环境配置')
+      line('首次运行将自动配置离线图片识别、语音转写与 PDF/DOCX 读取环境（失败不影响打开应用）')
+      const mediaResult = await repairMedia(root, { autoSetupMedia: config.autoSetupMedia })
+      if (!mediaResult.ok) {
+        line(`提示：离线识别环境暂未完全配置（${mediaResult.detail}），不影响应用正常启动；可在应用设置中配置云端 AI，或联网后再次双击启动自动补齐`)
+      }
+    }
+  }
+
   const modeLabel = mode === 'prod' ? '生产模式' : '开发模式'
-  const reason = mode === 'prod' ? '构建产物完整' : derived.reason
+  const reason = mode === 'prod' ? (autoBuilt ? '首次启动已完成应用构建' : '构建产物完整') : derived.reason
   section('启动模式')
   line(`启动模式：${modeLabel}（原因：${reason}）`)
   log(root, { phase: '模式选择', item: '启动模式', result: '通过', detail: `${modeLabel}：${reason}` })
@@ -273,6 +298,7 @@ async function main() {
   }
   const port = portResult.port || config.portRange
 
+  const launchNow = Date.now()
   const started = await startApplication(root, mode, port)
   const ready = await waitReady(root, mode, port, started, config.launchTimeoutSec * 1000)
 
@@ -293,7 +319,7 @@ async function main() {
         await fail('E_LAUNCH_START_FAILED', root, args.noPause)
         return 2
       }
-      writeRunning(root, devStarted.pid, devReady.mainPid, now, 'dev', devPort.port, true)
+      writeRunning(root, devStarted.pid, devReady.mainPid, launchNow, 'dev', devPort.port, true)
       section('启动成功')
       line('应用已启动')
       await finish(args.debugWindow)
@@ -304,7 +330,7 @@ async function main() {
     return 2
   }
 
-  writeRunning(root, started.pid, ready.mainPid, now, mode, port, false)
+  writeRunning(root, started.pid, ready.mainPid, launchNow, mode, port, false)
   section('启动成功')
   line('应用已启动')
   log(root, { phase: '成功', item: '启动', result: '通过', detail: `${modeLabel}，端口 ${port}` })

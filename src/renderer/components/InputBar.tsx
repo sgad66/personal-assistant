@@ -14,6 +14,7 @@ import { LIMITS } from '@shared/schemas'
 import { DEFAULT_CHANNEL_STATES, preflightInput } from '@shared/ai/capability-gate'
 import { detectEndpointRisk } from '@shared/ai/endpoint-guard'
 import { formatDuration, validateImage, validateText, validateVoice } from '../input-collector'
+import { transcodeAudioBlobToWav } from '../audio-wav'
 import Icon from './Icon'
 
 interface InputBarProps {
@@ -135,12 +136,12 @@ export default function InputBar({
     }
     try {
       const blob = new Blob(chunks, { type: mimeType || 'audio/webm' })
-      const bytes = await blob.arrayBuffer()
-      const staged = await window.pa.agent.stageTempFile({
-        fileName: 'voice.webm',
-        mimeType: 'audio/webm',
-        bytes
-      })
+      const wavBytes = await transcodeAudioBlobToWav(blob)
+      const staged = await window.pa.agent.stageTempFile(
+        wavBytes
+          ? { fileName: 'voice.wav', mimeType: 'audio/wav', bytes: wavBytes }
+          : { fileName: 'voice.webm', mimeType: mimeType || 'audio/webm', bytes: await blob.arrayBuffer() }
+      )
       const part: VoicePart = {
         kind: 'voice',
         tempFilePath: staged.tempFilePath,

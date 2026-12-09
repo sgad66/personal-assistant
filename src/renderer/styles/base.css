@@ -22,18 +22,6 @@ body {
   overflow: hidden;
 }
 
-body::before {
-  content: "";
-  position: fixed;
-  inset: 0;
-  pointer-events: none;
-  background:
-    radial-gradient(900px 480px at 12% -8%, var(--accent-soft), transparent 65%),
-    radial-gradient(700px 400px at 100% 0%, var(--sage-soft), transparent 60%);
-  opacity: 0.7;
-  z-index: 0;
-}
-
 h1,
 h2,
 h3,

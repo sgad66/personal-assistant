@@ -52,6 +52,8 @@ import com.personalassistant.mobile.ui.haptics.tactileScale
 import com.personalassistant.mobile.ui.theme.MacaronBackground
 import com.personalassistant.mobile.ui.theme.MacaronPalette
 
+private val FieldShape = RoundedCornerShape(14.dp)
+
 @Composable
 fun PairingScreen(
     initialError: String? = null,
@@ -164,7 +166,7 @@ fun PairingScreen(
                     manualOpen = !manualOpen
                 },
                 shape = RoundedCornerShape(999.dp),
-                border = BorderStroke(1.5.dp, MacaronPalette.LineStrong),
+                border = BorderStroke(1.dp, MacaronPalette.LineStrong),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(if (manualOpen) "收起手动输入" else "手动输入 IP 和配对码", color = MacaronPalette.Ink)
@@ -189,9 +191,9 @@ fun PairingScreen(
             if (manualOpen) {
                 Spacer(Modifier.height(16.dp))
                 Card(
-                    shape = RoundedCornerShape(24.dp),
+                    shape = RoundedCornerShape(16.dp),
                     colors = CardDefaults.cardColors(containerColor = Color.White),
-                    border = BorderStroke(1.5.dp, MacaronPalette.Line),
+                    border = BorderStroke(1.dp, MacaronPalette.Line),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -201,6 +203,7 @@ fun PairingScreen(
                             label = { Text("电脑局域网 IP") },
                             placeholder = { Text("例如 192.168.1.8") },
                             singleLine = true,
+                            shape = FieldShape,
                             modifier = Modifier.fillMaxWidth()
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -209,6 +212,7 @@ fun PairingScreen(
                                 onValueChange = { portInput = it.filter { ch -> ch.isDigit() } },
                                 label = { Text("端口") },
                                 singleLine = true,
+                                shape = FieldShape,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                 modifier = Modifier.weight(1f)
                             )
@@ -217,6 +221,7 @@ fun PairingScreen(
                                 onValueChange = { if (it.length <= 6) codeInput = it.filter { ch -> ch.isDigit() } },
                                 label = { Text("6 位配对码") },
                                 singleLine = true,
+                                shape = FieldShape,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                 modifier = Modifier.weight(1.2f)
                             )
@@ -264,12 +269,13 @@ fun PairingScreen(
                 Spacer(Modifier.height(14.dp))
                 Card(
                     shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = MacaronPalette.Danger.copy(alpha = 0.14f)),
+                    colors = CardDefaults.cardColors(containerColor = MacaronPalette.Surface),
+                    border = BorderStroke(1.dp, MacaronPalette.Danger),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
                         text = errorText!!,
-                        color = Color(0xFFB33838),
+                        color = MacaronPalette.Danger,
                         style = MaterialTheme.typography.bodyMedium,
                         modifier = Modifier.padding(12.dp)
                     )
