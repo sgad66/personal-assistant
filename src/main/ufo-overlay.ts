@@ -48,91 +48,202 @@ const UFO_OVERLAY_HTML = `<!doctype html>
   function easeInCubic(t) { return t * t * t; }
   function clamp01(t) { return Math.max(0, Math.min(1, t)); }
 
-  function drawPixelUfo(x, y, tiltRad, hatchGlow, tick) {
+  var CELL = 3;
+  var MAX_CELLS = 1100;
+  var T = {
+    flyIn: 460,
+    panelIn: 460,
+    scanStart: 600,
+    scanEnd: 1050,
+    morphStart: 1000,
+    morphEnd: 1650,
+    peelStart: 1650,
+    peelDur: 360,
+    suckDur: 600,
+    beamOut: 2800,
+    flashStart: 2750,
+    flashEnd: 3050,
+    flyOut: 3000,
+    flyOutDur: 540,
+    end: 3600
+  };
+
+  // UFO sprite: 40x20 grid, 2px per cell -> 80x40 px on screen
+  var UFO_CELL = 2;
+  var UFO_COLS = 40;
+  var UFO_ROWS = 20;
+  var UFO_HALF = [
+    '....................',
+    '.............ooooooo',
+    '............oggggggg',
+    '...........ogggggggg',
+    '..........oGGGGGGGGG',
+    '..........oGGGGGGGGG',
+    '..........oGGGGGGGGG',
+    '....oLLLLLLLLLLLLLLL',
+    '..oLLLLLLLLLLLLLLLLL',
+    '.oLMMMMMMMMMMMMMMMMM',
+    'oMMMMMMMMMMMMMMMMMMM',
+    'ommmmmmmmmmmmmmmmmmm',
+    '.ommmmmmmmmmmmmmmmmm',
+    '...oBBBBBBBBBBBBBBBB',
+    '......oBBBBBBBBBBBBB',
+    '.........oBBBBBBBBBB',
+    '............oEEEEEEE',
+    '..............oEEEEE',
+    '................oEEE',
+    '....................'
+  ];
+  var UFO_PALETTE = {
+    o: '#0B1220',
+    g: '#7DF9FF',
+    G: '#38BDF8',
+    L: '#E2E8F0',
+    M: '#475569',
+    m: '#334155',
+    B: '#1E293B',
+    E: '#22F3E8'
+  };
+  var LAMP_COLS = [4, 11, 19, 27, 34];
+  var LAMP_COLORS = ['#22F3E8', '#FDE047', '#FF7E5F'];
+
+  var ufoSprite = (function () {
+    var c = document.createElement('canvas');
+    c.width = UFO_COLS * UFO_CELL;
+    c.height = UFO_ROWS * UFO_CELL;
+    var g = c.getContext('2d');
+    for (var y = 0; y < UFO_ROWS; y++) {
+      var half = UFO_HALF[y];
+      for (var x = 0; x < UFO_COLS; x++) {
+        var ch = x < UFO_COLS / 2 ? half.charAt(x) : half.charAt(UFO_COLS - 1 - x);
+        var color = UFO_PALETTE[ch];
+        if (!color) continue;
+        g.fillStyle = color;
+        g.fillRect(x * UFO_CELL, y * UFO_CELL, UFO_CELL, UFO_CELL);
+      }
+    }
+    g.fillStyle = '#FFFFFF';
+    g.fillRect(15 * UFO_CELL, 2 * UFO_CELL, 3 * UFO_CELL, UFO_CELL);
+    g.fillRect(14 * UFO_CELL, 3 * UFO_CELL, 2 * UFO_CELL, 2 * UFO_CELL);
+    return c;
+  })();
+
+  function drawPixelUfo(x, y, tiltRad, absorb, tick) {
+    var w = UFO_COLS * UFO_CELL;
+    var h = UFO_ROWS * UFO_CELL;
     ctx.save();
     ctx.translate(x, y);
     ctx.rotate(tiltRad);
-    var p = 4; // 32x16 sprite -> 128x64 px
-    var ox = -16 * p;
-    var oy = -8 * p;
-    function r(gx, gy, gw, gh, color) {
-      ctx.fillStyle = color;
-      ctx.fillRect(ox + gx * p, oy + gy * p, gw * p, gh * p);
-    }
-    // Outer drop pixel shadow/glow
-    ctx.shadowColor = 'rgba(34, 243, 232, 0.72)';
-    ctx.shadowBlur = 14;
-    r(11, 1, 10, 1, '#7DF9FF');
-    r(9, 2, 14, 2, '#AEF8F2');
-    r(11, 2, 3, 1, '#FFFFFF');
-    r(8, 4, 16, 2, '#38BDF8');
-    r(5, 6, 22, 2, '#334155');
-    r(3, 8, 26, 3, '#1E293B');
-    r(4, 8, 24, 1, '#94A3B8');
-    var blink = Math.floor(tick / 140) % 3;
-    r(6, 9, 2, 1, blink === 0 ? '#22F3E8' : '#0EA5E9');
-    r(11, 9, 2, 1, blink === 1 ? '#FDE047' : '#FF7E5F');
-    r(15, 9, 2, 1, blink === 2 ? '#FFFFFF' : '#FDE047');
-    r(19, 9, 2, 1, blink === 1 ? '#FDE047' : '#FF7E5F');
-    r(24, 9, 2, 1, blink === 0 ? '#22F3E8' : '#0EA5E9');
-    r(8, 11, 16, 2, '#475569');
-    ctx.fillStyle = hatchGlow > 0.2 ? '#7DF9FF' : '#22F3E8';
-    ctx.fillRect(ox + 12 * p, oy + 13 * p, 8 * p, 2 * p);
+
+    var halo = ctx.createRadialGradient(0, 2, 4, 0, 2, 44);
+    halo.addColorStop(0, 'rgba(34, 243, 232, ' + (0.18 + absorb * 0.3).toFixed(3) + ')');
+    halo.addColorStop(1, 'rgba(34, 243, 232, 0)');
+    ctx.fillStyle = halo;
+    ctx.fillRect(-56, -44, 112, 88);
+
+    ctx.shadowColor = 'rgba(34, 243, 232, 0.7)';
+    ctx.shadowBlur = 7 + absorb * 9;
+    ctx.drawImage(ufoSprite, -w / 2, -h / 2);
     ctx.shadowBlur = 0;
+
+    for (var i = 0; i < LAMP_COLS.length; i++) {
+      var lx = LAMP_COLS[i] * UFO_CELL - w / 2;
+      var on = ((tick / 700 + i * 0.2) % 1) < 0.42;
+      ctx.globalAlpha = on ? 1 : 0.35;
+      ctx.fillStyle = LAMP_COLORS[i % LAMP_COLORS.length];
+      ctx.fillRect(lx, 0, 4, 4);
+      if (on) {
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(lx + 1, 1, 2, 2);
+      }
+    }
+
+    if (absorb > 0.01) {
+      ctx.globalAlpha = Math.min(1, absorb * 1.4);
+      ctx.fillStyle = '#7DF9FF';
+      ctx.fillRect(-12, 14, 24, 2);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(-8, 16, 16, 4);
+    }
     ctx.restore();
   }
 
-  function buildVoxels(scene, img) {
+  function buildSource(scene, img) {
     var boxW = scene.isImage ? 216 : 320;
-    var boxH = scene.isImage ? 128 : Math.max(54, scene.previewLines.length * 26 + 18);
-    var off = document.createElement('canvas');
-    off.width = boxW;
-    off.height = boxH;
-    var octx = off.getContext('2d');
-
+    var boxH = scene.isImage ? 128 : Math.max(56, scene.previewLines.length * 26 + 20);
+    var src = document.createElement('canvas');
+    src.width = boxW;
+    src.height = boxH;
+    var s = src.getContext('2d');
     if (scene.isImage && img) {
-      octx.drawImage(img, 4, 4, boxW - 8, boxH - 8);
+      s.drawImage(img, 0, 0, boxW, boxH);
     } else {
-      octx.fillStyle = 'rgba(18, 28, 46, 0.9)';
-      octx.fillRect(0, 0, boxW, boxH);
-      octx.font = 'bold 17px "Microsoft YaHei UI", "Segoe UI", sans-serif';
-      octx.textBaseline = 'top';
+      s.font = 'bold 17px "Microsoft YaHei UI", "Segoe UI", sans-serif';
+      s.textBaseline = 'top';
       for (var i = 0; i < scene.previewLines.length; i++) {
-        octx.fillStyle = i === 0 ? '#AEF8F2' : '#E2F8FF';
-        octx.fillText(scene.previewLines[i], 14, 12 + i * 25);
+        s.fillStyle = i === 0 ? '#AEF8F2' : '#E2F8FF';
+        s.fillText(scene.previewLines[i], 14, 12 + i * 25);
       }
     }
+    return { canvas: src, boxW: boxW, boxH: boxH };
+  }
 
-    var data = octx.getImageData(0, 0, boxW, boxH).data;
-    var step = 6;
-    var candidates = [];
-    for (var py = 2; py < boxH - 2; py += step) {
-      for (var px = 2; px < boxW - 2; px += step) {
-        var idx = (py * boxW + px) * 4;
-        var a = data[idx + 3];
-        if (a < 40) continue;
-        var r = data[idx], g = data[idx + 1], b = data[idx + 2];
-        var luma = r + g + b;
-        if (!scene.isImage && luma < 140) continue;
-        candidates.push({
-          ox: scene.targetX - boxW / 2 + px,
-          oy: scene.targetY - boxH / 2 + py,
-          nx: px / boxW,
-          color: 'rgb(' + r + ',' + g + ',' + b + ')',
-          size: 5,
-          phase: ((px * 13 + py * 7) % 100) / 100
+  function buildCells(src, boxW, boxH, scene) {
+    var data = src.getContext('2d').getImageData(0, 0, boxW, boxH).data;
+    var cols = Math.floor(boxW / CELL);
+    var rows = Math.floor(boxH / CELL);
+    var cells = [];
+    for (var gy = 0; gy < rows; gy++) {
+      for (var gx = 0; gx < cols; gx++) {
+        var r = 0, g = 0, b = 0, a = 0, n = 0;
+        for (var sy = 0; sy < CELL; sy++) {
+          for (var sx = 0; sx < CELL; sx++) {
+            var idx = ((gy * CELL + sy) * boxW + gx * CELL + sx) * 4;
+            var alpha = data[idx + 3];
+            if (alpha < 24) continue;
+            r += data[idx];
+            g += data[idx + 1];
+            b += data[idx + 2];
+            a += alpha;
+            n++;
+          }
+        }
+        if (n === 0 || a / (CELL * CELL) < 44) continue;
+        var phase = ((gx * 13 + gy * 7) % 100) / 100;
+        cells.push({
+          ox: Math.round(scene.targetX - boxW / 2 + gx * CELL),
+          oy: Math.round(scene.targetY - boxH / 2 + gy * CELL),
+          nx: gx / cols,
+          phase: phase,
+          color: 'rgb(' + Math.round(r / n) + ',' + Math.round(g / n) + ',' + Math.round(b / n) + ')',
+          dx: Math.sin(phase * 6.283) * 5,
+          dy: -(10 + phase * 12),
+          curve: Math.sin(phase * 12.566) * 34,
+          done: false
         });
       }
     }
-
-    // Cap to ~380 blocks for crisp 60fps
-    if (candidates.length > 380) {
-      var stride = Math.ceil(candidates.length / 380);
+    if (cells.length > MAX_CELLS) {
+      var stride = Math.ceil(cells.length / MAX_CELLS);
       var thinned = [];
-      for (var k = 0; k < candidates.length; k += stride) thinned.push(candidates[k]);
-      candidates = thinned;
+      for (var k = 0; k < cells.length; k += stride) thinned.push(cells[k]);
+      cells = thinned;
     }
-    return { boxW: boxW, boxH: boxH, voxels: candidates };
+    return cells;
+  }
+
+  var posX = 0;
+  var posY = 0;
+  function cellPath(c, st, hatchX, hatchY) {
+    var e = easeInCubic(st);
+    var sx = c.ox + c.dx;
+    var sy = c.oy + c.dy;
+    var u = 1 - e;
+    var cx = (sx + hatchX) * 0.5 + c.curve;
+    var cy = hatchY + (sy - hatchY) * 0.25;
+    posX = u * u * sx + 2 * u * e * cx + e * e * hatchX + Math.sin(st * 9 + c.phase * 6.283) * (1 - st) * 9;
+    posY = u * u * sy + 2 * u * e * cy + e * e * hatchY;
   }
 
   window.__startUfo = function (input) {
@@ -148,52 +259,54 @@ const UFO_OVERLAY_HTML = `<!doctype html>
     function launch() {
       if (started) return;
       started = true;
-      var built = buildVoxels(scene, img);
-      var boxW = built.boxW;
-      var boxH = built.boxH;
-      var voxels = built.voxels;
+      var source = buildSource(scene, img);
+      var boxW = source.boxW;
+      var boxH = source.boxH;
+      var cells = buildCells(source.canvas, boxW, boxH, scene);
+      var boxLeft = Math.round(scene.targetX - boxW / 2);
+      var boxTop = Math.round(scene.targetY - boxH / 2);
       var startAt = performance.now();
       var exhaust = [];
+      var sparks = [];
 
       function frame(now) {
         var elapsed = now - startAt;
         ctx.clearRect(0, 0, scene.width, scene.height);
 
-        // UFO trajectory across 5 stages
         var ufoX = scene.hoverX;
-        var ufoY = scene.hoverY;
+        var ufoY = scene.hoverY + Math.sin(elapsed / 190) * 2.5;
         var tilt = 0;
-        var beamStrength = 0;
+        var beam = 0;
 
-        if (elapsed < 520) {
-          var p1 = easeOutCubic(clamp01(elapsed / 520));
+        if (elapsed < T.flyIn) {
+          var p1 = easeOutCubic(clamp01(elapsed / T.flyIn));
           ufoX = scene.taskbarX + (scene.hoverX - scene.taskbarX) * p1;
           ufoY = scene.taskbarY + (scene.hoverY - scene.taskbarY) * p1;
-          tilt = -0.14 * (1 - p1);
+          tilt = -0.16 * (1 - p1);
           if (Math.random() < 0.7) {
-            exhaust.push({ x: ufoX + (Math.random() - 0.5) * 18, y: ufoY + 26, vy: 2.2, life: 1 });
+            exhaust.push({ x: ufoX + (Math.random() - 0.5) * 14, y: ufoY + 20, vy: 1.8, life: 1 });
           }
-        } else if (elapsed < 2600) {
-          ufoX = scene.hoverX;
-          ufoY = scene.hoverY + Math.sin((elapsed - 520) / 180) * 3.5;
-          if (elapsed < 720) {
-            beamStrength = clamp01((elapsed - 520) / 200);
-          } else if (elapsed > 2360) {
-            beamStrength = clamp01(1 - (elapsed - 2360) / 240);
+        } else if (elapsed < T.flyOut) {
+          if (elapsed < T.flyIn + 200) {
+            beam = clamp01((elapsed - T.flyIn) / 200);
+          } else if (elapsed > T.beamOut) {
+            beam = clamp01(1 - (elapsed - T.beamOut) / 200);
           } else {
-            beamStrength = 1;
+            beam = 1;
           }
         } else {
-          var p5 = easeInCubic(clamp01((elapsed - 2600) / 560));
+          var p5 = easeInCubic(clamp01((elapsed - T.flyOut) / T.flyOutDur));
           ufoX = scene.hoverX + (scene.taskbarX - scene.hoverX) * p5;
           ufoY = scene.hoverY + (scene.taskbarY - scene.hoverY) * p5;
-          tilt = 0.18 * p5;
+          tilt = 0.2 * p5;
           if (Math.random() < 0.75) {
-            exhaust.push({ x: ufoX + (Math.random() - 0.5) * 18, y: ufoY - 12, vy: -1.8, life: 1 });
+            exhaust.push({ x: ufoX + (Math.random() - 0.5) * 14, y: ufoY - 20, vy: -1.6, life: 1 });
           }
         }
 
-        // Draw thruster exhaust pixels
+        var hatchX = ufoX;
+        var hatchY = ufoY + 20;
+
         for (var e = exhaust.length - 1; e >= 0; e--) {
           var ex = exhaust[e];
           ex.y += ex.vy;
@@ -203,123 +316,200 @@ const UFO_OVERLAY_HTML = `<!doctype html>
             continue;
           }
           ctx.fillStyle = 'rgba(34, 243, 232, ' + ex.life.toFixed(2) + ')';
-          ctx.fillRect(Math.round(ex.x), Math.round(ex.y), 5, 5);
+          ctx.fillRect(Math.round(ex.x), Math.round(ex.y), 3, 3);
         }
 
-        // Draw cyan tractor/scanner beam
-        var boxLeft = scene.targetX - boxW / 2;
-        var boxTop = scene.targetY - boxH / 2;
-        if (beamStrength > 0.02) {
-          var topY = ufoY + 22;
-          var botY = boxTop + boxH + 14;
+        if (beam > 0.02) {
+          var topY = hatchY - 2;
+          var botY = boxTop + boxH + 10;
           var grad = ctx.createLinearGradient(0, topY, 0, botY);
-          grad.addColorStop(0, 'rgba(34, 243, 232, ' + (0.62 * beamStrength).toFixed(2) + ')');
-          grad.addColorStop(0.75, 'rgba(34, 243, 232, ' + (0.20 * beamStrength).toFixed(2) + ')');
-          grad.addColorStop(1, 'rgba(34, 243, 232, 0.03)');
+          grad.addColorStop(0, 'rgba(34, 243, 232, ' + (0.55 * beam).toFixed(3) + ')');
+          grad.addColorStop(0.7, 'rgba(34, 243, 232, ' + (0.18 * beam).toFixed(3) + ')');
+          grad.addColorStop(1, 'rgba(34, 243, 232, 0.02)');
           ctx.save();
           ctx.beginPath();
-          ctx.moveTo(ufoX - 20, topY);
-          ctx.lineTo(ufoX + 20, topY);
-          ctx.lineTo(boxLeft + boxW + 24, botY);
-          ctx.lineTo(boxLeft - 24, botY);
+          ctx.moveTo(ufoX - 9, topY);
+          ctx.lineTo(ufoX + 9, topY);
+          ctx.lineTo(boxLeft + boxW + 14, botY);
+          ctx.lineTo(boxLeft - 14, botY);
           ctx.closePath();
           ctx.fillStyle = grad;
           ctx.fill();
-
-          // Ascending beam scan bands
           ctx.clip();
-          var bandOffset = (elapsed * 0.14) % 18;
-          ctx.fillStyle = 'rgba(255, 255, 255, ' + (0.14 * beamStrength).toFixed(2) + ')';
-          for (var sy = botY; sy > topY; sy -= 18) {
-            ctx.fillRect(boxLeft - 30, sy - bandOffset, boxW + 60, 3);
+          var bandOffset = (elapsed * 0.12) % 16;
+          ctx.fillStyle = 'rgba(255, 255, 255, ' + (0.12 * beam).toFixed(3) + ')';
+          for (var sy = botY + 16; sy > topY; sy -= 16) {
+            ctx.fillRect(boxLeft - 30, sy - bandOffset, boxW + 60, 2);
           }
           ctx.restore();
         }
 
-        // Stage 2 (520..1200ms): Scanner bracket + ghost text + bright laser line
-        if (elapsed >= 520 && elapsed < 1500) {
-          var alphaIn = clamp01((elapsed - 520) / 160);
-          var fadeOut = elapsed > 1200 ? clamp01(1 - (elapsed - 1200) / 280) : 1;
-          var panelAlpha = alphaIn * fadeOut;
-
+        // Scan panel with corner brackets, fades away as the text peels off
+        if (elapsed >= T.panelIn && elapsed < T.peelStart + 420) {
+          var panelAlpha = clamp01((elapsed - T.panelIn) / 180) *
+            (elapsed > T.peelStart ? clamp01(1 - (elapsed - T.peelStart) / 420) : 1);
           ctx.save();
           ctx.globalAlpha = panelAlpha;
-          ctx.fillStyle = 'rgba(13, 21, 36, 0.82)';
+          ctx.fillStyle = 'rgba(11, 18, 32, 0.8)';
           ctx.fillRect(boxLeft, boxTop, boxW, boxH);
+          ctx.strokeStyle = 'rgba(34, 243, 232, 0.25)';
+          ctx.lineWidth = 1;
+          ctx.strokeRect(boxLeft + 0.5, boxTop + 0.5, boxW - 1, boxH - 1);
           ctx.strokeStyle = '#22F3E8';
-          ctx.lineWidth = 2.5;
-          ctx.strokeRect(boxLeft, boxTop, boxW, boxH);
-
-          if (scene.isImage && img) {
-            ctx.drawImage(img, boxLeft + 4, boxTop + 4, boxW - 8, boxH - 8);
-          } else {
-            ctx.font = 'bold 17px "Microsoft YaHei UI", "Segoe UI", sans-serif';
-            ctx.textBaseline = 'top';
-            for (var li = 0; li < scene.previewLines.length; li++) {
-              ctx.fillStyle = li === 0 ? '#AEF8F2' : '#E2F8FF';
-              ctx.fillText(scene.previewLines[li], boxLeft + 14, boxTop + 12 + li * 25);
-            }
-          }
-
-          // Laser sweep bar during 620..1200ms
-          if (elapsed >= 620 && elapsed <= 1220) {
-            var sp = clamp01((elapsed - 620) / 560);
-            var laserY = boxTop + boxH * sp;
-            ctx.fillStyle = '#7DF9FF';
-            ctx.fillRect(boxLeft - 8, laserY - 2, boxW + 16, 4);
-            ctx.fillStyle = '#FFFFFF';
-            ctx.fillRect(boxLeft - 4, laserY - 1, boxW + 8, 2);
-          }
+          ctx.lineWidth = 2;
+          var cl = 12;
+          ctx.beginPath();
+          ctx.moveTo(boxLeft, boxTop + cl);
+          ctx.lineTo(boxLeft, boxTop);
+          ctx.lineTo(boxLeft + cl, boxTop);
+          ctx.moveTo(boxLeft + boxW - cl, boxTop);
+          ctx.lineTo(boxLeft + boxW, boxTop);
+          ctx.lineTo(boxLeft + boxW, boxTop + cl);
+          ctx.moveTo(boxLeft + boxW, boxTop + boxH - cl);
+          ctx.lineTo(boxLeft + boxW, boxTop + boxH);
+          ctx.lineTo(boxLeft + boxW - cl, boxTop + boxH);
+          ctx.moveTo(boxLeft + cl, boxTop + boxH);
+          ctx.lineTo(boxLeft, boxTop + boxH);
+          ctx.lineTo(boxLeft, boxTop + boxH - cl);
+          ctx.stroke();
           ctx.restore();
         }
 
-        // Stage 3 & 4 (1200..2560ms): Pixelate peel-off -> swirl suction into UFO hatch
-        if (elapsed >= 1200 && elapsed < 2600) {
-          var hatchX = ufoX;
-          var hatchY = ufoY + 22;
-          for (var vi = 0; vi < voxels.length; vi++) {
-            var v = voxels[vi];
-            var peelDelay = v.nx * 360 + v.phase * 140;
-            var localT = elapsed - (1200 + peelDelay);
-            if (localT < 0) continue;
-
-            if (localT < 340) {
-              // Pixelate & peel upward off original position
-              var pt = easeOutCubic(localT / 340);
-              var px = v.ox + Math.sin(v.phase * 6.28) * 6 * pt;
-              var py = v.oy - (18 + v.phase * 14) * pt;
-              ctx.fillStyle = pt < 0.35 ? '#7DF9FF' : v.color;
-              ctx.fillRect(Math.round(px), Math.round(py), v.size, v.size);
-            } else {
-              // Swirl up beam into UFO hatch
-              var st = easeInCubic(clamp01((localT - 340) / 680));
-              if (st >= 1) continue;
-              var startPx = v.ox + Math.sin(v.phase * 6.28) * 6;
-              var startPy = v.oy - (18 + v.phase * 14);
-              var swirl = Math.sin(st * Math.PI * 2 + v.phase * 6.28) * (1 - st) * 24;
-              var fx = startPx + (hatchX - startPx) * st + swirl;
-              var fy = startPy + (hatchY - startPy) * st;
-              var sz = Math.max(2, Math.round(v.size * (1 - st * 0.55)));
-              ctx.fillStyle = st > 0.72 ? '#7DF9FF' : v.color;
-              ctx.fillRect(Math.round(fx), Math.round(fy), sz, sz);
-            }
-          }
-        }
-
-        // Absorption burst flash on UFO hatch (2300..2620ms)
-        if (elapsed >= 2300 && elapsed <= 2620) {
-          var bp = clamp01((elapsed - 2300) / 320);
+        // Crisp recognized text survives only below the pixelation front
+        var morphP = clamp01((elapsed - T.morphStart) / (T.morphEnd - T.morphStart));
+        var frontY = boxTop - 30 + (boxH + 60) * morphP;
+        if (elapsed >= T.panelIn && morphP < 1 && frontY < boxTop + boxH) {
+          var clipTop = Math.max(boxTop, frontY);
           ctx.save();
-          ctx.strokeStyle = 'rgba(253, 224, 71, ' + (1 - bp).toFixed(2) + ')';
-          ctx.lineWidth = 3;
-          var rad = 10 + bp * 34;
-          ctx.strokeRect(ufoX - rad, ufoY + 22 - rad * 0.45, rad * 2, rad * 0.9);
+          ctx.beginPath();
+          ctx.rect(boxLeft, clipTop, boxW, boxTop + boxH - clipTop);
+          ctx.clip();
+          ctx.globalAlpha = clamp01((elapsed - T.panelIn) / 180);
+          ctx.drawImage(source.canvas, boxLeft, boxTop);
           ctx.restore();
         }
 
-        drawPixelUfo(ufoX, ufoY, tilt, beamStrength, elapsed);
+        if (elapsed >= T.scanStart && elapsed <= T.scanEnd + 80) {
+          var sp = clamp01((elapsed - T.scanStart) / (T.scanEnd - T.scanStart));
+          var ly = boxTop + boxH * sp;
+          var scanFade = elapsed > T.scanEnd ? clamp01(1 - (elapsed - T.scanEnd) / 80) : 1;
+          ctx.save();
+          ctx.globalAlpha = scanFade;
+          var trail = ctx.createLinearGradient(0, ly - 24, 0, ly);
+          trail.addColorStop(0, 'rgba(125, 249, 255, 0)');
+          trail.addColorStop(1, 'rgba(125, 249, 255, 0.32)');
+          ctx.fillStyle = trail;
+          ctx.fillRect(boxLeft, ly - 24, boxW, 24);
+          ctx.fillStyle = '#7DF9FF';
+          ctx.fillRect(boxLeft - 6, ly - 1, boxW + 12, 2);
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fillRect(boxLeft - 2, ly - 1, boxW + 4, 1);
+          ctx.restore();
+        }
 
-        if (elapsed < 3220) {
+        if (morphP > 0 && morphP < 1) {
+          ctx.fillStyle = '#FDE047';
+          ctx.fillRect(boxLeft - 6, Math.round(frontY) - 1, boxW + 12, 2);
+        }
+
+        // Pixel text -> peel off original spot -> swirl into the hatch
+        var absorbed = 0;
+        if (elapsed >= T.morphStart) {
+          for (var ci = 0; ci < cells.length; ci++) {
+            var c = cells[ci];
+            if (elapsed < T.peelStart) {
+              var m = clamp01((frontY - c.oy) / 30);
+              if (m <= 0) continue;
+              ctx.globalAlpha = m;
+              ctx.fillStyle = m < 0.6 ? '#7DF9FF' : c.color;
+              ctx.fillRect(c.ox, c.oy, CELL, CELL);
+              continue;
+            }
+
+            var lt = elapsed - T.peelStart - (c.nx * 260 + c.phase * 100);
+            if (lt < 0) {
+              ctx.globalAlpha = 1;
+              ctx.fillStyle = c.color;
+              ctx.fillRect(c.ox, c.oy, CELL, CELL);
+              continue;
+            }
+
+            var ghostAlpha = 0.22 * (1 - clamp01((elapsed - T.peelStart - 260) / 900));
+            if (ghostAlpha > 0.01) {
+              ctx.globalAlpha = ghostAlpha;
+              ctx.fillStyle = c.color;
+              ctx.fillRect(c.ox, c.oy, CELL, CELL);
+            }
+
+            if (lt < T.peelDur) {
+              var pt = easeOutCubic(clamp01(lt / T.peelDur));
+              ctx.globalAlpha = 1;
+              ctx.fillStyle = pt < 0.4 ? '#7DF9FF' : c.color;
+              ctx.fillRect(Math.round(c.ox + c.dx * pt), Math.round(c.oy + c.dy * pt), CELL, CELL);
+              continue;
+            }
+
+            var st = (lt - T.peelDur) / T.suckDur;
+            if (st >= 1) {
+              absorbed++;
+              if (!c.done) {
+                c.done = true;
+                sparks.push({
+                  x: hatchX + (Math.random() - 0.5) * 12,
+                  y: hatchY + (Math.random() - 0.5) * 4,
+                  vx: (Math.random() - 0.5) * 2.2,
+                  vy: 0.4 + Math.random() * 1.4,
+                  life: 1
+                });
+              }
+              continue;
+            }
+
+            cellPath(c, Math.max(0, st - 0.1), hatchX, hatchY);
+            ctx.globalAlpha = 0.2;
+            ctx.fillStyle = '#7DF9FF';
+            ctx.fillRect(Math.round(posX), Math.round(posY), 2, 2);
+            cellPath(c, Math.max(0, st - 0.05), hatchX, hatchY);
+            ctx.globalAlpha = 0.42;
+            ctx.fillRect(Math.round(posX), Math.round(posY), 2, 2);
+            cellPath(c, st, hatchX, hatchY);
+            ctx.globalAlpha = 1;
+            ctx.fillStyle = st > 0.55 ? '#7DF9FF' : c.color;
+            var sz = st < 0.4 ? CELL : (st < 0.8 ? 2 : 1.5);
+            ctx.fillRect(Math.round(posX), Math.round(posY), sz, sz);
+          }
+          ctx.globalAlpha = 1;
+        }
+
+        for (var si = sparks.length - 1; si >= 0; si--) {
+          var sk = sparks[si];
+          sk.x += sk.vx;
+          sk.y += sk.vy;
+          sk.life -= 0.07;
+          if (sk.life <= 0) {
+            sparks.splice(si, 1);
+            continue;
+          }
+          ctx.fillStyle = 'rgba(253, 224, 71, ' + sk.life.toFixed(2) + ')';
+          ctx.fillRect(Math.round(sk.x), Math.round(sk.y), 2, 2);
+        }
+
+        if (elapsed >= T.flashStart && elapsed <= T.flashEnd) {
+          var bp = clamp01((elapsed - T.flashStart) / (T.flashEnd - T.flashStart));
+          ctx.save();
+          ctx.globalAlpha = 1 - bp;
+          ctx.strokeStyle = '#FDE047';
+          ctx.lineWidth = 2;
+          var rad = 6 + bp * 22;
+          ctx.strokeRect(hatchX - rad, hatchY - rad * 0.4, rad * 2, rad * 0.8);
+          ctx.restore();
+        }
+
+        var glow = cells.length > 0 ? absorbed / cells.length : 0;
+        glow *= 1 - clamp01((elapsed - T.flashEnd) / 260);
+        drawPixelUfo(ufoX, ufoY, tilt, glow, elapsed);
+
+        if (elapsed < T.end) {
           requestAnimationFrame(frame);
         }
       }
@@ -575,7 +765,7 @@ export function showDesktopUfoOverlay(
         imageDataUrl: payload.kind === 'image' ? (payload.imageDataUrl ?? null) : null
       })
       void win.webContents.executeJavaScript(`window.__startUfo(${initData})`).catch(() => undefined)
-      cleanupTimer = setTimeout(finish, 3300)
+      cleanupTimer = setTimeout(finish, 3800)
     })
 
     // Safety fallback in case load fails
