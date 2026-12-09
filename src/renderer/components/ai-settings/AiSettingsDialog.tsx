@@ -151,17 +151,34 @@ export default function AiSettingsDialog({
     hint?: string
   ): React.ReactElement => {
     const item = keyOf(presetId)
+    const saved = Boolean(item?.hasStoredKey && !item.cleared)
     return (
       <div className="settings-connection">
         <label className="field">
-          <span>{label}</span>
+          <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+            <span>{label}</span>
+            {saved && (
+              <span
+                style={{
+                  fontSize: 12,
+                  fontWeight: 700,
+                  color: '#15803d',
+                  background: '#dcfce7',
+                  border: '1px solid #16a34a',
+                  padding: '1px 6px'
+                }}
+              >
+                ✓ 已保存（{item?.storedMask || '••••'}）
+              </span>
+            )}
+          </span>
           <input
             type="password"
             autoComplete="off"
             value={item?.secret ?? ''}
             placeholder={
-              item?.hasStoredKey && !item.cleared
-                ? `已保存密钥（${item.storedMask || '••••'}），输入新值可替换`
+              saved
+                ? `已保存密钥（${item?.storedMask || '••••'}），留空即保持不变，输入新值可替换`
                 : placeholderEmpty
             }
             onChange={(event) => setKey(presetId, event.target.value)}

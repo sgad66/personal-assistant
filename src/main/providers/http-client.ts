@@ -129,6 +129,14 @@ export async function runWithTwoPhaseBudget<T>(
   }
 }
 
+export type HttpFetchImpl = (input: string, init?: RequestInit) => Promise<Response>
+
+let customFetchImpl: HttpFetchImpl | undefined
+
+export function setHttpFetchImpl(fn?: HttpFetchImpl): void {
+  customFetchImpl = fn
+}
+
 export async function httpsJson(
   url: string,
   init: RequestInit,
@@ -142,8 +150,9 @@ export async function httpsJson(
       failureMeta: { stage: 'local_check', receivedFirstByte: false, elapsedMs: 0 }
     }
   }
+  const doFetch: HttpFetchImpl = customFetchImpl ?? ((u, i) => fetch(u, i))
   const outcome = await runWithTwoPhaseBudget(budget, async (signal, markFirstByte) => {
-    const response = await fetch(url, { ...init, signal })
+    const response = await doFetch(url, { ...init, signal })
     markFirstByte()
     const text = await response.text()
     return { response, text }

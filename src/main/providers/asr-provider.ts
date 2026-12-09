@@ -169,6 +169,7 @@ export class AsrProvider implements ISpeechToTextProvider {
           body: JSON.stringify({
             model: this.config.asrModel,
             temperature: 0,
+            thinking: { type: 'disabled' },
             messages: [
               {
                 role: 'user',

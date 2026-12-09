@@ -61,6 +61,11 @@ function uniquePresetIds(view: AiAccessConfigView): PresetId[] {
     const binding = view.channels[channel]
     if (!ids.includes(binding.presetId)) ids.push(binding.presetId)
   }
+  if (view.storedKeys) {
+    for (const presetId of Object.keys(view.storedKeys) as PresetId[]) {
+      if (!ids.includes(presetId)) ids.push(presetId)
+    }
+  }
   return ids
 }
 
@@ -72,10 +77,12 @@ export function createDraft(view: AiAccessConfigView): AiDraft {
   }
   const keyDrafts: KeyDraft[] = uniquePresetIds(view).map((presetId) => {
     const channel = AI_CHANNELS.map((kind) => view.channels[kind]).find((item) => item.presetId === presetId)
+    const storedMaskFromMap = view.storedKeys?.[presetId]
+    const hasStoredKey = (channel?.hasKey ?? false) || storedMaskFromMap !== undefined
     return {
       presetId,
-      storedMask: channel?.keyMask ?? '',
-      hasStoredKey: channel?.hasKey ?? false,
+      storedMask: channel?.keyMask || storedMaskFromMap || '',
+      hasStoredKey,
       cleared: false
     }
   })

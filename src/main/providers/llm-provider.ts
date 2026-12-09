@@ -345,6 +345,7 @@ export class LlmProvider implements ITextUnderstandingProvider {
       }
     }
 
+    const isArk = isVolcArkEndpoint(this.config.baseUrl, this.config.presetId)
     response = await httpsJson(
       joinUrl(this.config.baseUrl, '/chat/completions'),
       {
@@ -353,6 +354,7 @@ export class LlmProvider implements ITextUnderstandingProvider {
         body: JSON.stringify({
           model: this.config.model,
           temperature: 0.1,
+          ...(isArk ? { thinking: { type: 'disabled' } } : {}),
           messages: [
             { role: 'system', content: system },
             { role: 'user', content: input }

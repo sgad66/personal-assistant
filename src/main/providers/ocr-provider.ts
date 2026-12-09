@@ -46,6 +46,7 @@ export class OcrProvider implements IImageToTextProvider {
     const budget = { firstByteMs: this.budget.firstByteMs, overallMs: this.budget.overallMs }
     const dataUrl = `data:${mimeType};base64,${base64}`
 
+    const isArk = isVolcArkEndpoint(this.config.baseUrl, this.config.presetId)
     let response = await httpsJson(
       joinUrl(this.config.baseUrl, '/chat/completions'),
       {
@@ -54,6 +55,7 @@ export class OcrProvider implements IImageToTextProvider {
         body: JSON.stringify({
           model: this.config.visionModel,
           temperature: 0,
+          ...(isArk ? { thinking: { type: 'disabled' } } : {}),
           messages: [
             {
               role: 'user',
@@ -70,7 +72,7 @@ export class OcrProvider implements IImageToTextProvider {
 
     if (
       !response.ok &&
-      isVolcArkEndpoint(this.config.baseUrl, this.config.presetId) &&
+      isArk &&
       shouldRetryArkResponsesFallback(response.status)
     ) {
       response = await httpsJson(

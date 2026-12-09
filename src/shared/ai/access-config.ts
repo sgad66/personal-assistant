@@ -137,6 +137,7 @@ export interface AiAccessConfigView {
   readonly solution?: SolutionId
   readonly timeouts: TimeoutPreferences
   readonly diagnostics?: AiDiagnosticsView
+  readonly storedKeys?: Readonly<Record<string, string>>
 }
 
 export interface AiAccessConfigInput {
@@ -520,6 +521,10 @@ export function projectView(config: AiAccessConfig, options: ProjectViewOptions)
     vision: viewOf('vision', config.channels.vision, entries, keyMap, sourceChannels, options.catalog),
     asr: viewOf('asr', config.channels.asr, entries, keyMap, sourceChannels, options.catalog)
   }
+  const storedKeys: Record<string, string> = {}
+  for (const key of config.keys) {
+    storedKeys[key.presetId] = key.keyMask
+  }
   return {
     contractVersion: options.contractVersion,
     version: config.version,
@@ -536,7 +541,8 @@ export function projectView(config: AiAccessConfig, options: ProjectViewOptions)
     asrModel: config.channels.asr.model,
     ...(config.solution ? { solution: config.solution } : {}),
     timeouts: effectiveTimeoutPreferences(config.timeouts),
-    ...(options.diagnostics ? { diagnostics: options.diagnostics } : {})
+    ...(options.diagnostics ? { diagnostics: options.diagnostics } : {}),
+    storedKeys
   }
 }
 
