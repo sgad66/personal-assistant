@@ -7,6 +7,7 @@ import com.personalassistant.konbini.data.ReceiptLineItem
 import com.personalassistant.konbini.data.ThermalReceipt
 import com.personalassistant.konbini.tactile.KonbiniHaptic
 import com.personalassistant.konbini.tactile.KonbiniHapticCatalog
+import com.personalassistant.konbini.tactile.PaperTearPhysics
 import com.personalassistant.konbini.tactile.TearPerforationTracker
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -160,5 +161,32 @@ class KonbiniCoreTest {
             assertTrue(wave.peakAmplitude in 1..255)
             assertTrue(wave.amplitudes.all { it in 0..255 })
         }
+    }
+
+    @Test
+    fun paperTearPhysics_computesSymmetric3DCurlAndCornerFlap() {
+        val rest = PaperTearPhysics.computePose(0f, 300f, detached = false)
+        assertEquals(0f, rest.progress, 0.001f)
+        assertEquals(0f, rest.curlIntensity, 0.001f)
+
+        val rightPull = PaperTearPhysics.computePose(180f, 300f, detached = false)
+        assertEquals(1f, rightPull.direction, 0.001f)
+        assertTrue(rightPull.hingePivotX > 0.75f)
+        assertTrue(rightPull.rotationY > 5f)
+        assertTrue(rightPull.rotationX < -2f)
+        assertTrue(rightPull.rotationZ < -2f)
+        assertTrue(rightPull.cornerCurlSize > 0.4f)
+        assertTrue(rightPull.shadowElevationPx > 5f)
+
+        val leftPull = PaperTearPhysics.computePose(-180f, 300f, detached = false)
+        assertEquals(-1f, leftPull.direction, 0.001f)
+        assertTrue(leftPull.hingePivotX < 0.25f)
+        assertEquals(-rightPull.rotationY, leftPull.rotationY, 0.01f)
+        assertEquals(-rightPull.rotationZ, leftPull.rotationZ, 0.01f)
+        assertEquals(rightPull.cornerCurlSize, leftPull.cornerCurlSize, 0.01f)
+
+        val detached = PaperTearPhysics.computePose(420f, 300f, detached = true)
+        assertTrue(detached.rotationY > rightPull.rotationY)
+        assertTrue(detached.translationY > rightPull.translationY)
     }
 }
