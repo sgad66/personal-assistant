@@ -821,14 +821,18 @@ body {
   flex-shrink: 0;
 }
 
+.mascot-dango svg {
+  image-rendering: pixelated;
+}
+
 .mascot-dango .dango-body {
-  transform-origin: 50px 80px;
-  animation: dango-bounce 3.6s ease-in-out infinite;
+  transform-origin: 12.5px 21px;
+  animation: dango-bounce 1.8s steps(2, end) infinite;
 }
 
 .mascot-dango .dango-eyes {
-  transform-origin: 50px 51px;
-  animation: dango-blink 4.5s ease-in-out infinite;
+  transform-origin: 12.5px 13.5px;
+  animation: dango-blink 4.5s steps(2, end) infinite;
 }
 
 @keyframes dango-bounce {
@@ -836,7 +840,7 @@ body {
     transform: translateY(0px);
   }
   50% {
-    transform: translateY(-2px);
+    transform: translateY(-1px);
   }
 }
 
@@ -845,7 +849,7 @@ body {
     transform: scaleY(1);
   }
   96.5% {
-    transform: scaleY(0.12);
+    transform: scaleY(0.16);
   }
 }
 

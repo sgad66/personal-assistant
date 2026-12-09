@@ -153,18 +153,18 @@ const PIXEL_SCALE = 4
 const MAX_ANIMALS = 4
 
 const ANIMAL_SPECS: Record<string, AnimalSpec> = {
-  cat: { layer: 'ground', trait: 'friendly', canNap: true, speed: 0.22, w: 12, h: 9, bubbles: ['喵~', '♥', '♪'] },
-  corgi: { layer: 'ground', trait: 'friendly', canNap: true, speed: 0.30, w: 13, h: 9, bubbles: ['汪!', '♥', '★'] },
-  rabbit: { layer: 'ground', trait: 'shy', canNap: false, speed: 0.28, w: 9, h: 10, bubbles: ['♥', '♪', '★'] },
-  penguin: { layer: 'ground', trait: 'friendly', canNap: false, speed: 0.19, w: 9, h: 10, bubbles: ['♪', '♥', '嘎!'] },
-  fox: { layer: 'ground', trait: 'shy', canNap: true, speed: 0.34, w: 14, h: 9, bubbles: ['★', '♥', '嗷~'] },
-  frog: { layer: 'ground', trait: 'shy', canNap: false, speed: 0.24, w: 9, h: 7, bubbles: ['呱!', '♪', '♥'] },
-  duck: { layer: 'ground', trait: 'friendly', canNap: false, speed: 0.20, w: 11, h: 9, bubbles: ['嘎!', '♪', '♥'] },
-  duckling: { layer: 'ground', trait: 'friendly', canNap: false, speed: 0.20, w: 7, h: 6, bubbles: ['叽!', '♥'] },
-  dino: { layer: 'ground', trait: 'friendly', canNap: false, speed: 0.25, w: 12, h: 12, bubbles: ['吼!', '★', '♥'] },
-  bird: { layer: 'sky', trait: 'shy', canNap: false, speed: 0.42, w: 10, h: 7, bubbles: ['啾~', '♪', '★'] },
-  butterfly: { layer: 'sky', trait: 'shy', canNap: false, speed: 0.26, w: 8, h: 7, bubbles: ['★', '♥', '♪'] },
-  owl: { layer: 'sky', trait: 'shy', canNap: false, speed: 0.32, w: 10, h: 9, bubbles: ['咕~', '★', '♪'] }
+  cat: { layer: 'ground', trait: 'friendly', canNap: true, speed: 0.09, w: 12, h: 9, bubbles: ['喵~', '♥', '♪'] },
+  corgi: { layer: 'ground', trait: 'friendly', canNap: true, speed: 0.125, w: 13, h: 9, bubbles: ['汪!', '♥', '★'] },
+  rabbit: { layer: 'ground', trait: 'shy', canNap: false, speed: 0.115, w: 9, h: 10, bubbles: ['♥', '♪', '★'] },
+  penguin: { layer: 'ground', trait: 'friendly', canNap: false, speed: 0.08, w: 9, h: 10, bubbles: ['♪', '♥', '嘎!'] },
+  fox: { layer: 'ground', trait: 'shy', canNap: true, speed: 0.135, w: 14, h: 9, bubbles: ['★', '♥', '嗷~'] },
+  frog: { layer: 'ground', trait: 'shy', canNap: false, speed: 0.10, w: 9, h: 7, bubbles: ['呱!', '♪', '♥'] },
+  duck: { layer: 'ground', trait: 'friendly', canNap: false, speed: 0.085, w: 11, h: 9, bubbles: ['嘎!', '♪', '♥'] },
+  duckling: { layer: 'ground', trait: 'friendly', canNap: false, speed: 0.085, w: 7, h: 6, bubbles: ['叽!', '♥'] },
+  dino: { layer: 'ground', trait: 'friendly', canNap: false, speed: 0.105, w: 12, h: 12, bubbles: ['吼!', '★', '♥'] },
+  bird: { layer: 'sky', trait: 'shy', canNap: false, speed: 0.17, w: 10, h: 7, bubbles: ['啾~', '♪', '★'] },
+  butterfly: { layer: 'sky', trait: 'shy', canNap: false, speed: 0.11, w: 8, h: 7, bubbles: ['★', '♥', '♪'] },
+  owl: { layer: 'sky', trait: 'shy', canNap: false, speed: 0.135, w: 10, h: 9, bubbles: ['咕~', '★', '♪'] }
 }
 
 function triggerUIBounce(el: HTMLElement | null): void {
@@ -496,8 +496,8 @@ export default function PixelWorldCanvas({ currentPage }: PixelWorldCanvasProps)
 
       if (!isManual && Math.random() < 0.15 && animals.length <= MAX_ANIMALS - 2 && !isNight) {
         const sx = dir === 1 ? -12 : PW + 12
-        createAnimal('duck', { dir, x: sx, y: PH - 4, speed: 0.2 })
-        createAnimal('duckling', { dir, x: sx - dir * 13, y: PH - 3, speed: 0.2 })
+        createAnimal('duck', { dir, x: sx, y: PH - 4, speed: 0.085 })
+        createAnimal('duckling', { dir, x: sx - dir * 13, y: PH - 3, speed: 0.085 })
         return
       }
 
@@ -535,7 +535,7 @@ export default function PixelWorldCanvas({ currentPage }: PixelWorldCanvasProps)
       hero: boolean,
       delay = 0
     ): void => {
-      const maxLife = hero ? 1.15 : 0.92
+      const maxLife = hero ? 2.6 : 2.1
       clickMeteors.push({
         x,
         y,
@@ -554,19 +554,19 @@ export default function PixelWorldCanvas({ currentPage }: PixelWorldCanvasProps)
       const tx = Math.floor(clientX / PIXEL_SCALE)
       const ty = Math.floor(clientY / PIXEL_SCALE)
       const pal = getPixelPalette()
-      const total = 8
+      const total = 12
       for (let i = 0; i < total; i += 1) {
-        const hero = i === 0 || i === 3
-        const spreadX = (i - 3.5) * 9 + (Math.random() - 0.5) * 6
-        const spreadY = (i % 3 - 1) * 7 + (Math.random() - 0.5) * 5
+        const hero = i === 0 || i === 4 || i === 8
+        const spreadX = (i - 5.5) * 8 + (Math.random() - 0.5) * 8
+        const spreadY = ((i % 4) - 1.5) * 7 + (Math.random() - 0.5) * 6
         spawnMeteorStreak(
-          tx - 38 + spreadX,
-          ty - 34 + spreadY,
-          2.2 + Math.random() * 0.95 + (hero ? 0.35 : 0),
-          1.25 + Math.random() * 0.55 + (hero ? 0.15 : 0),
+          tx - 62 + spreadX,
+          ty - 50 + spreadY,
+          0.88 + Math.random() * 0.42 + (hero ? 0.16 : 0),
+          0.46 + Math.random() * 0.26 + (hero ? 0.08 : 0),
           hero ? '#7DD3FC' : pal[i % pal.length]!,
           hero,
-          i * 3
+          i * 11 + Math.random() * 4
         )
       }
     }
@@ -716,10 +716,10 @@ export default function PixelWorldCanvas({ currentPage }: PixelWorldCanvasProps)
           }
         })
 
-        if (nightAlpha > 0.65 && clickMeteors.length < 3 && Math.random() < 0.0045) {
-          const sx = 18 + Math.random() * Math.max(40, PW * 0.65)
-          const sy = 10 + Math.random() * Math.max(20, PH * 0.25)
-          spawnMeteorStreak(sx, sy, 2.0 + Math.random() * 0.7, 0.95 + Math.random() * 0.4, '#BAE6FD', true, 0)
+        if (nightAlpha > 0.65 && clickMeteors.length < 4 && Math.random() < 0.0045) {
+          const sx = 14 + Math.random() * Math.max(40, PW * 0.6)
+          const sy = 8 + Math.random() * Math.max(20, PH * 0.24)
+          spawnMeteorStreak(sx, sy, 0.85 + Math.random() * 0.38, 0.42 + Math.random() * 0.22, '#BAE6FD', true, 0)
         }
       }
 
@@ -809,7 +809,7 @@ export default function PixelWorldCanvas({ currentPage }: PixelWorldCanvasProps)
     }
 
     const drawPixelAnimal = (a: PixelAnimal, time: number): void => {
-      const frameMs = a.state === 'dragged' ? 160 : a.state === 'flee' ? 95 : 190
+      const frameMs = a.state === 'dragged' ? 200 : a.state === 'flee' ? 160 : 300
       const f = Math.floor(time / frameMs + a.phase) % 2
       const ax = Math.round(a.x)
       const ay = Math.round(a.y)
@@ -1030,22 +1030,22 @@ export default function PixelWorldCanvas({ currentPage }: PixelWorldCanvasProps)
       return null
     }
 
-    const updateAndDrawAnimals = (time: number): void => {
+    const updateAndDrawAnimals = (time: number, deltaMs: number, dtScale: number): void => {
       refreshUIPlatforms()
 
-      if (mouse.speed < 0.35 && mouse.active) mouse.stillTime += 16
+      if (mouse.speed < 0.35 && mouse.active) mouse.stillTime += deltaMs
       else mouse.stillTime = 0
-      mouse.speed *= 0.72
+      mouse.speed *= Math.pow(0.72, dtScale)
 
       let hoveringAny = false
 
       for (let i = animals.length - 1; i >= 0; i -= 1) {
         const a = animals[i]!
-        if (a.ufoAlertCooldown > 0) a.ufoAlertCooldown -= 16
-        if (a.bubbleCooldown > 0) a.bubbleCooldown -= 16
-        if (a.nudgeCooldown > 0) a.nudgeCooldown -= 16
-        if (a.mascotCooldown > 0) a.mascotCooldown -= 16
-        if (a.petCooldown > 0) a.petCooldown -= 16
+        if (a.ufoAlertCooldown > 0) a.ufoAlertCooldown -= deltaMs
+        if (a.bubbleCooldown > 0) a.bubbleCooldown -= deltaMs
+        if (a.nudgeCooldown > 0) a.nudgeCooldown -= deltaMs
+        if (a.mascotCooldown > 0) a.mascotCooldown -= deltaMs
+        if (a.petCooldown > 0) a.petCooldown -= deltaMs
 
         if (a.state === 'dragged') {
           a.x += (mouse.x - a.x) * 0.32
@@ -1126,7 +1126,7 @@ export default function PixelWorldCanvas({ currentPage }: PixelWorldCanvasProps)
               holdNearMouse = true
             }
             if (distMouse > 12 && mouse.speed > 0.25 && mouse.speed < 3.5) {
-              a.x += a.dir * a.speed * 0.9
+              a.x += a.dir * a.speed * 0.9 * dtScale
             }
             if (a.bubbleCooldown <= 0) {
               spawnBubble(a.x, a.y - a.h - 2, Math.random() < 0.5 ? '?' : '♥', '#FACC15')
@@ -1162,10 +1162,10 @@ export default function PixelWorldCanvas({ currentPage }: PixelWorldCanvasProps)
 
           if (a.state === 'falling') {
             const prevY = a.y
-            a.vy += 0.14
-            a.x += a.vx
-            a.y += a.vy
-            a.vx *= 0.96
+            a.vy += 0.14 * dtScale
+            a.x += a.vx * dtScale
+            a.y += a.vy * dtScale
+            a.vx *= Math.pow(0.96, dtScale)
 
             let landed = false
             if (a.vy > 0) {
@@ -1189,30 +1189,30 @@ export default function PixelWorldCanvas({ currentPage }: PixelWorldCanvasProps)
               a.state = 'roam'
             }
           } else if (a.state === 'petted') {
-            a.stateTimer -= 16
+            a.stateTimer -= deltaMs
             if (a.stateTimer <= 0) a.state = 'roam'
           } else if (a.state === 'nap') {
-            a.stateTimer -= 16
+            a.stateTimer -= deltaMs
             if (a.bubbleCooldown <= 0) {
               spawnBubble(a.x + 2, a.y - a.h - 1, 'Zzz', '#93C5FD')
               a.bubbleCooldown = 1600
             }
             if (a.stateTimer <= 0) a.state = 'roam'
           } else if (a.state === 'flee') {
-            a.stateTimer -= 16
-            a.x += a.dir * a.speed * 2.1
+            a.stateTimer -= deltaMs
+            a.x += a.dir * a.speed * 1.6 * dtScale
             if (a.vy < 0 || a.y < PH - 4) {
-              a.vy += 0.14
-              a.y = Math.min(PH - 4, a.y + a.vy)
+              a.vy += 0.14 * dtScale
+              a.y = Math.min(PH - 4, a.y + a.vy * dtScale)
             }
             if (a.stateTimer <= 0) {
               a.state = a.y < PH - 4 - 0.5 ? 'falling' : 'roam'
             }
           } else if (a.state === 'leaving') {
-            a.x += a.dir * a.speed * 1.8
+            a.x += a.dir * a.speed * 1.3 * dtScale
           } else {
             if (!holdNearMouse) {
-              a.x += a.dir * a.speed
+              a.x += a.dir * a.speed * dtScale
             }
 
             if (a.platform) {
@@ -1271,7 +1271,7 @@ export default function PixelWorldCanvas({ currentPage }: PixelWorldCanvasProps)
           }
         } else {
           if (a.state === 'perched') {
-            a.stateTimer -= 16
+            a.stateTimer -= deltaMs
             if (a.platform) {
               if (!syncLivePlatform(a.platform) || !isSupportedOnPlatform(a.x, a.platform.top, a.platform, a.w, 18)) {
                 a.state = 'roam'
@@ -1285,19 +1285,19 @@ export default function PixelWorldCanvas({ currentPage }: PixelWorldCanvasProps)
               a.platform = null
             }
           } else if (a.state === 'flee') {
-            a.stateTimer -= 16
-            a.x += a.dir * a.speed * 2.2
-            a.y = Math.max(10, a.y - 0.35)
+            a.stateTimer -= deltaMs
+            a.x += a.dir * a.speed * 1.65 * dtScale
+            a.y = Math.max(10, a.y - 0.25 * dtScale)
             if (a.stateTimer <= 0) a.state = 'roam'
           } else if (a.state === 'leaving') {
-            a.x += a.dir * a.speed * 1.9
-            a.y -= 0.25
+            a.x += a.dir * a.speed * 1.35 * dtScale
+            a.y -= 0.18 * dtScale
           } else if (mouse.stillTime > 2000 && distMouse < 55 && distMouse > 8) {
             const dx = mouse.x + 6 - a.x
             const dy = mouse.y - 4 - a.y
             if (Math.abs(dx) > 4) a.dir = dx >= 0 ? 1 : -1
-            a.x += dx * 0.04
-            a.y += dy * 0.04
+            a.x += dx * 0.025 * dtScale
+            a.y += dy * 0.025 * dtScale
             if (Math.hypot(dx, dy) < 3) {
               a.state = 'perched'
               a.stateTimer = 2600
@@ -1305,9 +1305,9 @@ export default function PixelWorldCanvas({ currentPage }: PixelWorldCanvasProps)
             }
           } else {
             if (!holdNearMouse) {
-              a.x += a.dir * a.speed
+              a.x += a.dir * a.speed * dtScale
             }
-            a.y = a.baseY + Math.sin(time * 0.004 + a.phase) * (a.type === 'butterfly' ? 4 : 2)
+            a.y = a.baseY + Math.sin(time * 0.0028 + a.phase) * (a.type === 'butterfly' ? 3.5 : 1.8)
 
             if (Math.random() < 0.005) {
               const perch = uiPlatforms.find(
@@ -1341,8 +1341,8 @@ export default function PixelWorldCanvas({ currentPage }: PixelWorldCanvasProps)
       fxCtx.textAlign = 'center'
       for (let i = animalBubbles.length - 1; i >= 0; i -= 1) {
         const b = animalBubbles[i]!
-        b.y -= 0.18
-        b.life -= 0.018
+        b.y -= 0.14 * dtScale
+        b.life -= 0.014 * dtScale
         if (b.life <= 0) {
           animalBubbles.splice(i, 1)
           continue
@@ -1402,7 +1402,7 @@ export default function PixelWorldCanvas({ currentPage }: PixelWorldCanvasProps)
       }
     }
 
-    const drawPixelEffects = (time: number): void => {
+    const drawPixelEffects = (time: number, deltaMs: number, dtScale: number): void => {
       fxCtx.clearRect(0, 0, PW, PH)
 
       if (draggedAnimal) {
@@ -1429,26 +1429,26 @@ export default function PixelWorldCanvas({ currentPage }: PixelWorldCanvasProps)
         }
       }
 
-      updateAndDrawAnimals(time)
+      updateAndDrawAnimals(time, deltaMs, dtScale)
 
       for (let i = ufos.length - 1; i >= 0; i -= 1) {
         const u = ufos[i]!
         if (u.state === 'enter') {
-          u.x += (u.tx - u.x) * 0.08
-          u.y += (u.ty - u.y) * 0.08
+          u.x += (u.tx - u.x) * Math.min(1, 0.08 * dtScale)
+          u.y += (u.ty - u.y) * Math.min(1, 0.08 * dtScale)
           if (Math.hypot(u.tx - u.x, u.ty - u.y) < 2) {
             u.state = 'hover'
             u.timer = 150
           }
         } else if (u.state === 'hover') {
           u.y = u.ty + Math.sin(time * 0.008) * 1.6
-          u.beamAlpha = Math.min(1, u.beamAlpha + 0.06)
-          u.timer -= 1
+          u.beamAlpha = Math.min(1, u.beamAlpha + 0.06 * dtScale)
+          u.timer -= dtScale
           if (u.timer <= 0) u.state = 'exit'
         } else if (u.state === 'exit') {
-          u.beamAlpha = Math.max(0, u.beamAlpha - 0.1)
-          u.x += (u.exitX - u.x) * 0.06
-          u.y += (u.exitY - u.y) * 0.06
+          u.beamAlpha = Math.max(0, u.beamAlpha - 0.1 * dtScale)
+          u.x += (u.exitX - u.x) * Math.min(1, 0.06 * dtScale)
+          u.y += (u.exitY - u.y) * Math.min(1, 0.06 * dtScale)
           if (u.x < -36 || u.x > PW + 36 || u.y < -24) {
             ufos.splice(i, 1)
             continue
@@ -1460,26 +1460,26 @@ export default function PixelWorldCanvas({ currentPage }: PixelWorldCanvasProps)
       for (let i = clickMeteors.length - 1; i >= 0; i -= 1) {
         const m = clickMeteors[i]!
         if (m.delay > 0) {
-          m.delay -= 1
+          m.delay -= dtScale
           continue
         }
         m.trail.push({ x: m.x, y: m.y })
-        if (m.trail.length > (m.hero ? 11 : 8)) m.trail.shift()
-        m.x += m.vx
-        m.y += m.vy
-        m.life -= m.hero ? 0.018 : 0.022
-        if (Math.random() < (m.hero ? 0.65 : 0.35)) {
+        if (m.trail.length > (m.hero ? 22 : 15)) m.trail.shift()
+        m.x += m.vx * dtScale
+        m.y += m.vy * dtScale
+        m.life -= (m.hero ? 0.0085 : 0.0105) * dtScale
+        if (Math.random() < (m.hero ? 0.52 : 0.28) * Math.min(1.5, dtScale)) {
           meteorDust.push({
-            x: m.x + (Math.random() - 0.5) * 2,
-            y: m.y + (Math.random() - 0.5) * 2,
-            vx: -m.vx * 0.1 + (Math.random() - 0.5) * 0.12,
-            vy: 0.08 + Math.random() * 0.14,
-            col: Math.random() < 0.4 ? '#FFFFFF' : m.col,
-            life: 0.55 + Math.random() * 0.25,
+            x: m.x + (Math.random() - 0.5) * 2.4,
+            y: m.y + (Math.random() - 0.5) * 2.4,
+            vx: -m.vx * 0.08 + (Math.random() - 0.5) * 0.08,
+            vy: 0.04 + Math.random() * 0.09,
+            col: Math.random() < 0.45 ? '#FFFFFF' : m.col,
+            life: 1.15 + Math.random() * 0.55,
             seed: Math.random() * 10
           })
         }
-        if (m.life <= 0) {
+        if (m.life <= 0 || m.x > PW + 36 || m.y > PH + 36) {
           clickMeteors.splice(i, 1)
           continue
         }
@@ -1489,9 +1489,9 @@ export default function PixelWorldCanvas({ currentPage }: PixelWorldCanvasProps)
         for (let t = 0; t < m.trail.length; t += 1) {
           const tp = m.trail[t]!
           const ratio = (t + 1) / m.trail.length
-          fxCtx.globalAlpha = alphaRatio * ratio * (m.hero ? 0.85 : 0.7)
-          fxCtx.fillStyle = t >= m.trail.length - 2 ? '#FFFFFF' : m.col
-          const sz = m.hero && t >= m.trail.length - 3 ? 2 : 1
+          fxCtx.globalAlpha = alphaRatio * ratio * (m.hero ? 0.88 : 0.72)
+          fxCtx.fillStyle = t >= m.trail.length - 3 ? '#FFFFFF' : m.col
+          const sz = m.hero && t >= m.trail.length - 5 ? 2 : 1
           fxCtx.fillRect(Math.round(tp.x), Math.round(tp.y), sz, sz)
         }
         const hx = Math.round(m.x)
@@ -1513,16 +1513,16 @@ export default function PixelWorldCanvas({ currentPage }: PixelWorldCanvasProps)
 
       for (let i = meteorDust.length - 1; i >= 0; i -= 1) {
         const d = meteorDust[i]!
-        d.x += d.vx
-        d.y += d.vy
-        d.life -= 0.028
+        d.x += d.vx * dtScale
+        d.y += d.vy * dtScale
+        d.life -= 0.011 * dtScale
         if (d.life <= 0) {
           meteorDust.splice(i, 1)
           continue
         }
-        if (d.life < 0.3 && Math.floor(time / 65 + d.seed) % 2 === 0) continue
+        if (d.life < 0.45 && Math.floor(time / 90 + d.seed) % 2 === 0) continue
         fxCtx.save()
-        fxCtx.globalAlpha = Math.max(0, d.life)
+        fxCtx.globalAlpha = Math.max(0, Math.min(1, d.life * 0.9))
         fxCtx.fillStyle = d.col
         fxCtx.fillRect(Math.round(d.x), Math.round(d.y), 1, 1)
         fxCtx.restore()
@@ -1532,8 +1532,8 @@ export default function PixelWorldCanvas({ currentPage }: PixelWorldCanvasProps)
         const rk = fireworkRockets[i]!
         rk.trail.push({ x: rk.x, y: rk.y })
         if (rk.trail.length > 7) rk.trail.shift()
-        rk.y += rk.vy
-        rk.vy = Math.min(-1.1, rk.vy * 0.985)
+        rk.y += rk.vy * dtScale
+        rk.vy = Math.min(-1.1, rk.vy * Math.pow(0.985, dtScale))
         if (rk.y <= rk.ty) {
           burstFirework(rk.tx, rk.ty, rk.col)
           fireworkRockets.splice(i, 1)
@@ -1554,7 +1554,7 @@ export default function PixelWorldCanvas({ currentPage }: PixelWorldCanvasProps)
 
       for (let i = fireworkFlashes.length - 1; i >= 0; i -= 1) {
         const fl = fireworkFlashes[i]!
-        fl.life -= 0.11
+        fl.life -= 0.11 * dtScale
         if (fl.life <= 0) {
           fireworkFlashes.splice(i, 1)
           continue
@@ -1576,12 +1576,13 @@ export default function PixelWorldCanvas({ currentPage }: PixelWorldCanvasProps)
         const f = fireworks[i]!
         f.trail.push({ x: f.x, y: f.y })
         if (f.trail.length > 5) f.trail.shift()
-        f.x += f.vx
-        f.y += f.vy
-        f.vy += f.gravity
-        f.vx *= f.drag
-        f.vy *= f.drag
-        f.life -= 0.017
+        f.x += f.vx * dtScale
+        f.y += f.vy * dtScale
+        f.vy += f.gravity * dtScale
+        const drag = Math.pow(f.drag, dtScale)
+        f.vx *= drag
+        f.vy *= drag
+        f.life -= 0.015 * dtScale
         if (f.life <= 0) {
           fireworks.splice(i, 1)
           continue
@@ -1797,14 +1798,18 @@ export default function PixelWorldCanvas({ currentPage }: PixelWorldCanvasProps)
     const animalTimer = window.setInterval(() => spawnRandomAnimalEvent(false), 14_000)
 
     let rafId = 0
+    let lastFrameTime = performance.now()
     const masterLoop = (time: number): void => {
       const t = Number.isFinite(time) ? time : performance.now()
+      const deltaMs = Math.min(50, Math.max(4, t - lastFrameTime))
+      lastFrameTime = t
+      const dtScale = deltaMs / 16.6667
       const store = usePixelStore.getState()
       if (store.isTimeLapsePlaying) {
-        store.stepTimeLapse(2.5)
+        store.stepTimeLapse(2.5 * dtScale)
       }
       drawPixelSky(t)
-      drawPixelEffects(t)
+      drawPixelEffects(t, deltaMs, dtScale)
       rafId = window.requestAnimationFrame(masterLoop)
     }
     rafId = window.requestAnimationFrame(masterLoop)

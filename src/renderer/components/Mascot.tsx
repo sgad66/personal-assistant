@@ -1,4 +1,5 @@
 import React, { useId } from 'react'
+import { usePreferencesStore } from '../stores/preferences-store'
 
 export type MascotMood = 'happy' | 'thinking' | 'sleepy' | 'surprised' | 'love'
 
@@ -9,6 +10,76 @@ interface MascotProps {
   readonly label?: string
 }
 
+interface PixelRun {
+  readonly key: string
+  readonly x: number
+  readonly y: number
+  readonly w: number
+  readonly fill: string
+}
+
+const PALETTE: Readonly<Record<string, string>> = {
+  O: '#6D626E',
+  W: '#FAF6EE',
+  H: '#FFFFFF',
+  S: '#E4DACB',
+  P: '#F3B7AD',
+  p: '#FCE0DC',
+  B: '#F29A8E',
+  b: '#F8C5BD'
+}
+
+// 25x25 symmetric pixel sprite (center axis x = 12)
+const BODY_ROWS: readonly string[] = [
+  '.........................', // 0
+  '.........................', // 1
+  '.........................', // 2
+  '.........................', // 3
+  '.........................', // 4
+  '......OOO.......OOO......', // 5
+  '.....OWWWO.....OWWWO.....', // 6
+  '.....OWpPOOOOOOOPpWO.....', // 7
+  '.....OWPPWWWWWWWPPWO.....', // 8
+  '....OWWWWHHHWWWWWWWWO....', // 9
+  '...OWWWWHWWWWWWWWWWWWO...', // 10
+  '...OWWWWWWWWWWWWWWWWWO...', // 11
+  '..OWWWWWWWWWWWWWWWWWWWWO.', // 12
+  '..OWWWWWWWWWWWWWWWWWWWWO.', // 13
+  '..OWWWWWWWWWWWWWWWWWWWWO.', // 14
+  '..OWWWWWWWWWWWWWWWWWWWWO.', // 15
+  '..OWWBBBWWWWWWWWWBBBWWWO.', // 16
+  '..OWWWbWWWWWWWWWWWbWWWWO.', // 17
+  '...OSWWWWWWWWWWWWWWWSO...', // 18
+  '...OSSWWWWWWWWWWWWWSSO...', // 19
+  '....OSSSSWWWWWWWSSSSO....', // 20
+  '.....OOSSSSSSSSSSSOO.....', // 21
+  '.......OOOOOOOOOOO.......', // 22
+  '.........................', // 23
+  '.........................'  // 24
+]
+
+function buildRuns(rows: readonly string[]): readonly PixelRun[] {
+  const runs: PixelRun[] = []
+  rows.forEach((row, y) => {
+    let x = 0
+    while (x < row.length) {
+      const ch = row[x]!
+      const fill = PALETTE[ch]
+      if (!fill) {
+        x += 1
+        continue
+      }
+      let end = x + 1
+      while (end < row.length && row[end] === ch) end += 1
+      runs.push({ key: `${y}-${x}`, x, y, w: end - x, fill })
+      x = end
+    }
+  })
+  return runs
+}
+
+const BODY_RUNS = buildRuns(BODY_ROWS)
+
 export default function Mascot({
   mood = 'happy',
   size = 48,
@@ -16,6 +87,32 @@ export default function Mascot({
   label
 }: MascotProps): React.ReactElement {
   const uid = useId().replace(/:/g, '')
+  const uiStyle = usePreferencesStore((state) => state.uiStyle)
+
+  if (uiStyle === 'pixel16') {
+    return (
+      <span
+        className={`mascot-dango is-pixel mood-${mood} ${className}`.trim()}
+        style={{ width: size, height: size }}
+        role={label ? 'img' : undefined}
+        aria-label={label}
+        aria-hidden={label ? undefined : true}
+      >
+        <svg viewBox="0 0 25 25" width={size} height={size} shapeRendering="crispEdges" fill="none">
+          <rect x="7" y="23" width="11" height="1" fill="#191816" fillOpacity="0.18" />
+          <g className="dango-body">
+            {BODY_RUNS.map((run) => (
+              <rect key={run.key} x={run.x} y={run.y} width={run.w} height="1" fill={run.fill} />
+            ))}
+            <g className="dango-eyes">{renderPixelEyes(mood)}</g>
+            {renderPixelMouth(mood)}
+            {renderPixelAccessory(mood)}
+          </g>
+        </svg>
+      </span>
+    )
+  }
+
   const bodyGradId = `dangoBodyGrad-${uid}`
   const cheekGradId = `dangoCheek-${uid}`
 
@@ -43,13 +140,11 @@ export default function Mascot({
         <ellipse cx="50" cy="89" rx="24" ry="4.2" fill="#191816" fillOpacity="0.08" />
 
         <g className="dango-body">
-          {/* Minimal ceramic ears */}
           <circle cx="30" cy="29" r="9.2" fill="#FAF7F2" stroke="#D8D1C7" strokeWidth="2.2" />
           <circle cx="30" cy="29" r="4.2" fill="#F2CFC7" />
           <circle cx="70" cy="29" r="9.2" fill="#FAF7F2" stroke="#D8D1C7" strokeWidth="2.2" />
           <circle cx="70" cy="29" r="4.2" fill="#F2CFC7" />
 
-          {/* Smooth porcelain mochi body */}
           <path
             d="M18 58 C18 35 31 24 50 24 C69 24 82 35 82 58 C82 75 70 83 50 83 C30 83 18 75 18 58 Z"
             fill={`url(#${bodyGradId})`}
@@ -57,10 +152,8 @@ export default function Mascot({
             strokeWidth="2.2"
           />
 
-          {/* Soft ceramic specular highlight */}
           <ellipse cx="40" cy="35" rx="9" ry="3.4" transform="rotate(-14 40 35)" fill="#FFFFFF" fillOpacity="0.9" />
 
-          {/* Subtle blush */}
           <ellipse cx="30.5" cy="60" rx="7.5" ry="4.5" fill={`url(#${cheekGradId})`} />
           <ellipse cx="69.5" cy="60" rx="7.5" ry="4.5" fill={`url(#${cheekGradId})`} />
 
@@ -71,6 +164,108 @@ export default function Mascot({
       </svg>
     </span>
   )
+}
+
+function renderPixelEyes(mood: MascotMood): React.ReactElement {
+  if (mood === 'sleepy') {
+    return (
+      <>
+        <rect x="7" y="13" width="3" height="1" fill="#2A202F" />
+        <rect x="15" y="13" width="3" height="1" fill="#2A202F" />
+      </>
+    )
+  }
+  if (mood === 'love') {
+    return (
+      <>
+        <rect x="7" y="12" width="1" height="1" fill="#FF5D73" />
+        <rect x="9" y="12" width="1" height="1" fill="#FF5D73" />
+        <rect x="7" y="13" width="3" height="1" fill="#FF5D73" />
+        <rect x="8" y="14" width="1" height="1" fill="#FF5D73" />
+        <rect x="15" y="12" width="1" height="1" fill="#FF5D73" />
+        <rect x="17" y="12" width="1" height="1" fill="#FF5D73" />
+        <rect x="15" y="13" width="3" height="1" fill="#FF5D73" />
+        <rect x="16" y="14" width="1" height="1" fill="#FF5D73" />
+      </>
+    )
+  }
+  if (mood === 'surprised') {
+    return (
+      <>
+        <rect x="7" y="12" width="3" height="3" fill="#2A202F" />
+        <rect x="8" y="12" width="1" height="1" fill="#FFFFFF" />
+        <rect x="15" y="12" width="3" height="3" fill="#2A202F" />
+        <rect x="16" y="12" width="1" height="1" fill="#FFFFFF" />
+      </>
+    )
+  }
+  if (mood === 'thinking') {
+    return (
+      <>
+        <rect x="8" y="12" width="2" height="2" fill="#2A202F" />
+        <rect x="8" y="12" width="1" height="1" fill="#FFFFFF" />
+        <rect x="15" y="13" width="3" height="1" fill="#2A202F" />
+      </>
+    )
+  }
+  return (
+    <>
+      <rect x="8" y="12" width="2" height="2" fill="#2A202F" />
+      <rect x="8" y="12" width="1" height="1" fill="#FFFFFF" />
+      <rect x="15" y="12" width="2" height="2" fill="#2A202F" />
+      <rect x="15" y="12" width="1" height="1" fill="#FFFFFF" />
+    </>
+  )
+}
+
+function renderPixelMouth(mood: MascotMood): React.ReactElement {
+  if (mood === 'surprised') {
+    return <rect x="12" y="15" width="1" height="2" fill="#E06D53" />
+  }
+  if (mood === 'thinking') {
+    return <rect x="11" y="16" width="3" height="1" fill="#2A202F" />
+  }
+  if (mood === 'sleepy') {
+    return <rect x="12" y="16" width="1" height="1" fill="#E06D53" />
+  }
+  return (
+    <>
+      <rect x="11" y="15" width="1" height="1" fill="#2A202F" />
+      <rect x="12" y="16" width="1" height="1" fill="#2A202F" />
+      <rect x="13" y="15" width="1" height="1" fill="#2A202F" />
+    </>
+  )
+}
+
+function renderPixelAccessory(mood: MascotMood): React.ReactElement | null {
+  if (mood === 'thinking') {
+    return (
+      <>
+        <rect x="20" y="5" width="1" height="1" fill="#FF7B47" />
+        <rect x="22" y="3" width="2" height="2" fill="#FF7B47" />
+      </>
+    )
+  }
+  if (mood === 'sleepy') {
+    return (
+      <>
+        <rect x="19" y="3" width="3" height="1" fill="#95B2E0" />
+        <rect x="20" y="4" width="1" height="1" fill="#95B2E0" />
+        <rect x="19" y="5" width="3" height="1" fill="#95B2E0" />
+      </>
+    )
+  }
+  if (mood === 'love') {
+    return (
+      <>
+        <rect x="11" y="2" width="1" height="1" fill="#FF5D73" />
+        <rect x="13" y="2" width="1" height="1" fill="#FF5D73" />
+        <rect x="11" y="3" width="3" height="1" fill="#FF5D73" />
+        <rect x="12" y="4" width="1" height="1" fill="#FF5D73" />
+      </>
+    )
+  }
+  return null
 }
 
 function renderEyes(mood: MascotMood): React.ReactElement {
