@@ -152,7 +152,10 @@ class ApiClient {
         startAt: Long,
         endAt: Long,
         location: String?,
-        note: String?
+        note: String?,
+        isDeadlineOnly: Boolean = false,
+        deadlineAt: Long? = null,
+        deadlineReminderIntervalHours: Int? = null
     ): EventMutationOutcome {
         val body = buildJsonObject {
             put("title", title)
@@ -160,6 +163,13 @@ class ApiClient {
             put("endAt", endAt)
             if (!location.isNullOrBlank()) put("location", location)
             if (!note.isNullOrBlank()) put("note", note)
+            if (isDeadlineOnly) {
+                put("isDeadlineOnly", true)
+                put("deadlineAt", deadlineAt ?: endAt)
+            }
+            if (deadlineReminderIntervalHours != null) {
+                put("deadlineReminderIntervalHours", deadlineReminderIntervalHours)
+            }
         }.toString()
         val raw = authedRequest(config, "POST", "/api/v1/events/create", body, shortClient)
         return AppJson.decodeFromString(raw)
@@ -172,7 +182,11 @@ class ApiClient {
         startAt: Long,
         endAt: Long,
         location: String,
-        note: String
+        note: String,
+        isDeadlineOnly: Boolean? = null,
+        deadlineAt: Long? = null,
+        deadlineReminderIntervalHours: Int? = null,
+        includeDeadlineInterval: Boolean = false
     ): EventMutationOutcome {
         val body = buildJsonObject {
             put("eventId", eventId)
@@ -181,9 +195,26 @@ class ApiClient {
             put("endAt", endAt)
             put("location", location)
             put("note", note)
+            if (isDeadlineOnly != null) put("isDeadlineOnly", isDeadlineOnly)
+            if (deadlineAt != null) put("deadlineAt", deadlineAt)
+            if (includeDeadlineInterval) {
+                put("deadlineReminderIntervalHours", deadlineReminderIntervalHours)
+            }
         }.toString()
         val raw = authedRequest(config, "POST", "/api/v1/events/update", body, shortClient)
         return AppJson.decodeFromString(raw)
+    }
+
+    suspend fun updateProactiveSettings(
+        config: PairingConfig,
+        intervalHours: Int,
+        dailyTime: String
+    ) {
+        val body = buildJsonObject {
+            put("deadlineReminderIntervalHours", intervalHours)
+            put("deadlineReminderTime", dailyTime)
+        }.toString()
+        authedRequest(config, "POST", "/api/v1/proactive/update", body, shortClient)
     }
 
     suspend fun cancelEvent(config: PairingConfig, eventId: String) {

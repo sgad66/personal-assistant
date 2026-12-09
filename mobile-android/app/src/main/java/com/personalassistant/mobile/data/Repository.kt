@@ -69,6 +69,8 @@ class Repository(private val context: Context) {
     val contextMonitorEnabled: Flow<Boolean> = pairingStore.contextMonitorEnabledFlow
     val webSearchEnabled: Flow<Boolean> = pairingStore.webSearchEnabledFlow
     val flipFocusEnabled: Flow<Boolean> = pairingStore.flipFocusEnabledFlow
+    val deadlineIntervalHours: Flow<Int> = pairingStore.deadlineIntervalHoursFlow
+    val deadlineReminderTime: Flow<String> = pairingStore.deadlineReminderTimeFlow
 
     fun consumeOpenUrl() {
         _pendingOpenUrl.value = null
@@ -92,6 +94,33 @@ class Repository(private val context: Context) {
 
     suspend fun setFlipFocusEnabled(enabled: Boolean) {
         pairingStore.setFlipFocusEnabled(enabled)
+    }
+
+    suspend fun updateDeadlineReminderDefaults(intervalHours: Int, dailyTime: String): Result<Unit> {
+        val clamped = intervalHours.coerceIn(1, 168)
+        pairingStore.setDeadlineDefaults(clamped, dailyTime)
+        ReminderScheduler.saveDeadlineDefaults(context, clamped, dailyTime)
+        val snap = _state.value.snapshot
+        val updatedSnap = snap.copy(
+            proactiveSettings = ProactiveSettingsDto(
+                deadlineReminderIntervalHours = clamped,
+                deadlineReminderTime = dailyTime
+            )
+        )
+        cacheStore.saveSnapshot(updatedSnap)
+        ReminderScheduler.rescheduleAll(context, updatedSnap.events, clamped, dailyTime)
+        _state.update { it.copy(snapshot = updatedSnap) }
+
+        val cfg = _state.value.pairing
+        if (!cfg.isPaired || _state.value.conn != ConnectionStatus.Online) {
+            return Result.success(Unit)
+        }
+        return try {
+            apiClient.updateProactiveSettings(cfg, clamped, dailyTime)
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
     }
 
     suspend fun enterStandaloneMode() {
@@ -222,7 +251,16 @@ class Repository(private val context: Context) {
                 val snap = if (shouldFetchSnapshot || cur.outbox.isNotEmpty()) {
                     apiClient.fetchSnapshot(cfg).also {
                         cacheStore.saveSnapshot(it)
-                        ReminderScheduler.rescheduleAll(context, it.events)
+                        pairingStore.setDeadlineDefaults(
+                            it.proactiveSettings.deadlineReminderIntervalHours,
+                            it.proactiveSettings.deadlineReminderTime
+                        )
+                        ReminderScheduler.rescheduleAll(
+                            context,
+                            it.events,
+                            it.proactiveSettings.deadlineReminderIntervalHours,
+                            it.proactiveSettings.deadlineReminderTime
+                        )
                         TimeWaterlineWidget.updateAll(context)
                     }
                 } else {
@@ -429,7 +467,16 @@ class Repository(private val context: Context) {
         }
     }
 
-    suspend fun createEvent(title: String, startAt: Long, endAt: Long, location: String?, note: String?): Result<EventMutationOutcome> {
+    suspend fun createEvent(
+        title: String,
+        startAt: Long,
+        endAt: Long,
+        location: String?,
+        note: String?,
+        isDeadlineOnly: Boolean = false,
+        deadlineAt: Long? = null,
+        deadlineReminderIntervalHours: Int? = null
+    ): Result<EventMutationOutcome> {
         val cfg = _state.value.pairing
         if (!cfg.isPaired) {
             val snap = _state.value.snapshot
@@ -444,7 +491,10 @@ class Repository(private val context: Context) {
                 endAt = endAt,
                 location = location,
                 note = note,
-                hasConflict = conflicts.isNotEmpty()
+                hasConflict = conflicts.isNotEmpty(),
+                isDeadlineOnly = isDeadlineOnly,
+                deadlineAt = if (isDeadlineOnly) (deadlineAt ?: endAt) else null,
+                deadlineReminderIntervalHours = if (isDeadlineOnly) deadlineReminderIntervalHours else null
             )
             val nextEvents = (snap.events + created).sortedBy { it.startAt }
             val nextSnap = snap.copy(events = nextEvents)
@@ -455,7 +505,17 @@ class Repository(private val context: Context) {
             return Result.success(EventMutationOutcome(eventId = eventId, conflicts = conflicts))
         }
         return try {
-            val outcome = apiClient.createEvent(cfg, title, startAt, endAt, location, note)
+            val outcome = apiClient.createEvent(
+                config = cfg,
+                title = title,
+                startAt = startAt,
+                endAt = endAt,
+                location = location,
+                note = note,
+                isDeadlineOnly = isDeadlineOnly,
+                deadlineAt = deadlineAt,
+                deadlineReminderIntervalHours = deadlineReminderIntervalHours
+            )
             syncOnce(forceSnapshot = true)
             Result.success(outcome)
         } catch (e: Exception) {
@@ -463,7 +523,18 @@ class Repository(private val context: Context) {
         }
     }
 
-    suspend fun updateEvent(eventId: String, title: String, startAt: Long, endAt: Long, location: String, note: String): Result<EventMutationOutcome> {
+    suspend fun updateEvent(
+        eventId: String,
+        title: String,
+        startAt: Long,
+        endAt: Long,
+        location: String,
+        note: String,
+        isDeadlineOnly: Boolean? = null,
+        deadlineAt: Long? = null,
+        deadlineReminderIntervalHours: Int? = null,
+        includeDeadlineInterval: Boolean = false
+    ): Result<EventMutationOutcome> {
         val cfg = _state.value.pairing
         if (!cfg.isPaired) {
             val snap = _state.value.snapshot
@@ -472,13 +543,21 @@ class Repository(private val context: Context) {
                 .map { ConflictItemDto(it.eventId, it.title, it.startAt, it.endAt) }
             val nextEvents = snap.events.map {
                 if (it.eventId == eventId) {
+                    val nextDl = isDeadlineOnly ?: it.isDeadlineOnly
                     it.copy(
                         title = title,
                         startAt = startAt,
                         endAt = endAt,
                         location = location.ifBlank { null },
                         note = note.ifBlank { null },
-                        hasConflict = conflicts.isNotEmpty()
+                        hasConflict = conflicts.isNotEmpty(),
+                        isDeadlineOnly = nextDl,
+                        deadlineAt = if (nextDl) (deadlineAt ?: it.deadlineAt ?: endAt) else null,
+                        deadlineReminderIntervalHours = when {
+                            !nextDl -> null
+                            includeDeadlineInterval -> deadlineReminderIntervalHours
+                            else -> it.deadlineReminderIntervalHours
+                        }
                     )
                 } else it
             }.sortedBy { it.startAt }
@@ -490,7 +569,19 @@ class Repository(private val context: Context) {
             return Result.success(EventMutationOutcome(eventId = eventId, conflicts = conflicts))
         }
         return try {
-            val outcome = apiClient.updateEvent(cfg, eventId, title, startAt, endAt, location, note)
+            val outcome = apiClient.updateEvent(
+                config = cfg,
+                eventId = eventId,
+                title = title,
+                startAt = startAt,
+                endAt = endAt,
+                location = location,
+                note = note,
+                isDeadlineOnly = isDeadlineOnly,
+                deadlineAt = deadlineAt,
+                deadlineReminderIntervalHours = deadlineReminderIntervalHours,
+                includeDeadlineInterval = includeDeadlineInterval
+            )
             syncOnce(forceSnapshot = true)
             Result.success(outcome)
         } catch (e: Exception) {
@@ -765,12 +856,18 @@ class Repository(private val context: Context) {
                     startAt = parsedSchedule.startAt,
                     endAt = parsedSchedule.endAt,
                     location = parsedSchedule.location,
-                    note = parsedSchedule.note
+                    note = parsedSchedule.note,
+                    isDeadlineOnly = parsedSchedule.isDeadlineOnly,
+                    deadlineAt = parsedSchedule.deadlineAt
                 )
                 nextEvents = (cur.snapshot.events + created).sortedBy { it.startAt }
                 ReminderScheduler.rescheduleAll(context, nextEvents)
-                val conflictDesc = parsedSchedule.conflictHint?.let { "（$it）" } ?: ""
-                "已在本地帮你记好日程「${created.title}」$conflictDesc，开始前 10 分钟会提醒你。"
+                if (parsedSchedule.isDeadlineOnly) {
+                    "已为你记好截止事项「${created.title}」，将按设定频率每天定时提醒直到截止。"
+                } else {
+                    val conflictDesc = parsedSchedule.conflictHint?.let { "（$it）" } ?: ""
+                    "已在本地帮你记好日程「${created.title}」$conflictDesc，开始前 10 分钟会提醒你。"
+                }
             }
             urls.isNotEmpty() && webEnabled -> {
                 _state.update { it.copy(sending = true, lastError = null) }

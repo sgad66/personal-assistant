@@ -10,6 +10,7 @@ import {
   memoryIdSchema,
   memoryUpdateInputSchema,
   messageQuoteSchema,
+  proactiveSettingsPatchSchema,
   resolutionCommandSchema,
   scheduleCancelInputSchema,
   scheduleCreateInputSchema,
@@ -121,6 +122,8 @@ export class MobileApi {
         return this.memoryUpdate(body)
       case '/api/v1/memories/delete':
         return this.memoryDelete(body)
+      case '/api/v1/proactive/update':
+        return this.proactiveUpdate(body)
       default:
         return apiError(404, '接口不存在')
     }
@@ -146,7 +149,8 @@ export class MobileApi {
         events,
         messages: this.ctx.conversation.history(200),
         goals: this.ctx.goals.list(),
-        memories: this.ctx.memories.list()
+        memories: this.ctx.memories.list(),
+        proactiveSettings: this.ctx.proactive.settings()
       }
     }
   }
@@ -265,6 +269,11 @@ export class MobileApi {
         endAt: parsed.data.endAt,
         ...(parsed.data.location ? { location: parsed.data.location } : {}),
         ...(parsed.data.note ? { note: parsed.data.note } : {}),
+        ...(parsed.data.isDeadlineOnly !== undefined ? { isDeadlineOnly: parsed.data.isDeadlineOnly } : {}),
+        ...(parsed.data.deadlineAt !== undefined ? { deadlineAt: parsed.data.deadlineAt } : {}),
+        ...(parsed.data.deadlineReminderIntervalHours !== undefined
+          ? { deadlineReminderIntervalHours: parsed.data.deadlineReminderIntervalHours }
+          : {}),
         sourceModality: 'text'
       },
       { allowConflict: true, allowPast: true }
@@ -287,7 +296,12 @@ export class MobileApi {
         ...(parsed.data.startAt !== undefined ? { startAt: parsed.data.startAt } : {}),
         ...(parsed.data.endAt !== undefined ? { endAt: parsed.data.endAt } : {}),
         ...(parsed.data.location !== undefined ? { location: parsed.data.location } : {}),
-        ...(parsed.data.note !== undefined ? { note: parsed.data.note } : {})
+        ...(parsed.data.note !== undefined ? { note: parsed.data.note } : {}),
+        ...(parsed.data.isDeadlineOnly !== undefined ? { isDeadlineOnly: parsed.data.isDeadlineOnly } : {}),
+        ...(parsed.data.deadlineAt !== undefined ? { deadlineAt: parsed.data.deadlineAt } : {}),
+        ...(parsed.data.deadlineReminderIntervalHours !== undefined
+          ? { deadlineReminderIntervalHours: parsed.data.deadlineReminderIntervalHours }
+          : {})
       },
       { allowConflict: true }
     )
@@ -400,5 +414,20 @@ export class MobileApi {
       return apiError(404, errorText(result.error.code))
     }
     return { status: 200, body: result.data }
+  }
+
+  private proactiveUpdate(body: Record<string, unknown>): SyncHttpResponse {
+    const parsed = proactiveSettingsPatchSchema.safeParse(body)
+    if (!parsed.success) {
+      return apiError(400, '提醒设置参数有误')
+    }
+    const view = this.ctx.proactive.updateSettings(parsed.data)
+    if (
+      parsed.data.deadlineReminderIntervalHours !== undefined ||
+      parsed.data.deadlineReminderTime !== undefined
+    ) {
+      this.ctx.scheduleService.rescheduleDeadlineReminders()
+    }
+    return { status: 200, body: view }
   }
 }

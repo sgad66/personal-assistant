@@ -42,6 +42,8 @@ class PairingStore(private val context: Context) {
         val CONTEXT_MONITOR_ENABLED = booleanPreferencesKey("context_monitor_enabled")
         val WEB_SEARCH_ENABLED = booleanPreferencesKey("web_search_enabled")
         val FLIP_FOCUS_ENABLED = booleanPreferencesKey("flip_focus_enabled")
+        val DEADLINE_INTERVAL_HOURS = intPreferencesKey("deadline_interval_hours")
+        val DEADLINE_REMINDER_TIME = stringPreferencesKey("deadline_reminder_time")
     }
 
     val hapticsEnabledFlow: Flow<Boolean> = context.pairingDataStore.data.map { prefs ->
@@ -66,6 +68,14 @@ class PairingStore(private val context: Context) {
 
     val flipFocusEnabledFlow: Flow<Boolean> = context.pairingDataStore.data.map { prefs ->
         prefs[Keys.FLIP_FOCUS_ENABLED] ?: true
+    }
+
+    val deadlineIntervalHoursFlow: Flow<Int> = context.pairingDataStore.data.map { prefs ->
+        prefs[Keys.DEADLINE_INTERVAL_HOURS] ?: 24
+    }
+
+    val deadlineReminderTimeFlow: Flow<String> = context.pairingDataStore.data.map { prefs ->
+        prefs[Keys.DEADLINE_REMINDER_TIME] ?: "09:30"
     }
 
     suspend fun setHapticsEnabled(enabled: Boolean) {
@@ -101,6 +111,13 @@ class PairingStore(private val context: Context) {
     suspend fun setFlipFocusEnabled(enabled: Boolean) {
         context.pairingDataStore.edit { prefs ->
             prefs[Keys.FLIP_FOCUS_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setDeadlineDefaults(intervalHours: Int, dailyTime: String) {
+        context.pairingDataStore.edit { prefs ->
+            prefs[Keys.DEADLINE_INTERVAL_HOURS] = intervalHours.coerceIn(1, 168)
+            prefs[Keys.DEADLINE_REMINDER_TIME] = dailyTime
         }
     }
 

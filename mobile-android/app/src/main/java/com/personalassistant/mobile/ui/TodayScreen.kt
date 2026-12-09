@@ -1,9 +1,19 @@
 package com.personalassistant.mobile.ui
 
 import android.content.Intent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,6 +25,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -22,6 +33,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -33,15 +45,27 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import com.personalassistant.mobile.reminder.DeadlineReminderCalculator
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import com.personalassistant.mobile.data.AppUiState
 import com.personalassistant.mobile.data.ConnectionStatus
 import com.personalassistant.mobile.data.ScheduleEvent
@@ -115,6 +139,9 @@ fun TodayScreen(
     val focusWords = remember(state.snapshot) {
         FocusWordExtractor.extract(state.snapshot)
     }
+    val nextFocusTitle = remember(todayEvents, now) {
+        todayEvents.firstOrNull { now in it.startAt until it.endAt || it.startAt >= now }?.title
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -122,27 +149,14 @@ fun TodayScreen(
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Mascot(mood = mood, size = 64.dp)
-                    Column {
-                        Text(
-                            text = SimpleDateFormat("M月d日 EEEE", Locale.CHINA).format(Date(now)),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MacaronPalette.Muted
-                        )
-                        Text(
-                            text = "${greeting}呀",
-                            style = MaterialTheme.typography.headlineMedium,
-                            color = MacaronPalette.Ink
-                        )
-                    }
-                }
-            }
+            InteractiveDangoHeader(
+                dateLabel = SimpleDateFormat("M月d日 EEEE", Locale.CHINA).format(Date(now)),
+                greeting = "${greeting}呀",
+                baseMood = mood,
+                focusTitle = nextFocusTitle,
+                todayCount = todayEvents.size,
+                onOpenChat = { onOpenTab(1) }
+            )
         }
 
         item {
@@ -297,6 +311,215 @@ fun TodayScreen(
     }
 }
 
+@Composable
+private fun InteractiveDangoHeader(
+    dateLabel: String,
+    greeting: String,
+    baseMood: MascotMood,
+    focusTitle: String?,
+    todayCount: Int,
+    onOpenChat: () -> Unit
+) {
+    val haptics = LocalHaptics.current
+    val scope = rememberCoroutineScope()
+    var overrideMood by remember { mutableStateOf<MascotMood?>(null) }
+    var bubbleText by remember { mutableStateOf<String?>(null) }
+    var bubbleTick by remember { mutableIntStateOf(0) }
+    var comboCount by remember { mutableIntStateOf(0) }
+    var lastTapAt by remember { mutableLongStateOf(0L) }
+    var lineCursor by remember { mutableIntStateOf(0) }
+    var loveCursor by remember { mutableIntStateOf(0) }
+    var particleGlyph by remember { mutableStateOf<String?>(null) }
+    var particleTick by remember { mutableIntStateOf(0) }
+
+    val scaleAnim = remember { Animatable(1f) }
+    val hopAnim = remember { Animatable(0f) }
+
+    LaunchedEffect(overrideMood, bubbleTick) {
+        if (overrideMood != null) {
+            delay(if (overrideMood == MascotMood.SURPRISED) 4200L else 3600L)
+            overrideMood = null
+        }
+    }
+    LaunchedEffect(bubbleTick) {
+        if (bubbleText != null) {
+            delay(4200L)
+            bubbleText = null
+        }
+    }
+    LaunchedEffect(particleTick) {
+        if (particleGlyph != null) {
+            delay(900L)
+            particleGlyph = null
+        }
+    }
+
+    val effectiveMood = overrideMood ?: baseMood
+    val loveLines = remember {
+        listOf(
+            "嘿嘿，最喜欢被你摸头啦 ♥",
+            "贴贴~ 充电满格，随时叫我帮忙 ♥",
+            "被摸得脸红啦，今天也会好好陪着你"
+        )
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(contentAlignment = Alignment.TopCenter) {
+                Mascot(
+                    mood = effectiveMood,
+                    size = 64.dp,
+                    modifier = Modifier
+                        .graphicsLayer {
+                            scaleX = scaleAnim.value
+                            scaleY = 2f - scaleAnim.value
+                            translationY = hopAnim.value
+                        }
+                        .tactileClickable(pattern = HapticPattern.SOFT_TAP, pressedScale = 0.90f) {
+                            val now = System.currentTimeMillis()
+                            comboCount = if (now - lastTapAt <= 3500L) comboCount + 1 else 1
+                            lastTapAt = now
+
+                            when {
+                                baseMood == MascotMood.SLEEPY && overrideMood == null -> {
+                                    overrideMood = MascotMood.SURPRISED
+                                    bubbleText = "唔…被你戳醒啦，夜深了早点休息呀"
+                                    particleGlyph = "✦"
+                                    haptics.play(HapticPattern.TICK)
+                                }
+                                comboCount >= 3 -> {
+                                    overrideMood = MascotMood.LOVE
+                                    bubbleText = loveLines[loveCursor % loveLines.size]
+                                    loveCursor += 1
+                                    particleGlyph = "♥"
+                                    haptics.play(HapticPattern.TASK_COMPLETE)
+                                }
+                                else -> {
+                                    val useThinking = overrideMood == MascotMood.HAPPY
+                                    overrideMood = if (useThinking) MascotMood.THINKING else MascotMood.HAPPY
+                                    particleGlyph = if (useThinking) "♪" else "✦"
+                                    val pool = buildList {
+                                        if (!focusTitle.isNullOrBlank()) {
+                                            add("别忘了「$focusTitle」，我会提前叫你")
+                                        }
+                                        if (todayCount == 0) {
+                                            add("今天很清爽，摸摸我充个电~")
+                                            add("有想做的事，放进下方输入框就行")
+                                        } else {
+                                            add("今日有 $todayCount 项安排，一项一项来就好")
+                                        }
+                                        add("我在呢！摸摸头，今天也要顺顺利利")
+                                    }
+                                    bubbleText = pool[lineCursor % pool.size]
+                                    lineCursor += 1
+                                }
+                            }
+                            bubbleTick += 1
+                            particleTick += 1
+
+                            scope.launch {
+                                scaleAnim.snapTo(1.14f)
+                                hopAnim.snapTo(-14f)
+                                launch {
+                                    scaleAnim.animateTo(1f, spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium))
+                                }
+                                launch {
+                                    hopAnim.animateTo(0f, spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow))
+                                }
+                            }
+                        }
+                )
+
+                if (particleGlyph != null) {
+                    Text(
+                        text = particleGlyph!!,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MacaronPalette.Accent,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.offset { IntOffset(0, -14) }
+                    )
+                }
+            }
+
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = dateLabel,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MacaronPalette.Muted
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = greeting,
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = MacaronPalette.Ink
+                    )
+                    Text(
+                        text = "点团子互动",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MacaronPalette.Muted
+                    )
+                }
+            }
+        }
+
+        AnimatedVisibility(
+            visible = bubbleText != null,
+            enter = fadeIn(tween(180)) + scaleIn(initialScale = 0.94f, animationSpec = tween(180)),
+            exit = fadeOut(tween(160)) + scaleOut(targetScale = 0.96f, animationSpec = tween(160))
+        ) {
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = MacaronPalette.Surface,
+                border = BorderStroke(1.dp, MacaronPalette.LineStrong),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = bubbleText.orEmpty(),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MacaronPalette.Ink2,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = MacaronPalette.Accent.copy(alpha = 0.12f),
+                        modifier = Modifier.tactileClickable(HapticPattern.SOFT_TAP) { onOpenChat() }
+                    ) {
+                        Text(
+                            text = "聊聊 →",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MacaronPalette.Accent,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun kindDotColor(kind: FocusWordKind): Color = when (kind) {
+    FocusWordKind.SCHEDULE -> MacaronPalette.Accent
+    FocusWordKind.GOAL -> MacaronPalette.Sage
+    FocusWordKind.MEMORY -> MacaronPalette.Warn
+    FocusWordKind.CONVERSATION -> MacaronPalette.Muted
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun RecentFocusCloudCard(
@@ -304,60 +527,203 @@ private fun RecentFocusCloudCard(
     onPickWord: (String) -> Unit
 ) {
     val haptics = LocalHaptics.current
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    var activeKind by remember { mutableStateOf<FocusWordKind?>(null) }
+    val availableKinds = remember(words) {
+        FocusWordKind.entries.filter { kind -> words.any { it.primaryKind == kind } }
+    }
+    val effectiveKind = if (activeKind != null && activeKind in availableKinds) activeKind else null
+    val filtered = remember(words, effectiveKind) {
+        if (effectiveKind == null) words else words.filter { it.primaryKind == effectiveKind }
+    }
+    val spotlights = remember(filtered) { filtered.take(3) }
+    val ribbon = remember(filtered) { filtered.drop(spotlights.size).take(9) }
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("近期焦点词云", style = MaterialTheme.typography.titleMedium, color = MacaronPalette.Ink)
+            Text("近期焦点", style = MaterialTheme.typography.titleMedium, color = MacaronPalette.Ink)
             Text(
-                text = "截屏/分享攻略自动沉淀",
+                text = "与电脑端同步提炼",
                 style = MaterialTheme.typography.labelMedium,
                 color = MacaronPalette.Muted
             )
         }
+
+        if (availableKinds.size >= 2) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = if (effectiveKind == null) MacaronPalette.Ink else MacaronPalette.Surface,
+                    border = BorderStroke(1.dp, if (effectiveKind == null) MacaronPalette.Ink else MacaronPalette.Line),
+                    modifier = Modifier.tactileClickable(HapticPattern.TICK) { activeKind = null }
+                ) {
+                    Text(
+                        text = "全部",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (effectiveKind == null) Color.White else MacaronPalette.Muted,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                    )
+                }
+                availableKinds.forEach { kind ->
+                    val selected = effectiveKind == kind
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = if (selected) MacaronPalette.Surface2 else MacaronPalette.Surface,
+                        border = BorderStroke(1.dp, if (selected) MacaronPalette.LineStrong else MacaronPalette.Line),
+                        modifier = Modifier.tactileClickable(HapticPattern.TICK) { activeKind = kind }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(6.dp)
+                                    .clip(CircleShape)
+                                    .background(kindDotColor(kind))
+                            )
+                            Text(
+                                text = kind.label,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                color = if (selected) MacaronPalette.Ink else MacaronPalette.Ink2
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         Card(
-            shape = RoundedCornerShape(16.dp),
-            colors = CardDefaults.cardColors(containerColor = MacaronPalette.Surface),
+            shape = RoundedCornerShape(18.dp),
+            colors = CardDefaults.cardColors(containerColor = MacaronPalette.Surface.copy(alpha = 0.85f)),
             border = BorderStroke(1.dp, MacaronPalette.Line),
             modifier = Modifier.fillMaxWidth()
         ) {
-            if (words.isEmpty()) {
+            if (filtered.isEmpty()) {
                 Text(
-                    text = "截图攻略、干货或分享图文拖入侧边后，关键词会自动沉淀在这里。",
+                    text = "截图攻略、日程或日常对话达到 3 个关键词后，这里将整理成你的焦点看板。",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MacaronPalette.Muted,
                     modifier = Modifier.padding(16.dp)
                 )
             } else {
-                FlowRow(
+                Column(
                     modifier = Modifier.padding(14.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    words.forEachIndexed { idx, item ->
-                        val pastel = PastelColors.of(item.word)
-                        val bg = if (item.isPinnedGuide) Color(0xFFE0F7FA) else pastel.bg
-                        val border = if (item.isPinnedGuide) Color(0xFF0E7490) else pastel.border
-                        val fg = if (item.isPinnedGuide) Color(0xFF0B2C31) else pastel.fg
-                        val scaleWeight = idx < 3
-                        Surface(
-                            shape = RoundedCornerShape(999.dp),
-                            color = bg,
-                            border = BorderStroke(1.dp, border),
-                            modifier = Modifier.tactileClickable(HapticPattern.SOFT_TAP) {
-                                haptics.play(HapticPattern.TICK)
-                                onPickWord(item.word)
-                            }
+                    if (spotlights.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Text(
-                                text = if (item.isPinnedGuide) "✦ ${item.word}" else item.word,
-                                style = if (scaleWeight) MaterialTheme.typography.titleSmall else MaterialTheme.typography.labelMedium,
-                                fontWeight = if (scaleWeight) FontWeight.Bold else FontWeight.Medium,
-                                color = fg,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                            )
+                            spotlights.forEach { item ->
+                                Card(
+                                    shape = RoundedCornerShape(14.dp),
+                                    colors = CardDefaults.cardColors(containerColor = MacaronPalette.Surface),
+                                    border = BorderStroke(1.dp, MacaronPalette.Line),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .tactileClickable(HapticPattern.SOFT_TAP, pressedScale = 0.96f) {
+                                            haptics.play(HapticPattern.TICK)
+                                            onPickWord(item.word)
+                                        }
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(6.dp)
+                                                        .clip(CircleShape)
+                                                        .background(kindDotColor(item.primaryKind))
+                                                )
+                                                Text(
+                                                    text = item.primaryKind.label,
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    color = MacaronPalette.Muted
+                                                )
+                                            }
+                                            Text(
+                                                text = "×${item.count}",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = MacaronPalette.Muted
+                                            )
+                                        }
+                                        Text(
+                                            text = item.word,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MacaronPalette.Ink,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (ribbon.isNotEmpty()) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(7.dp),
+                            verticalArrangement = Arrangement.spacedBy(7.dp)
+                        ) {
+                            ribbon.forEach { item ->
+                                Surface(
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = MacaronPalette.Surface,
+                                    border = BorderStroke(1.dp, MacaronPalette.Line),
+                                    modifier = Modifier.tactileClickable(HapticPattern.SOFT_TAP, pressedScale = 0.96f) {
+                                        haptics.play(HapticPattern.TICK)
+                                        onPickWord(item.word)
+                                    }
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(5.dp)
+                                                .clip(CircleShape)
+                                                .background(kindDotColor(item.primaryKind))
+                                        )
+                                        Text(
+                                            text = item.word,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MacaronPalette.Ink2
+                                        )
+                                        if (item.count > 1) {
+                                            Text(
+                                                text = "×${item.count}",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = MacaronPalette.Muted
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -481,11 +847,36 @@ private fun TodayEventCard(event: ScheduleEvent, onClick: () -> Unit) {
             .tactileClickable(pattern = HapticPattern.SOFT_TAP, pressedScale = 0.965f) { onClick() }
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(
-                text = "${fmt.format(Date(event.startAt))}–${fmt.format(Date(event.endAt))}",
-                style = MaterialTheme.typography.labelMedium,
-                color = fg.copy(alpha = 0.85f)
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = if (event.isDeadlineOnly) {
+                        val dl = event.deadlineAt ?: event.endAt
+                        "截止 ${fmt.format(Date(dl))}"
+                    } else {
+                        "${fmt.format(Date(event.startAt))}–${fmt.format(Date(event.endAt))}"
+                    },
+                    style = MaterialTheme.typography.labelMedium,
+                    color = fg.copy(alpha = 0.85f)
+                )
+                if (event.isDeadlineOnly) {
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = MacaronPalette.Accent.copy(alpha = 0.14f)
+                    ) {
+                        Text(
+                            text = "DDL",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MacaronPalette.Accent,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 1.dp)
+                        )
+                    }
+                }
+            }
             Text(
                 text = event.title,
                 style = MaterialTheme.typography.titleMedium,

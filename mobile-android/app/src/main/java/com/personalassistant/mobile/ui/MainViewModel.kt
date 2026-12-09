@@ -83,6 +83,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         initialValue = true
     )
 
+    val deadlineIntervalHours: StateFlow<Int> = repository.deadlineIntervalHours.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.Eagerly,
+        initialValue = 24
+    )
+
+    val deadlineReminderTime: StateFlow<String> = repository.deadlineReminderTime.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.Eagerly,
+        initialValue = "09:30"
+    )
+
     val pendingOpenUrl: StateFlow<String?> = repository.pendingOpenUrl
 
     fun consumeOpenUrl() {
@@ -116,6 +128,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setFlipFocusEnabled(enabled: Boolean) {
         viewModelScope.launch {
             repository.setFlipFocusEnabled(enabled)
+        }
+    }
+
+    fun updateDeadlineDefaults(intervalHours: Int, dailyTime: String) {
+        viewModelScope.launch {
+            val res = repository.updateDeadlineReminderDefaults(intervalHours, dailyTime)
+            res.onSuccess {
+                _toast.value = "已更新截止事项默认提醒配置"
+            }
+            res.onFailure { err ->
+                _toast.value = err.message ?: "已保存到本地，暂未同步至电脑"
+            }
         }
     }
 
@@ -310,10 +334,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         endAt: Long,
         location: String?,
         note: String?,
+        isDeadlineOnly: Boolean = false,
+        deadlineAt: Long? = null,
+        deadlineReminderIntervalHours: Int? = null,
         onDone: (Boolean, String?) -> Unit
     ) {
         viewModelScope.launch {
-            val res = repository.createEvent(title, startAt, endAt, location, note)
+            val res = repository.createEvent(
+                title = title,
+                startAt = startAt,
+                endAt = endAt,
+                location = location,
+                note = note,
+                isDeadlineOnly = isDeadlineOnly,
+                deadlineAt = deadlineAt,
+                deadlineReminderIntervalHours = deadlineReminderIntervalHours
+            )
             res.onSuccess { outcome ->
                 if (outcome.conflicts.isNotEmpty()) {
                     _toast.value = "已创建，与 ${outcome.conflicts.size} 项时间重叠"
@@ -331,10 +367,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         endAt: Long,
         location: String,
         note: String,
+        isDeadlineOnly: Boolean? = null,
+        deadlineAt: Long? = null,
+        deadlineReminderIntervalHours: Int? = null,
+        includeDeadlineInterval: Boolean = false,
         onDone: (Boolean, String?) -> Unit
     ) {
         viewModelScope.launch {
-            val res = repository.updateEvent(eventId, title, startAt, endAt, location, note)
+            val res = repository.updateEvent(
+                eventId = eventId,
+                title = title,
+                startAt = startAt,
+                endAt = endAt,
+                location = location,
+                note = note,
+                isDeadlineOnly = isDeadlineOnly,
+                deadlineAt = deadlineAt,
+                deadlineReminderIntervalHours = deadlineReminderIntervalHours,
+                includeDeadlineInterval = includeDeadlineInterval
+            )
             res.onSuccess { outcome ->
                 if (outcome.conflicts.isNotEmpty()) {
                     _toast.value = "已保存，与 ${outcome.conflicts.size} 项时间重叠"

@@ -10,7 +10,16 @@ data class ScheduleEvent(
     val endAt: Long = 0L,
     val location: String? = null,
     val note: String? = null,
-    val hasConflict: Boolean = false
+    val hasConflict: Boolean = false,
+    val isDeadlineOnly: Boolean = false,
+    val deadlineAt: Long? = null,
+    val deadlineReminderIntervalHours: Int? = null
+)
+
+@Serializable
+data class ProactiveSettingsDto(
+    val deadlineReminderIntervalHours: Int = 24,
+    val deadlineReminderTime: String = "09:30"
 )
 
 @Serializable
@@ -108,7 +117,8 @@ data class Snapshot(
     val events: List<ScheduleEvent> = emptyList(),
     val messages: List<ConversationMessageDto> = emptyList(),
     val goals: List<GoalView> = emptyList(),
-    val memories: List<MemoryView> = emptyList()
+    val memories: List<MemoryView> = emptyList(),
+    val proactiveSettings: ProactiveSettingsDto = ProactiveSettingsDto()
 )
 
 @Serializable

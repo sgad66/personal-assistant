@@ -3,21 +3,145 @@
     android:id="@+id/waterline_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:padding="2dp">
+    android:background="@drawable/widget_waterline_shell"
+    android:clipToOutline="true">
 
-    <ImageView
-        android:id="@+id/waterline_canvas"
+    <!-- Layer 1: 5-frame phase-shifted animated fluid wave backdrop -->
+    <ViewFlipper
+        android:id="@+id/waterline_flipper"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:contentDescription="时间水位线"
-        android:scaleType="fitXY" />
+        android:autoStart="true"
+        android:flipInterval="380">
 
-    <ImageButton
-        android:id="@+id/waterline_mic_btn"
-        android:layout_width="48dp"
-        android:layout_height="48dp"
-        android:layout_gravity="bottom|end"
-        android:layout_margin="8dp"
-        android:background="@android:color/transparent"
-        android:contentDescription="盲操语音倾倒" />
+        <ImageView
+            android:id="@+id/waterline_frame_0"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:contentDescription="时间水位线流体背景"
+            android:scaleType="fitXY" />
+
+        <ImageView
+            android:id="@+id/waterline_frame_1"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:scaleType="fitXY" />
+
+        <ImageView
+            android:id="@+id/waterline_frame_2"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:scaleType="fitXY" />
+
+        <ImageView
+            android:id="@+id/waterline_frame_3"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:scaleType="fitXY" />
+
+        <ImageView
+            android:id="@+id/waterline_frame_4"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:scaleType="fitXY" />
+    </ViewFlipper>
+
+    <!-- Layer 2: Crisp native overlay (aspect-independent, zero distortion) -->
+    <RelativeLayout
+        android:id="@+id/waterline_content"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:padding="14dp">
+
+        <LinearLayout
+            android:id="@+id/waterline_top_bar"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_alignParentTop="true"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/waterline_status_pill"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:background="@drawable/widget_glass_pill"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:paddingStart="9dp"
+                android:paddingTop="3dp"
+                android:paddingEnd="9dp"
+                android:paddingBottom="3dp"
+                android:text="● 清澈 · 50%"
+                android:textColor="#1E2925"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/waterline_spacer"
+                android:layout_width="0dp"
+                android:layout_height="1dp"
+                android:layout_weight="1" />
+
+            <TextView
+                android:id="@+id/waterline_meta_pill"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:background="@drawable/widget_glass_pill"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:paddingStart="9dp"
+                android:paddingTop="3dp"
+                android:paddingEnd="9dp"
+                android:paddingBottom="3dp"
+                android:text="0 项 · 0.0h"
+                android:textColor="#4A4742"
+                android:textSize="11sp" />
+        </LinearLayout>
+
+        <ImageButton
+            android:id="@+id/waterline_mic_btn"
+            android:layout_width="42dp"
+            android:layout_height="42dp"
+            android:layout_alignParentEnd="true"
+            android:layout_alignParentBottom="true"
+            android:background="@drawable/widget_mic_fab"
+            android:contentDescription="盲操语音倾倒"
+            android:padding="10dp"
+            android:scaleType="centerInside"
+            android:src="@drawable/ic_widget_mic" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_alignParentStart="true"
+            android:layout_alignParentBottom="true"
+            android:layout_marginEnd="10dp"
+            android:layout_toStartOf="@id/waterline_mic_btn"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/waterline_headline"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:lineSpacingMultiplier="1.08"
+                android:maxLines="2"
+                android:text="今日清朗留白"
+                android:textColor="#191816"
+                android:textSize="15.5sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/waterline_subline"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="3dp"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="轻点打开助手 · 右下角语音速记"
+                android:textColor="#4A4742"
+                android:textSize="11.5sp" />
+        </LinearLayout>
+    </RelativeLayout>
 </FrameLayout>

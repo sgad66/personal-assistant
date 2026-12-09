@@ -57,4 +57,14 @@ class LocalScheduleParserTest {
         assertTrue(parsed!!.avoidedConflict)
         assertTrue(parsed.startAt >= cal(2026, 4, 16, 16, 0))
     }
+
+    @Test
+    fun parsesDeadlineOnlyExpressionsAtDefaultEndOfDay() {
+        val monday = cal(2026, 4, 13, 10, 0)
+        val parsed = LocalScheduleParser.parse("周五前完成项目结题报告", emptyList(), monday)
+        assertNotNull(parsed)
+        assertTrue(parsed!!.isDeadlineOnly)
+        assertEquals(cal(2026, 4, 17, 23, 59), parsed.deadlineAt)
+        assertEquals(cal(2026, 4, 17, 23, 59), parsed.endAt)
+    }
 }

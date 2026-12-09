@@ -80,6 +80,8 @@ fun MainScaffold(viewModel: MainViewModel) {
     val contextMonitorEnabled by viewModel.contextMonitorEnabled.collectAsStateWithLifecycle()
     val webSearchEnabled by viewModel.webSearchEnabled.collectAsStateWithLifecycle()
     val flipFocusEnabled by viewModel.flipFocusEnabled.collectAsStateWithLifecycle()
+    val deadlineIntervalHours by viewModel.deadlineIntervalHours.collectAsStateWithLifecycle()
+    val deadlineReminderTime by viewModel.deadlineReminderTime.collectAsStateWithLifecycle()
     val activeFoxReward by viewModel.activeFoxReward.collectAsStateWithLifecycle()
     val pendingOpenUrl by viewModel.pendingOpenUrl.collectAsStateWithLifecycle()
     val voiceDumps by viewModel.voiceDumps.collectAsStateWithLifecycle()
@@ -224,8 +226,12 @@ fun MainScaffold(viewModel: MainViewModel) {
                     )
                     2 -> CalendarScreen(
                         state = state,
-                        onCreateEvent = { t, s, e, l, n, cb -> viewModel.createEvent(t, s, e, l, n, cb) },
-                        onUpdateEvent = { id, t, s, e, l, n, cb -> viewModel.updateEvent(id, t, s, e, l, n, cb) },
+                        onCreateEvent = { t, s, e, l, n, dlOnly, dlAt, iv, cb ->
+                            viewModel.createEvent(t, s, e, l, n, dlOnly, dlAt, iv, cb)
+                        },
+                        onUpdateEvent = { id, t, s, e, l, n, dlOnly, dlAt, iv, incIv, cb ->
+                            viewModel.updateEvent(id, t, s, e, l, n, dlOnly, dlAt, iv, incIv, cb)
+                        },
                         onCancelEvent = { id, cb -> viewModel.cancelEvent(id, cb) }
                     )
                     else -> ProfileScreen(
@@ -250,6 +256,9 @@ fun MainScaffold(viewModel: MainViewModel) {
                         onToggleWebSearch = { viewModel.setWebSearchEnabled(it) },
                         flipFocusEnabled = flipFocusEnabled,
                         onToggleFlipFocus = { viewModel.setFlipFocusEnabled(it) },
+                        deadlineIntervalHours = deadlineIntervalHours,
+                        deadlineReminderTime = deadlineReminderTime,
+                        onUpdateDeadlineDefaults = { hours, time -> viewModel.updateDeadlineDefaults(hours, time) },
                         onSimulateFlipFocus = { viewModel.simulateFlipFocusDemo(42) },
                         onSimulateScreenshotRadar = { viewModel.simulateScreenshotRadarDemo() },
                         contextState = contextState,

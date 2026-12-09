@@ -85,10 +85,17 @@ describe('MobileApi 与局域网鉴权集成测试', () => {
       // 5. 带正确 Bearer 返回 200
       const snap1Resp = await fetch(`${baseUrl}/api/v1/snapshot`, { headers: authHeaders })
       expect(snap1Resp.status).toBe(200)
-      const snap1 = (await snap1Resp.json()) as { revision: number; events: unknown[]; messages: unknown[] }
+      const snap1 = (await snap1Resp.json()) as {
+        revision: number
+        events: unknown[]
+        messages: unknown[]
+        proactiveSettings?: { deadlineReminderIntervalHours: number; deadlineReminderTime: string }
+      }
+      expect(snap1.proactiveSettings?.deadlineReminderIntervalHours).toBe(24)
+      expect(snap1.proactiveSettings?.deadlineReminderTime).toBe('09:30')
       const initialRev = snap1.revision
 
-      // 6. 创建日程
+      // 6. 创建日程（含仅截止时间 DDL 字段）
       const startAt = Date.now() + 2 * 3600 * 1000
       const endAt = startAt + 3600 * 1000
       const createResp = await fetch(`${baseUrl}/api/v1/events/create`, {
@@ -98,19 +105,38 @@ describe('MobileApi 与局域网鉴权集成测试', () => {
           title: '手机端测试日程',
           startAt,
           endAt,
-          location: '会议室 A'
+          location: '会议室 A',
+          isDeadlineOnly: true,
+          deadlineAt: endAt,
+          deadlineReminderIntervalHours: 48
         })
       })
       expect(createResp.status).toBe(200)
 
-      // 7. snapshot 中能看到新日程
+      // 7. 更新全局截止提醒默认值并检查 snapshot 透传
+      const proactiveResp = await fetch(`${baseUrl}/api/v1/proactive/update`, {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({
+          deadlineReminderIntervalHours: 12,
+          deadlineReminderTime: '10:15'
+        })
+      })
+      expect(proactiveResp.status).toBe(200)
+
+      // 8. snapshot 中能看到新日程及其截止提醒字段和更新后的全局设置
       const snap2Resp = await fetch(`${baseUrl}/api/v1/snapshot`, { headers: authHeaders })
       expect(snap2Resp.status).toBe(200)
       const snap2 = (await snap2Resp.json()) as {
         revision: number
-        events: Array<{ title: string }>
+        events: Array<{ title: string; isDeadlineOnly?: boolean; deadlineReminderIntervalHours?: number }>
+        proactiveSettings?: { deadlineReminderIntervalHours: number; deadlineReminderTime: string }
       }
-      expect(snap2.events.some((event) => event.title === '手机端测试日程')).toBe(true)
+      const createdEvt = snap2.events.find((event) => event.title === '手机端测试日程')
+      expect(createdEvt?.isDeadlineOnly).toBe(true)
+      expect(createdEvt?.deadlineReminderIntervalHours).toBe(48)
+      expect(snap2.proactiveSettings?.deadlineReminderIntervalHours).toBe(12)
+      expect(snap2.proactiveSettings?.deadlineReminderTime).toBe('10:15')
       expect(snap2.revision).toBeGreaterThan(initialRev)
 
       // 8. 提交对话文本并检查 revision 继续增加

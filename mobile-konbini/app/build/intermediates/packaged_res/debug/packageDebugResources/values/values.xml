@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">深夜小票机</string>
+    <style name="Theme.KonbiniReceipt" parent="android:Theme.Material.NoActionBar">
+        <item name="android:statusBarColor">#0B1022</item>
+        <item name="android:navigationBarColor">#121728</item>
+        <item name="android:windowBackground">#0B1022</item>
+    </style>
+</resources>

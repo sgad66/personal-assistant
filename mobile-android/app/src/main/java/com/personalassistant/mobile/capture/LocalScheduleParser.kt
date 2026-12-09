@@ -15,7 +15,9 @@ data class ParsedScheduleCandidate(
     val isTicket: Boolean = false,
     val avoidedConflict: Boolean = false,
     val originalStartAt: Long = startAt,
-    val conflictHint: String? = null
+    val conflictHint: String? = null,
+    val isDeadlineOnly: Boolean = false,
+    val deadlineAt: Long? = null
 )
 
 object LocalScheduleParser {
@@ -25,6 +27,7 @@ object LocalScheduleParser {
     private val ticketTrainRegex = Regex("""\b([GDCZTK]\d{1,4})\b""")
     private val ticketRouteRegex = Regex("""([\u4e00-\u9fff]{2,6}站?)\s*(?:->|→|至|开往)\s*([\u4e00-\u9fff]{2,6}站?)""")
     private val ticketGateRegex = Regex("""检票口[:：\s]*([A-Za-z0-9]+)""")
+    private val deadlineKeywordRegex = Regex("""(截止|DDL|之前交|前提交|前完成|之前完成|\bdue\b)""", RegexOption.IGNORE_CASE)
     private val fullDateRegex = Regex("""(\d{4})[-/年](\d{1,2})[-/月](\d{1,2})日?""")
     private val monthDayRegex = Regex("""(\d{1,2})月(\d{1,2})[日号]""")
     private val weekdayRegex = Regex("""(本周|这周|下周)?(?:周|星期)([一二三四五六日天])""")
@@ -136,7 +139,12 @@ object LocalScheduleParser {
             }
         }
 
-        if (hour !in 0..23) return null
+        val hasDeadlineCue = deadlineKeywordRegex.containsMatchIn(cleaned)
+        if (hour !in 0..23) {
+            if (!hasExplicitDate || !hasDeadlineCue) return null
+            hour = 23
+            minute = 59
+        }
 
         cal.set(Calendar.HOUR_OF_DAY, hour)
         cal.set(Calendar.MINUTE, minute)
@@ -146,8 +154,11 @@ object LocalScheduleParser {
             cal.add(Calendar.DAY_OF_MONTH, 1)
         }
 
-        val originalStartAt = cal.timeInMillis
-        val durationMs = if (endHour in 0..23) {
+        val deadlineTimestamp = if (hasDeadlineCue) cal.timeInMillis else null
+        val originalStartAt = if (deadlineTimestamp != null) deadlineTimestamp - 30 * MINUTE_MS else cal.timeInMillis
+        val durationMs = if (deadlineTimestamp != null) {
+            30 * MINUTE_MS
+        } else if (endHour in 0..23) {
             val endCal = (cal.clone() as Calendar).apply {
                 set(Calendar.HOUR_OF_DAY, endHour)
                 set(Calendar.MINUTE, endMinute)
@@ -184,11 +195,11 @@ object LocalScheduleParser {
             extractLocation(cleaned)
         }
 
-        // Conflict resolution against existing events
+        // Conflict resolution against existing events (skip shifting deadlines)
         var resolvedStart = originalStartAt
         var avoidedConflict = false
         var conflictHint: String? = null
-        if (overlapsAny(resolvedStart, resolvedStart + durationMs, existingEvents)) {
+        if (deadlineTimestamp == null && overlapsAny(resolvedStart, resolvedStart + durationMs, existingEvents)) {
             val dayLimit = (cal.clone() as Calendar).apply {
                 set(Calendar.HOUR_OF_DAY, 22)
                 set(Calendar.MINUTE, 0)
@@ -211,11 +222,17 @@ object LocalScheduleParser {
             startAt = resolvedStart,
             endAt = resolvedStart + durationMs,
             location = location,
-            note = if (isTicket) "由截屏/分享票务自动识别" else "由手机本地快捷识别",
+            note = when {
+                isTicket -> "由截屏/分享票务自动识别"
+                deadlineTimestamp != null -> "由截止时间自动识别（默认每日提醒）"
+                else -> "由手机本地快捷识别"
+            },
             isTicket = isTicket,
             avoidedConflict = avoidedConflict,
             originalStartAt = originalStartAt,
-            conflictHint = conflictHint
+            conflictHint = conflictHint,
+            isDeadlineOnly = deadlineTimestamp != null,
+            deadlineAt = deadlineTimestamp
         )
     }
 
@@ -231,6 +248,7 @@ object LocalScheduleParser {
             .replace(timeRangeRegex, " ")
             .replace(colonTimeRegex, " ")
             .replace(spokenTimeRegex, " ")
+            .replace(deadlineKeywordRegex, " ")
             .replace(Regex("(帮我安排|请帮我|记得|需要|提醒我|安排一下|大后天|后天|明天|今天|今晚|明早)"), " ")
             .replace(Regex("[，。！？、：:\\s]+"), " ")
             .trim()

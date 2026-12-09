@@ -28,7 +28,9 @@ object IngestHelper {
             endAt = candidate.endAt,
             location = candidate.location,
             note = candidate.note,
-            hasConflict = false
+            hasConflict = false,
+            isDeadlineOnly = candidate.isDeadlineOnly,
+            deadlineAt = candidate.deadlineAt
         )
         val nextEvents = (cur.events + newEvent).sortedBy { it.startAt }
         cache.saveSnapshot(cur.copy(events = nextEvents))
@@ -45,7 +47,9 @@ object IngestHelper {
                         startAt = candidate.startAt,
                         endAt = candidate.endAt,
                         location = candidate.location,
-                        note = candidate.note
+                        note = candidate.note,
+                        isDeadlineOnly = candidate.isDeadlineOnly,
+                        deadlineAt = candidate.deadlineAt
                     )
                     val refreshed = CacheStore(context).loadSnapshot()
                     val syncedEvents = refreshed.events.map {

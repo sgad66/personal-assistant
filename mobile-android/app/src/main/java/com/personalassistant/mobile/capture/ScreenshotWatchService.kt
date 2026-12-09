@@ -17,6 +17,7 @@ import android.os.Looper
 import android.provider.MediaStore
 import androidx.core.app.NotificationCompat
 import com.personalassistant.mobile.MainActivity
+import com.personalassistant.mobile.R
 import com.personalassistant.mobile.data.CacheStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -59,7 +60,8 @@ class ScreenshotWatchService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val notification = NotificationCompat.Builder(this, FG_CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_menu_camera)
+            .setSmallIcon(R.drawable.ic_notif_dango)
+            .setColor(0xFFE06D53.toInt())
             .setContentTitle("截屏即识别已开启")
             .setContentText("截屏含会议、票务时自动滑出轻胶囊")
             .setOngoing(true)

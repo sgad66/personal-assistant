@@ -20,7 +20,12 @@ data class AmbientSnapshot(
     val level: BusynessLevel,
     val headline: String,
     val subline: String,
-    val todayCount: Int
+    val todayCount: Int,
+    val statusWord: String = "清澈",
+    val hoursText: String = "0.0",
+    val percentText: String = "50%",
+    val shortHeadline: String = headline,
+    val hintLine: String = subline
 )
 
 object AmbientRhythm {
@@ -83,13 +88,36 @@ object AmbientRhythm {
             else -> "今日清朗留白 · 长按右下角说话"
         }
 
+        val shortHeadline = when {
+            ongoing != null -> {
+                val left = max(1L, (ongoing.endAt - now) / MINUTE_MS)
+                "正在「${shortTitle(ongoing.title)}」· 剩 ${left}m"
+            }
+            next != null -> {
+                val mins = max(1L, (next.startAt - now) / MINUTE_MS)
+                if (mins <= 90L) {
+                    "${mins}m 后「${shortTitle(next.title)}」"
+                } else {
+                    "${fmt.format(Date(next.startAt))}「${shortTitle(next.title)}」"
+                }
+            }
+            todayEvents.isNotEmpty() -> "今日事项已安排妥当"
+            else -> "今日清朗留白"
+        }
+
         val hoursText = String.format(Locale.US, "%.1f", scheduledMinutes / 60f)
         val statusWord = when (level) {
             BusynessLevel.CALM -> "清澈"
             BusynessLevel.BALANCED -> "从容"
             BusynessLevel.DENSE -> "密集"
         }
-        val subline = "时间水位 ${(dayProgress * 100).toInt()}% · 今日 ${todayEvents.size} 项（$hoursText h · $statusWord）"
+        val percentText = "${(dayProgress * 100).toInt()}%"
+        val subline = "时间水位 $percentText · 今日 ${todayEvents.size} 项（$hoursText h · $statusWord）"
+        val hintLine = when {
+            ongoing != null -> "轻点查看时间轴 · 点右下角随时记一笔"
+            next != null -> "轻点查看详情 · 点右下角麦克风速记"
+            else -> "轻点打开助手 · 点右下角盲操语音倾倒"
+        }
 
         return AmbientSnapshot(
             dayProgress = dayProgress,
@@ -97,7 +125,12 @@ object AmbientRhythm {
             level = level,
             headline = headline,
             subline = subline,
-            todayCount = todayEvents.size
+            todayCount = todayEvents.size,
+            statusWord = statusWord,
+            hoursText = hoursText,
+            percentText = percentText,
+            shortHeadline = shortHeadline,
+            hintLine = hintLine
         )
     }
 

@@ -18,6 +18,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
@@ -29,6 +31,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.TimePicker
+import androidx.compose.material3.rememberTimePickerState
+import com.personalassistant.mobile.reminder.DeadlineReminderCalculator
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Delete
@@ -110,6 +116,9 @@ fun ProfileScreen(
     onToggleWebSearch: (Boolean) -> Unit = {},
     flipFocusEnabled: Boolean = true,
     onToggleFlipFocus: (Boolean) -> Unit = {},
+    deadlineIntervalHours: Int = 24,
+    deadlineReminderTime: String = "09:30",
+    onUpdateDeadlineDefaults: (Int, String) -> Unit = { _, _ -> },
     onSimulateFlipFocus: () -> Unit = {},
     onSimulateScreenshotRadar: () -> Unit = {},
     contextState: ContextStateFile = ContextStateFile(),
@@ -186,6 +195,9 @@ fun ProfileScreen(
             onToggleWebSearch = onToggleWebSearch,
             flipFocusEnabled = flipFocusEnabled,
             onToggleFlipFocus = onToggleFlipFocus,
+            deadlineIntervalHours = deadlineIntervalHours,
+            deadlineReminderTime = deadlineReminderTime,
+            onUpdateDeadlineDefaults = onUpdateDeadlineDefaults,
             onSimulateFlipFocus = onSimulateFlipFocus
         )
 
@@ -982,6 +994,7 @@ private fun ConnectionSection(
 
 /* ------------------------------ 6. 设置 ------------------------------ */
 
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 private fun SettingsSection(
     hapticsEnabled: Boolean,
@@ -990,11 +1003,90 @@ private fun SettingsSection(
     onToggleWebSearch: (Boolean) -> Unit,
     flipFocusEnabled: Boolean,
     onToggleFlipFocus: (Boolean) -> Unit,
+    deadlineIntervalHours: Int,
+    deadlineReminderTime: String,
+    onUpdateDeadlineDefaults: (Int, String) -> Unit,
     onSimulateFlipFocus: () -> Unit
 ) {
     val haptics = LocalHaptics.current
+    var pickingDeadlineClock by remember { mutableStateOf(false) }
+
+    if (pickingDeadlineClock) {
+        val (initH, initM) = DeadlineReminderCalculator.normalizeClock(deadlineReminderTime)
+        val pickerState = rememberTimePickerState(
+            initialHour = initH,
+            initialMinute = initM,
+            is24Hour = true
+        )
+        AlertDialog(
+            onDismissRequest = { pickingDeadlineClock = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    val formatted = DeadlineReminderCalculator.formatClock(pickerState.hour, pickerState.minute)
+                    onUpdateDeadlineDefaults(deadlineIntervalHours, formatted)
+                    pickingDeadlineClock = false
+                }) { Text("确定") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pickingDeadlineClock = false }) { Text("取消") }
+            },
+            text = { TimePicker(state = pickerState) }
+        )
+    }
 
     SectionHeader(title = "设置")
+
+    SectionCard {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("截止事项周期提醒", style = MaterialTheme.typography.titleMedium, color = MacaronPalette.Ink)
+                    Text(
+                        "只有截止时间（DDL）的事项将按此频率与时间提醒，直到截止或手动关闭",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MacaronPalette.Muted
+                    )
+                }
+                OutlinedButton(
+                    onClick = {
+                        haptics.play(HapticPattern.SOFT_TAP)
+                        pickingDeadlineClock = true
+                    },
+                    shape = PillShape
+                ) {
+                    Text("每日 $deadlineReminderTime")
+                }
+            }
+
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                DeadlineReminderCalculator.PRESETS.forEach { (hours, label) ->
+                    val selected = deadlineIntervalHours == hours
+                    Surface(
+                        shape = PillShape,
+                        color = if (selected) MacaronPalette.Accent else MacaronPalette.Surface2,
+                        border = BorderStroke(1.dp, if (selected) MacaronPalette.Accent else MacaronPalette.Line),
+                        modifier = Modifier.tactileClickable(HapticPattern.TICK) {
+                            onUpdateDeadlineDefaults(hours, deadlineReminderTime)
+                        }
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (selected) Color.White else MacaronPalette.Ink2,
+                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
 
     SectionCard {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {

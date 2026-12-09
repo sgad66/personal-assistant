@@ -12,6 +12,8 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -22,8 +24,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import com.personalassistant.mobile.reminder.DeadlineReminderCalculator
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ChevronLeft
@@ -88,8 +95,8 @@ private val FieldShape = RoundedCornerShape(14.dp)
 @Composable
 fun CalendarScreen(
     state: AppUiState,
-    onCreateEvent: (String, Long, Long, String?, String?, (Boolean, String?) -> Unit) -> Unit,
-    onUpdateEvent: (String, String, Long, Long, String, String, (Boolean, String?) -> Unit) -> Unit,
+    onCreateEvent: (String, Long, Long, String?, String?, Boolean, Long?, Int?, (Boolean, String?) -> Unit) -> Unit,
+    onUpdateEvent: (String, String, Long, Long, String, String, Boolean?, Long?, Int?, Boolean, (Boolean, String?) -> Unit) -> Unit,
     onCancelEvent: (String, (Boolean) -> Unit) -> Unit
 ) {
     val online = state.conn == ConnectionStatus.Online || state.conn == ConnectionStatus.Standalone
@@ -352,7 +359,7 @@ fun CalendarScreen(
     }
 
     if (activeDetail != null) {
-        val evt = activeDetail!!
+        val evt = state.snapshot.events.firstOrNull { it.eventId == activeDetail!!.eventId } ?: activeDetail!!
         var confirmDel by remember(evt.eventId) { mutableStateOf(false) }
         val fmt = remember { SimpleDateFormat("M月d日 HH:mm", Locale.getDefault()) }
         val endFmt = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
@@ -361,15 +368,72 @@ fun CalendarScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
                     .padding(horizontal = 20.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text(evt.title, style = MaterialTheme.typography.headlineMedium, color = MacaronPalette.Ink)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        evt.title,
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = MacaronPalette.Ink,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    if (evt.isDeadlineOnly) {
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = MacaronPalette.Accent.copy(alpha = 0.14f)
+                        ) {
+                            Text(
+                                text = "截止事项",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MacaronPalette.Accent,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                }
                 Text(
-                    "${fmt.format(Date(evt.startAt))}–${endFmt.format(Date(evt.endAt))}",
+                    if (evt.isDeadlineOnly) {
+                        val dl = evt.deadlineAt ?: evt.endAt
+                        "截止于 ${fmt.format(Date(dl))} · ${DeadlineReminderCalculator.formatDeadlineRemaining(dl)}"
+                    } else {
+                        "${fmt.format(Date(evt.startAt))}–${endFmt.format(Date(evt.endAt))}"
+                    },
                     style = MaterialTheme.typography.bodyLarge,
                     color = MacaronPalette.Accent
                 )
+                if (evt.isDeadlineOnly) {
+                    Text(
+                        "提醒频率：${DeadlineReminderCalculator.formatIntervalLabel(evt.deadlineReminderIntervalHours)}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MacaronPalette.Ink2
+                    )
+                    if (online) {
+                        DeadlineIntervalChipsRow(
+                            selectedHours = evt.deadlineReminderIntervalHours,
+                            onSelect = { hours ->
+                                haptics.play(HapticPattern.TICK)
+                                onUpdateEvent(
+                                    evt.eventId,
+                                    evt.title,
+                                    evt.startAt,
+                                    evt.endAt,
+                                    evt.location.orEmpty(),
+                                    evt.note.orEmpty(),
+                                    true,
+                                    evt.deadlineAt ?: evt.endAt,
+                                    hours,
+                                    true
+                                ) { _, _ -> }
+                            }
+                        )
+                    }
+                }
                 if (!evt.location.isNullOrBlank()) {
                     Text("地点：${evt.location}", style = MaterialTheme.typography.bodyMedium, color = MacaronPalette.Ink2)
                 }
@@ -424,10 +488,19 @@ fun CalendarScreen(
             initial = formMode,
             defaultDayStart = selectedDayStart,
             onDismiss = { showForm = false },
-            onSave = { title, startAt, endAt, location, note, onDone ->
+            onSave = { title, startAt, endAt, location, note, isDeadlineOnly, deadlineAt, intervalHours, onDone ->
                 val editing = formMode
                 if (editing == null) {
-                    onCreateEvent(title, startAt, endAt, location.ifBlank { null }, note.ifBlank { null }) { ok, err ->
+                    onCreateEvent(
+                        title,
+                        startAt,
+                        endAt,
+                        location.ifBlank { null },
+                        note.ifBlank { null },
+                        isDeadlineOnly,
+                        deadlineAt,
+                        intervalHours
+                    ) { ok, err ->
                         if (ok) {
                             haptics.play(HapticPattern.TASK_COMPLETE)
                             showForm = false
@@ -437,7 +510,18 @@ fun CalendarScreen(
                         onDone(err)
                     }
                 } else {
-                    onUpdateEvent(editing.eventId, title, startAt, endAt, location, note) { ok, err ->
+                    onUpdateEvent(
+                        editing.eventId,
+                        title,
+                        startAt,
+                        endAt,
+                        location,
+                        note,
+                        isDeadlineOnly,
+                        deadlineAt,
+                        intervalHours,
+                        isDeadlineOnly
+                    ) { ok, err ->
                         if (ok) {
                             haptics.play(HapticPattern.TASK_COMPLETE)
                             showForm = false
@@ -477,7 +561,12 @@ private fun CalendarEventCard(event: ScheduleEvent, onClick: () -> Unit) {
         ) {
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(
-                    text = "${fmt.format(Date(event.startAt))}–${fmt.format(Date(event.endAt))}",
+                    text = if (event.isDeadlineOnly) {
+                        val dl = event.deadlineAt ?: event.endAt
+                        "截止于 ${fmt.format(Date(dl))} · ${DeadlineReminderCalculator.formatIntervalLabel(event.deadlineReminderIntervalHours)}"
+                    } else {
+                        "${fmt.format(Date(event.startAt))}–${fmt.format(Date(event.endAt))}"
+                    },
                     style = MaterialTheme.typography.labelMedium,
                     color = fg.copy(alpha = 0.85f)
                 )
@@ -486,7 +575,17 @@ private fun CalendarEventCard(event: ScheduleEvent, onClick: () -> Unit) {
                     Text(event.location, style = MaterialTheme.typography.labelMedium, color = fg.copy(alpha = 0.75f))
                 }
             }
-            if (event.hasConflict) {
+            if (event.isDeadlineOnly) {
+                Surface(shape = RoundedCornerShape(999.dp), color = MacaronPalette.Accent.copy(alpha = 0.16f)) {
+                    Text(
+                        text = "DDL",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MacaronPalette.Accent,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                    )
+                }
+            } else if (event.hasConflict) {
                 Surface(shape = RoundedCornerShape(999.dp), color = MacaronPalette.Warn.copy(alpha = 0.2f)) {
                     Text(
                         text = "重叠",
@@ -500,22 +599,62 @@ private fun CalendarEventCard(event: ScheduleEvent, onClick: () -> Unit) {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+private fun DeadlineIntervalChipsRow(
+    selectedHours: Int?,
+    onSelect: (Int?) -> Unit
+) {
+    val options: List<Pair<Int?, String>> = listOf(null to "跟随全局") +
+        DeadlineReminderCalculator.PRESETS +
+        listOf(0 to "仅截止前提醒")
+
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        options.forEach { (hours, label) ->
+            val selected = selectedHours == hours
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = if (selected) MacaronPalette.Accent else MacaronPalette.Surface2,
+                border = BorderStroke(1.dp, if (selected) MacaronPalette.Accent else MacaronPalette.Line),
+                modifier = Modifier.tactileClickable(HapticPattern.TICK) { onSelect(hours) }
+            ) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (selected) Color.White else MacaronPalette.Ink2,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                )
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun EventFormSheet(
     initial: ScheduleEvent?,
     defaultDayStart: Long,
     onDismiss: () -> Unit,
-    onSave: (String, Long, Long, String, String, (String?) -> Unit) -> Unit
+    onSave: (String, Long, Long, String, String, Boolean, Long?, Int?, (String?) -> Unit) -> Unit
 ) {
+    val initDl = initial?.isDeadlineOnly == true
     val initStart = initial?.startAt ?: (defaultDayStart + 10 * 3600_000L)
     val initEnd = initial?.endAt ?: (initStart + 3600_000L)
+    val initDeadlineTs = initial?.deadlineAt ?: initial?.endAt ?: (defaultDayStart + 23 * 3600_000L + 59 * 60_000L)
 
     val startCal = remember(initStart) { Calendar.getInstance().apply { timeInMillis = initStart } }
     val endCal = remember(initEnd) { Calendar.getInstance().apply { timeInMillis = initEnd } }
+    val dlCal = remember(initDeadlineTs) { Calendar.getInstance().apply { timeInMillis = initDeadlineTs } }
 
-    var dayTs by remember { mutableLongStateOf(startOfDay(initStart)) }
+    var dayTs by remember { mutableLongStateOf(startOfDay(if (initDl) initDeadlineTs else initStart)) }
     var title by remember { mutableStateOf(initial?.title ?: "") }
+    var isDeadlineOnly by remember { mutableStateOf(initDl) }
+    var dlHour by remember { mutableIntStateOf(dlCal.get(Calendar.HOUR_OF_DAY)) }
+    var dlMin by remember { mutableIntStateOf(dlCal.get(Calendar.MINUTE)) }
+    var intervalHours by remember { mutableStateOf(initial?.deadlineReminderIntervalHours) }
     var startHour by remember { mutableIntStateOf(startCal.get(Calendar.HOUR_OF_DAY)) }
     var startMin by remember { mutableIntStateOf(startCal.get(Calendar.MINUTE)) }
     var endHour by remember { mutableIntStateOf(endCal.get(Calendar.HOUR_OF_DAY)) }
@@ -528,35 +667,54 @@ private fun EventFormSheet(
     val haptics = LocalHaptics.current
     var pickingStart by remember { mutableStateOf(false) }
     var pickingEnd by remember { mutableStateOf(false) }
+    var pickingDl by remember { mutableStateOf(false) }
 
-    if (pickingStart || pickingEnd) {
+    if (pickingStart || pickingEnd || pickingDl) {
         val state = rememberTimePickerState(
-            initialHour = if (pickingStart) startHour else endHour,
-            initialMinute = if (pickingStart) startMin else endMin,
+            initialHour = when {
+                pickingDl -> dlHour
+                pickingStart -> startHour
+                else -> endHour
+            },
+            initialMinute = when {
+                pickingDl -> dlMin
+                pickingStart -> startMin
+                else -> endMin
+            },
             is24Hour = true
         )
         AlertDialog(
             onDismissRequest = {
                 pickingStart = false
                 pickingEnd = false
+                pickingDl = false
             },
             confirmButton = {
                 TextButton(onClick = {
-                    if (pickingStart) {
-                        startHour = state.hour
-                        startMin = state.minute
-                    } else {
-                        endHour = state.hour
-                        endMin = state.minute
+                    when {
+                        pickingDl -> {
+                            dlHour = state.hour
+                            dlMin = state.minute
+                        }
+                        pickingStart -> {
+                            startHour = state.hour
+                            startMin = state.minute
+                        }
+                        else -> {
+                            endHour = state.hour
+                            endMin = state.minute
+                        }
                     }
                     pickingStart = false
                     pickingEnd = false
+                    pickingDl = false
                 }) { Text("确定") }
             },
             dismissButton = {
                 TextButton(onClick = {
                     pickingStart = false
                     pickingEnd = false
+                    pickingDl = false
                 }) { Text("取消") }
             },
             text = { TimePicker(state = state) }
@@ -567,6 +725,7 @@ private fun EventFormSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
@@ -588,6 +747,24 @@ private fun EventFormSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("仅截止时间（DDL）· 周期提醒", style = MaterialTheme.typography.bodyLarge, color = MacaronPalette.Ink)
+                    Text("默认每天定时提醒直到截止时间", style = MaterialTheme.typography.labelMedium, color = MacaronPalette.Muted)
+                }
+                Switch(
+                    checked = isDeadlineOnly,
+                    onCheckedChange = { isDeadlineOnly = it },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = Color.White,
+                        checkedTrackColor = MacaronPalette.Accent
+                    )
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Text(
                     "日期：${SimpleDateFormat("M月d日 EEEE", Locale.CHINA).format(Date(dayTs))}",
                     color = MacaronPalette.Ink
@@ -597,20 +774,35 @@ private fun EventFormSheet(
                     TextButton(onClick = { dayTs += DAY_MS }) { Text("后一天") }
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+            if (isDeadlineOnly) {
                 OutlinedButton(
-                    onClick = { pickingStart = true },
+                    onClick = { pickingDl = true },
                     shape = RoundedCornerShape(999.dp),
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("开始 %02d:%02d".format(startHour, startMin))
+                    Text("截止时间 %02d:%02d".format(dlHour, dlMin))
                 }
-                OutlinedButton(
-                    onClick = { pickingEnd = true },
-                    shape = RoundedCornerShape(999.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text("结束 %02d:%02d".format(endHour, endMin))
+                Text("提醒频率", style = MaterialTheme.typography.labelMedium, color = MacaronPalette.Muted)
+                DeadlineIntervalChipsRow(
+                    selectedHours = intervalHours,
+                    onSelect = { intervalHours = it }
+                )
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(
+                        onClick = { pickingStart = true },
+                        shape = RoundedCornerShape(999.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("开始 %02d:%02d".format(startHour, startMin))
+                    }
+                    OutlinedButton(
+                        onClick = { pickingEnd = true },
+                        shape = RoundedCornerShape(999.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("结束 %02d:%02d".format(endHour, endMin))
+                    }
                 }
             }
             OutlinedTextField(
@@ -640,17 +832,36 @@ private fun EventFormSheet(
                         errorText = "请填写标题"
                         return@Button
                     }
-                    val startAt = combineDayAndTime(dayTs, startHour, startMin)
-                    val endAt = combineDayAndTime(dayTs, endHour, endMin)
-                    if (endAt <= startAt) {
-                        haptics.play(HapticPattern.WARNING)
-                        errorText = "结束时间需要晚于开始时间"
-                        return@Button
+                    val startAt: Long
+                    val endAt: Long
+                    val deadlineTs: Long?
+                    if (isDeadlineOnly) {
+                        deadlineTs = combineDayAndTime(dayTs, dlHour, dlMin)
+                        endAt = deadlineTs
+                        startAt = deadlineTs - 30 * 60_000L
+                    } else {
+                        startAt = combineDayAndTime(dayTs, startHour, startMin)
+                        endAt = combineDayAndTime(dayTs, endHour, endMin)
+                        deadlineTs = null
+                        if (endAt <= startAt) {
+                            haptics.play(HapticPattern.WARNING)
+                            errorText = "结束时间需要晚于开始时间"
+                            return@Button
+                        }
                     }
                     haptics.play(HapticPattern.PRIMARY_PRESS)
                     saving = true
                     errorText = null
-                    onSave(trimmed, startAt, endAt, location.trim(), note.trim()) { err ->
+                    onSave(
+                        trimmed,
+                        startAt,
+                        endAt,
+                        location.trim(),
+                        note.trim(),
+                        isDeadlineOnly,
+                        deadlineTs,
+                        if (isDeadlineOnly) intervalHours else null
+                    ) { err ->
                         saving = false
                         if (err != null) errorText = err
                     }

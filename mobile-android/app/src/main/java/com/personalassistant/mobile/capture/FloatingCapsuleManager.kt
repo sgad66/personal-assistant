@@ -1,9 +1,13 @@
 package com.personalassistant.mobile.capture
 
 import android.Manifest
+import android.app.AlarmManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.view.animation.OvershootInterpolator
+import com.personalassistant.mobile.R
+import com.personalassistant.mobile.reminder.ReminderReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -44,6 +48,186 @@ object FloatingCapsuleManager {
             postActionNotification(appCtx, classified.schedule)
         } else if (classified.knowledge != null) {
             postKnowledgeNotification(appCtx, classified.knowledge)
+        }
+    }
+
+    fun showTriggerBanner(
+        context: Context,
+        label: String,
+        reminderText: String,
+        triggerId: String
+    ) {
+        val appCtx = context.applicationContext
+        if (!Settings.canDrawOverlays(appCtx)) return
+        mainHandler.post { showTriggerOverlayCard(appCtx, label, reminderText, triggerId) }
+    }
+
+    private fun showTriggerOverlayCard(
+        context: Context,
+        label: String,
+        reminderText: String,
+        triggerId: String
+    ) {
+        val wm = context.getSystemService(Context.WINDOW_SERVICE) as? WindowManager ?: return
+        dismissCurrent(wm)
+
+        val haptics = AndroidHapticEngine(context) { true }
+        val dp = { v: Int ->
+            TypedValue.applyDimension(
+                TypedValue.COMPLEX_UNIT_DIP,
+                v.toFloat(),
+                context.resources.displayMetrics
+            ).toInt()
+        }
+
+        val card = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+            elevation = dp(18).toFloat()
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(20).toFloat()
+                setColor(Color.parseColor("#FFFDF9"))
+                setStroke(dp(2), Color.parseColor("#E06D53"))
+            }
+        }
+
+        val topRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val badgeView = TextView(context).apply {
+            text = "🔔 情境时机已触发 · $label"
+            setTextColor(Color.WHITE)
+            textSize = 11.5f
+            setTypeface(typeface, Typeface.BOLD)
+            setPadding(dp(10), dp(4), dp(10), dp(4))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(999).toFloat()
+                setColor(Color.parseColor("#E06D53"))
+            }
+        }
+        val spacer = View(context).apply {
+            layoutParams = LinearLayout.LayoutParams(0, 1, 1f)
+        }
+        val closeBtn = TextView(context).apply {
+            text = "✕"
+            setTextColor(Color.parseColor("#847F77"))
+            textSize = 15f
+            setPadding(dp(8), dp(2), dp(4), dp(2))
+        }
+        topRow.addView(badgeView)
+        topRow.addView(spacer)
+        topRow.addView(closeBtn)
+        card.addView(topRow)
+
+        val bodyView = TextView(context).apply {
+            text = reminderText
+            setTextColor(Color.parseColor("#191816"))
+            textSize = 16.5f
+            setTypeface(typeface, Typeface.BOLD)
+            setPadding(0, dp(10), 0, dp(12))
+        }
+        card.addView(bodyView)
+
+        val actionRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.END
+        }
+        val snoozeBtn = TextView(context).apply {
+            text = "⏰ 10 分钟后再提醒"
+            setTextColor(Color.parseColor("#4A4742"))
+            textSize = 12.5f
+            setTypeface(typeface, Typeface.BOLD)
+            setPadding(dp(13), dp(8), dp(13), dp(8))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(999).toFloat()
+                setColor(Color.parseColor("#F4F2ED"))
+                setStroke(dp(1), Color.parseColor("#24191816"))
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginEnd = dp(8) }
+        }
+        val okBtn = TextView(context).apply {
+            text = "✓ 知道了"
+            setTextColor(Color.WHITE)
+            textSize = 12.5f
+            setTypeface(typeface, Typeface.BOLD)
+            setPadding(dp(16), dp(8), dp(16), dp(8))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(999).toFloat()
+                setColor(Color.parseColor("#E06D53"))
+            }
+        }
+        actionRow.addView(snoozeBtn)
+        actionRow.addView(okBtn)
+        card.addView(actionRow)
+
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            y = dp(42)
+            width = (context.resources.displayMetrics.widthPixels * 0.92f).toInt()
+        }
+
+        val dismissRunnable = Runnable { dismissCurrent(wm) }
+
+        snoozeBtn.setOnClickListener {
+            haptics.play(HapticPattern.SOFT_TAP)
+            val snoozeAt = System.currentTimeMillis() + 10 * 60_000L
+            val alarmIntent = Intent(context, ReminderReceiver::class.java).apply {
+                putExtra("eventId", "ctx_snooze_$triggerId")
+                putExtra("title", "🔔 $reminderText")
+                putExtra("startAt", snoozeAt)
+                putExtra("location", "情境延后 10 分钟再提醒")
+            }
+            val pi = PendingIntent.getBroadcast(
+                context,
+                ("ctx_snooze_$triggerId").hashCode(),
+                alarmIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            val am = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager
+            am?.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, snoozeAt, pi)
+            mainHandler.removeCallbacks(dismissRunnable)
+            dismissCurrent(wm)
+        }
+
+        okBtn.setOnClickListener {
+            haptics.play(HapticPattern.TICK)
+            mainHandler.removeCallbacks(dismissRunnable)
+            dismissCurrent(wm)
+        }
+
+        closeBtn.setOnClickListener {
+            haptics.play(HapticPattern.TICK)
+            mainHandler.removeCallbacks(dismissRunnable)
+            dismissCurrent(wm)
+        }
+
+        card.translationY = -dp(44).toFloat()
+        card.alpha = 0f
+        runCatching {
+            wm.addView(card, params)
+            activeView = card
+            card.animate()
+                .translationY(0f)
+                .alpha(1f)
+                .setDuration(280L)
+                .setInterpolator(OvershootInterpolator(1.1f))
+                .start()
+            haptics.play(HapticPattern.TASK_COMPLETE)
+            mainHandler.postDelayed(dismissRunnable, 14_000L)
         }
     }
 
@@ -221,7 +405,8 @@ object FloatingCapsuleManager {
         val body = "${candidate.title} · $timeText${candidate.conflictHint?.let { "（$it）" } ?: "（已避开冲突时段）"}"
 
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_menu_my_calendar)
+            .setSmallIcon(R.drawable.ic_notif_dango)
+            .setColor(Color.parseColor("#E06D53"))
             .setContentTitle("识别到新日程 · 点一下直接入库？")
             .setContentText(body)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
@@ -255,8 +440,9 @@ object FloatingCapsuleManager {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_menu_save)
-            .setContentTitle("截屏攻略 · 放入「近期焦点」词云？")
+            .setSmallIcon(R.drawable.ic_notif_dango)
+            .setColor(Color.parseColor("#E06D53"))
+            .setContentTitle("截屏攻略 · 放入「近期焦点」？")
             .setContentText("${knowledge.title}（${knowledge.keywords.joinToString(" / ")}）")
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
