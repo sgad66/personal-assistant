@@ -87,4 +87,14 @@ describe('近期焦点词', () => {
     ])
     expect(words.map((item) => item.word)).toEqual(['健身'])
   })
+
+  it('清理误带数字前缀与媒体/月份/单位噪声，保留课程代号与真实焦点', () => {
+    const words = buildFocusWords([
+      { text: '35上课', kind: 'schedule', weight: 2 },
+      { text: '图片', kind: 'conversation' },
+      { text: 'December GB', kind: 'conversation' },
+      { text: 'EBU4213 Foundations AI', kind: 'schedule', weight: 2 }
+    ])
+    expect(words.map((item) => item.word)).toEqual(['上课', 'Foundations', 'EBU4213', 'AI'])
+  })
 })

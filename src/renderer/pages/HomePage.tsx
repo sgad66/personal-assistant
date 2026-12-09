@@ -16,9 +16,9 @@ import { greetingOf } from '../ui-text'
 import DayArc from '../components/home/DayArc'
 import QuickCapture from '../components/home/QuickCapture'
 import FocusCloud from '../components/home/FocusCloud'
+import ZenMascotPet from '../components/home/ZenMascotPet'
 import KickoffCard from '../components/mind/KickoffCard'
 import Icon from '../components/Icon'
-import Mascot from '../components/Mascot'
 
 const MASCOT_QUOTES = [
   '喵！今天也要元气满满~',
@@ -166,15 +166,12 @@ export default function HomePage(): React.ReactElement {
             <DayArc now={now} items={items} onSelect={(eventId) => void openDetail(eventId)} />
 
             <div className="zen-greeting-row">
-              <button
-                type="button"
-                className="zen-mascot-btn"
-                onClick={() => navigate('agent')}
-                title="和团子聊聊"
-                aria-label="和团子聊聊"
-              >
-                <Mascot mood={sleepy ? 'sleepy' : 'happy'} size={42} />
-              </button>
+              <ZenMascotPet
+                sleepy={sleepy}
+                focusTitle={focus?.item.title}
+                todayCount={items.length}
+                onChat={() => navigate('agent')}
+              />
               <h1>{greetingOf(now)}</h1>
             </div>
 

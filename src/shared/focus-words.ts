@@ -112,7 +112,15 @@ const STOP_PHRASES = new Set([
   '这句话',
   '回答',
   '消息',
-  '内容'
+  '内容',
+  '图片',
+  '截图',
+  '照片',
+  '附件',
+  '文件',
+  '视频',
+  '语音',
+  '文档'
 ])
 
 const STOP_ENGLISH = new Set([
@@ -195,7 +203,42 @@ const STOP_ENGLISH = new Set([
   'make',
   'made',
   'ok',
-  'okay'
+  'okay',
+  'january',
+  'february',
+  'march',
+  'april',
+  'may',
+  'june',
+  'july',
+  'august',
+  'september',
+  'october',
+  'november',
+  'december',
+  'jan',
+  'feb',
+  'mar',
+  'apr',
+  'jun',
+  'jul',
+  'aug',
+  'sep',
+  'sept',
+  'oct',
+  'nov',
+  'dec',
+  'monday',
+  'tuesday',
+  'wednesday',
+  'thursday',
+  'friday',
+  'saturday',
+  'sunday',
+  'kb',
+  'mb',
+  'gb',
+  'tb'
 ])
 
 const LEADING_WORDS = [
@@ -328,6 +371,12 @@ function trimPhrase(chunk: string): string {
   let changed = true
   while (changed && phrase.length > 0) {
     changed = false
+    const withoutLeadingDigits = phrase.replace(/^\d{1,2}(?=[\u4e00-\u9fff])/u, '')
+    if (withoutLeadingDigits !== phrase) {
+      phrase = withoutLeadingDigits.trim()
+      changed = true
+      continue
+    }
     const withoutTime = phrase.replace(LEADING_TIME, '')
     if (withoutTime !== phrase) {
       phrase = withoutTime.trim()

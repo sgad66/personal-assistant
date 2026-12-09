@@ -61,38 +61,7 @@ function summaryOf(word: FocusWord): string {
   return kinds ? `来自「${kinds}」高频聚焦 · 近 14 天出现 ${word.count} 次` : `近 14 天出现 ${word.count} 次`
 }
 
-function classicLimitForWidth(width: number): number {
-  if (width >= 760) return 19
-  if (width >= 620) return 16
-  if (width >= 500) return 13
-  if (width >= 410) return 11
-  return 10
-}
-
-function classicLimitForSize(width: number, height: number): number {
-  const base = classicLimitForWidth(width || 720)
-  if (height > 0 && height < 140) return Math.min(base, 10)
-  if (height > 0 && height < 190) return Math.min(base, 14)
-  return base
-}
-
-function classicToneOf(index: number): string {
-  if (index === 0) return 'is-lead'
-  if (index < 4) return 'is-warm'
-  if (index < 7) return 'is-sage'
-  if (index < 11) return 'is-ink'
-  return 'is-muted'
-}
-
-function classicFontSizeOf(words: readonly FocusWord[], weight: number, index: number): number {
-  const first = words[0]?.weight ?? 1
-  const last = words[words.length - 1]?.weight ?? 1
-  const span = first - last
-  const ratio = span <= 0 ? 1 : Math.min(1, Math.max(0, (weight - last) / span))
-  const base = 14 + Math.pow(ratio, 0.85) * 16
-  const rankLift = index < 10 ? (10 - index) * 0.16 : 0
-  return Math.round(Math.min(30, base + rankLift) * 10) / 10
-}
+const CLASSIC_KIND_ORDER: readonly FocusSourceKind[] = ['schedule', 'goal', 'memory', 'conversation']
 
 function classicHintOf(word: FocusWord): string {
   const kinds = word.kinds.map((kind) => KIND_LABEL[kind]).join(' / ')
@@ -100,28 +69,21 @@ function classicHintOf(word: FocusWord): string {
   return `${base}，点击和助理聊聊`
 }
 
-function classicEstimateWidth(word: string, fontSize: number): number {
-  const length = Array.from(word).length
-  return Math.round(fontSize * Math.max(2, length) * 0.96)
+function ribbonLimitForSize(width: number, height: number): number {
+  const narrow = width > 0 && width < 520
+  if (height > 0 && height < 155) return narrow ? 4 : 5
+  if (height > 0 && height < 210) return narrow ? 6 : 8
+  return narrow ? 6 : 11
 }
 
 function ClassicFocusCloud({ words, recordCount, onPick, onQuickPrompt }: FocusCloudProps): React.ReactElement {
   const visible = words.length >= MIN_VISIBLE_WORDS
   const hostRef = useRef<HTMLElement | null>(null)
-  const canvasRef = useRef<HTMLDivElement | null>(null)
-  const measureRefs = useRef<Array<HTMLSpanElement | null>>([])
   const [stageSize, setStageSize] = useState<{ width: number; height: number }>({ width: 0, height: 0 })
-  const [sizes, setSizes] = useState<readonly WordBox[]>([])
-  const [measureTick, setMeasureTick] = useState(0)
-
-  const limit = useMemo(
-    () => classicLimitForSize(stageSize.width, stageSize.height),
-    [stageSize.width, stageSize.height]
-  )
-  const shown = useMemo(() => (visible ? words.slice(0, limit) : []), [visible, words, limit])
+  const [activeKind, setActiveKind] = useState<FocusSourceKind | 'all'>('all')
 
   useLayoutEffect(() => {
-    const target = (visible ? canvasRef.current : hostRef.current) ?? hostRef.current
+    const target = hostRef.current
     if (!target) return undefined
     const update = (): void => {
       const nextW = Math.floor(target.clientWidth)
@@ -138,150 +100,127 @@ function ClassicFocusCloud({ words, recordCount, onPick, onQuickPrompt }: FocusC
     return () => observer.disconnect()
   }, [visible])
 
-  useLayoutEffect(() => {
-    if (shown.length === 0) {
-      setSizes((current) => (current.length === 0 ? current : []))
-      return
+  const availableKinds = useMemo(
+    () => CLASSIC_KIND_ORDER.filter((kind) => words.some((word) => primaryGroupOf(word) === kind)),
+    [words]
+  )
+
+  const effectiveKind: FocusSourceKind | 'all' =
+    activeKind !== 'all' && availableKinds.includes(activeKind) ? activeKind : 'all'
+
+  const filteredWords = useMemo(
+    () =>
+      effectiveKind === 'all'
+        ? words
+        : words.filter((word) => primaryGroupOf(word) === effectiveKind),
+    [words, effectiveKind]
+  )
+
+  const { spotlights, ribbon } = useMemo(() => {
+    if (!visible || filteredWords.length === 0) {
+      return { spotlights: [] as FocusWord[], ribbon: [] as FocusWord[] }
     }
-    const next = shown.map((_, index) => {
-      const element = measureRefs.current[index]
-      return {
-        width: element?.offsetWidth ?? 0,
-        height: element?.offsetHeight ?? 0
-      }
-    })
-    setSizes((current) => {
-      const same =
-        current.length === next.length &&
-        current.every((item, index) => item.width === next[index].width && item.height === next[index].height)
-      return same ? current : next
-    })
-  }, [shown, stageSize.width, measureTick])
-
-  useEffect(() => {
-    let active = true
-    void document.fonts?.ready.then(() => {
-      if (active) setMeasureTick((value) => value + 1)
-    })
-    return () => {
-      active = false
-    }
-  }, [])
-
-  const layout = useMemo(() => {
-    if (shown.length === 0) {
-      return { placements: [], fitScale: 1, midX: 0, midY: 0 }
-    }
-    const boxes = shown.map((word, index) => {
-      const size = sizes[index]
-      const fontSize = classicFontSizeOf(shown, word.weight, index)
-      return {
-        width: size && size.width > 0 ? size.width : classicEstimateWidth(word.word, fontSize),
-        height: size && size.height > 0 ? size.height : Math.round(fontSize * 1.45)
-      }
-    })
-    const availW = stageSize.width || 720
-    const availH = stageSize.height || 240
-    const gap = availH < 180 ? 10 : 14
-    const aspect = Math.min(0.52, Math.max(0.28, (availH - 16) / Math.max(240, availW)))
-    const raw = layoutFocusCloud(boxes, {
-      width: availW,
-      gap,
-      minHeight: Math.max(100, availH),
-      aspect,
-      maxWords: limit
-    })
-
-    let minX = Number.POSITIVE_INFINITY
-    let maxX = Number.NEGATIVE_INFINITY
-    let minY = Number.POSITIVE_INFINITY
-    let maxY = Number.NEGATIVE_INFINITY
-    for (let index = 0; index < shown.length; index += 1) {
-      const placement = raw.placements[index]
-      const box = boxes[index]
-      if (!placement || !box) continue
-      minX = Math.min(minX, placement.x - box.width / 2 - 4)
-      maxX = Math.max(maxX, placement.x + box.width / 2 + 4)
-      minY = Math.min(minY, placement.y - box.height / 2 - 4)
-      maxY = Math.max(maxY, placement.y + box.height / 2 + 4)
-    }
-
-    if (!Number.isFinite(minX) || !Number.isFinite(minY)) {
-      return { placements: raw.placements, fitScale: 1, midX: 0, midY: 0 }
-    }
-
-    const spanX = Math.max(1, maxX - minX)
-    const spanY = Math.max(1, maxY - minY)
-    const midX = (minX + maxX) / 2
-    const midY = (minY + maxY) / 2
-    const fitScale = Math.min(1, Math.max(100, availW - 16) / spanX, Math.max(70, availH - 14) / spanY)
-
+    const ultraCompact = stageSize.height > 0 && stageSize.height < 115
+    const spotlightCount = ultraCompact ? 0 : Math.min(3, filteredWords.length)
+    const ribbonCap = ribbonLimitForSize(stageSize.width, stageSize.height)
     return {
-      placements: raw.placements,
-      fitScale,
-      midX,
-      midY
+      spotlights: filteredWords.slice(0, spotlightCount),
+      ribbon: filteredWords.slice(spotlightCount, spotlightCount + ribbonCap)
     }
-  }, [shown, sizes, stageSize.width, stageSize.height, limit])
+  }, [visible, filteredWords, stageSize.width, stageSize.height])
 
   return (
-    <section className="focus-cloud" ref={hostRef} aria-labelledby="focus-cloud-title">
+    <section className="focus-cloud focus-board" ref={hostRef} aria-labelledby="focus-cloud-title">
       {visible && (
-        <header className="focus-cloud-head">
+        <header className="focus-cloud-head focus-board-head">
           <div className="focus-cloud-label">
             <h2 id="focus-cloud-title">近期焦点</h2>
+            {availableKinds.length >= 2 && (
+              <div className="focus-kind-tabs" role="tablist" aria-label="按来源筛选焦点">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={effectiveKind === 'all'}
+                  className={`focus-kind-tab ${effectiveKind === 'all' ? 'is-active' : ''}`}
+                  onClick={() => setActiveKind('all')}
+                >
+                  全部
+                </button>
+                {availableKinds.map((kind) => (
+                  <button
+                    key={kind}
+                    type="button"
+                    role="tab"
+                    aria-selected={effectiveKind === kind}
+                    className={`focus-kind-tab ${effectiveKind === kind ? 'is-active' : ''}`}
+                    onClick={() => setActiveKind(kind)}
+                  >
+                    <span className={`focus-kind-dot kind-${kind}`} aria-hidden="true" />
+                    {KIND_LABEL[kind]}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
           <span className="focus-cloud-meta">近 14 天 · {recordCount} 条记录</span>
         </header>
       )}
 
       {visible ? (
-        <div className="focus-cloud-canvas" ref={canvasRef}>
-          <div className="focus-cloud-measure" aria-hidden="true">
-            {shown.map((word, index) => (
-              <span
-                key={word.word}
-                ref={(element) => {
-                  measureRefs.current[index] = element
-                }}
-                className="focus-cloud-measure-word"
-                style={{ fontSize: `${classicFontSizeOf(shown, word.weight, index)}px` }}
-              >
-                {word.word}
-              </span>
-            ))}
-          </div>
-          <div
-            className="focus-cloud-stage"
-            style={{
-              transform: `scale(${layout.fitScale}) translate(${-layout.midX}px, ${-layout.midY}px)`
-            }}
-          >
-            {shown.map((word, index) => {
-              const placement = layout.placements[index]
-              if (!placement) return null
-              return (
-                <button
-                  key={word.word}
-                  type="button"
-                  className={`focus-word ${classicToneOf(index)}`}
-                  style={
-                    {
-                      fontSize: `${classicFontSizeOf(shown, word.weight, index)}px`,
-                      animationDelay: `${Math.min(index * 24, 260)}ms`,
-                      '--cloud-x': `${placement.x}px`,
-                      '--cloud-y': `${placement.y}px`,
-                      '--cloud-rotate': `${placement.rotate}deg`
-                    } as React.CSSProperties
-                  }
-                  title={classicHintOf(word)}
-                  onClick={() => onPick(word.word)}
-                >
-                  {word.word}
-                </button>
-              )
-            })}
-          </div>
+        <div className="focus-board-surface">
+          {spotlights.length > 0 && (
+            <div
+              className="focus-spotlight-grid"
+              style={{ gridTemplateColumns: `repeat(${spotlights.length}, minmax(0, 1fr))` }}
+            >
+              {spotlights.map((word) => {
+                const kind = primaryGroupOf(word)
+                return (
+                  <button
+                    key={word.word}
+                    type="button"
+                    className="focus-spotlight-card"
+                    title={classicHintOf(word)}
+                    onClick={() => onPick(word.word)}
+                  >
+                    <span className="focus-spotlight-top">
+                      <span className="focus-spotlight-kind">
+                        <span className={`focus-kind-dot kind-${kind}`} aria-hidden="true" />
+                        {KIND_LABEL[kind]}
+                      </span>
+                      <span className="focus-spotlight-count">×{word.count}</span>
+                    </span>
+                    <span className="focus-spotlight-bottom">
+                      <strong className="focus-spotlight-word">{word.word}</strong>
+                      <span className="focus-spotlight-arrow" aria-hidden="true">→</span>
+                    </span>
+                  </button>
+                )
+              })}
+            </div>
+          )}
+
+          {ribbon.length > 0 && (
+            <div className="focus-pill-ribbon" role="list" aria-label="更多近期焦点">
+              {ribbon.map((word) => {
+                const kind = primaryGroupOf(word)
+                return (
+                  <button
+                    key={word.word}
+                    type="button"
+                    role="listitem"
+                    className="focus-topic-pill"
+                    title={classicHintOf(word)}
+                    onClick={() => onPick(word.word)}
+                  >
+                    <span className={`focus-kind-dot kind-${kind}`} aria-hidden="true" />
+                    <span className="focus-topic-text">{word.word}</span>
+                    {word.count > 1 && <span className="focus-topic-count">×{word.count}</span>}
+                  </button>
+                )
+              })}
+            </div>
+          )}
         </div>
       ) : (
         <div className="zen-starters" aria-label="快捷灵感">

@@ -367,6 +367,7 @@ body {
 }
 
 .zen-greeting-row {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -381,10 +382,20 @@ body {
   color: var(--ink);
 }
 
+.zen-pet-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
 .zen-mascot-btn {
+  position: relative;
   display: inline-grid;
   place-items: center;
   border-radius: 50%;
+  cursor: pointer;
+  user-select: none;
   transition: transform 180ms cubic-bezier(0.22, 0.8, 0.3, 1);
 }
 
@@ -395,6 +406,211 @@ body {
 
 .zen-mascot-btn:hover {
   transform: scale(1.08);
+}
+
+.zen-mascot-btn:active {
+  transform: scale(1.12, 0.86) translateY(2px);
+}
+
+.zen-mascot-btn:focus-visible,
+.zen-pet-chat-link:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 55%, transparent);
+  outline-offset: 2px;
+}
+
+.zen-mascot-btn.is-boing {
+  animation: zen-pet-boing 480ms cubic-bezier(0.22, 1.35, 0.36, 1);
+}
+
+.zen-mascot-btn.is-wiggle {
+  animation: zen-pet-wiggle 440ms cubic-bezier(0.25, 0.9, 0.35, 1);
+}
+
+.zen-mascot-btn.is-hop {
+  animation: zen-pet-hop 520ms cubic-bezier(0.22, 1.28, 0.36, 1);
+}
+
+.zen-pet-particles {
+  position: absolute;
+  inset: -10px -8px 0;
+  pointer-events: none;
+}
+
+.zen-pet-particle {
+  position: absolute;
+  left: 50%;
+  top: 2px;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--accent);
+  animation: zen-particle-float 860ms cubic-bezier(0.2, 0.8, 0.3, 1) forwards;
+}
+
+.zen-pet-bubble {
+  position: absolute;
+  right: calc(100% + 12px);
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 30;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  width: max-content;
+  max-width: 260px;
+  padding: 7px 12px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  box-shadow: var(--shadow-md);
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--ink-2);
+  text-align: left;
+  animation: zen-bubble-in 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.zen-pet-bubble::after {
+  content: "";
+  position: absolute;
+  right: -5px;
+  top: 50%;
+  width: 8px;
+  height: 8px;
+  background: var(--surface);
+  border-right: 1px solid var(--line-strong);
+  border-top: 1px solid var(--line-strong);
+  transform: translateY(-50%) rotate(45deg);
+}
+
+.zen-pet-bubble-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.zen-pet-chat-link {
+  flex-shrink: 0;
+  border: 0;
+  border-radius: 999px;
+  padding: 2px 8px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 140ms ease, color 140ms ease;
+}
+
+.zen-pet-chat-link:hover {
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
+@keyframes zen-pet-boing {
+  0% {
+    transform: scale(1.12, 0.86);
+  }
+  42% {
+    transform: scale(0.92, 1.12) translateY(-4px);
+  }
+  72% {
+    transform: scale(1.04, 0.96) translateY(0);
+  }
+  100% {
+    transform: scale(1, 1);
+  }
+}
+
+@keyframes zen-pet-wiggle {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+  25% {
+    transform: rotate(-10deg) translateY(-2px);
+  }
+  60% {
+    transform: rotate(9deg) translateY(-1px);
+  }
+  82% {
+    transform: rotate(-4deg);
+  }
+}
+
+@keyframes zen-pet-hop {
+  0% {
+    transform: translateY(0) scale(1.06, 0.9);
+  }
+  38% {
+    transform: translateY(-9px) scale(0.96, 1.06);
+  }
+  74% {
+    transform: translateY(1px) scale(1.03, 0.97);
+  }
+  100% {
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes zen-particle-float {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 4px) translateX(0) scale(0.6);
+  }
+  20% {
+    opacity: 1;
+    transform: translate(-50%, -6px) translateX(calc(var(--pet-dx, 0px) * 0.4)) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -26px) translateX(var(--pet-dx, 0px)) scale(0.92);
+  }
+}
+
+@keyframes zen-bubble-in {
+  from {
+    opacity: 0;
+    transform: translateY(-50%) translateX(6px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(-50%) translateX(0) scale(1);
+  }
+}
+
+@media (max-width: 680px) {
+  .zen-pet-bubble {
+    bottom: calc(100% + 8px);
+    left: 50%;
+    right: auto;
+    top: auto;
+    transform: translateX(-50%);
+    animation-name: zen-bubble-in-top;
+  }
+
+  .zen-pet-bubble::after {
+    right: auto;
+    left: 50%;
+    top: auto;
+    bottom: -5px;
+    border-right: 1px solid var(--line-strong);
+    border-bottom: 1px solid var(--line-strong);
+    border-top: 0;
+    transform: translateX(-50%) rotate(45deg);
+  }
+
+  @keyframes zen-bubble-in-top {
+    from {
+      opacity: 0;
+      transform: translateX(-50%) translateY(4px) scale(0.96);
+    }
+    to {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0) scale(1);
+    }
+  }
 }
 
 .zen-status-line {
@@ -1247,7 +1463,12 @@ body {
 
 @media (prefers-reduced-motion: reduce) {
   .mascot-dango .dango-body,
-  .mascot-dango .dango-eyes {
+  .mascot-dango .dango-eyes,
+  .zen-mascot-btn.is-boing,
+  .zen-mascot-btn.is-wiggle,
+  .zen-mascot-btn.is-hop,
+  .zen-pet-particle,
+  .zen-pet-bubble {
     animation: none !important;
   }
 }
