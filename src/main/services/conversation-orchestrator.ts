@@ -146,7 +146,7 @@ export class ConversationOrchestrator {
       if (plainText) {
         const pendingSession = this.deps.store.session
         if (
-          pendingSession.state === 'clarifying' &&
+          (pendingSession.state === 'clarifying' || pendingSession.state === 'parsing') &&
           pendingSession.pendingIntent &&
           pendingSession.pendingIntent.startAt !== undefined &&
           pendingSession.pendingIntent.missingFields.includes('endAt')
@@ -155,6 +155,7 @@ export class ConversationOrchestrator {
           if (endResolution.kind !== 'unmatched') {
             return ok(this.completePendingEndTime(pendingSession.pendingIntent, endResolution, userMessage, now))
           }
+          this.setSession({ pendingIntent: undefined }, now)
         }
       }
 
@@ -851,7 +852,7 @@ export class ConversationOrchestrator {
       const assistant = this.appendAssistant(errorText(cancelled.error.code), 'failed', now)
       return ok(this.turn('failed', userMessage, assistant, { errorCode: cancelled.error.code }))
     }
-    this.setSession({ state: 'idle', lastEventId: undefined }, now)
+    this.setSession({ state: 'idle', lastEventId: undefined, pendingIntent: undefined }, now)
     const assistant = this.appendAssistant('已取消最近一条安排，对应提醒也已作废。', 'parsed', now)
     return ok(this.turn('idle', userMessage, assistant))
   }
@@ -892,7 +893,7 @@ export class ConversationOrchestrator {
       const assistant = this.appendAssistant(errorText(updated.error.code), 'failed', now)
       return ok(this.turn('failed', userMessage, assistant, { errorCode: updated.error.code }))
     }
-    this.setSession({ state: 'idle', lastEventId }, now)
+    this.setSession({ state: 'idle', lastEventId, pendingIntent: undefined }, now)
     const assistant = this.appendAssistant(
       `已修改：${updated.data.event.title}，${formatDateLabel(updated.data.event.startAt)} ${formatRange(
         updated.data.event.startAt,

@@ -34,9 +34,8 @@ export default function ActionPanel({
   }, [candidates])
 
   if (conversationState === 'clarifying') {
-    const waitingEndTime =
-      preview?.missingFields.includes('endAt') && preview.startAt !== undefined
-    if (waitingEndTime && preview.startAt !== undefined) {
+    if (preview && preview.missingFields.includes('endAt') && preview.startAt !== undefined) {
+      const startAt = preview.startAt
       const need = detectEndTimeNeed(preview.title ?? '', '')
       const endLabel = need.endLabel || '结束时间'
       const quickOptions =
@@ -62,8 +61,8 @@ export default function ActionPanel({
             <div>
               <h3>请问{endLabel}是几点？</h3>
               <p>
-                {preview.title ?? '该事项'} · {formatDateLabel(preview.startAt)}{' '}
-                {formatTime(preview.startAt)} 开始。直接输入时间（如“5点20”“17:30”）或点选时长：
+                {preview.title ?? '该事项'} · {formatDateLabel(startAt)}{' '}
+                {formatTime(startAt)} 开始。直接输入时间（如“5点20”“17:30”）或点选时长：
               </p>
             </div>
           </div>
