@@ -13,6 +13,9 @@ import ReminderCenter from './components/ReminderCenter'
 import AiSettings from './components/AiSettings'
 import Mascot from './components/Mascot'
 import RescueNoteOverlay from './components/mind/RescueNoteOverlay'
+import ClipboardUfoRadar from './components/radar/ClipboardUfoRadar'
+import SpaceWalkieTalkie from './components/radar/SpaceWalkieTalkie'
+import PixelWorldCanvas from './pixel/PixelWorldCanvas'
 import { useNavigationStore } from './stores/navigation-store'
 import { useReminderStore } from './stores/reminder-store'
 import { useScheduleStore } from './stores/schedule-store'
@@ -70,6 +73,7 @@ export default function App(): React.ReactElement {
 
   const bodyRef = useRef<HTMLDivElement>(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [walkieSignal, setWalkieSignal] = useState(0)
   const [summary, setSummary] = useState<number | null>(null)
   const [goalNotice, setGoalNotice] = useState<{ title: string; text: string } | null>(null)
   const [careNotice, setCareNotice] = useState<{ kind: CareKind; text: string } | null>(null)
@@ -250,7 +254,8 @@ export default function App(): React.ReactElement {
 
   return (
     <ErrorBoundary>
-      <div className="app-shell">
+      <div className={`app-shell ${page === 'home' ? 'is-home-locked' : ''}`}>
+        <PixelWorldCanvas currentPage={page} />
         <div className="app-body" ref={bodyRef}>
           <Sidebar
             page={page}
@@ -259,6 +264,7 @@ export default function App(): React.ReactElement {
             onNavigate={navigate}
             onToggleTheme={toggleTheme}
             onShowMini={() => void window.pa.desktop.showMini()}
+            onOpenWalkie={() => setWalkieSignal((n) => n + 1)}
           />
           <div className="app-main">
             {page === 'home' && <HomePage />}
@@ -275,6 +281,9 @@ export default function App(): React.ReactElement {
         {detailOpen && <EventDetail onClose={closeDetail} />}
 
         <ReminderCenter />
+
+        <ClipboardUfoRadar />
+        <SpaceWalkieTalkie openSignal={walkieSignal} />
 
         {settingsOpen && (
           <AiSettings onClose={() => setSettingsOpen(false)} />

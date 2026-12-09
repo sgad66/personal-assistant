@@ -7,6 +7,8 @@ import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -109,6 +111,9 @@ fun TodayScreen(
 
     val feedEntries = remember(state.snapshot.messages, state.snapshot.goals) {
         buildFeedEntries(state)
+    }
+    val focusWords = remember(state.snapshot) {
+        FocusWordExtractor.extract(state.snapshot)
     }
 
     LazyColumn(
@@ -252,6 +257,13 @@ fun TodayScreen(
         }
 
         item {
+            RecentFocusCloudCard(
+                words = focusWords,
+                onPickWord = { word -> onPrompt("聊聊我最近关注的「$word」") }
+            )
+        }
+
+        item {
             Text("动态流", style = MaterialTheme.typography.titleMedium, color = MacaronPalette.Ink)
         }
 
@@ -280,6 +292,75 @@ fun TodayScreen(
         } else {
             items(feedEntries, key = { it.id }) { entry ->
                 FeedCard(entry = entry, onClick = { onOpenTab(entry.openTab) })
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun RecentFocusCloudCard(
+    words: List<MobileFocusWord>,
+    onPickWord: (String) -> Unit
+) {
+    val haptics = LocalHaptics.current
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("近期焦点词云", style = MaterialTheme.typography.titleMedium, color = MacaronPalette.Ink)
+            Text(
+                text = "截屏/分享攻略自动沉淀",
+                style = MaterialTheme.typography.labelMedium,
+                color = MacaronPalette.Muted
+            )
+        }
+        Card(
+            shape = RoundedCornerShape(16.dp),
+            colors = CardDefaults.cardColors(containerColor = MacaronPalette.Surface),
+            border = BorderStroke(1.dp, MacaronPalette.Line),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            if (words.isEmpty()) {
+                Text(
+                    text = "截图攻略、干货或分享图文拖入侧边后，关键词会自动沉淀在这里。",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MacaronPalette.Muted,
+                    modifier = Modifier.padding(16.dp)
+                )
+            } else {
+                FlowRow(
+                    modifier = Modifier.padding(14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    words.forEachIndexed { idx, item ->
+                        val pastel = PastelColors.of(item.word)
+                        val bg = if (item.isPinnedGuide) Color(0xFFE0F7FA) else pastel.bg
+                        val border = if (item.isPinnedGuide) Color(0xFF0E7490) else pastel.border
+                        val fg = if (item.isPinnedGuide) Color(0xFF0B2C31) else pastel.fg
+                        val scaleWeight = idx < 3
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = bg,
+                            border = BorderStroke(1.dp, border),
+                            modifier = Modifier.tactileClickable(HapticPattern.SOFT_TAP) {
+                                haptics.play(HapticPattern.TICK)
+                                onPickWord(item.word)
+                            }
+                        ) {
+                            Text(
+                                text = if (item.isPinnedGuide) "✦ ${item.word}" else item.word,
+                                style = if (scaleWeight) MaterialTheme.typography.titleSmall else MaterialTheme.typography.labelMedium,
+                                fontWeight = if (scaleWeight) FontWeight.Bold else FontWeight.Medium,
+                                color = fg,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                            )
+                        }
+                    }
+                }
             }
         }
     }

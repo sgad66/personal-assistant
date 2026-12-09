@@ -68,6 +68,7 @@ class Repository(private val context: Context) {
     val screenshotWatchEnabled: Flow<Boolean> = pairingStore.screenshotWatchEnabledFlow
     val contextMonitorEnabled: Flow<Boolean> = pairingStore.contextMonitorEnabledFlow
     val webSearchEnabled: Flow<Boolean> = pairingStore.webSearchEnabledFlow
+    val flipFocusEnabled: Flow<Boolean> = pairingStore.flipFocusEnabledFlow
 
     fun consumeOpenUrl() {
         _pendingOpenUrl.value = null
@@ -87,6 +88,10 @@ class Repository(private val context: Context) {
 
     suspend fun setWebSearchEnabled(enabled: Boolean) {
         pairingStore.setWebSearchEnabled(enabled)
+    }
+
+    suspend fun setFlipFocusEnabled(enabled: Boolean) {
+        pairingStore.setFlipFocusEnabled(enabled)
     }
 
     suspend fun enterStandaloneMode() {

@@ -4,6 +4,8 @@ import android.app.Application
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.personalassistant.mobile.capture.CaptureContentClassifier
+import com.personalassistant.mobile.capture.FloatingCapsuleManager
 import com.personalassistant.mobile.context.ContextMonitorService
 import com.personalassistant.mobile.context.ContextStateFile
 import com.personalassistant.mobile.context.ContextTriggerParser
@@ -12,6 +14,8 @@ import com.personalassistant.mobile.context.PlaceAnchor
 import com.personalassistant.mobile.data.AppUiState
 import com.personalassistant.mobile.data.MobileAttachmentPayload
 import com.personalassistant.mobile.data.Repository
+import com.personalassistant.mobile.focus.FlipFocusEngine
+import com.personalassistant.mobile.focus.FocusReward
 import com.personalassistant.mobile.voice.ParsedVoiceSchedule
 import com.personalassistant.mobile.voice.VoiceDumpEntry
 import com.personalassistant.mobile.voice.VoiceDumpStore
@@ -46,6 +50,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _toast = MutableStateFlow<String?>(null)
     val toast: StateFlow<String?> = _toast.asStateFlow()
 
+    private val _activeFoxReward = MutableStateFlow<FocusReward?>(null)
+    val activeFoxReward: StateFlow<FocusReward?> = _activeFoxReward.asStateFlow()
+
     val hapticsEnabled: StateFlow<Boolean> = repository.hapticsEnabled.stateIn(
         scope = viewModelScope,
         started = SharingStarted.Eagerly,
@@ -65,6 +72,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     )
 
     val webSearchEnabled: StateFlow<Boolean> = repository.webSearchEnabled.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.Eagerly,
+        initialValue = true
+    )
+
+    val flipFocusEnabled: StateFlow<Boolean> = repository.flipFocusEnabled.stateIn(
         scope = viewModelScope,
         started = SharingStarted.Eagerly,
         initialValue = true
@@ -97,6 +110,40 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setWebSearchEnabled(enabled: Boolean) {
         viewModelScope.launch {
             repository.setWebSearchEnabled(enabled)
+        }
+    }
+
+    fun setFlipFocusEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.setFlipFocusEnabled(enabled)
+        }
+    }
+
+    fun onFlipFocusStarted() {
+        _toast.value = "已扣桌进入专注计时，翻转手机解锁彩蛋…"
+    }
+
+    fun onFlipFocusCompleted(reward: FocusReward) {
+        _activeFoxReward.value = reward
+        _selectedTab.value = 0
+    }
+
+    fun dismissFoxReward() {
+        _activeFoxReward.value = null
+    }
+
+    fun simulateFlipFocusDemo(minutes: Int = 42) {
+        val reward = FlipFocusEngine.buildReward(minutes * 60_000L, System.currentTimeMillis())
+        _activeFoxReward.value = reward
+        _selectedTab.value = 0
+    }
+
+    fun simulateScreenshotRadarDemo() {
+        val sample = "小红书 《英雄联盟》贾克斯上单对线攻略：一级学E抢线，六级卡被动三环换血"
+        val classified = CaptureContentClassifier.classify(sample, uiState.value.snapshot.events)
+        FloatingCapsuleManager.showScreenshotRadar(getApplication(), null, classified)
+        if (!android.provider.Settings.canDrawOverlays(getApplication())) {
+            _toast.value = "请先开启「悬浮轻胶囊权限」，或已发送通知栏测试提醒"
         }
     }
 

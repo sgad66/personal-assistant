@@ -11,6 +11,7 @@ import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -34,6 +35,17 @@ object FloatingCapsuleManager {
     private const val CHANNEL_ID = "capture_capsule"
     private val mainHandler = Handler(Looper.getMainLooper())
     private var activeView: View? = null
+
+    fun showScreenshotRadar(context: Context, imageUri: Uri?, classified: ClassifiedCapture) {
+        val appCtx = context.applicationContext
+        if (Settings.canDrawOverlays(appCtx)) {
+            mainHandler.post { PixelScreenshotRadarOverlay.show(appCtx, imageUri, classified) }
+        } else if (classified.schedule != null) {
+            postActionNotification(appCtx, classified.schedule)
+        } else if (classified.knowledge != null) {
+            postKnowledgeNotification(appCtx, classified.knowledge)
+        }
+    }
 
     fun showCandidate(context: Context, candidate: ParsedScheduleCandidate) {
         val appCtx = context.applicationContext
@@ -217,6 +229,39 @@ object FloatingCapsuleManager {
             .addAction(0, "一键入库", pendingAction)
             .build()
 
+        NotificationManagerCompat.from(context).notify(notifId, notification)
+    }
+
+    private fun postKnowledgeNotification(context: Context, knowledge: FocusKnowledgeItem) {
+        ensureChannel(context)
+        if (Build.VERSION.SDK_INT >= 33) {
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) return
+        }
+        val notifId = (knowledge.title.hashCode() * 31 + 77).let { if (it == 0) 9055 else it }
+        val shareIntent = Intent(context, ShareIngestActivity::class.java).apply {
+            action = Intent.ACTION_SEND
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, knowledge.summary)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val pendingOpen = PendingIntent.getActivity(
+            context,
+            notifId,
+            shareIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_menu_save)
+            .setContentTitle("截屏攻略 · 放入「近期焦点」词云？")
+            .setContentText("${knowledge.title}（${knowledge.keywords.joinToString(" / ")}）")
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .setContentIntent(pendingOpen)
+            .build()
         NotificationManagerCompat.from(context).notify(notifId, notification)
     }
 

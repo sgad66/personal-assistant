@@ -6,6 +6,7 @@ import android.content.Intent
 import androidx.core.app.NotificationManagerCompat
 import com.personalassistant.mobile.data.ApiClient
 import com.personalassistant.mobile.data.CacheStore
+import com.personalassistant.mobile.data.MemoryView
 import com.personalassistant.mobile.data.PairingStore
 import com.personalassistant.mobile.data.ScheduleEvent
 import com.personalassistant.mobile.reminder.ReminderScheduler
@@ -53,6 +54,43 @@ object IngestHelper {
                     CacheStore(context).saveSnapshot(refreshed.copy(events = syncedEvents))
                     ReminderScheduler.rescheduleAll(context, syncedEvents)
                     TimeWaterlineWidget.updateAll(context)
+                }
+            }
+        }
+    }
+
+    fun persistFocusKnowledgeAndSyncAsync(context: Context, knowledge: FocusKnowledgeItem) {
+        val now = System.currentTimeMillis()
+        val cache = CacheStore(context)
+        val cur = cache.loadSnapshot()
+        val kwText = knowledge.keywords.joinToString(" / ")
+        val content = buildString {
+            append("【").append(knowledge.sourceTag).append("】")
+            append(knowledge.title)
+            if (kwText.isNotBlank() && !knowledge.title.contains(kwText)) {
+                append(" · ").append(kwText)
+            }
+        }.take(220)
+
+        val memId = "loc_mem_${UUID.randomUUID().toString().take(8)}"
+        val newMem = MemoryView(
+            memoryId = memId,
+            content = content,
+            kind = "fact",
+            source = "user",
+            confidence = 1.0,
+            pinned = true,
+            createdAt = now,
+            updatedAt = now
+        )
+        val nextMemories = listOf(newMem) + cur.memories.filterNot { it.content == content }
+        cache.saveSnapshot(cur.copy(memories = nextMemories))
+
+        CoroutineScope(Dispatchers.IO).launch {
+            runCatching {
+                val cfg = PairingStore(context).current()
+                if (cfg.isPaired) {
+                    ApiClient().createMemory(cfg, content, "fact")
                 }
             }
         }

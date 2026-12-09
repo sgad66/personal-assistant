@@ -70,6 +70,7 @@ class ShareIngestActivity : ComponentActivity() {
             PaMobileTheme {
                 var analyzing by remember { mutableStateOf(true) }
                 var candidate by remember { mutableStateOf<ParsedScheduleCandidate?>(null) }
+                var knowledge by remember { mutableStateOf<FocusKnowledgeItem?>(null) }
                 var rawExcerpt by remember { mutableStateOf(sharedText.orEmpty()) }
                 var doneText by remember { mutableStateOf<String?>(null) }
 
@@ -83,13 +84,18 @@ class ShareIngestActivity : ComponentActivity() {
                     }
                     rawExcerpt = extracted
                     val existing = CacheStore(applicationContext).loadSnapshot().events
-                    val parsed = if (extracted.isNotBlank()) LocalScheduleParser.parse(extracted, existing) else null
-                    if (parsed != null && Settings.canDrawOverlays(applicationContext)) {
-                        FloatingCapsuleManager.showCandidate(applicationContext, parsed)
+                    val classified = if (extracted.isNotBlank()) {
+                        CaptureContentClassifier.classify(extracted, existing)
+                    } else {
+                        null
+                    }
+                    if (classified != null && Settings.canDrawOverlays(applicationContext)) {
+                        FloatingCapsuleManager.showScreenshotRadar(applicationContext, sharedUri, classified)
                         finish()
                         return@LaunchedEffect
                     }
-                    candidate = parsed
+                    candidate = classified?.schedule
+                    knowledge = classified?.knowledge
                     analyzing = false
                 }
 
@@ -169,12 +175,19 @@ class ShareIngestActivity : ComponentActivity() {
                                     }
                                 }
                                 else -> {
+                                    val k = knowledge
                                     Text(
-                                        "未识别到明确时间，收为碎片灵感？",
+                                        if (k != null) "✨ 攻略/图文 · 沉淀进「近期焦点」词云？" else "未识别到明确时间，收为碎片灵感？",
                                         style = MaterialTheme.typography.titleMedium,
                                         color = MacaronPalette.Ink
                                     )
-                                    if (rawExcerpt.isNotBlank()) {
+                                    if (k != null) {
+                                        Text(
+                                            "【${k.sourceTag}】${k.title} · 关键词：${k.keywords.joinToString(" / ")}",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MacaronPalette.Accent
+                                        )
+                                    } else if (rawExcerpt.isNotBlank()) {
                                         Text(
                                             rawExcerpt.take(120),
                                             style = MaterialTheme.typography.bodyMedium,
@@ -186,22 +199,28 @@ class ShareIngestActivity : ComponentActivity() {
                                             onClick = { finish() },
                                             shape = RoundedCornerShape(999.dp),
                                             modifier = Modifier.weight(1f)
-                                        ) { Text("关闭") }
+                                        ) { Text("忽略") }
                                         Button(
                                             onClick = {
-                                                val snippet = rawExcerpt.ifBlank { "分享的图片灵感" }
-                                                val dump = VoiceDumpDecomposer.decompose(
-                                                    snippet,
-                                                    CacheStore(applicationContext).loadSnapshot().events
-                                                )
-                                                VoiceDumpStore(applicationContext).add(dump)
-                                                haptics.play(HapticPattern.TASK_COMPLETE)
-                                                doneText = "已收好碎片灵感 ✓"
+                                                if (k != null) {
+                                                    IngestHelper.persistFocusKnowledgeAndSyncAsync(applicationContext, k)
+                                                    haptics.play(HapticPattern.TASK_COMPLETE)
+                                                    doneText = "已沉淀进「近期焦点」词云 ✓"
+                                                } else {
+                                                    val snippet = rawExcerpt.ifBlank { "分享的图片灵感" }
+                                                    val dump = VoiceDumpDecomposer.decompose(
+                                                        snippet,
+                                                        CacheStore(applicationContext).loadSnapshot().events
+                                                    )
+                                                    VoiceDumpStore(applicationContext).add(dump)
+                                                    haptics.play(HapticPattern.TASK_COMPLETE)
+                                                    doneText = "已收好碎片灵感 ✓"
+                                                }
                                             },
                                             shape = RoundedCornerShape(999.dp),
                                             colors = ButtonDefaults.buttonColors(containerColor = MacaronPalette.Accent),
                                             modifier = Modifier.weight(1.3f)
-                                        ) { Text("收进整理单") }
+                                        ) { Text(if (k != null) "放入近期焦点" else "收进整理单") }
                                     }
                                 }
                             }

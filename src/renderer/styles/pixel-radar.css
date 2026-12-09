@@ -1,0 +1,647 @@
+/* ==========================================================================
+   Pixel Radar: Global Ctrl+V UFO Beam Capture + Hold-Space Walkie-Talkie
+   ========================================================================== */
+
+.ufo-radar-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 900;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  padding-top: 46px;
+}
+
+.ufo-radar-scrim {
+  position: fixed;
+  inset: 0;
+  background: radial-gradient(circle at 50% 22%, rgba(16, 28, 46, 0.42), rgba(10, 14, 24, 0.56));
+  backdrop-filter: blur(2px);
+  pointer-events: auto;
+  animation: ufoScrimIn 200ms ease-out forwards;
+}
+
+.ufo-stage {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: min(500px, calc(100vw - 32px));
+  pointer-events: none;
+}
+
+.ufo-craft {
+  position: relative;
+  z-index: 3;
+  width: 124px;
+  height: 58px;
+  filter: drop-shadow(0 6px 0 rgba(12, 18, 30, 0.55)) drop-shadow(0 0 18px rgba(34, 243, 232, 0.5));
+  animation:
+    ufoFlyIn 380ms cubic-bezier(0.22, 1.15, 0.36, 1) forwards,
+    ufoHover 2.2s 380ms ease-in-out infinite;
+}
+
+.ufo-stage.is-warping .ufo-craft {
+  animation: ufoWarpOut 340ms cubic-bezier(0.55, 0, 1, 0.45) forwards;
+}
+
+.ufo-beam-cone {
+  position: relative;
+  width: 340px;
+  max-width: 92vw;
+  height: 84px;
+  margin-top: -10px;
+  clip-path: polygon(38% 0%, 62% 0%, 100% 100%, 0% 100%);
+  background:
+    repeating-linear-gradient(
+      0deg,
+      rgba(34, 243, 232, 0.28) 0px,
+      rgba(34, 243, 232, 0.28) 4px,
+      rgba(34, 243, 232, 0.04) 4px,
+      rgba(34, 243, 232, 0.04) 10px
+    ),
+    linear-gradient(180deg, rgba(34, 243, 232, 0.72), rgba(34, 243, 232, 0.14));
+  animation: beamPulse 900ms ease-in-out infinite alternate;
+  overflow: hidden;
+}
+
+.ufo-beam-cone::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background-image:
+    radial-gradient(circle at 30% 70%, #ffffff 2px, transparent 2px),
+    radial-gradient(circle at 65% 82%, #b6fffa 2px, transparent 2px),
+    radial-gradient(circle at 48% 55%, #ffffff 1.5px, transparent 1.5px);
+  background-size: 64px 48px;
+  animation: beamRise 650ms linear infinite;
+}
+
+.ufo-stage.is-warping .ufo-beam-cone {
+  opacity: 0;
+  transform: scaleY(0.1);
+  transition: opacity 220ms ease, transform 220ms ease;
+}
+
+.ufo-raw-payload {
+  pointer-events: auto;
+  margin-top: -16px;
+  padding: 10px 14px;
+  max-width: 360px;
+  background: #141c2c;
+  color: #7df9ff;
+  border: 3px solid #22f3e8;
+  box-shadow: 4px 4px 0 #090e17, 0 0 20px rgba(34, 243, 232, 0.45);
+  font-family: 'Cascadia Mono', 'Consolas', 'Microsoft YaHei UI', monospace;
+  font-size: 12px;
+  line-height: 1.4;
+  animation: beamLift 380ms cubic-bezier(0.22, 1.2, 0.36, 1) forwards;
+}
+
+.pixel-task-card {
+  pointer-events: auto;
+  width: 100%;
+  margin-top: -8px;
+  background: #fdfbf6;
+  color: #1c1f2b;
+  border: 3px solid #1c2434;
+  box-shadow:
+    0 0 0 2px #22f3e8,
+    7px 7px 0 #121824,
+    0 18px 44px rgba(10, 18, 32, 0.36);
+  padding: 16px 18px 15px;
+  image-rendering: pixelated;
+  animation: pixelCardPop 280ms cubic-bezier(0.2, 1.25, 0.4, 1) forwards;
+}
+
+[data-theme='dark'] .pixel-task-card {
+  background: #1a2130;
+  color: #f4f7ff;
+  border-color: #22f3e8;
+  box-shadow:
+    0 0 0 2px #0f1624,
+    7px 7px 0 #070b12,
+    0 20px 46px rgba(0, 0, 0, 0.58);
+}
+
+.ufo-stage.is-warping .pixel-task-card {
+  animation: cardSuctionOut 300ms ease-in forwards;
+}
+
+.pixel-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 10px;
+  margin-bottom: 12px;
+  border-bottom: 2px dashed rgba(34, 180, 184, 0.45);
+}
+
+.pixel-card-badge-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.pixel-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  border: 2px solid #1c2434;
+  box-shadow: 2px 2px 0 rgba(18, 24, 36, 0.35);
+  background: #aef8f2;
+  color: #0b2c31;
+}
+
+.pixel-pill.is-schedule {
+  background: #ffd7c9;
+  color: #4f1d10;
+}
+
+.pixel-pill.is-todo {
+  background: #ddd6fe;
+  color: #2b1a59;
+}
+
+.pixel-pill.is-note {
+  background: #bbf7d0;
+  color: #133b22;
+}
+
+.pixel-pill.is-meta {
+  background: #f1ede4;
+  color: #3f3a34;
+}
+
+[data-theme='dark'] .pixel-pill.is-meta {
+  background: #283247;
+  color: #d7e2f5;
+  border-color: #4a5a7a;
+}
+
+.pixel-close-btn {
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border: 2px solid #1c2434;
+  background: #fff;
+  color: #1c2434;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 2px 2px 0 #1c2434;
+}
+
+.pixel-close-btn:hover {
+  background: #ffe1d8;
+}
+
+.pixel-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pixel-card-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 800;
+  line-height: 1.35;
+}
+
+.pixel-card-meta-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  font-size: 13px;
+  color: #4b5563;
+}
+
+[data-theme='dark'] .pixel-card-meta-line {
+  color: #b7c4db;
+}
+
+.pixel-card-note {
+  padding: 7px 10px;
+  background: rgba(34, 243, 232, 0.12);
+  border-left: 3px solid #14b8a6;
+  font-size: 13px;
+}
+
+.pixel-card-thumb {
+  max-height: 140px;
+  width: 100%;
+  object-fit: cover;
+  border: 2px solid #1c2434;
+}
+
+.pixel-adjust-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.pixel-adjust-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.pixel-adjust-field.is-full {
+  grid-column: 1 / -1;
+}
+
+.pixel-adjust-field input,
+.pixel-adjust-field select {
+  padding: 6px 8px;
+  border: 2px solid #1c2434;
+  background: #ffffff;
+  color: #1c1f2b;
+  font-size: 13px;
+  border-radius: 0;
+}
+
+[data-theme='dark'] .pixel-adjust-field input,
+[data-theme='dark'] .pixel-adjust-field select {
+  background: #111723;
+  color: #f4f7ff;
+  border-color: #4d5d7e;
+}
+
+.pixel-card-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 14px;
+  padding-top: 10px;
+  border-top: 2px solid rgba(28, 36, 52, 0.1);
+}
+
+.pixel-btn-group {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.pixel-btn {
+  padding: 8px 15px;
+  font-size: 13px;
+  font-weight: 800;
+  border: 2.5px solid #1c2434;
+  box-shadow: 3px 3px 0 #1c2434;
+  cursor: pointer;
+  transition: transform 80ms ease, box-shadow 80ms ease;
+}
+
+.pixel-btn:hover {
+  transform: translate(-1px, -1px);
+  box-shadow: 4px 4px 0 #1c2434;
+}
+
+.pixel-btn:active {
+  transform: translate(2px, 2px);
+  box-shadow: 1px 1px 0 #1c2434;
+}
+
+.pixel-btn.is-confirm {
+  background: #22f3e8;
+  color: #0b242a;
+}
+
+.pixel-btn.is-adjust {
+  background: #ffe08a;
+  color: #3a2600;
+}
+
+.pixel-btn-link {
+  background: transparent;
+  border: none;
+  color: #6b7280;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+/* ==========================================================================
+   Walkie-Talkie HUD & 3-Bubble Split Flight
+   ========================================================================== */
+
+.walkie-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 880;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  padding-bottom: 24px;
+}
+
+.walkie-bubble-stage {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+  max-width: min(760px, calc(100vw - 32px));
+  margin-bottom: 18px;
+}
+
+.walkie-bubble {
+  pointer-events: auto;
+  min-width: 190px;
+  max-width: 240px;
+  padding: 10px 12px;
+  border: 3px solid #1c2434;
+  box-shadow: 5px 5px 0 #121824;
+  background: #fdfbf6;
+  color: #1c1f2b;
+  animation: bubblePop 260ms cubic-bezier(0.2, 1.3, 0.4, 1) both;
+}
+
+.walkie-bubble.is-schedule {
+  background: #fff1ec;
+  border-color: #c2410c;
+  box-shadow: 5px 5px 0 #7c2d12;
+}
+
+.walkie-bubble.is-leisure {
+  background: #ecfeff;
+  border-color: #0e7490;
+  box-shadow: 5px 5px 0 #164e63;
+}
+
+.walkie-bubble.is-todo {
+  background: #f5f3ff;
+  border-color: #6d28d9;
+  box-shadow: 5px 5px 0 #4c1d95;
+}
+
+.walkie-bubble.is-flying {
+  animation: bubbleFlyToTarget 680ms cubic-bezier(0.32, 0, 0.2, 1) forwards;
+}
+
+.walkie-bubble-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 4px;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.walkie-bubble-title {
+  font-size: 14px;
+  font-weight: 800;
+  line-height: 1.3;
+}
+
+.walkie-bubble-detail {
+  margin-top: 3px;
+  font-size: 11px;
+  opacity: 0.8;
+}
+
+.walkie-hud {
+  pointer-events: auto;
+  position: relative;
+  width: min(520px, calc(100vw - 28px));
+  background: #1a2130;
+  color: #f4f7ff;
+  border: 3px solid #22f3e8;
+  box-shadow: 6px 6px 0 #090d16, 0 18px 36px rgba(10, 16, 28, 0.42);
+  padding: 12px 14px;
+}
+
+.walkie-hud-antenna {
+  position: absolute;
+  top: -18px;
+  left: 20px;
+  width: 6px;
+  height: 16px;
+  background: #22f3e8;
+  border: 2px solid #090d16;
+}
+
+.walkie-hud-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.walkie-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.walkie-led {
+  width: 10px;
+  height: 10px;
+  background: #ff4d4d;
+  box-shadow: 0 0 8px #ff4d4d;
+  animation: ledBlink 650ms steps(2) infinite;
+}
+
+.walkie-led.is-idle {
+  background: #22f3e8;
+  box-shadow: 0 0 8px #22f3e8;
+  animation: none;
+}
+
+.walkie-eq {
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  height: 18px;
+}
+
+.walkie-eq span {
+  width: 4px;
+  background: #22f3e8;
+  transition: height 90ms linear;
+}
+
+.walkie-transcript {
+  margin-top: 8px;
+  padding: 7px 10px;
+  background: #101624;
+  border: 2px solid #2d3b56;
+  font-size: 13px;
+  color: #d8f8ff;
+}
+
+.walkie-compose-row {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.walkie-compose-row input {
+  flex: 1;
+  padding: 7px 10px;
+  border: 2px solid #3c4d6e;
+  background: #101624;
+  color: #ffffff;
+  font-size: 13px;
+}
+
+.walkie-demo-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 9px;
+}
+
+.walkie-demo-btn {
+  padding: 5px 10px;
+  font-size: 11px;
+  font-weight: 700;
+  border: 2px solid #22f3e8;
+  background: rgba(34, 243, 232, 0.14);
+  color: #9bfcff;
+  cursor: pointer;
+}
+
+.walkie-demo-btn:hover {
+  background: rgba(34, 243, 232, 0.28);
+}
+
+.dock-tab.is-pixel-hit,
+.pixel-tab.is-pixel-hit {
+  animation: dockPixelHit 520ms ease-out;
+}
+
+.dock-radar-btn {
+  font-family: 'Cascadia Mono', 'Consolas', monospace;
+  font-size: 12px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(14, 165, 233, 0.35);
+  background: rgba(34, 243, 232, 0.12);
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.dock-radar-btn:hover {
+  background: rgba(34, 243, 232, 0.24);
+}
+
+.pixel-radar-toast {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 920;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: 380px;
+  padding: 11px 14px;
+  background: #1a2130;
+  color: #f4f7ff;
+  border: 2.5px solid #22f3e8;
+  box-shadow: 5px 5px 0 #090d16;
+  animation: pixelCardPop 200ms ease-out;
+}
+
+.pixel-radar-toast button {
+  padding: 4px 10px;
+  border: 2px solid #22f3e8;
+  background: #22f3e8;
+  color: #092228;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+@keyframes ufoScrimIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes ufoFlyIn {
+  0% { opacity: 0; transform: translate(-180px, -60px) rotate(-12deg) scale(0.65); }
+  70% { opacity: 1; transform: translate(8px, 6px) rotate(4deg) scale(1.06); }
+  100% { opacity: 1; transform: translate(0, 0) rotate(0deg) scale(1); }
+}
+
+@keyframes ufoHover {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-5px); }
+}
+
+@keyframes ufoWarpOut {
+  0% { opacity: 1; transform: scale(1) translateY(0); }
+  100% { opacity: 0; transform: scale(0.45) translate(220px, -90px) rotate(14deg); }
+}
+
+@keyframes beamPulse {
+  from { opacity: 0.78; }
+  to { opacity: 1; }
+}
+
+@keyframes beamRise {
+  from { background-position: 0 48px; }
+  to { background-position: 0 0; }
+}
+
+@keyframes beamLift {
+  0% { opacity: 0; transform: translateY(44px) scale(0.76); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes pixelCardPop {
+  0% { opacity: 0; transform: translateY(16px) scale(0.92); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes cardSuctionOut {
+  to { opacity: 0; transform: translateY(-42px) scale(0.42); }
+}
+
+@keyframes bubblePop {
+  0% { opacity: 0; transform: translateY(20px) scale(0.75); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes bubbleFlyToTarget {
+  0% { opacity: 1; transform: translate(0, 0) scale(1); }
+  75% { opacity: 0.92; transform: translate(calc(var(--fly-dx, 0px) * 0.85), calc(var(--fly-dy, -240px) * 0.85)) scale(0.62); }
+  100% { opacity: 0; transform: translate(var(--fly-dx, 0px), var(--fly-dy, -280px)) scale(0.28); }
+}
+
+@keyframes ledBlink {
+  0% { opacity: 1; }
+  50% { opacity: 0.25; }
+}
+
+@keyframes dockPixelHit {
+  0% { transform: scale(1); box-shadow: 0 0 0 0 rgba(34, 243, 232, 0.8); }
+  45% { transform: scale(1.16); box-shadow: 0 0 0 8px rgba(34, 243, 232, 0); background: rgba(34, 243, 232, 0.28); }
+  100% { transform: scale(1); box-shadow: none; }
+}

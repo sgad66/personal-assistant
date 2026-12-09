@@ -108,6 +108,10 @@ fun ProfileScreen(
     onToggleContextMonitor: (Boolean) -> Unit = {},
     webSearchEnabled: Boolean = true,
     onToggleWebSearch: (Boolean) -> Unit = {},
+    flipFocusEnabled: Boolean = true,
+    onToggleFlipFocus: (Boolean) -> Unit = {},
+    onSimulateFlipFocus: () -> Unit = {},
+    onSimulateScreenshotRadar: () -> Unit = {},
     contextState: ContextStateFile = ContextStateFile(),
     onAddContextTrigger: (String) -> Boolean = { false },
     onToggleContextTrigger: (String, Boolean) -> Unit = { _, _ -> },
@@ -152,6 +156,7 @@ fun ProfileScreen(
         CaptureSection(
             screenshotWatchEnabled = screenshotWatchEnabled,
             onToggleScreenshotWatch = onToggleScreenshotWatch,
+            onSimulateScreenshotRadar = onSimulateScreenshotRadar,
             onShowToast = onShowToast
         )
 
@@ -178,7 +183,10 @@ fun ProfileScreen(
             hapticsEnabled = hapticsEnabled,
             onToggleHaptics = onToggleHaptics,
             webSearchEnabled = webSearchEnabled,
-            onToggleWebSearch = onToggleWebSearch
+            onToggleWebSearch = onToggleWebSearch,
+            flipFocusEnabled = flipFocusEnabled,
+            onToggleFlipFocus = onToggleFlipFocus,
+            onSimulateFlipFocus = onSimulateFlipFocus
         )
 
         Spacer(Modifier.height(24.dp))
@@ -522,6 +530,7 @@ private fun MemoriesSection(
 private fun CaptureSection(
     screenshotWatchEnabled: Boolean,
     onToggleScreenshotWatch: (Boolean) -> Unit,
+    onSimulateScreenshotRadar: () -> Unit,
     onShowToast: (String) -> Unit
 ) {
     val context = LocalContext.current
@@ -619,6 +628,17 @@ private fun CaptureSection(
                 style = MaterialTheme.typography.labelMedium,
                 color = MacaronPalette.Ink2
             )
+
+            OutlinedButton(
+                onClick = {
+                    haptics.play(HapticPattern.SOFT_TAP)
+                    onSimulateScreenshotRadar()
+                },
+                shape = PillShape,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("✨ 体验「截屏雷达」侧边拖入像素特效")
+            }
         }
     }
 
@@ -967,11 +987,54 @@ private fun SettingsSection(
     hapticsEnabled: Boolean,
     onToggleHaptics: (Boolean) -> Unit,
     webSearchEnabled: Boolean,
-    onToggleWebSearch: (Boolean) -> Unit
+    onToggleWebSearch: (Boolean) -> Unit,
+    flipFocusEnabled: Boolean,
+    onToggleFlipFocus: (Boolean) -> Unit,
+    onSimulateFlipFocus: () -> Unit
 ) {
     val haptics = LocalHaptics.current
 
     SectionHeader(title = "设置")
+
+    SectionCard {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("扣桌即专注（Flip-to-Focus）", style = MaterialTheme.typography.titleMedium, color = MacaronPalette.Ink)
+                    Text(
+                        "手机屏幕朝下扣在桌上自动开始专注计时，翻回正面时像素小红狐会在输入框上睡醒等你",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MacaronPalette.Muted
+                    )
+                }
+                Switch(
+                    checked = flipFocusEnabled,
+                    onCheckedChange = { next ->
+                        onToggleFlipFocus(next)
+                        haptics.play(if (next) HapticPattern.TICK else HapticPattern.SOFT_TAP)
+                    },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = Color.White,
+                        checkedTrackColor = MacaronPalette.Accent
+                    )
+                )
+            }
+            OutlinedButton(
+                onClick = {
+                    haptics.play(HapticPattern.TASK_COMPLETE)
+                    onSimulateFlipFocus()
+                },
+                shape = PillShape,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("🦊 预览 42 分钟「像素小红狐」彩蛋")
+            }
+        }
+    }
 
     SectionCard {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {

@@ -41,6 +41,7 @@ class PairingStore(private val context: Context) {
         val SCREENSHOT_WATCH_ENABLED = booleanPreferencesKey("screenshot_watch_enabled")
         val CONTEXT_MONITOR_ENABLED = booleanPreferencesKey("context_monitor_enabled")
         val WEB_SEARCH_ENABLED = booleanPreferencesKey("web_search_enabled")
+        val FLIP_FOCUS_ENABLED = booleanPreferencesKey("flip_focus_enabled")
     }
 
     val hapticsEnabledFlow: Flow<Boolean> = context.pairingDataStore.data.map { prefs ->
@@ -61,6 +62,10 @@ class PairingStore(private val context: Context) {
 
     val webSearchEnabledFlow: Flow<Boolean> = context.pairingDataStore.data.map { prefs ->
         prefs[Keys.WEB_SEARCH_ENABLED] ?: true
+    }
+
+    val flipFocusEnabledFlow: Flow<Boolean> = context.pairingDataStore.data.map { prefs ->
+        prefs[Keys.FLIP_FOCUS_ENABLED] ?: true
     }
 
     suspend fun setHapticsEnabled(enabled: Boolean) {
@@ -90,6 +95,12 @@ class PairingStore(private val context: Context) {
     suspend fun setWebSearchEnabled(enabled: Boolean) {
         context.pairingDataStore.edit { prefs ->
             prefs[Keys.WEB_SEARCH_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setFlipFocusEnabled(enabled: Boolean) {
+        context.pairingDataStore.edit { prefs ->
+            prefs[Keys.FLIP_FOCUS_ENABLED] = enabled
         }
     }
 

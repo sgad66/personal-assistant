@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
@@ -62,6 +63,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.personalassistant.mobile.context.PlaceAnchor
+import com.personalassistant.mobile.focus.FlipFocusController
 import com.personalassistant.mobile.ui.haptics.HapticPattern
 import com.personalassistant.mobile.ui.haptics.LocalHaptics
 import com.personalassistant.mobile.ui.haptics.tactileScale
@@ -77,6 +79,8 @@ fun MainScaffold(viewModel: MainViewModel) {
     val screenshotWatchEnabled by viewModel.screenshotWatchEnabled.collectAsStateWithLifecycle()
     val contextMonitorEnabled by viewModel.contextMonitorEnabled.collectAsStateWithLifecycle()
     val webSearchEnabled by viewModel.webSearchEnabled.collectAsStateWithLifecycle()
+    val flipFocusEnabled by viewModel.flipFocusEnabled.collectAsStateWithLifecycle()
+    val activeFoxReward by viewModel.activeFoxReward.collectAsStateWithLifecycle()
     val pendingOpenUrl by viewModel.pendingOpenUrl.collectAsStateWithLifecycle()
     val voiceDumps by viewModel.voiceDumps.collectAsStateWithLifecycle()
     val contextState by viewModel.contextState.collectAsStateWithLifecycle()
@@ -111,6 +115,22 @@ fun MainScaffold(viewModel: MainViewModel) {
     val voiceRecorder = remember { VoiceRecorder(context) }
     DisposableEffect(Unit) {
         onDispose { voiceRecorder.stopSilently() }
+    }
+
+    val flipFocusController = remember(context) {
+        FlipFocusController(
+            context = context,
+            onStarted = { viewModel.onFlipFocusStarted() },
+            onCompleted = { reward -> viewModel.onFlipFocusCompleted(reward) }
+        )
+    }
+    DisposableEffect(flipFocusEnabled, flipFocusController) {
+        if (flipFocusEnabled) {
+            flipFocusController.start()
+        } else {
+            flipFocusController.stop()
+        }
+        onDispose { flipFocusController.stop() }
     }
 
     var recording by remember { mutableStateOf(false) }
@@ -228,6 +248,10 @@ fun MainScaffold(viewModel: MainViewModel) {
                         onToggleContextMonitor = { viewModel.setContextMonitorEnabled(it) },
                         webSearchEnabled = webSearchEnabled,
                         onToggleWebSearch = { viewModel.setWebSearchEnabled(it) },
+                        flipFocusEnabled = flipFocusEnabled,
+                        onToggleFlipFocus = { viewModel.setFlipFocusEnabled(it) },
+                        onSimulateFlipFocus = { viewModel.simulateFlipFocusDemo(42) },
+                        onSimulateScreenshotRadar = { viewModel.simulateScreenshotRadarDemo() },
                         contextState = contextState,
                         onAddContextTrigger = { text -> viewModel.addContextTriggerFromText(text) },
                         onToggleContextTrigger = { id, en -> viewModel.toggleContextTrigger(id, en) },
@@ -240,48 +264,73 @@ fun MainScaffold(viewModel: MainViewModel) {
 
                 // Floating Muse-style pill composer on Today and Chat tabs
                 if (tab == 0 || tab == 1) {
-                    FloatingComposer(
-                        text = composerText,
-                        recording = recording,
-                        onTextChange = { composerText = it },
-                        onPickImage = {
-                            imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                        },
-                        onStartRecord = {
-                            val granted = ContextCompat.checkSelfPermission(
-                                context,
-                                Manifest.permission.RECORD_AUDIO
-                            ) == PackageManager.PERMISSION_GRANTED
-                            if (!granted) {
-                                audioPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                                false
-                            } else {
-                                recording = voiceRecorder.start()
-                                recording
-                            }
-                        },
-                        onStopRecord = {
-                            if (recording) {
-                                recording = false
-                                val voice = voiceRecorder.stopAndBuild()
-                                if (voice != null) {
-                                    viewModel.sendVoice(voice)
-                                } else {
-                                    viewModel.showToast("说话时间太短啦")
-                                }
-                            }
-                        },
-                        onSend = {
-                            val t = composerText.trim()
-                            if (t.isNotEmpty()) {
-                                composerText = ""
-                                viewModel.sendText(t, navigateToChat = true)
-                            }
-                        },
+                    Column(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
-                            .padding(horizontal = 14.dp, vertical = 10.dp)
-                    )
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        FlipFocusSurpriseBanner(
+                            reward = activeFoxReward,
+                            onDismiss = {
+                                haptics.play(HapticPattern.SOFT_TAP)
+                                viewModel.dismissFoxReward()
+                            }
+                        )
+                        Box(modifier = Modifier.fillMaxWidth()) {
+                            FloatingComposer(
+                                text = composerText,
+                                recording = recording,
+                                onTextChange = { composerText = it },
+                                onPickImage = {
+                                    imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                },
+                                onStartRecord = {
+                                    val granted = ContextCompat.checkSelfPermission(
+                                        context,
+                                        Manifest.permission.RECORD_AUDIO
+                                    ) == PackageManager.PERMISSION_GRANTED
+                                    if (!granted) {
+                                        audioPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                        false
+                                    } else {
+                                        recording = voiceRecorder.start()
+                                        recording
+                                    }
+                                },
+                                onStopRecord = {
+                                    if (recording) {
+                                        recording = false
+                                        val voice = voiceRecorder.stopAndBuild()
+                                        if (voice != null) {
+                                            viewModel.sendVoice(voice)
+                                        } else {
+                                            viewModel.showToast("说话时间太短啦")
+                                        }
+                                    }
+                                },
+                                onSend = {
+                                    val t = composerText.trim()
+                                    if (t.isNotEmpty()) {
+                                        composerText = ""
+                                        viewModel.sendText(t, navigateToChat = true)
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            if (activeFoxReward != null) {
+                                PixelRedFoxSleeping(
+                                    onPat = {
+                                        viewModel.showToast("🦊 小红狐在输入框上打了个滚，蹭了蹭你的指尖！")
+                                    },
+                                    modifier = Modifier
+                                        .align(Alignment.TopStart)
+                                        .offset(x = 20.dp, y = (-34).dp)
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }

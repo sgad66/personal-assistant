@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { MINUTE_MS, formatTime, getWeekStart, startOfDay } from '@shared/time-kit'
 import { FOCUS_WINDOW_MS, buildFocusWords, type FocusSource } from '@shared/focus-words'
 import { useAppStore } from '../stores/app-store'
@@ -9,13 +9,20 @@ import { useMemoryStore } from '../stores/memory-store'
 import { useAgentStore } from '../stores/agent-store'
 import { useMindStore } from '../stores/mind-store'
 import { busyMinutesOf, formatCountdown, formatDuration, focusOf, freeBlocksOf } from '../schedule-insights'
+import { pixelEvents, usePixelStore } from '../pixel/pixel-store'
+import { greetingOfMinutes } from '../pixel/sky-math'
 import DayArc from '../components/home/DayArc'
 import QuickCapture from '../components/home/QuickCapture'
 import FocusCloud from '../components/home/FocusCloud'
 import KickoffCard from '../components/mind/KickoffCard'
-import { greetingOf } from '../ui-text'
 import Icon from '../components/Icon'
-import Mascot from '../components/Mascot'
+
+const MASCOT_QUOTES = [
+  '喵！今天也要元气满满~',
+  '点空白处可以召唤 UFO 哦！',
+  '要不要试试顶部昼夜演示？',
+  '摸摸地面小动物会冒爱心 ♥'
+]
 
 export default function HomePage(): React.ReactElement {
   const navigate = useNavigationStore((state) => state.navigate)
@@ -32,7 +39,17 @@ export default function HomePage(): React.ReactElement {
   const setSeedPrompt = useAgentStore((state) => state.setSeedPrompt)
   const latestKickoff = useMindStore((state) => state.view?.latestKickoff)
   const acknowledgeKickoff = useMindStore((state) => state.acknowledgeKickoff)
+
+  const minutesOfDay = usePixelStore((state) => state.minutesOfDay)
+  const playSfx = usePixelStore((state) => state.playSfx)
+
   const [now, setNow] = useState(() => Date.now())
+  const [speech, setSpeech] = useState<string | null>(null)
+  const [heartId, setHeartId] = useState(0)
+  const [kickoffOpen, setKickoffOpen] = useState(false)
+  const mascotRef = useRef<HTMLButtonElement | null>(null)
+  const quoteIdxRef = useRef(0)
+  const speechTimerRef = useRef<number | null>(null)
 
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 30_000)
@@ -54,6 +71,36 @@ export default function HomePage(): React.ReactElement {
       void load(currentWeekStart)
     }
   }, [week, currentWeekStart, load])
+
+  const pokeMascot = (showQuote: boolean): void => {
+    const el = mascotRef.current
+    if (el) {
+      el.classList.remove('jump')
+      void el.offsetWidth
+      el.classList.add('jump')
+    }
+    setHeartId((n) => n + 1)
+    if (showQuote) {
+      playSfx('coin')
+      const next = MASCOT_QUOTES[quoteIdxRef.current % MASCOT_QUOTES.length]!
+      quoteIdxRef.current += 1
+      setSpeech(next)
+      if (speechTimerRef.current !== null) window.clearTimeout(speechTimerRef.current)
+      speechTimerRef.current = window.setTimeout(() => setSpeech(null), 2_600)
+    }
+  }
+
+  useEffect(() => {
+    const unsub = pixelEvents.subscribe((ev) => {
+      if (ev.type === 'poke_mascot') {
+        pokeMascot(ev.showQuote)
+      }
+    })
+    return () => {
+      unsub()
+      if (speechTimerRef.current !== null) window.clearTimeout(speechTimerRef.current)
+    }
+  }, [])
 
   const today = useMemo(() => week?.days.find((day) => day.isToday), [week])
   const items = today?.items ?? []
@@ -94,7 +141,7 @@ export default function HomePage(): React.ReactElement {
   const focusWords = useMemo(() => buildFocusWords(focusSources), [focusSources])
 
   const talkAbout = (word: string): void => {
-    setSeedPrompt(`聊聊我最近关注的「${word}」`)
+    setSeedPrompt(`帮我深入总结一下近期关于「${word}」的所有记录`)
     navigate('agent')
   }
 
@@ -103,75 +150,128 @@ export default function HomePage(): React.ReactElement {
     navigate('agent')
   }
 
-  return (
-    <main className="page home-page zen-home">
-      <div className="home-stage zen-stage">
-        <header className="home-hero zen-hero">
-          <DayArc now={now} items={items} onSelect={(eventId) => void openDetail(eventId)} />
+  const hasKickoff = Boolean(
+    latestKickoff && !latestKickoff.acknowledgedAt && now - latestKickoff.generatedAt < 36 * 60 * MINUTE_MS
+  )
 
-          <div className="zen-greeting-row">
+  return (
+    <main className="page home-page px-home-page">
+      <div className="px-home-stage">
+        <DayArc now={now} items={items} onSelect={(eventId) => void openDetail(eventId)} />
+
+        <div className="px-hero-center">
+          <div className="px-greeting-row">
             <button
               type="button"
-              className="zen-mascot-btn"
-              onClick={() => navigate('agent')}
-              title="和团子聊聊"
-              aria-label="和团子聊聊"
+              id="ai-mascot"
+              ref={mascotRef}
+              className="mascot-box pixel-panel"
+              onClick={() => pokeMascot(true)}
+              title="点我互动一下！"
+              aria-label="点我与像素猫互动"
             >
-              <Mascot mood={isSleepHour(now) ? 'sleepy' : 'happy'} size={42} />
+              {heartId > 0 && (
+                <span key={heartId} className="px-heart-pop" aria-hidden="true">
+                  ♥
+                </span>
+              )}
+              <svg viewBox="0 0 16 16" width="32" height="32" shapeRendering="crispEdges" aria-hidden="true">
+                <rect x="2" y="2" width="3" height="3" fill="#FFB703" />
+                <rect x="11" y="2" width="3" height="3" fill="#FFB703" />
+                <rect x="3" y="3" width="1" height="1" fill="#FF6B8B" />
+                <rect x="12" y="3" width="1" height="1" fill="#FF6B8B" />
+                <rect x="2" y="4" width="12" height="9" fill="#FFF7E6" />
+                <rect x="3" y="3" width="10" height="1" fill="#FFF7E6" />
+                <rect x="3" y="13" width="10" height="1" fill="#FFF7E6" />
+                <rect x="3" y="9" width="2" height="1" fill="#FF8FA3" />
+                <rect x="11" y="9" width="2" height="1" fill="#FF8FA3" />
+                <g id="mascot-eyes">
+                  <rect x="4" y="7" width="2" height="2" fill="#170D21" />
+                  <rect x="10" y="7" width="2" height="2" fill="#170D21" />
+                  <rect x="4" y="7" width="1" height="1" fill="#FFFFFF" />
+                  <rect x="10" y="7" width="1" height="1" fill="#FFFFFF" />
+                </g>
+                <rect x="7" y="10" width="2" height="1" fill="#170D21" />
+              </svg>
             </button>
-            <h1>{greetingOf(now)}</h1>
+
+            <h1 id="greeting-text" className="px-greeting-title pixel-text-shadow">
+              {greetingOfMinutes(minutesOfDay)}
+            </h1>
+
+            {speech && (
+              <div id="mascot-speech" className="px-mascot-speech pixel-panel" role="status">
+                {speech}
+              </div>
+            )}
           </div>
 
-          <div className="zen-status-line">
+          <div className="px-status-row">
             {focus ? (
               <button
                 type="button"
-                className={`zen-next-pill ${focus.kind === 'ongoing' ? 'is-now' : ''}`}
-                onClick={() => void openDetail(focus.item.eventId)}
+                className={`px-status-pill pixel-panel ${focus.kind === 'ongoing' ? 'is-now' : ''}`}
+                onClick={() => {
+                  playSfx('blip')
+                  void openDetail(focus.item.eventId)
+                }}
               >
-                <span className="zen-next-dot" aria-hidden="true" />
+                <span className="px-pulse-dot" aria-hidden="true" />
                 <strong>{focus.item.title}</strong>
                 <span>
                   {focus.kind === 'ongoing'
                     ? `还剩 ${formatDuration(focus.minutes * MINUTE_MS)}`
                     : `${formatCountdown(focus.minutes)} · ${formatTime(focus.item.startAt)}`}
                 </span>
+                <span className="px-arrow-tiny">▶</span>
               </button>
             ) : (
-              <p className="zen-quiet-note">
-                {items.length > 0
-                  ? `今日 ${items.length} 项 · ${formatDuration(busyMinutes * MINUTE_MS)} 已排，接下来可以慢下来`
-                  : freeBlocks.length > 0
-                    ? `今日留白 · 还有 ${freeBlocks.length} 段整块空档`
-                    : '今日留白，随时记下一件想做的事'}
-              </p>
+              <button
+                type="button"
+                className="px-status-pill pixel-panel"
+                onClick={() => {
+                  playSfx('blip')
+                  navigate('week')
+                }}
+              >
+                <span className="px-pulse-dot" aria-hidden="true" />
+                <span>
+                  {items.length > 0
+                    ? `今日 ${items.length} 项 · ${formatDuration(busyMinutes * MINUTE_MS)} 已排，接下来可以慢下来`
+                    : freeBlocks.length > 0
+                      ? `今日留白 · 还有 ${freeBlocks.length} 段整块空档`
+                      : '今日留白，随时记下一件想做的事'}
+                </span>
+                <span className="px-arrow-tiny">▶</span>
+              </button>
+            )}
+
+            {hasKickoff && (
+              <button
+                type="button"
+                className="pixel-btn px-kickoff-chip"
+                onClick={() => {
+                  playSfx('coin')
+                  setKickoffOpen(true)
+                }}
+              >
+                🌅 明日启动包
+              </button>
             )}
           </div>
-        </header>
+        </div>
 
         {error && (
-          <div className="banner banner-danger" role="alert">
-            <Icon name="alert" size={18} />
+          <div className="banner banner-danger px-inline-error" role="alert">
+            <Icon name="alert" size={16} />
             <span>{error}</span>
-            <button type="button" className="btn btn-quiet btn-sm" onClick={() => window.location.reload()}>
+            <button type="button" className="pixel-btn px-pop-btn" onClick={() => window.location.reload()}>
               重新加载
             </button>
           </div>
         )}
 
-        <section className="capture-block zen-capture">
-          <QuickCapture onMore={() => navigate('agent')} />
-          {latestKickoff &&
-            !latestKickoff.acknowledgedAt &&
-            now - latestKickoff.generatedAt < 36 * 60 * MINUTE_MS && (
-              <KickoffCard
-                pack={latestKickoff}
-                compact
-                onStartStep={startWith}
-                onAcknowledge={(id) => void acknowledgeKickoff(id)}
-              />
-            )}
-        </section>
+        <QuickCapture onMore={() => navigate('agent')} />
 
         <FocusCloud
           words={focusWords}
@@ -180,11 +280,24 @@ export default function HomePage(): React.ReactElement {
           onQuickPrompt={startWith}
         />
       </div>
+
+      {kickoffOpen && latestKickoff && (
+        <div className="modal-layer" onClick={() => setKickoffOpen(false)}>
+          <div className="px-kickoff-modal pixel-panel" onClick={(e) => e.stopPropagation()}>
+            <KickoffCard
+              pack={latestKickoff}
+              onStartStep={(step) => {
+                setKickoffOpen(false)
+                startWith(step)
+              }}
+              onAcknowledge={(id) => {
+                setKickoffOpen(false)
+                void acknowledgeKickoff(id)
+              }}
+            />
+          </div>
+        </div>
+      )}
     </main>
   )
-}
-
-function isSleepHour(now: number): boolean {
-  const hour = new Date(now).getHours()
-  return hour >= 22 || hour < 7
 }

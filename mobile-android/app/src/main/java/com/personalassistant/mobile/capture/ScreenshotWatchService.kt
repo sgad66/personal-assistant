@@ -131,8 +131,8 @@ class ScreenshotWatchService : Service() {
         if (ocrText.isBlank()) return
 
         val existing = CacheStore(applicationContext).loadSnapshot().events
-        val candidate = LocalScheduleParser.parse(ocrText, existing) ?: return
-        FloatingCapsuleManager.showCandidate(applicationContext, candidate)
+        val classified = CaptureContentClassifier.classify(ocrText, existing)
+        FloatingCapsuleManager.showScreenshotRadar(applicationContext, uri, classified)
     }
 
     companion object {

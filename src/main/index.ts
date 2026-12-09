@@ -235,7 +235,7 @@ function createWindow(): BrowserWindow {
     minHeight: Math.min(420, workAreaSize.height),
     show: false,
     title: process.env.PA_WINDOW_TITLE?.trim() || 'AI 日程助手',
-    backgroundColor: '#FAF9F6',
+    backgroundColor: '#170D21',
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       contextIsolation: true,
