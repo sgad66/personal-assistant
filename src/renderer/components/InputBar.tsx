@@ -15,6 +15,7 @@ import { DEFAULT_CHANNEL_STATES, preflightInput } from '@shared/ai/capability-ga
 import { detectEndpointRisk } from '@shared/ai/endpoint-guard'
 import { formatDuration, validateImage, validateText, validateVoice } from '../input-collector'
 import { transcodeAudioBlobToWav } from '../audio-wav'
+import { getLocalMediaPreview, registerLocalMediaPreview } from '../media-preview-cache'
 import Icon from './Icon'
 
 interface InputBarProps {
@@ -137,11 +138,13 @@ export default function InputBar({
     try {
       const blob = new Blob(chunks, { type: mimeType || 'audio/webm' })
       const wavBytes = await transcodeAudioBlobToWav(blob)
+      const playableBlob = wavBytes ? new Blob([wavBytes], { type: 'audio/wav' }) : blob
       const staged = await window.pa.agent.stageTempFile(
         wavBytes
           ? { fileName: 'voice.wav', mimeType: 'audio/wav', bytes: wavBytes }
           : { fileName: 'voice.webm', mimeType: mimeType || 'audio/webm', bytes: await blob.arrayBuffer() }
       )
+      registerLocalMediaPreview(staged.tempFilePath, URL.createObjectURL(playableBlob))
       const part: VoicePart = {
         kind: 'voice',
         tempFilePath: staged.tempFilePath,
@@ -212,6 +215,7 @@ export default function InputBar({
         mimeType: file.type,
         bytes
       })
+      registerLocalMediaPreview(staged.tempFilePath, URL.createObjectURL(file))
       const part: ImagePart = {
         kind: 'image',
         tempFilePath: staged.tempFilePath,
@@ -455,19 +459,29 @@ export default function InputBar({
 
         {attachments.length > 0 && (
           <div className="attachment-row">
-            {attachments.map((part, index) => (
-              <span key={`${part.kind}-${index}`} className="attachment-chip">
-                <Icon name={part.kind === 'voice' ? 'mic' : 'image'} size={14} />
-                {part.kind === 'voice' ? `语音 ${formatDuration(part.durationMs)}` : '图片'}
-                <button
-                  type="button"
-                  aria-label="移除附件"
-                  onClick={() => setAttachments((current) => current.filter((_item, i) => i !== index))}
-                >
-                  <Icon name="close" size={12} />
-                </button>
-              </span>
-            ))}
+            {attachments.map((part, index) => {
+              const previewUrl = 'tempFilePath' in part ? getLocalMediaPreview(part.tempFilePath) : undefined
+              return (
+                <span key={`${part.kind}-${index}`} className="attachment-chip">
+                  {part.kind === 'image' && previewUrl ? (
+                    <img className="px-attach-thumb" src={previewUrl} alt="已选图片预览" />
+                  ) : (
+                    <Icon name={part.kind === 'voice' ? 'mic' : 'image'} size={14} />
+                  )}
+                  <span>{part.kind === 'voice' ? `语音 ${formatDuration(part.durationMs)}` : '图片'}</span>
+                  {part.kind === 'voice' && previewUrl && (
+                    <audio className="px-attach-audio" controls preload="metadata" src={previewUrl} />
+                  )}
+                  <button
+                    type="button"
+                    aria-label="移除附件"
+                    onClick={() => setAttachments((current) => current.filter((_item, i) => i !== index))}
+                  >
+                    <Icon name="close" size={12} />
+                  </button>
+                </span>
+              )
+            })}
           </div>
         )}
 

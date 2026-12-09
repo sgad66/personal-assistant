@@ -11,6 +11,7 @@ import type {
   InputModality,
   MemoryItem,
   MemoryKind,
+  MessageMediaAttachment,
   MessageQuote,
   ParsePreview,
   ScheduleEventDetail,
@@ -159,6 +160,7 @@ export const IPC_CHANNELS = {
   scheduleChanged: 'event:schedule-changed',
   extractDocument: 'input:extract-document',
   stageTempFile: 'input:stage-temp-file',
+  agentReadMedia: 'agent:read-media',
   aiConfigGet: 'ai:config-get',
   aiConfigSet: 'ai:config-set',
   aiTestConnection: 'ai:test-connection',
@@ -281,7 +283,15 @@ export interface ConversationMessageDto {
   readonly relatedGoalId?: string
   readonly sourceLabel?: string
   readonly quotes?: readonly MessageQuote[]
+  readonly media?: readonly MessageMediaAttachment[]
 }
+
+export interface ReadMediaResponse {
+  readonly mimeType: string
+  readonly bytes: ArrayBuffer
+}
+
+export type { MessageMediaAttachment }
 
 export interface GoalCheckpointDto {
   readonly at: number
@@ -651,6 +661,7 @@ export interface PaBridge {
     onChanged(callback: (notice: ConversationChangeNotice) => void): () => void
     extractDocument(format: 'pdf' | 'docx', bytes: ArrayBuffer): Promise<string>
     stageTempFile(request: StageTempFileRequest): Promise<StageTempFileResponse>
+    readMedia(mediaId: string): Promise<ReadMediaResponse | null>
   }
   schedule: {
     week(query: WeekQuery): Promise<WeekView>

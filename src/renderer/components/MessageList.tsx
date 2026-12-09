@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react'
 import type {
   ConversationMessageDto,
   FailurePresentationDto,
+  MessageMediaAttachment,
   MessageQuote,
   RetryAffordance,
   UiAction
@@ -9,6 +10,7 @@ import type {
 import { formatTime } from '@shared/time-kit'
 import { UI_TEXT } from '@shared/message-catalog'
 import { extractHttpUrls } from '@shared/web/rules'
+import { resolveMediaPreviewUrl } from '../media-preview-cache'
 import type { PendingAsk } from '../stores/agent-store'
 import Icon from './Icon'
 import Mascot from './Mascot'
@@ -55,6 +57,16 @@ export default function MessageList({
   const [confirmId, setConfirmId] = useState<string | undefined>(undefined)
   const [deletingId, setDeletingId] = useState<string | undefined>(undefined)
   const [deleteErrorId, setDeleteErrorId] = useState<string | undefined>(undefined)
+  const [lightboxUrl, setLightboxUrl] = useState<string | undefined>(undefined)
+
+  useEffect(() => {
+    if (!lightboxUrl) return
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') setLightboxUrl(undefined)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [lightboxUrl])
 
   if (messages.length === 0 && pending.length === 0 && !busy) {
     return (
@@ -126,7 +138,11 @@ export default function MessageList({
                 {message.quotes && message.quotes.length > 0 && (
                   <QuoteBlock quotes={message.quotes} tone={message.role} />
                 )}
-                {animate ? <RevealText text={message.content} /> : <RichMessageText text={message.content} />}
+                {message.media && message.media.length > 0 && (
+                  <MessageMediaStrip media={message.media} onPreviewImage={setLightboxUrl} />
+                )}
+                {!(message.media && message.media.length > 0 && message.content.trim() === '【图片】') &&
+                  (animate ? <RevealText text={message.content} /> : <RichMessageText text={message.content} />)}
                 <WebLinkChips text={message.content} />
                 {message.role === 'assistant' && message.relatedGoalId && onOpenGoals && (
                   <button type="button" className="goal-chip" onClick={onOpenGoals}>
@@ -252,8 +268,90 @@ export default function MessageList({
           </div>
         </div>
       )}
+      {lightboxUrl && (
+        <div className="px-lightbox" role="dialog" aria-modal="true" aria-label="图片放大预览" onClick={() => setLightboxUrl(undefined)}>
+          <div className="px-lightbox-inner pixel-panel" onClick={(e) => e.stopPropagation()}>
+            <button
+              type="button"
+              className="pixel-btn px-chip-close px-lightbox-close"
+              aria-label="关闭预览"
+              onClick={() => setLightboxUrl(undefined)}
+            >
+              ✕
+            </button>
+            <img src={lightboxUrl} alt="图片放大预览" />
+          </div>
+        </div>
+      )}
     </div>
   )
+}
+
+function MessageMediaStrip({
+  media,
+  onPreviewImage
+}: {
+  readonly media: readonly MessageMediaAttachment[]
+  readonly onPreviewImage: (url: string) => void
+}): React.ReactElement {
+  return (
+    <div className="msg-media-strip">
+      {media.map((item) => (
+        <MessageMediaItem key={item.mediaId} item={item} onPreviewImage={onPreviewImage} />
+      ))}
+    </div>
+  )
+}
+
+function MessageMediaItem({
+  item,
+  onPreviewImage
+}: {
+  readonly item: MessageMediaAttachment
+  readonly onPreviewImage: (url: string) => void
+}): React.ReactElement {
+  const [url, setUrl] = useState<string | null>(null)
+  const [loading, setLoading] = useState(true)
+
+  useEffect(() => {
+    let active = true
+    setLoading(true)
+    void resolveMediaPreviewUrl(item.mediaId).then((resolved) => {
+      if (!active) return
+      setUrl(resolved)
+      setLoading(false)
+    })
+    return () => {
+      active = false
+    }
+  }, [item.mediaId])
+
+  if (item.kind === 'image') {
+    if (url) {
+      return (
+        <button
+          type="button"
+          className="msg-image-btn"
+          title="点击放大查看图片"
+          onClick={() => onPreviewImage(url)}
+        >
+          <img className="msg-image-preview" src={url} alt={item.fileName || '发送的图片'} />
+        </button>
+      )
+    }
+    return <span className="msg-media-fallback">{loading ? '图片加载中…' : '图片不可用'}</span>
+  }
+
+  const sec = item.durationMs ? Math.max(1, Math.round(item.durationMs / 1000)) : undefined
+  if (url) {
+    return (
+      <div className="msg-voice-player">
+        <span className="msg-voice-label">{sec ? `🎙 语音 ${sec}s` : '🎙 语音'}</span>
+        <audio className="msg-voice-audio" controls preload="metadata" src={url} />
+      </div>
+    )
+  }
+  return <span className="msg-media-fallback">{loading ? '语音加载中…' : '语音不可用'}</span>
 }
 
 function openUrlSafely(url: string): void {

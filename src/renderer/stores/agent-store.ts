@@ -5,6 +5,7 @@ import type {
   ConversationTurn,
   FailurePresentationDto,
   InputPart,
+  MessageMediaAttachment,
   MessageQuote,
   ResolutionCommand,
   RetryAffordance,
@@ -90,6 +91,27 @@ function optimisticContent(parts: readonly InputPart[], attachment?: SubmitEnvel
   return pieces.join(' ').slice(0, 1000)
 }
 
+function optimisticMedia(parts: readonly InputPart[]): MessageMediaAttachment[] | undefined {
+  const media: MessageMediaAttachment[] = []
+  for (const part of parts) {
+    if (part.kind === 'image') {
+      media.push({
+        kind: 'image',
+        mediaId: `local:${part.tempFilePath}`,
+        mimeType: part.mimeType
+      })
+    } else if (part.kind === 'voice') {
+      media.push({
+        kind: 'voice',
+        mediaId: `local:${part.tempFilePath}`,
+        mimeType: 'audio/wav',
+        durationMs: part.durationMs
+      })
+    }
+  }
+  return media.length > 0 ? media : undefined
+}
+
 function replaceUserMessage(
   messages: readonly ConversationMessageDto[],
   clientMessageId: string,
@@ -99,9 +121,16 @@ function replaceUserMessage(
   const index = messages.findIndex(
     (message) => message.messageId === localId || message.messageId === userMessage.messageId
   )
+  const existing = index >= 0 ? messages[index] : undefined
+  const merged =
+    userMessage.media && userMessage.media.length > 0
+      ? userMessage
+      : existing?.media && existing.media.length > 0
+        ? { ...userMessage, media: existing.media }
+        : userMessage
   const next = messages.slice()
-  if (index >= 0) next[index] = userMessage
-  else next.push(userMessage)
+  if (index >= 0) next[index] = merged
+  else next.push(merged)
   return next
 }
 
@@ -249,6 +278,7 @@ export const useAgentStore = create<AgentState>((set, get) => {
       }
 
       const localMessageId = `local_${envelope.clientMessageId}`
+      const localMedia = optimisticMedia(parts)
       const optimistic: ConversationMessageDto = {
         messageId: localMessageId,
         role: 'user',
@@ -256,7 +286,8 @@ export const useAgentStore = create<AgentState>((set, get) => {
         modality: envelope.modality,
         createdAt: Date.now(),
         status: 'parsed',
-        ...(quoted.length > 0 ? { quotes: quoted } : {})
+        ...(quoted.length > 0 ? { quotes: quoted } : {}),
+        ...(localMedia ? { media: localMedia } : {})
       }
       set((state) => {
         const pending = [

@@ -44,6 +44,7 @@ import type { MonitorScheduler } from './monitor/monitor-scheduler'
 import { MindService } from './mind/mind-service'
 import { MindScheduler } from './mind/mind-scheduler'
 import { WebAccessService } from './web/web-service'
+import { ChatMediaStore } from './services/chat-media-store'
 
 export interface AppContext {
   readonly store: DataStore
@@ -61,6 +62,7 @@ export interface AppContext {
   readonly scheduler: ReminderScheduler
   readonly logger: Logger
   readonly tempFiles: TempFileManager
+  readonly chatMedia: ChatMediaStore
   readonly aiConfig: AiConfigService
   readonly aiRegistry: ProviderRegistry
   readonly aiFailureTracker: FailureTracker
@@ -100,6 +102,7 @@ export function createAppContext(options: AppContextOptions): AppContext {
   const conversationRepo = new ConversationRepository(store)
   const reminderRepo = new ReminderRepository(store)
   const tempFiles = new TempFileManager(`${options.userDataDir}/media-temp`, clock)
+  const chatMedia = new ChatMediaStore(`${options.userDataDir}/chat-media`)
   const diagnostics = new AiDiagnosticsStore(`${options.userDataDir}/ai-diagnostics.json`, clock)
   diagnostics.load()
   const events = new EventEmitter()
@@ -228,6 +231,7 @@ export function createAppContext(options: AppContextOptions): AppContext {
     timeZone,
     clock,
     tempFiles,
+    chatMedia,
     onUserTurnObserved: (text, ts) => mind.observeConversationTurn(text, ts)
   })
 
@@ -272,6 +276,7 @@ export function createAppContext(options: AppContextOptions): AppContext {
     web,
     logger,
     tempFiles,
+    chatMedia,
     aiConfig: aiService,
     aiRegistry: registry,
     aiFailureTracker: failureTracker,

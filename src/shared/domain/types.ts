@@ -58,6 +58,14 @@ export interface ScheduleEvent {
   conflictId?: string
 }
 
+export interface MessageMediaAttachment {
+  readonly kind: 'image' | 'voice'
+  readonly mediaId: string
+  readonly mimeType: string
+  readonly durationMs?: number
+  readonly fileName?: string
+}
+
 export interface ConversationMessage {
   messageId: string
   role: MessageRole
@@ -69,6 +77,7 @@ export interface ConversationMessage {
   relatedGoalId?: string
   sourceLabel?: string
   quotes?: MessageQuote[]
+  media?: MessageMediaAttachment[]
 }
 
 export type GoalCadence = 'once' | 'daily' | 'weekdays' | 'weekly' | 'interval'

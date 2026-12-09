@@ -2,6 +2,7 @@ import type {
   ConversationMessage,
   ConversationState,
   InputModality,
+  MessageMediaAttachment,
   MessageQuote,
   PendingIntent
 } from '@shared/domain/types'
@@ -41,6 +42,7 @@ import {
 } from '@shared/web/rules'
 import type { Logger } from '../observability/logger'
 import type { TempFileManager } from '../temp-file-manager'
+import type { ChatMediaStore } from './chat-media-store'
 import type { WebAccessService } from '../web/web-service'
 import type { ConflictItem } from '@shared/domain/types'
 
@@ -58,6 +60,7 @@ export interface ConversationDeps {
   readonly timeZone: string
   readonly clock: () => number
   readonly tempFiles?: TempFileManager
+  readonly chatMedia?: ChatMediaStore
   readonly onUserTurnObserved?: (text: string, now: number) => void
 }
 
@@ -94,7 +97,8 @@ export class ConversationOrchestrator {
     }
 
     const placeholder = buildPlaceholder(envelope)
-    const userMessage = this.appendUserMessage(placeholder, envelope.modality, now, envelope.quotes)
+    const media = collectMessageMedia(envelope, this.deps.chatMedia)
+    const userMessage = this.appendUserMessage(placeholder, envelope.modality, now, envelope.quotes, media)
     this.setSession({ state: 'parsing', lastClientMessageId: envelope.clientMessageId }, now)
     this.deps.logger.log({ eventType: 'input.submitted', resultStatus: 'success', durationMs: 0 })
     hooks?.onAccepted?.(toDto(userMessage))
@@ -908,7 +912,8 @@ export class ConversationOrchestrator {
     content: string,
     modality: InputModality,
     now: number,
-    quotes?: readonly MessageQuote[]
+    quotes?: readonly MessageQuote[],
+    media?: readonly MessageMediaAttachment[]
   ): ConversationMessage {
     const message: ConversationMessage = {
       messageId: `msg_${now.toString(36)}_${Math.random().toString(36).slice(2, 8)}`,
@@ -917,7 +922,8 @@ export class ConversationOrchestrator {
       modality,
       createdAt: now,
       status: 'parsed',
-      ...(quotes && quotes.length > 0 ? { quotes: quotes.map((quote) => ({ ...quote })) } : {})
+      ...(quotes && quotes.length > 0 ? { quotes: quotes.map((quote) => ({ ...quote })) } : {}),
+      ...(media && media.length > 0 ? { media: media.map((item) => ({ ...item })) } : {})
     }
     this.deps.conversation.appendMessage(message)
     return message
@@ -1084,8 +1090,31 @@ function toDto(message: ConversationMessage): ConversationMessageDto {
     ...(message.relatedEventId ? { relatedEventId: message.relatedEventId } : {}),
     ...(message.relatedGoalId ? { relatedGoalId: message.relatedGoalId } : {}),
     ...(message.sourceLabel ? { sourceLabel: message.sourceLabel } : {}),
-    ...(message.quotes && message.quotes.length > 0 ? { quotes: message.quotes } : {})
+    ...(message.quotes && message.quotes.length > 0 ? { quotes: message.quotes } : {}),
+    ...(message.media && message.media.length > 0 ? { media: message.media } : {})
   }
+}
+
+function collectMessageMedia(
+  envelope: SubmitEnvelope,
+  chatMedia?: ChatMediaStore
+): MessageMediaAttachment[] {
+  if (!chatMedia) return []
+  const saved: MessageMediaAttachment[] = []
+  for (const part of envelope.parts) {
+    if (part.kind === 'image') {
+      const item = chatMedia.saveFromFile(part.tempFilePath, 'image', part.mimeType, {
+        fileName: envelope.attachment?.name
+      })
+      if (item) saved.push(item)
+    } else if (part.kind === 'voice') {
+      const item = chatMedia.saveFromFile(part.tempFilePath, 'voice', 'audio/wav', {
+        durationMs: part.durationMs
+      })
+      if (item) saved.push(item)
+    }
+  }
+  return saved
 }
 
 function sourceLabelOf(trace: ChannelSourceTrace): string {

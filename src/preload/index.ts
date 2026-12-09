@@ -34,6 +34,7 @@ import {
   type MemoryCreateInput,
   type MemoryUpdateInput,
   type MemoryView,
+  type MessageMediaAttachment,
   type KickoffPack,
   type MindDropInput,
   type MindEventNotice,
@@ -45,6 +46,7 @@ import {
   type MonitorViewDto,
   type PaBridge,
   type PresenceState,
+  type ReadMediaResponse,
   type RescueNote,
   type ReminderOutcome,
   type ReminderPayload,
@@ -102,7 +104,9 @@ const api: PaBridge = {
       subscribe<ConversationChangeNotice>(IPC_CHANNELS.conversationChanged, callback),
     extractDocument: (format, bytes) => ipcRenderer.invoke(IPC_CHANNELS.extractDocument, format, bytes),
     stageTempFile: (request: StageTempFileRequest) =>
-      ipcRenderer.invoke(IPC_CHANNELS.stageTempFile, request) as Promise<StageTempFileResponse>
+      ipcRenderer.invoke(IPC_CHANNELS.stageTempFile, request) as Promise<StageTempFileResponse>,
+    readMedia: (mediaId: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.agentReadMedia, mediaId) as Promise<ReadMediaResponse | null>
   },
   schedule: {
     week: (query: WeekQuery) => ipcRenderer.invoke(IPC_CHANNELS.scheduleWeek, query) as Promise<WeekView>,

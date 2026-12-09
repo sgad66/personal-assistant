@@ -5,6 +5,7 @@ import { useAgentStore } from '../../stores/agent-store'
 import { DOCUMENT_ACCEPT, IMAGE_ACCEPT, readChatAttachment } from '../../chat-attachment'
 import { LIMITS } from '@shared/schemas'
 import { transcodeAudioBlobToWav } from '../../audio-wav'
+import { registerLocalMediaPreview } from '../../media-preview-cache'
 import { pixelEvents, usePixelStore } from '../../pixel/pixel-store'
 import Icon from '../Icon'
 
@@ -40,7 +41,7 @@ export default function QuickCapture({
   const [feedback, setFeedback] = useState<Feedback | undefined>(undefined)
   const [menuOpen, setMenuOpen] = useState(false)
   const [recording, setRecording] = useState(false)
-  const [attachment, setAttachment] = useState<{ file: File; kind: 'file' | 'image' }>()
+  const [attachment, setAttachment] = useState<{ file: File; kind: 'file' | 'image'; previewUrl?: string }>()
 
   const menuRef = useRef<HTMLDivElement>(null)
   const fileRef = useRef<HTMLInputElement>(null)
@@ -120,7 +121,8 @@ export default function QuickCapture({
     const file = event.target.files?.[0]
     event.target.value = ''
     if (file) {
-      setAttachment({ file, kind })
+      const previewUrl = kind === 'image' ? URL.createObjectURL(file) : undefined
+      setAttachment({ file, kind, previewUrl })
       setFeedback(undefined)
       playSfx('coin')
     }
@@ -146,11 +148,13 @@ export default function QuickCapture({
     try {
       const blob = new Blob(chunks, { type: mimeType || 'audio/webm' })
       const wavBytes = await transcodeAudioBlobToWav(blob)
+      const playableBlob = wavBytes ? new Blob([wavBytes], { type: 'audio/wav' }) : blob
       const staged = await window.pa.agent.stageTempFile(
         wavBytes
           ? { fileName: 'voice.wav', mimeType: 'audio/wav', bytes: wavBytes }
           : { fileName: 'voice.webm', mimeType: mimeType || 'audio/webm', bytes: await blob.arrayBuffer() }
       )
+      registerLocalMediaPreview(staged.tempFilePath, URL.createObjectURL(playableBlob))
       const part: VoicePart = {
         kind: 'voice',
         tempFilePath: staged.tempFilePath,
@@ -229,6 +233,13 @@ export default function QuickCapture({
       return
     }
     const attachmentMeta = attachment ? { name: attachment.file.name, question: trimmed } : undefined
+    const firstPart = parts[0]
+    if (attachment?.kind === 'image' && firstPart?.kind === 'image') {
+      registerLocalMediaPreview(
+        firstPart.tempFilePath,
+        attachment.previewUrl ?? URL.createObjectURL(attachment.file)
+      )
+    }
     playSfx('coin')
     pixelEvents.notifySubmit()
     pixelEvents.pokeMascot(false)
@@ -242,7 +253,11 @@ export default function QuickCapture({
     <div className="px-capture-wrap">
       {attachment && (
         <div className="capture-attachment pixel-panel">
-          <Icon name={attachment.kind === 'image' ? 'image' : 'note'} size={15} />
+          {attachment.kind === 'image' && attachment.previewUrl ? (
+            <img className="px-quick-thumb" src={attachment.previewUrl} alt="待发送图片预览" />
+          ) : (
+            <Icon name={attachment.kind === 'image' ? 'image' : 'note'} size={15} />
+          )}
           <span title={attachment.file.name}>{attachment.file.name}</span>
           <button
             type="button"

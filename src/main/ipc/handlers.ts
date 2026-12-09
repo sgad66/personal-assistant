@@ -342,6 +342,17 @@ export function registerIpcHandlers(ctx: AppContext): void {
     }
   })
 
+  ipcMain.handle(IPC_CHANNELS.agentReadMedia, (_event, mediaId: unknown) => {
+    if (typeof mediaId !== 'string' || !mediaId.trim()) return null
+    const loaded = ctx.chatMedia?.read(mediaId.trim())
+    if (!loaded) return null
+    const arrayBuffer = loaded.bytes.buffer.slice(
+      loaded.bytes.byteOffset,
+      loaded.bytes.byteOffset + loaded.bytes.byteLength
+    )
+    return { mimeType: loaded.mimeType, bytes: arrayBuffer }
+  })
+
   ipcMain.handle(IPC_CHANNELS.syncGetState, () => {
     if (!ctx.sync) {
       return { enabled: false, port: 0, addresses: [], devices: [] }
