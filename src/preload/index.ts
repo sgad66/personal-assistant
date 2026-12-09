@@ -34,7 +34,6 @@ import {
   type MemoryCreateInput,
   type MemoryUpdateInput,
   type MemoryView,
-  type MessageMediaAttachment,
   type KickoffPack,
   type MindDropInput,
   type MindEventNotice,
