@@ -329,7 +329,9 @@ export default function ClipboardUfoRadar(): React.ReactElement | null {
         startAt,
         endAt,
         ...(resolvedLoc ? { location: resolvedLoc } : {}),
-        ...(resolvedNote ? { note: resolvedNote } : {})
+        ...(resolvedNote ? { note: resolvedNote } : {}),
+        ...(draft.isDeadlineOnly ? { isDeadlineOnly: true } : {}),
+        ...(draft.isDeadlineOnly && draft.deadlineAt !== undefined ? { deadlineAt: draft.deadlineAt } : {})
       })
       resetCapture()
       if (outcome) {
@@ -457,6 +459,9 @@ export default function ClipboardUfoRadar(): React.ReactElement | null {
                     <span className={`pixel-pill is-${editKind}`}>
                       {kindLabel(editKind, capture.draft.isImage, isClassic)}
                     </span>
+                    {capture.draft.isDeadlineOnly && editKind === 'schedule' && (
+                      <span className="pixel-pill is-meta">仅截止 · 周期提醒</span>
+                    )}
                     {capture.draft.timeLabel && <span className="pixel-pill is-meta">{capture.draft.timeLabel}</span>}
                     {editLocation && <span className="pixel-pill is-meta">@ {editLocation}</span>}
                   </div>

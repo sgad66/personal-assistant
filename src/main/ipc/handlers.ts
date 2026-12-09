@@ -159,6 +159,11 @@ export function registerIpcHandlers(ctx: AppContext): void {
           ? { location: parsed.data.location }
           : {}),
         ...(parsed.data.note !== undefined && parsed.data.note.length > 0 ? { note: parsed.data.note } : {}),
+        ...(parsed.data.isDeadlineOnly !== undefined ? { isDeadlineOnly: parsed.data.isDeadlineOnly } : {}),
+        ...(parsed.data.deadlineAt !== undefined ? { deadlineAt: parsed.data.deadlineAt } : {}),
+        ...(parsed.data.deadlineReminderIntervalHours !== undefined
+          ? { deadlineReminderIntervalHours: parsed.data.deadlineReminderIntervalHours }
+          : {}),
         sourceModality: 'text'
       },
       { allowConflict: true, allowPast: true }
@@ -177,7 +182,12 @@ export function registerIpcHandlers(ctx: AppContext): void {
         ...(parsed.data.startAt !== undefined ? { startAt: parsed.data.startAt } : {}),
         ...(parsed.data.endAt !== undefined ? { endAt: parsed.data.endAt } : {}),
         ...(parsed.data.location !== undefined ? { location: parsed.data.location } : {}),
-        ...(parsed.data.note !== undefined ? { note: parsed.data.note } : {})
+        ...(parsed.data.note !== undefined ? { note: parsed.data.note } : {}),
+        ...(parsed.data.isDeadlineOnly !== undefined ? { isDeadlineOnly: parsed.data.isDeadlineOnly } : {}),
+        ...(parsed.data.deadlineAt !== undefined ? { deadlineAt: parsed.data.deadlineAt } : {}),
+        ...(parsed.data.deadlineReminderIntervalHours !== undefined
+          ? { deadlineReminderIntervalHours: parsed.data.deadlineReminderIntervalHours }
+          : {})
       },
       { allowConflict: true }
     )
@@ -479,7 +489,14 @@ export function registerIpcHandlers(ctx: AppContext): void {
   ipcMain.handle(IPC_CHANNELS.proactiveUpdateSettings, (_event, patch: unknown) => {
     const parsed = proactiveSettingsPatchSchema.safeParse(patch)
     if (!parsed.success) throwWith('消息频率参数有误')
-    return ctx.proactive.updateSettings(parsed.data)
+    const view = ctx.proactive.updateSettings(parsed.data)
+    if (
+      parsed.data.deadlineReminderIntervalHours !== undefined ||
+      parsed.data.deadlineReminderTime !== undefined
+    ) {
+      ctx.scheduleService.rescheduleDeadlineReminders()
+    }
+    return view
   })
 
   ipcMain.handle(IPC_CHANNELS.screenshotsList, () => {

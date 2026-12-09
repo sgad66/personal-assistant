@@ -7,6 +7,7 @@ interface ReminderState {
   error?: string
   responding: boolean
   enqueue: (payload: ReminderPayload) => void
+  patchCurrent: (patch: Partial<ReminderPayload>) => void
   respond: (action: 'acknowledge' | 'snooze' | 'ignore') => Promise<void>
   dismiss: () => void
   clearError: () => void
@@ -22,6 +23,12 @@ export const useReminderStore = create<ReminderState>((set, get) => ({
     if (exists) return
     set((state) => ({ queue: [...state.queue, payload] }))
   },
+  patchCurrent: (patch) =>
+    set((state) => {
+      if (state.queue.length === 0) return state
+      const [head, ...rest] = state.queue
+      return { queue: [{ ...head!, ...patch }, ...rest] }
+    }),
   respond: async (action) => {
     const current = get().queue[0]
     if (!current || get().responding) return

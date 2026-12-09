@@ -2,6 +2,8 @@ import type { BrowserWindow } from 'electron'
 import { Notification } from 'electron'
 import type { ReminderPayload } from '@shared/ipc-contracts'
 import { IPC_CHANNELS } from '@shared/ipc-contracts'
+import { formatDeadlineRemaining } from '@shared/reminder/deadline-reminder'
+import { formatDateLabel, formatTime } from '@shared/time-kit'
 import type { Logger } from '../observability/logger'
 
 const SYSTEM_NOTIFY_FLOOR_MS = 10 * 60_000
@@ -38,9 +40,18 @@ export class Notifier {
     this.notified.add(key)
 
     try {
+      const now = this.options?.clock ? this.options.clock() : Date.now()
+      const isDeadline = Boolean(payload.isDeadlineOnly && payload.deadlineAt !== undefined)
+      const deadlineAt = payload.deadlineAt
       const notification = new Notification({
-        title: `日程提醒：还有 ${payload.remainingMinutes} 分钟`,
-        body: payload.title,
+        title:
+          isDeadline && deadlineAt !== undefined
+            ? `截止提醒：${formatDeadlineRemaining(deadlineAt, now)}`
+            : `日程提醒：还有 ${payload.remainingMinutes} 分钟`,
+        body:
+          isDeadline && deadlineAt !== undefined
+            ? `${payload.title}（截止 ${formatDateLabel(deadlineAt)} ${formatTime(deadlineAt)}）`
+            : payload.title,
         silent: false
       })
       notification.on('click', () => {

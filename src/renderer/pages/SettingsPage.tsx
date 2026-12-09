@@ -12,9 +12,14 @@ import type {
   SyncPairingChallengeView,
   SyncStateView
 } from '@shared/ipc-contracts'
+import {
+  DEADLINE_INTERVAL_PRESETS,
+  DEFAULT_DEADLINE_REMINDER_INTERVAL_HOURS,
+  DEFAULT_DEADLINE_REMINDER_TIME
+} from '@shared/reminder/deadline-reminder'
 import { PROACTIVE_PRESETS } from '@shared/proactive/pacing'
 import { formatDateLabel, formatTime } from '@shared/time-kit'
-import { resolveMediaPreviewUrl } from '../media-preview-cache'
+import { invalidateMediaPreview, resolveMediaPreviewUrl } from '../media-preview-cache'
 import { useAppStore } from '../stores/app-store'
 import { usePreferencesStore } from '../stores/preferences-store'
 import { useNavigationStore } from '../stores/navigation-store'
@@ -504,6 +509,40 @@ export default function SettingsPage({ onOpenAiSettings }: SettingsPageProps): R
 
           <div className="settings-row">
             <div className="settings-row-copy">
+              <strong>截止事项周期提醒</strong>
+              <p>只有截止时间（DDL）的事项将按此频率与时间提醒，直到截止或手动关闭；也可在单个事项中单独调整。</p>
+            </div>
+            <div className="monitor-controls">
+              <select
+                className="monitor-select"
+                aria-label="截止事项提醒频率"
+                value={proactiveView?.settings.deadlineReminderIntervalHours ?? DEFAULT_DEADLINE_REMINDER_INTERVAL_HOURS}
+                onChange={(event) =>
+                  void patchProactive({ deadlineReminderIntervalHours: Number(event.target.value) })
+                }
+              >
+                {DEADLINE_INTERVAL_PRESETS.map((preset) => (
+                  <option key={preset.hours} value={preset.hours}>
+                    {preset.label}
+                  </option>
+                ))}
+              </select>
+              <input
+                type="time"
+                className="monitor-select"
+                aria-label="截止事项每日提醒时间"
+                value={proactiveView?.settings.deadlineReminderTime ?? DEFAULT_DEADLINE_REMINDER_TIME}
+                onChange={(event) => {
+                  if (event.target.value) {
+                    void patchProactive({ deadlineReminderTime: event.target.value })
+                  }
+                }}
+              />
+            </div>
+          </div>
+
+          <div className="settings-row">
+            <div className="settings-row-copy">
               <strong>后台主动通知静音</strong>
               <p>开启后，例行询问、晚间回顾、桌面监听与暗房提示仅静默展示不响铃；日程提前提醒保持正常响铃。</p>
             </div>
@@ -856,6 +895,7 @@ export default function SettingsPage({ onOpenAiSettings }: SettingsPageProps): R
                   onPreview={(url) => setShotLightbox({ url, id: item.screenshotId, title: item.summary })}
                   onOpenFolder={() => void window.pa.screenshots?.openInFolder?.(item.screenshotId)}
                   onDelete={async () => {
+                    invalidateMediaPreview(item.screenshotId)
                     const next = await window.pa.screenshots?.remove?.(item.screenshotId)
                     if (next) setShotView(next)
                   }}

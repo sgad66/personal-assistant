@@ -1,7 +1,14 @@
-import React from 'react'
+import React, { useState } from 'react'
 import { translate } from '@shared/message-catalog'
+import {
+  DEADLINE_INTERVAL_PRESETS,
+  DEFAULT_DEADLINE_REMINDER_INTERVAL_HOURS,
+  formatDeadlineIntervalLabel,
+  formatDeadlineRemaining
+} from '@shared/reminder/deadline-reminder'
 import { formatDateLabel, formatTime } from '@shared/time-kit'
 import { useReminderStore } from '../stores/reminder-store'
+import { useScheduleStore } from '../stores/schedule-store'
 import Icon from './Icon'
 
 export default function ReminderCenter(): React.ReactElement | null {
@@ -9,7 +16,11 @@ export default function ReminderCenter(): React.ReactElement | null {
   const error = useReminderStore((state) => state.error)
   const responding = useReminderStore((state) => state.responding)
   const respond = useReminderStore((state) => state.respond)
+  const patchCurrent = useReminderStore((state) => state.patchCurrent)
   const clearError = useReminderStore((state) => state.clearError)
+  const updateEvent = useScheduleStore((state) => state.updateEvent)
+  const [updatingFreq, setUpdatingFreq] = useState(false)
+  const [freqSavedTip, setFreqSavedTip] = useState<string | undefined>(undefined)
   const current = queue[0]
 
   if (!current) {
@@ -24,21 +35,76 @@ export default function ReminderCenter(): React.ReactElement | null {
     ) : null
   }
 
+  const isDeadline = Boolean(current.isDeadlineOnly)
+  const deadlineAt = current.deadlineAt ?? current.startAt
+  const intervalValue = current.deadlineReminderIntervalHours ?? DEFAULT_DEADLINE_REMINDER_INTERVAL_HOURS
+
+  const handleIntervalChange = async (nextHours: number): Promise<void> => {
+    if (updatingFreq) return
+    setUpdatingFreq(true)
+    setFreqSavedTip(undefined)
+    try {
+      const outcome = await updateEvent({
+        eventId: current.eventId,
+        deadlineReminderIntervalHours: nextHours
+      })
+      if (outcome) {
+        patchCurrent({ deadlineReminderIntervalHours: nextHours })
+        setFreqSavedTip(`已切换为「${formatDeadlineIntervalLabel(nextHours)}」`)
+      }
+    } finally {
+      setUpdatingFreq(false)
+    }
+  }
+
   return (
-    <div className="reminder-dock" role="alertdialog" aria-live="assertive" aria-label="日程提醒">
+    <div className="reminder-dock" role="alertdialog" aria-live="assertive" aria-label={isDeadline ? '截止提醒' : '日程提醒'}>
       <div className="reminder-card">
         <div className="reminder-head">
           <span className="reminder-pulse" aria-hidden="true" />
-          <span className="eyebrow">UP NEXT</span>
+          <span className="eyebrow">{isDeadline ? 'DEADLINE' : 'UP NEXT'}</span>
           {queue.length > 1 && <span className="reminder-queue">1 / {queue.length}</span>}
         </div>
         <h3>{current.title}</h3>
         <p className="reminder-time">
           <Icon name="clock" size={15} />
-          {formatDateLabel(current.startAt)} {formatTime(current.startAt)}
-          <span>·</span>
-          {translate('reminder.remaining', { minutes: current.remainingMinutes })}
+          {isDeadline ? (
+            <>
+              截止 {formatDateLabel(deadlineAt)} {formatTime(deadlineAt)}
+              <span>·</span>
+              {formatDeadlineRemaining(deadlineAt, Date.now())}
+            </>
+          ) : (
+            <>
+              {formatDateLabel(current.startAt)} {formatTime(current.startAt)}
+              <span>·</span>
+              {translate('reminder.remaining', { minutes: current.remainingMinutes })}
+            </>
+          )}
         </p>
+
+        {isDeadline && (
+          <div className="reminder-frequency-row">
+            <label>
+              <span>提醒频率</span>
+              <select
+                aria-label="调整提醒频率"
+                disabled={responding || updatingFreq}
+                value={String(intervalValue)}
+                onChange={(event) => void handleIntervalChange(Number(event.target.value))}
+              >
+                {DEADLINE_INTERVAL_PRESETS.map((preset) => (
+                  <option key={preset.hours} value={String(preset.hours)}>
+                    {preset.label}
+                  </option>
+                ))}
+                <option value="0">仅截止前 10 分钟提醒一次</option>
+              </select>
+            </label>
+            {freqSavedTip && <span className="reminder-freq-tip">{freqSavedTip}</span>}
+          </div>
+        )}
+
         <div className="reminder-actions">
           <button type="button" className="btn btn-primary btn-sm" disabled={responding} onClick={() => void respond('acknowledge')}>
             知道了
@@ -47,7 +113,7 @@ export default function ReminderCenter(): React.ReactElement | null {
             5 分钟后再提醒
           </button>
           <button type="button" className="btn btn-quiet btn-sm" disabled={responding} onClick={() => void respond('ignore')}>
-            忽略
+            {isDeadline ? '不再提醒' : '忽略'}
           </button>
         </div>
         {error && <p className="reminder-inline-error">{error}</p>}

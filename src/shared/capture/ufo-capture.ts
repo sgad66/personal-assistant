@@ -1,5 +1,11 @@
 import { localParse, stripSchedulePhrases } from '@shared/parse/local-parser'
-import { formatDateLabel, formatTime, normalizeExpression } from '@shared/time-kit'
+import {
+  formatDateLabel,
+  formatTime,
+  isDeadlineExpression,
+  normalizeExpression,
+  resolveDeadlineAt
+} from '@shared/time-kit'
 
 export type UfoCaptureTarget = 'schedule' | 'todo' | 'note'
 
@@ -8,6 +14,8 @@ export interface UfoCaptureDraft {
   readonly title: string
   readonly startAt?: number
   readonly endAt?: number
+  readonly isDeadlineOnly?: boolean
+  readonly deadlineAt?: number
   readonly timeLabel?: string
   readonly location?: string
   readonly note?: string
@@ -71,6 +79,8 @@ export function parseClipboardCapture(
 
   let startAt: number | undefined
   let endAt: number | undefined
+  let isDeadlineOnly = false
+  let deadlineAt: number | undefined
   if (parsed.intentKind === 'schedule' && firstCandidate?.startExpression) {
     const normalized = normalizeExpression(firstCandidate.startExpression, referenceTime)
     if (normalized.startAt !== undefined) {
@@ -78,6 +88,10 @@ export function parseClipboardCapture(
       endAt = normalized.endAt && normalized.endAt > normalized.startAt
         ? normalized.endAt
         : normalized.startAt + HOUR_MS
+      if (!normalized.explicitEnd && !normalized.durationFound && (normalized.isDeadline || isDeadlineExpression(trimmed))) {
+        isDeadlineOnly = true
+        deadlineAt = normalized.deadlineAt ?? resolveDeadlineAt(trimmed, referenceTime) ?? endAt
+      }
     }
   } else if (parsed.intentKind === 'goal' && parsed.goals?.[0]) {
     const goal = parsed.goals[0]
@@ -124,6 +138,8 @@ export function parseClipboardCapture(
     title: title || trimmed.slice(0, 32),
     ...(startAt !== undefined ? { startAt } : {}),
     ...(endAt !== undefined ? { endAt } : {}),
+    ...(isDeadlineOnly ? { isDeadlineOnly: true } : {}),
+    ...(deadlineAt !== undefined ? { deadlineAt } : {}),
     ...(timeLabel ? { timeLabel } : {}),
     ...(location ? { location } : {}),
     ...(note ? { note } : {}),

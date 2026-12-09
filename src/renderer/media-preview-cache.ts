@@ -23,14 +23,29 @@ export function resolveMediaPreviewUrl(mediaId: string): Promise<string | null> 
   const loader = (async (): Promise<string | null> => {
     try {
       const res = await window.pa?.agent?.readMedia?.(mediaId)
-      if (!res) return null
+      if (!res) {
+        remoteMediaPromiseById.delete(mediaId)
+        return null
+      }
       const blob = new Blob([res.bytes], { type: res.mimeType })
       return URL.createObjectURL(blob)
     } catch {
+      remoteMediaPromiseById.delete(mediaId)
       return null
     }
   })()
 
   remoteMediaPromiseById.set(mediaId, loader)
   return loader
+}
+
+export function invalidateMediaPreview(mediaId: string): void {
+  const existing = remoteMediaPromiseById.get(mediaId)
+  if (!existing) return
+  remoteMediaPromiseById.delete(mediaId)
+  void existing.then((url) => {
+    if (url && url.startsWith('blob:')) {
+      URL.revokeObjectURL(url)
+    }
+  })
 }

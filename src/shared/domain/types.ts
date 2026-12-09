@@ -45,6 +45,9 @@ export interface ScheduleEvent {
   status: EventStatus
   reminderStatus: ReminderStatus
   snoozeCount: number
+  isDeadlineOnly?: boolean
+  deadlineAt?: number
+  deadlineReminderIntervalHours?: number
   createdAt: number
   updatedAt: number
   importSourceLabel?: string
@@ -192,6 +195,9 @@ export interface PendingIntent {
   endAt?: number
   location?: string
   note?: string
+  isDeadlineOnly?: boolean
+  deadlineAt?: number
+  deadlineReminderIntervalHours?: number
   sourceModality: InputModality
   originalText: string
   missingFields: string[]
@@ -229,6 +235,8 @@ export interface ParsePreview {
   endAt?: number
   location?: string
   note?: string
+  isDeadlineOnly?: boolean
+  deadlineAt?: number
   missingFields: string[]
 }
 
@@ -239,6 +247,9 @@ export interface WeekItem {
   endAt: number
   location?: string
   timeLabel: 'timed' | 'all_day_pending'
+  isDeadlineOnly?: boolean
+  deadlineAt?: number
+  deadlineReminderIntervalHours?: number
   hasConflict: boolean
   continuation: 'none' | 'starts_here' | 'continues_from_prev'
 }
@@ -261,6 +272,9 @@ export interface ScheduleEventDetail extends WeekItem {
   note?: string
   sourceModality: InputModality
   reminderStatus: ReminderStatus
+  isDeadlineOnly?: boolean
+  deadlineAt?: number
+  deadlineReminderIntervalHours?: number
   createdAt: number
   updatedAt: number
   importSourceLabel?: string

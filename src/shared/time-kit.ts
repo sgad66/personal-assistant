@@ -126,6 +126,8 @@ export interface ParsedTimeExpression {
   readonly startAt?: number
   readonly endAt?: number
   readonly explicitEnd: boolean
+  readonly isDeadline?: boolean
+  readonly deadlineAt?: number
 }
 
 const CN_DIGITS: Readonly<Record<string, number>> = {
@@ -480,23 +482,51 @@ export function resolveDateOnlyFallback(
   }
 }
 
+export function resolveDeadlineAt(text: string, referenceTime: number): number | undefined {
+  const startFragment = extractStartFragment(text)
+  const dateHint = resolveDateHint(startFragment, referenceTime)
+  const timeHint = resolveTimeHint(startFragment)
+  if (timeHint.found) {
+    if (dateHint.found) {
+      const d = new Date(dateHint.dayStart)
+      d.setHours(timeHint.hour, timeHint.minute, 0, 0)
+      return truncateToMinute(d.getTime())
+    }
+    let at = combineTodayWithTime(referenceTime, timeHint.hour, timeHint.minute)
+    if (at < truncateToMinute(referenceTime)) {
+      at = addDays(at, 1)
+    }
+    return truncateToMinute(at)
+  }
+  if (dateHint.found) {
+    const d = new Date(dateHint.dayStart)
+    d.setHours(23, 59, 0, 0)
+    return truncateToMinute(d.getTime())
+  }
+  return undefined
+}
+
 export function normalizeExpression(text: string, referenceTime: number): ParsedTimeExpression {
   const startFragment = extractStartFragment(text)
   const dateHint = resolveDateHint(startFragment, referenceTime)
   const timeHint = resolveTimeHint(startFragment)
   const duration = resolveDurationMs(text)
+  const deadlineFlag = isDeadlineExpression(text)
 
   if (!timeHint.found) {
-    if (dateHint.found && isDeadlineExpression(text)) {
+    if (dateHint.found && deadlineFlag) {
       const startAt = resolveDeadlineDayStart(dateHint.dayStart, referenceTime, true)
       const endAt = truncateToMinute(startAt + (duration ?? DEFAULT_DURATION_MS))
+      const deadlineAt = resolveDeadlineAt(text, referenceTime)
       return {
         dateFound: true,
         timeFound: true,
         durationFound: duration !== undefined,
         startAt,
         endAt,
-        explicitEnd: false
+        explicitEnd: false,
+        isDeadline: true,
+        ...(deadlineAt !== undefined ? { deadlineAt } : {})
       }
     }
     return {
@@ -564,7 +594,8 @@ export function normalizeExpression(text: string, referenceTime: number): Parsed
     durationFound: duration !== undefined,
     startAt,
     endAt: truncateToMinute(endAt),
-    explicitEnd: false
+    explicitEnd: false,
+    ...(deadlineFlag ? { isDeadline: true, deadlineAt: startAt } : {})
   }
 }
 

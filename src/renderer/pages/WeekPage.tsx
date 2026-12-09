@@ -476,7 +476,13 @@ export default function WeekPage(): React.ReactElement {
                   startAt: values.startAt,
                   endAt: values.endAt,
                   ...(values.location ? { location: values.location } : {}),
-                  ...(values.note ? { note: values.note } : {})
+                  ...(values.note ? { note: values.note } : {}),
+                  ...(values.isDeadlineOnly ? { isDeadlineOnly: true } : {}),
+                  ...(values.deadlineAt !== undefined ? { deadlineAt: values.deadlineAt } : {}),
+                  ...(values.deadlineReminderIntervalHours !== undefined &&
+                  values.deadlineReminderIntervalHours !== null
+                    ? { deadlineReminderIntervalHours: values.deadlineReminderIntervalHours }
+                    : {})
                 })
                 setCreating(false)
                 if (!outcome) {

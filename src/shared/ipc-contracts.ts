@@ -514,6 +514,9 @@ export interface ScheduleCreateInput {
   readonly endAt: number
   readonly location?: string
   readonly note?: string
+  readonly isDeadlineOnly?: boolean
+  readonly deadlineAt?: number
+  readonly deadlineReminderIntervalHours?: number
 }
 
 export interface ScheduleUpdateInput {
@@ -523,6 +526,9 @@ export interface ScheduleUpdateInput {
   readonly endAt?: number
   readonly location?: string
   readonly note?: string
+  readonly isDeadlineOnly?: boolean
+  readonly deadlineAt?: number
+  readonly deadlineReminderIntervalHours?: number | null
 }
 
 export interface ScheduleCancelInput {
@@ -607,6 +613,9 @@ export interface ReminderPayload {
   readonly title: string
   readonly startAt: number
   readonly remainingMinutes: number
+  readonly isDeadlineOnly?: boolean
+  readonly deadlineAt?: number
+  readonly deadlineReminderIntervalHours?: number
 }
 
 export interface ExpiredSummary {

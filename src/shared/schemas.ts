@@ -94,7 +94,10 @@ export const scheduleCreateInputSchema = z
     startAt: z.number().int(),
     endAt: z.number().int(),
     location: z.string().trim().max(LIMITS.locationChars).optional(),
-    note: z.string().trim().max(LIMITS.noteChars).optional()
+    note: z.string().trim().max(LIMITS.noteChars).optional(),
+    isDeadlineOnly: z.boolean().optional(),
+    deadlineAt: z.number().int().optional(),
+    deadlineReminderIntervalHours: z.number().int().min(0).max(168).optional()
   })
   .refine((value) => value.endAt > value.startAt, {
     message: '结束时间需要晚于开始时间'
@@ -107,7 +110,10 @@ export const scheduleUpdateInputSchema = z
     startAt: z.number().int().optional(),
     endAt: z.number().int().optional(),
     location: z.string().trim().max(LIMITS.locationChars).optional(),
-    note: z.string().trim().max(LIMITS.noteChars).optional()
+    note: z.string().trim().max(LIMITS.noteChars).optional(),
+    isDeadlineOnly: z.boolean().optional(),
+    deadlineAt: z.number().int().optional(),
+    deadlineReminderIntervalHours: z.number().int().min(0).max(168).nullable().optional()
   })
   .refine(
     (value) => value.startAt === undefined || value.endAt === undefined || value.endAt > value.startAt,
@@ -324,7 +330,9 @@ export const proactiveSettingsPatchSchema = z
     maxDailyMessages: z.number().int().min(1).max(20),
     quietStart: careClockSchema,
     quietEnd: careClockSchema,
-    silentBackgroundNotify: z.boolean()
+    silentBackgroundNotify: z.boolean(),
+    deadlineReminderIntervalHours: z.number().int().min(1).max(168),
+    deadlineReminderTime: careClockSchema
   })
   .partial()
 

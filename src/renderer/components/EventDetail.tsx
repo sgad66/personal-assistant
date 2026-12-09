@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { formatDateLabel, formatRange } from '@shared/time-kit'
+import { DEADLINE_INTERVAL_PRESETS } from '@shared/reminder/deadline-reminder'
+import { formatDateLabel, formatRange, formatTime } from '@shared/time-kit'
 import { useScheduleStore } from '../stores/schedule-store'
 import { useNavigationStore } from '../stores/navigation-store'
 import { useAgentStore } from '../stores/agent-store'
@@ -138,7 +139,12 @@ export default function EventDetail({ onClose }: EventDetailProps): React.ReactE
                 startAt: detail.startAt,
                 endAt: detail.endAt,
                 location: detail.location ?? '',
-                note: detail.note ?? ''
+                note: detail.note ?? '',
+                ...(detail.isDeadlineOnly ? { isDeadlineOnly: true } : {}),
+                ...(detail.deadlineAt !== undefined ? { deadlineAt: detail.deadlineAt } : {}),
+                ...(detail.deadlineReminderIntervalHours !== undefined
+                  ? { deadlineReminderIntervalHours: detail.deadlineReminderIntervalHours }
+                  : {})
               }}
               submitLabel="保存修改"
               busy={saving}
@@ -151,7 +157,12 @@ export default function EventDetail({ onClose }: EventDetailProps): React.ReactE
                   startAt: values.startAt,
                   endAt: values.endAt,
                   location: values.location ?? '',
-                  note: values.note ?? ''
+                  note: values.note ?? '',
+                  ...(values.isDeadlineOnly !== undefined ? { isDeadlineOnly: values.isDeadlineOnly } : {}),
+                  ...(values.deadlineAt !== undefined ? { deadlineAt: values.deadlineAt } : {}),
+                  ...(values.deadlineReminderIntervalHours !== undefined
+                    ? { deadlineReminderIntervalHours: values.deadlineReminderIntervalHours }
+                    : {})
                 })
                 setSaving(false)
                 if (!outcome) {
@@ -172,12 +183,26 @@ export default function EventDetail({ onClose }: EventDetailProps): React.ReactE
             {conflictTip && <p className="drawer-conflict-tip">{conflictTip}</p>}
 
             <div className="drawer-time">
-              <span className="drawer-date">{formatDateLabel(detail.startAt)}</span>
-              <span className="drawer-range">{formatRange(detail.startAt, detail.endAt)}</span>
-              <span className="drawer-duration">{formatDuration(detail.endAt - detail.startAt)}</span>
+              {detail.isDeadlineOnly ? (
+                <>
+                  <span className="drawer-date">
+                    截止 {formatDateLabel(detail.deadlineAt ?? detail.endAt)}
+                  </span>
+                  <span className="drawer-range">
+                    {formatTime(detail.deadlineAt ?? detail.endAt)}
+                  </span>
+                </>
+              ) : (
+                <>
+                  <span className="drawer-date">{formatDateLabel(detail.startAt)}</span>
+                  <span className="drawer-range">{formatRange(detail.startAt, detail.endAt)}</span>
+                  <span className="drawer-duration">{formatDuration(detail.endAt - detail.startAt)}</span>
+                </>
+              )}
             </div>
 
             <div className="drawer-chips">
+              {detail.isDeadlineOnly && <span className="chip is-warn">截止事项</span>}
               <span className={`chip ${detail.hasConflict ? 'is-warn' : 'is-ok'}`}>
                 {detail.hasConflict ? '时间重叠' : '无冲突'}
               </span>
@@ -191,6 +216,45 @@ export default function EventDetail({ onClose }: EventDetailProps): React.ReactE
             </div>
 
             <dl className="drawer-fields">
+              {detail.isDeadlineOnly && (
+                <div>
+                  <dt>
+                    <Icon name="clock" size={15} />
+                    提醒频率
+                  </dt>
+                  <dd>
+                    <select
+                      className="drawer-inline-select"
+                      aria-label="调整截止提醒频率"
+                      disabled={saving}
+                      value={
+                        detail.deadlineReminderIntervalHours !== undefined
+                          ? String(detail.deadlineReminderIntervalHours)
+                          : ''
+                      }
+                      onChange={(event) => {
+                        const val = event.target.value
+                        void (async () => {
+                          setSaving(true)
+                          await updateEvent({
+                            eventId: detail.eventId,
+                            deadlineReminderIntervalHours: val === '' ? null : Number(val)
+                          })
+                          setSaving(false)
+                        })()
+                      }}
+                    >
+                      <option value="">跟随全局设置</option>
+                      {DEADLINE_INTERVAL_PRESETS.map((preset) => (
+                        <option key={preset.hours} value={String(preset.hours)}>
+                          {preset.label}
+                        </option>
+                      ))}
+                      <option value="0">仅截止前 10 分钟提醒一次</option>
+                    </select>
+                  </dd>
+                </div>
+              )}
               <div>
                 <dt>
                   <Icon name="pin" size={15} />

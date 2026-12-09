@@ -105,8 +105,19 @@ export function createAppContext(options: AppContextOptions): AppContext {
   const timeZone = options.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone ?? 'Asia/Shanghai'
   const logger = new Logger(`${options.userDataDir}/logs/app.log`)
   const store = new DataStore({ filePath: `${options.userDataDir}/data.json`, clock })
+  const proactive = new ProactiveService({
+    userDataDir: options.userDataDir,
+    clock
+  })
+  const getDeadlineConfig = () => {
+    const s = proactive.settings()
+    return {
+      intervalHours: s.deadlineReminderIntervalHours,
+      anchorTime: s.deadlineReminderTime
+    }
+  }
   const conversationRepo = new ConversationRepository(store)
-  const reminderRepo = new ReminderRepository(store)
+  const reminderRepo = new ReminderRepository(store, getDeadlineConfig)
   const tempFiles = new TempFileManager(`${options.userDataDir}/media-temp`, clock)
   const chatMedia = new ChatMediaStore(`${options.userDataDir}/chat-media`)
   const screenshots = new ScreenshotArchiveService({
@@ -123,11 +134,16 @@ export function createAppContext(options: AppContextOptions): AppContext {
   const aiCatalog: PresetCatalog = validated.ok ? validated.data : CUSTOM_FALLBACK_CATALOG
   const catalogState: 'ok' | 'degraded' = validated.ok ? 'ok' : 'degraded'
 
-  const scheduleService = new ScheduleService(store, logger, (notice) => {
-    screenshots.prune(store.snapshot().events, clock())
-    events.emit('schedule-changed', notice)
-    events.emit('reminder-poll')
-  })
+  const scheduleService = new ScheduleService(
+    store,
+    logger,
+    (notice) => {
+      screenshots.prune(store.snapshot().events, clock())
+      events.emit('schedule-changed', notice)
+      events.emit('reminder-poll')
+    },
+    getDeadlineConfig
+  )
 
   const configStore = new VersionedConfigStore({
     filePath: `${options.userDataDir}/ai-config.json`,
@@ -210,11 +226,6 @@ export function createAppContext(options: AppContextOptions): AppContext {
     clock
   })
 
-  const proactive = new ProactiveService({
-    userDataDir: options.userDataDir,
-    clock
-  })
-
   const mind = new MindService({
     ctx: {
       store,
@@ -272,7 +283,8 @@ export function createAppContext(options: AppContextOptions): AppContext {
     schedule: scheduleService,
     logger,
     clock,
-    present: (payload) => events.emit('reminder-presented', payload)
+    present: (payload) => events.emit('reminder-presented', payload),
+    getDeadlineConfig
   })
 
   return {

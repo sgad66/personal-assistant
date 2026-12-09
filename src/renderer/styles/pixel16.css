@@ -1682,37 +1682,77 @@ html[data-ui-theme="pixel16"] .msg-media-fallback {
 html[data-ui-theme="pixel16"] .px-lightbox {
   position: fixed;
   inset: 0;
-  z-index: 90;
+  z-index: 95;
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 24px;
-  background: rgba(7, 11, 26, 0.78);
+  background: rgba(7, 11, 26, 0.8);
+  backdrop-filter: none;
 }
 
 html[data-ui-theme="pixel16"] .px-lightbox-inner {
   position: relative;
-  max-width: 90vw;
-  max-height: 88vh;
+  max-width: 92vw;
+  max-height: 90vh;
   padding: 12px;
+  border-radius: 0;
+  background-color: var(--px-bg);
+  border: 3px solid var(--px-border);
   display: flex;
-  align-items: center;
-  justify-content: center;
+  flex-direction: column;
+  gap: 8px;
+}
+
+html[data-ui-theme="pixel16"] .px-lightbox-title {
+  color: var(--px-text);
 }
 
 html[data-ui-theme="pixel16"] .px-lightbox-inner img {
   display: block;
-  max-width: 84vw;
-  max-height: 80vh;
+  max-width: 86vw;
+  max-height: 78vh;
   object-fit: contain;
+  border-radius: 0;
   image-rendering: auto;
 }
 
 html[data-ui-theme="pixel16"] .px-lightbox-close {
-  position: absolute;
-  top: 8px;
-  right: 8px;
-  z-index: 2;
+  position: static;
+  border-radius: 0;
+}
+
+html[data-ui-theme="pixel16"] .shot-card,
+html[data-ui-theme="pixel16"] .drawer-shot-card {
+  border-radius: 0 !important;
+  border: 2px solid var(--px-border) !important;
+  background-color: var(--px-bg-alt) !important;
+  color: var(--px-text) !important;
+  box-shadow: 3px 3px 0 0 rgba(0, 0, 0, 0.35);
+}
+
+html[data-ui-theme="pixel16"] .shot-thumb-btn,
+html[data-ui-theme="pixel16"] .drawer-shot-thumb-btn {
+  border-radius: 0 !important;
+  border-color: var(--px-border) !important;
+}
+
+html[data-ui-theme="pixel16"] .shot-source-tag {
+  border-radius: 0 !important;
+  border: 1px solid var(--px-border);
+  background-color: var(--px-accent) !important;
+  color: var(--accent-text) !important;
+}
+
+html[data-ui-theme="pixel16"] .shot-summary,
+html[data-ui-theme="pixel16"] .drawer-shot-head strong {
+  color: var(--px-text) !important;
+}
+
+html[data-ui-theme="pixel16"] .shot-expiry,
+html[data-ui-theme="pixel16"] .shot-size,
+html[data-ui-theme="pixel16"] .drawer-shot-expired {
+  color: var(--px-text-sub) !important;
 }
 
 html[data-ui-theme="pixel16"] .modal-layer,

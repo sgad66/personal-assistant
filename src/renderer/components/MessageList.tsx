@@ -57,16 +57,18 @@ export default function MessageList({
   const [confirmId, setConfirmId] = useState<string | undefined>(undefined)
   const [deletingId, setDeletingId] = useState<string | undefined>(undefined)
   const [deleteErrorId, setDeleteErrorId] = useState<string | undefined>(undefined)
-  const [lightboxUrl, setLightboxUrl] = useState<string | undefined>(undefined)
+  const [lightbox, setLightbox] = useState<{ readonly url: string; readonly mediaId?: string } | undefined>(
+    undefined
+  )
 
   useEffect(() => {
-    if (!lightboxUrl) return
+    if (!lightbox) return
     const onKey = (e: KeyboardEvent): void => {
-      if (e.key === 'Escape') setLightboxUrl(undefined)
+      if (e.key === 'Escape') setLightbox(undefined)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [lightboxUrl])
+  }, [lightbox])
 
   if (messages.length === 0 && pending.length === 0 && !busy) {
     return (
@@ -140,7 +142,10 @@ export default function MessageList({
                   <QuoteBlock quotes={message.quotes} tone={message.role} />
                 )}
                 {message.media && message.media.length > 0 && (
-                  <MessageMediaStrip media={message.media} onPreviewImage={setLightboxUrl} />
+                  <MessageMediaStrip
+                    media={message.media}
+                    onPreviewImage={(url, mediaId) => setLightbox({ url, mediaId })}
+                  />
                 )}
                 {(() => {
                   const hasImg = message.media?.some((m) => m.kind === 'image') ?? false
@@ -282,18 +287,35 @@ export default function MessageList({
           </div>
         </div>
       )}
-      {lightboxUrl && (
-        <div className="px-lightbox" role="dialog" aria-modal="true" aria-label="图片放大预览" onClick={() => setLightboxUrl(undefined)}>
+      {lightbox && (
+        <div
+          className="px-lightbox"
+          role="dialog"
+          aria-modal="true"
+          aria-label="图片放大预览"
+          onClick={() => setLightbox(undefined)}
+        >
           <div className="px-lightbox-inner pixel-panel" onClick={(e) => e.stopPropagation()}>
-            <button
-              type="button"
-              className="pixel-btn px-chip-close px-lightbox-close"
-              aria-label="关闭预览"
-              onClick={() => setLightboxUrl(undefined)}
-            >
-              ✕
-            </button>
-            <img src={lightboxUrl} alt="图片放大预览" />
+            <div className="px-lightbox-bar">
+              {lightbox.mediaId?.startsWith('img_shot_') && (
+                <button
+                  type="button"
+                  className="btn btn-quiet btn-sm"
+                  onClick={() => void window.pa.screenshots?.openInFolder?.(lightbox.mediaId!)}
+                >
+                  定位原文件
+                </button>
+              )}
+              <button
+                type="button"
+                className="pixel-btn px-chip-close px-lightbox-close"
+                aria-label="关闭预览"
+                onClick={() => setLightbox(undefined)}
+              >
+                ✕
+              </button>
+            </div>
+            <img src={lightbox.url} alt="图片放大预览" />
           </div>
         </div>
       )}
@@ -306,7 +328,7 @@ function MessageMediaStrip({
   onPreviewImage
 }: {
   readonly media: readonly MessageMediaAttachment[]
-  readonly onPreviewImage: (url: string) => void
+  readonly onPreviewImage: (url: string, mediaId: string) => void
 }): React.ReactElement {
   return (
     <div className="msg-media-strip">
@@ -322,7 +344,7 @@ function MessageMediaItem({
   onPreviewImage
 }: {
   readonly item: MessageMediaAttachment
-  readonly onPreviewImage: (url: string) => void
+  readonly onPreviewImage: (url: string, mediaId: string) => void
 }): React.ReactElement {
   const [url, setUrl] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
@@ -346,14 +368,19 @@ function MessageMediaItem({
         <button
           type="button"
           className="msg-image-btn"
-          title="点击放大查看图片"
-          onClick={() => onPreviewImage(url)}
+          title="点击放大查看原始截图"
+          onClick={() => onPreviewImage(url, item.mediaId)}
         >
-          <img className="msg-image-preview" src={url} alt={item.fileName || '发送的图片'} />
+          <img className="msg-image-preview" src={url} alt={item.fileName || '原始截图'} />
         </button>
       )
     }
-    return <span className="msg-media-fallback">{loading ? '图片加载中…' : '图片不可用'}</span>
+    const isArchivedShot = item.mediaId.startsWith('img_shot_')
+    return (
+      <span className="msg-media-fallback">
+        {loading ? '图片加载中…' : isArchivedShot ? '原始截图已过期或重复，已自动清理' : '图片不可用'}
+      </span>
+    )
   }
 
   const sec = item.durationMs ? Math.max(1, Math.round(item.durationMs / 1000)) : undefined

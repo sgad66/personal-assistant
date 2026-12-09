@@ -72,7 +72,15 @@ describe('DesktopMonitorService integration', () => {
     expect(events).toHaveLength(1)
     expect(events[0]?.title).toContain('项目评审会')
     expect(events[0]?.importSourceLabel).toBe('桌面监听')
+    expect(events[0]?.sourceMediaId).toMatch(/^img_shot_/)
     expect(notices.some((n) => n.kind === 'auto_scheduled')).toBe(true)
+    const autoNotice = notices.find((n) => n.kind === 'auto_scheduled')
+    expect(autoNotice?.message.media?.[0]?.mediaId).toBe(events[0]?.sourceMediaId)
+
+    // Original screenshot file is preserved losslessly in archive while event is upcoming.
+    const savedRaw = ctx.screenshots.read(events[0]!.sourceMediaId!)
+    expect(savedRaw).not.toBeNull()
+    expect(Buffer.from(savedRaw!.bytes).toString('utf-8')).toBe('fake-jpeg-bytes')
 
     // Temp screenshot must be released after OCR completes.
     expect(stagedPath).not.toBe('')
@@ -92,6 +100,11 @@ describe('DesktopMonitorService integration', () => {
     const repeat = await monitor.scanIfDue()
     expect(repeat?.status).toBe('unchanged')
     expect(activeEvents()).toHaveLength(1)
+
+    // Once the scheduled event has ended, pruning automatically deletes the expired original screenshot.
+    now = events[0]!.endAt + 60_000
+    monitor.pruneScreenshots()
+    expect(ctx.screenshots.read(events[0]!.sourceMediaId!)).toBeNull()
   })
 
   it('asks for new schedules and summarizes upcoming work at 10:00, 14:00, and 20:00', async () => {

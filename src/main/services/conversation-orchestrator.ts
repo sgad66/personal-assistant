@@ -22,6 +22,7 @@ import { errorText, translate } from '@shared/message-catalog'
 import { goalCadenceLabel } from '@shared/goals/schedule'
 import { fail, ok, type Result } from '@shared/result'
 import { formatDateLabel, formatRange, formatTime, truncateToMinute } from '@shared/time-kit'
+import { formatDeadlineIntervalLabel } from '@shared/reminder/deadline-reminder'
 import { presentFailure } from '@shared/ai/failure-text'
 import { judgeNextStep } from '@shared/conversation/rules'
 import {
@@ -1091,10 +1092,19 @@ export class ConversationOrchestrator {
     }
     const event = result.data.event
     this.setSession({ state: 'idle', lastEventId: event.eventId, pendingIntent: undefined, pendingCandidates: undefined }, now)
+    const replyBody = event.isDeadlineOnly
+      ? (() => {
+          const dl = event.deadlineAt ?? event.endAt
+          const cadenceLabel = formatDeadlineIntervalLabel(event.deadlineReminderIntervalHours)
+          return `已安排截止事项：${event.title}，截止 ${formatDateLabel(dl)} ${formatTime(dl)}，将${cadenceLabel}提醒你${
+            event.location ? `，地点：${event.location}` : ''
+          }`
+        })()
+      : `已安排：${event.title}，${formatDateLabel(event.startAt)} ${formatRange(event.startAt, event.endAt)}${
+          event.location ? `，地点：${event.location}` : ''
+        }`
     const assistant = this.appendAssistant(
-      `已安排：${event.title}，${formatDateLabel(event.startAt)} ${formatRange(event.startAt, event.endAt)}${
-        event.location ? `，地点：${event.location}` : ''
-      }`,
+      replyBody,
       'parsed',
       now,
       event.eventId
@@ -1118,6 +1128,11 @@ export class ConversationOrchestrator {
         ...(candidate.endAt !== undefined ? { endAt: candidate.endAt } : {}),
         ...(candidate.location ? { location: candidate.location } : {}),
         ...(candidate.note ? { note: candidate.note } : {}),
+        ...(candidate.isDeadlineOnly ? { isDeadlineOnly: true } : {}),
+        ...(candidate.deadlineAt !== undefined ? { deadlineAt: candidate.deadlineAt } : {}),
+        ...(candidate.deadlineReminderIntervalHours !== undefined
+          ? { deadlineReminderIntervalHours: candidate.deadlineReminderIntervalHours }
+          : {}),
         sourceModality: candidate.sourceModality,
         ...(this.deps.store.session.importContext?.label
           ? { importSourceLabel: this.deps.store.session.importContext.label }
@@ -1456,6 +1471,8 @@ function previewOf(intent: PendingIntent): import('@shared/domain/types').ParseP
     ...(intent.endAt !== undefined ? { endAt: intent.endAt } : {}),
     ...(intent.location ? { location: intent.location } : {}),
     ...(intent.note ? { note: intent.note } : {}),
+    ...(intent.isDeadlineOnly ? { isDeadlineOnly: true } : {}),
+    ...(intent.deadlineAt !== undefined ? { deadlineAt: intent.deadlineAt } : {}),
     missingFields: intent.missingFields
   }
 }

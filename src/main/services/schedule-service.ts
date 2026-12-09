@@ -13,9 +13,19 @@ import { getWeekStart, overlapsWith, truncateToMinute } from '@shared/time-kit'
 import { recalcConflictFlags } from '@shared/schedule-conflicts'
 import { fail, ok, type Result } from '@shared/result'
 import type { DataStore } from '../storage/data-store'
+import {
+  DEFAULT_DEADLINE_REMINDER_INTERVAL_HOURS,
+  DEFAULT_DEADLINE_REMINDER_TIME,
+  type DeadlineReminderConfig
+} from '@shared/reminder/deadline-reminder'
 import { scheduleEventReminder, voidEventReminders } from '../storage/reminder-repository'
 import { toEventDetail, toConflictItem, assembleWeekView } from './week-view-assembler'
 import type { Logger } from '../observability/logger'
+
+const DEFAULT_DEADLINE_CONFIG: DeadlineReminderConfig = {
+  intervalHours: DEFAULT_DEADLINE_REMINDER_INTERVAL_HOURS,
+  anchorTime: DEFAULT_DEADLINE_REMINDER_TIME
+}
 
 export interface ConfirmedIntent {
   readonly title: string
@@ -23,6 +33,9 @@ export interface ConfirmedIntent {
   readonly endAt?: number
   readonly location?: string
   readonly note?: string
+  readonly isDeadlineOnly?: boolean
+  readonly deadlineAt?: number
+  readonly deadlineReminderIntervalHours?: number
   readonly sourceModality: InputModality
   readonly importSourceLabel?: string
   readonly sourceMediaId?: string
@@ -40,6 +53,9 @@ export interface UpdatePatch {
   readonly endAt?: number
   readonly location?: string
   readonly note?: string
+  readonly isDeadlineOnly?: boolean
+  readonly deadlineAt?: number
+  readonly deadlineReminderIntervalHours?: number | null
 }
 
 interface ChangeListener {
@@ -50,8 +66,13 @@ export class ScheduleService {
   constructor(
     private readonly store: DataStore,
     private readonly logger: Logger,
-    private readonly onChange?: ChangeListener
+    private readonly onChange?: ChangeListener,
+    private readonly getDeadlineConfig?: () => DeadlineReminderConfig
   ) {}
+
+  private deadlineConfig(): DeadlineReminderConfig {
+    return this.getDeadlineConfig ? this.getDeadlineConfig() : DEFAULT_DEADLINE_CONFIG
+  }
 
   detectConflict(interval: { startAt: number; endAt: number }, excludeEventId?: string): ConflictItem[] {
     const snapshot = this.store.snapshot()
@@ -112,6 +133,8 @@ export class ScheduleService {
     }
 
     const eventId = `evt_${now.toString(36)}_${Math.random().toString(36).slice(2, 8)}`
+    const isDeadlineOnly = intent.isDeadlineOnly === true
+    const deadlineAt = isDeadlineOnly ? truncateToMinute(intent.deadlineAt ?? endAt) : undefined
     const event: ScheduleEvent = {
       eventId,
       title,
@@ -119,6 +142,11 @@ export class ScheduleService {
       endAt,
       ...(intent.location ? { location: clampText(intent.location, LIMITS.locationChars) } : {}),
       ...(intent.note ? { note: clampText(intent.note, LIMITS.noteChars) } : {}),
+      ...(isDeadlineOnly ? { isDeadlineOnly: true } : {}),
+      ...(deadlineAt !== undefined ? { deadlineAt } : {}),
+      ...(intent.deadlineReminderIntervalHours !== undefined
+        ? { deadlineReminderIntervalHours: intent.deadlineReminderIntervalHours }
+        : {}),
       sourceModality: intent.sourceModality,
       hasConflict: conflicts.length > 0,
       status: 'active',
@@ -133,7 +161,7 @@ export class ScheduleService {
     const written = this.store.write((draft) => {
       draft.events.push(event)
       recalcConflictFlags(draft.events)
-      scheduleEventReminder(draft.reminders, event)
+      scheduleEventReminder(draft.reminders, event, now, this.deadlineConfig())
       return { event }
     })
 
@@ -172,6 +200,20 @@ export class ScheduleService {
     }
 
     const startChanged = startAt !== current.startAt
+    const deadlineFlagChanged =
+      patch.isDeadlineOnly !== undefined && patch.isDeadlineOnly !== Boolean(current.isDeadlineOnly)
+    const nextIsDeadlineOnly = patch.isDeadlineOnly ?? Boolean(current.isDeadlineOnly)
+    const nextDeadlineAt = nextIsDeadlineOnly
+      ? truncateToMinute(patch.deadlineAt ?? (patch.endAt !== undefined ? endAt : current.deadlineAt ?? endAt))
+      : undefined
+    const deadlineAtChanged = nextIsDeadlineOnly && nextDeadlineAt !== current.deadlineAt
+    const intervalChanged =
+      patch.deadlineReminderIntervalHours !== undefined &&
+      (patch.deadlineReminderIntervalHours === null
+        ? current.deadlineReminderIntervalHours !== undefined
+        : patch.deadlineReminderIntervalHours !== current.deadlineReminderIntervalHours)
+    const reminderScheduleChanged = startChanged || deadlineFlagChanged || deadlineAtChanged || intervalChanged
+
     const written = this.store.write((draft) => {
       const event = draft.events.find((item) => item.eventId === eventId)
       if (!event) throw new Error('event not found')
@@ -180,11 +222,33 @@ export class ScheduleService {
       event.endAt = endAt
       if (patch.location !== undefined) event.location = clampText(patch.location, LIMITS.locationChars)
       if (patch.note !== undefined) event.note = clampText(patch.note, LIMITS.noteChars)
+      if (patch.isDeadlineOnly !== undefined) {
+        if (patch.isDeadlineOnly) {
+          event.isDeadlineOnly = true
+        } else {
+          delete event.isDeadlineOnly
+          delete event.deadlineAt
+          delete event.deadlineReminderIntervalHours
+        }
+      }
+      if (event.isDeadlineOnly && nextDeadlineAt !== undefined) {
+        event.deadlineAt = nextDeadlineAt
+      }
+      if (event.isDeadlineOnly && patch.deadlineReminderIntervalHours !== undefined) {
+        if (patch.deadlineReminderIntervalHours === null) {
+          delete event.deadlineReminderIntervalHours
+        } else {
+          event.deadlineReminderIntervalHours = patch.deadlineReminderIntervalHours
+        }
+      }
       event.updatedAt = now
-      if (startChanged) {
-        event.snoozeCount = 0
-        event.reminderStatus = 'not_reminded'
-        scheduleEventReminder(draft.reminders, event)
+      if (reminderScheduleChanged) {
+        const preserveFiredPending = !startChanged && !deadlineFlagChanged && !deadlineAtChanged && intervalChanged
+        if (!preserveFiredPending) {
+          event.snoozeCount = 0
+          event.reminderStatus = 'not_reminded'
+        }
+        scheduleEventReminder(draft.reminders, event, now, this.deadlineConfig(), preserveFiredPending)
       }
       if (startChanged || endAt !== current.endAt) recalcConflictFlags(draft.events)
       return { event }
@@ -195,12 +259,31 @@ export class ScheduleService {
       return written
     }
     this.logger.success('schedule.written', 0)
-    if (startChanged) {
+    if (reminderScheduleChanged) {
       this.logger.log({ eventType: 'reminder.voided', resultStatus: 'success', durationMs: 0 })
       this.logger.success('reminder.scheduled', 0)
     }
     this.emitChange(current.startAt, startAt)
     return ok({ eventId, event: written.data.event, conflicts })
+  }
+
+  rescheduleDeadlineReminders(now = this.store.now()): number {
+    const cfg = this.deadlineConfig()
+    const written = this.store.write((draft) => {
+      let count = 0
+      for (const event of draft.events) {
+        if (event.status !== 'active' || !event.isDeadlineOnly || event.reminderStatus === 'ignored') {
+          continue
+        }
+        scheduleEventReminder(draft.reminders, event, now, cfg)
+        count += 1
+      }
+      return count
+    })
+    if (written.ok && written.data > 0) {
+      this.logger.success('reminder.scheduled', 0)
+    }
+    return written.ok ? written.data : 0
   }
 
   cancelEvent(eventId: string, now = this.store.now()): Result<void> {

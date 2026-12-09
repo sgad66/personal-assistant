@@ -98,7 +98,11 @@ export class ProactiveService {
   updateSettings(patch: Partial<ProactiveSettings>): ProactiveView {
     const base =
       patch.pace && patch.pace !== this.currentSettings.pace
-        ? presetProactiveSettings(patch.pace)
+        ? {
+            ...presetProactiveSettings(patch.pace),
+            deadlineReminderIntervalHours: this.currentSettings.deadlineReminderIntervalHours,
+            deadlineReminderTime: this.currentSettings.deadlineReminderTime
+          }
         : this.currentSettings
     this.currentSettings = normalizeProactiveSettings({ ...base, ...patch })
     this.persist()

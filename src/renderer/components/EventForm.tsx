@@ -1,6 +1,7 @@
 import React, { useState } from 'react'
+import { DEADLINE_INTERVAL_PRESETS } from '@shared/reminder/deadline-reminder'
 import { LIMITS } from '@shared/schemas'
-import { formatLocalDate, formatTime } from '@shared/time-kit'
+import { formatLocalDate, formatTime, truncateToMinute } from '@shared/time-kit'
 
 export interface EventFormValues {
   readonly title: string
@@ -8,6 +9,9 @@ export interface EventFormValues {
   readonly endAt: number
   readonly location?: string
   readonly note?: string
+  readonly isDeadlineOnly?: boolean
+  readonly deadlineAt?: number
+  readonly deadlineReminderIntervalHours?: number | null
 }
 
 interface EventFormProps {
@@ -27,11 +31,22 @@ export default function EventForm({
 }: EventFormProps): React.ReactElement {
   const defaultStart = initial?.startAt ?? nextWholeHour(Date.now())
   const defaultEnd = initial?.endAt ?? defaultStart + 60 * 60 * 1000
+  const defaultDeadline = initial?.deadlineAt ?? initial?.endAt ?? endOfDayFor(defaultStart)
 
   const [title, setTitle] = useState(initial?.title ?? '')
+  const [isDeadlineOnly, setIsDeadlineOnly] = useState(Boolean(initial?.isDeadlineOnly))
   const [date, setDate] = useState(() => formatLocalDate(defaultStart))
   const [startClock, setStartClock] = useState(() => formatTime(defaultStart))
   const [endClock, setEndClock] = useState(() => formatTime(defaultEnd))
+  const [deadlineDate, setDeadlineDate] = useState(() => formatLocalDate(defaultDeadline))
+  const [deadlineClock, setDeadlineClock] = useState(() =>
+    initial?.deadlineAt !== undefined ? formatTime(initial.deadlineAt) : '23:59'
+  )
+  const [intervalChoice, setIntervalChoice] = useState<string>(() =>
+    initial?.deadlineReminderIntervalHours !== undefined && initial?.deadlineReminderIntervalHours !== null
+      ? String(initial.deadlineReminderIntervalHours)
+      : ''
+  )
   const [location, setLocation] = useState(initial?.location ?? '')
   const [note, setNote] = useState(initial?.note ?? '')
   const [error, setError] = useState<string | undefined>(undefined)
@@ -41,6 +56,29 @@ export default function EventForm({
     const trimmedTitle = title.trim()
     if (trimmedTitle.length === 0) {
       setError('请填写日程标题。')
+      return
+    }
+    if (isDeadlineOnly) {
+      const deadlineAt = combineLocalDateTime(deadlineDate, deadlineClock)
+      if (deadlineAt === undefined) {
+        setError('请选择有效的截止日期和时间。')
+        return
+      }
+      const startAt = truncateToMinute(deadlineAt - 30 * 60 * 1000)
+      const endAt = truncateToMinute(deadlineAt)
+      setError(undefined)
+      const parsedInterval = intervalChoice === '' ? null : Number(intervalChoice)
+      const failure = await onSubmit({
+        title: trimmedTitle,
+        startAt,
+        endAt,
+        location: location.trim(),
+        note: note.trim(),
+        isDeadlineOnly: true,
+        deadlineAt: endAt,
+        deadlineReminderIntervalHours: parsedInterval
+      })
+      if (failure) setError(failure)
       return
     }
     const startAt = combineLocalDateTime(date, startClock)
@@ -59,7 +97,8 @@ export default function EventForm({
       startAt,
       endAt,
       location: location.trim(),
-      note: note.trim()
+      note: note.trim(),
+      ...(initial?.isDeadlineOnly ? { isDeadlineOnly: false } : {})
     })
     if (failure) setError(failure)
   }
@@ -77,21 +116,71 @@ export default function EventForm({
         />
       </label>
 
-      <label className="drawer-edit-field">
-        <span>日期</span>
-        <input type="date" value={date} onChange={(event) => setDate(event.target.value)} />
+      <label className="drawer-deadline-toggle">
+        <input
+          type="checkbox"
+          checked={isDeadlineOnly}
+          onChange={(event) => setIsDeadlineOnly(event.target.checked)}
+        />
+        <span>仅截止时间（DDL）· 周期提醒</span>
       </label>
 
-      <div className="drawer-edit-row">
-        <label className="drawer-edit-field">
-          <span>开始时间</span>
-          <input type="time" value={startClock} onChange={(event) => setStartClock(event.target.value)} />
-        </label>
-        <label className="drawer-edit-field">
-          <span>结束时间</span>
-          <input type="time" value={endClock} onChange={(event) => setEndClock(event.target.value)} />
-        </label>
-      </div>
+      {isDeadlineOnly ? (
+        <>
+          <div className="drawer-edit-row">
+            <label className="drawer-edit-field">
+              <span>截止日期</span>
+              <input
+                type="date"
+                value={deadlineDate}
+                onChange={(event) => setDeadlineDate(event.target.value)}
+              />
+            </label>
+            <label className="drawer-edit-field">
+              <span>截止时间</span>
+              <input
+                type="time"
+                value={deadlineClock}
+                onChange={(event) => setDeadlineClock(event.target.value)}
+              />
+            </label>
+          </div>
+          <label className="drawer-edit-field">
+            <span>提醒频率</span>
+            <select
+              value={intervalChoice}
+              onChange={(event) => setIntervalChoice(event.target.value)}
+              aria-label="截止事项提醒频率"
+            >
+              <option value="">跟随全局设置</option>
+              {DEADLINE_INTERVAL_PRESETS.map((preset) => (
+                <option key={preset.hours} value={String(preset.hours)}>
+                  {preset.label}
+                </option>
+              ))}
+              <option value="0">仅截止前 10 分钟提醒一次</option>
+            </select>
+          </label>
+        </>
+      ) : (
+        <>
+          <label className="drawer-edit-field">
+            <span>日期</span>
+            <input type="date" value={date} onChange={(event) => setDate(event.target.value)} />
+          </label>
+
+          <div className="drawer-edit-row">
+            <label className="drawer-edit-field">
+              <span>开始时间</span>
+              <input type="time" value={startClock} onChange={(event) => setStartClock(event.target.value)} />
+            </label>
+            <label className="drawer-edit-field">
+              <span>结束时间</span>
+              <input type="time" value={endClock} onChange={(event) => setEndClock(event.target.value)} />
+            </label>
+          </div>
+        </>
+      )}
 
       <label className="drawer-edit-field">
         <span>地点（可选）</span>
@@ -132,6 +221,12 @@ function nextWholeHour(now: number): number {
   const date = new Date(now)
   date.setMinutes(0, 0, 0)
   date.setHours(date.getHours() + 1)
+  return date.getTime()
+}
+
+function endOfDayFor(ts: number): number {
+  const date = new Date(ts)
+  date.setHours(23, 59, 0, 0)
   return date.getTime()
 }
 

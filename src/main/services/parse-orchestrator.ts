@@ -22,6 +22,7 @@ import {
   normalizeExpression,
   parseDurationMs,
   resolveDateOnlyFallback,
+  resolveDeadlineAt,
   truncateToMinute
 } from '@shared/time-kit'
 import { detectEndTimeNeed, hasExplicitEndClue } from '@shared/conversation/end-time'
@@ -1017,6 +1018,21 @@ function buildCandidates(
         endAt = fallback.endAt
       }
     }
+    const isDeadlineOnly =
+      !explicitEnd &&
+      !durationFound &&
+      (normalized.isDeadline === true ||
+        (startExpression !== undefined && isDeadlineExpression(startExpression)) ||
+        isDeadlineExpression(description) ||
+        isDeadlineExpression(title))
+    const deadlineAt = isDeadlineOnly
+      ? (normalized.deadlineAt ??
+        (startExpression ? resolveDeadlineAt(startExpression, context.referenceTime) : undefined) ??
+        resolveDeadlineAt(description, context.referenceTime) ??
+        resolveDeadlineAt(title, context.referenceTime) ??
+        endAt ??
+        startAt)
+      : undefined
     const missingFields: string[] = []
     if (startAt === undefined) {
       missingFields.push('startAt')
@@ -1027,6 +1043,7 @@ function buildCandidates(
       source.length === 1 &&
       !explicitEnd &&
       !durationFound &&
+      !isDeadlineOnly &&
       detectEndTimeNeed(title, description).needed
     ) {
       missingFields.push('endAt')
@@ -1038,6 +1055,8 @@ function buildCandidates(
       ...(endAt !== undefined ? { endAt: truncateToMinute(endAt) } : {}),
       ...(candidate.location ? { location: candidate.location.slice(0, 100) } : {}),
       ...(candidate.note ? { note: candidate.note.slice(0, 500) } : {}),
+      ...(isDeadlineOnly && startAt !== undefined ? { isDeadlineOnly: true } : {}),
+      ...(isDeadlineOnly && deadlineAt !== undefined ? { deadlineAt: truncateToMinute(deadlineAt) } : {}),
       sourceModality: modality,
       originalText: attachment ? [candidate.title, startExpression].filter(Boolean).join('，') : description,
       missingFields,

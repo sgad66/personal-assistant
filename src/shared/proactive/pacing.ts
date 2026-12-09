@@ -1,4 +1,9 @@
 import { atClock, dateKey, normalizeClock } from '@shared/care/schedule'
+import {
+  DEFAULT_DEADLINE_REMINDER_INTERVAL_HOURS,
+  DEFAULT_DEADLINE_REMINDER_TIME,
+  normalizeDeadlineReminderIntervalHours
+} from '@shared/reminder/deadline-reminder'
 import { HOUR_MS, MINUTE_MS } from '@shared/time-kit'
 
 export type ProactivePace = 'minimal' | 'gentle' | 'normal'
@@ -19,6 +24,8 @@ export interface ProactiveSettings {
   readonly quietStart: string
   readonly quietEnd: string
   readonly silentBackgroundNotify: boolean
+  readonly deadlineReminderIntervalHours: number
+  readonly deadlineReminderTime: string
 }
 
 export interface ProactiveState {
@@ -91,7 +98,9 @@ export function presetProactiveSettings(pace: ProactivePace): ProactiveSettings 
     maxDailyMessages: spec.maxDailyMessages,
     quietStart: spec.quietStart,
     quietEnd: spec.quietEnd,
-    silentBackgroundNotify: spec.silentBackgroundNotify
+    silentBackgroundNotify: spec.silentBackgroundNotify,
+    deadlineReminderIntervalHours: DEFAULT_DEADLINE_REMINDER_INTERVAL_HOURS,
+    deadlineReminderTime: DEFAULT_DEADLINE_REMINDER_TIME
   }
 }
 
@@ -128,7 +137,12 @@ export function normalizeProactiveSettings(
     silentBackgroundNotify:
       typeof raw?.silentBackgroundNotify === 'boolean'
         ? raw.silentBackgroundNotify
-        : base.silentBackgroundNotify
+        : base.silentBackgroundNotify,
+    deadlineReminderIntervalHours: normalizeDeadlineReminderIntervalHours(
+      raw?.deadlineReminderIntervalHours,
+      base.deadlineReminderIntervalHours
+    ),
+    deadlineReminderTime: normalizeClock(raw?.deadlineReminderTime, base.deadlineReminderTime)
   }
 }
 

@@ -151,6 +151,8 @@ export interface QualifiedMonitorCandidate {
   readonly endAt: number
   readonly location?: string
   readonly note?: string
+  readonly isDeadlineOnly?: boolean
+  readonly deadlineAt?: number
   readonly confidence: number
   readonly fingerprint: string
 }
@@ -191,6 +193,8 @@ export function filterAutoScheduleCandidates(
       endAt,
       ...(candidate.location?.trim() ? { location: candidate.location.trim() } : {}),
       ...(candidate.note?.trim() ? { note: candidate.note.trim() } : {}),
+      ...(candidate.isDeadlineOnly ? { isDeadlineOnly: true } : {}),
+      ...(candidate.deadlineAt !== undefined ? { deadlineAt: candidate.deadlineAt } : {}),
       confidence: candidate.confidence,
       fingerprint
     })

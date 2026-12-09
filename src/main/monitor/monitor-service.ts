@@ -29,6 +29,7 @@ import {
   isDeadlineExpression,
   normalizeExpression,
   resolveDateOnlyFallback,
+  resolveDeadlineAt,
   startOfDay,
   truncateToMinute
 } from '@shared/time-kit'
@@ -457,6 +458,8 @@ export class DesktopMonitorService {
               endAt: candidate.endAt,
               ...(candidate.location ? { location: candidate.location } : {}),
               note: candidate.note ? `${candidate.note}（后台桌面监听自动安排）` : '由后台桌面监听自动识别安排',
+              ...(candidate.isDeadlineOnly ? { isDeadlineOnly: true } : {}),
+              ...(candidate.deadlineAt !== undefined ? { deadlineAt: candidate.deadlineAt } : {}),
               sourceModality: 'image',
               importSourceLabel: '桌面监听',
               sourceMediaId: screenshotId
@@ -709,8 +712,12 @@ function normalizeMonitorCandidates(
     let startAt = normalized?.startAt
     let endAt = normalized?.endAt
 
+    const deadlineHint = preferDayBefore || isDeadlineExpression(startExpr || title || rawContext)
+    const isDeadlineOnly =
+      !normalized?.explicitEnd && !normalized?.durationFound && (normalized?.isDeadline === true || deadlineHint)
+    let deadlineAt = normalized?.deadlineAt
+
     if (startAt === undefined) {
-      const deadlineHint = preferDayBefore || isDeadlineExpression(startExpr || title || rawContext)
       const fallback =
         (expr ? resolveDateOnlyFallback(expr, now, deadlineHint) : undefined) ??
         resolveDateOnlyFallback(title, now, deadlineHint) ??
@@ -720,6 +727,14 @@ function normalizeMonitorCandidates(
         endAt = fallback.endAt
       }
     }
+    if (isDeadlineOnly && deadlineAt === undefined && startAt !== undefined) {
+      deadlineAt =
+        (expr ? resolveDeadlineAt(expr, now) : undefined) ??
+        resolveDeadlineAt(title, now) ??
+        resolveDeadlineAt(rawContext, now) ??
+        endAt ??
+        startAt
+    }
 
     return {
       title: title.slice(0, 50),
@@ -727,6 +742,8 @@ function normalizeMonitorCandidates(
       ...(endAt !== undefined ? { endAt: truncateToMinute(endAt) } : {}),
       ...(candidate.location?.trim() ? { location: candidate.location.trim().slice(0, 100) } : {}),
       ...(candidate.note?.trim() ? { note: candidate.note.trim().slice(0, 500) } : {}),
+      ...(isDeadlineOnly && startAt !== undefined ? { isDeadlineOnly: true } : {}),
+      ...(isDeadlineOnly && deadlineAt !== undefined ? { deadlineAt: truncateToMinute(deadlineAt) } : {}),
       sourceModality: 'image',
       originalText: [title, startExpr].filter(Boolean).join(' '),
       missingFields: startAt === undefined ? ['startAt', 'duration'] : [],
@@ -749,10 +766,18 @@ function enrichDateOnlyCandidates(
       resolveDateOnlyFallback(candidate.title, now, deadlineHint) ??
       resolveDateOnlyFallback(extractedText, now, deadlineHint)
     if (!fallback) return candidate
+    const deadlineAt = deadlineHint
+      ? (resolveDeadlineAt(candidate.originalText, now) ??
+        resolveDeadlineAt(candidate.title, now) ??
+        resolveDeadlineAt(extractedText, now) ??
+        fallback.endAt)
+      : undefined
     return {
       ...candidate,
       startAt: truncateToMinute(fallback.startAt),
       endAt: truncateToMinute(fallback.endAt),
+      ...(deadlineHint ? { isDeadlineOnly: true } : {}),
+      ...(deadlineAt !== undefined ? { deadlineAt: truncateToMinute(deadlineAt) } : {}),
       missingFields: [],
       confidence: Math.max(candidate.confidence, 0.85)
     }

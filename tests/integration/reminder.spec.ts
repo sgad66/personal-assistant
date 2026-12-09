@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { fail } from '@shared/result'
+import type { DeadlineReminderConfig } from '@shared/reminder/deadline-reminder'
+import { ScheduleService } from '@main/services/schedule-service'
+import { ReminderRepository } from '@main/storage/reminder-repository'
+import { ReminderScheduler } from '@main/reminder/reminder-scheduler'
+import { DataStore } from '@main/storage/data-store'
+import { silentLogger } from '@main/observability/logger'
 import { at, createHarness } from '../helpers/harness'
 
 function intent(title: string, startAt: number, endAt: number) {
@@ -262,5 +268,165 @@ describe('提前十分钟提醒', () => {
     harness.schedule.cancelEvent(created.data.eventId)
     harness.scheduler.pollNow()
     expect(harness.presented).toHaveLength(0)
+  })
+})
+
+describe('只有截止时间的事项每日周期提醒', () => {
+  function createDeadlineHarness(initialNow: number) {
+    let now = initialNow
+    let config: DeadlineReminderConfig = { intervalHours: 24, anchorTime: '09:30' }
+    const store = new DataStore({ clock: () => now })
+    const getConfig = () => config
+    const reminders = new ReminderRepository(store, getConfig)
+    const schedule = new ScheduleService(store, silentLogger, undefined, getConfig)
+    const presented: import('@shared/ipc-contracts').ReminderPayload[] = []
+    const scheduler = new ReminderScheduler({
+      reminders,
+      schedule,
+      logger: silentLogger,
+      clock: () => now,
+      present: (payload) => presented.push(payload),
+      getDeadlineConfig: getConfig
+    })
+    return {
+      store,
+      reminders,
+      schedule,
+      scheduler,
+      presented,
+      setNow: (ts: number) => {
+        now = ts
+      },
+      setConfig: (next: DeadlineReminderConfig) => {
+        config = next
+        schedule.rescheduleDeadlineReminders(now)
+      }
+    }
+  }
+
+  it('仅截止时间事项默认每天提醒一次，即使前一天未点确认也会按天继续提醒直到截止', () => {
+    const h = createDeadlineHarness(at(2026, 12, 9, 20, 0))
+    const deadlineAt = at(2026, 12, 12, 23, 59)
+    const created = h.schedule.createEvent({
+      title: '提交结课报告',
+      startAt: at(2026, 12, 11, 9, 0),
+      endAt: at(2026, 12, 11, 10, 0),
+      isDeadlineOnly: true,
+      deadlineAt,
+      sourceModality: 'text'
+    })
+    expect(created.ok).toBe(true)
+    if (!created.ok) return
+
+    // 12月10日 09:30 第一次提醒
+    h.setNow(at(2026, 12, 10, 9, 30))
+    h.scheduler.pollNow()
+    expect(h.presented).toHaveLength(1)
+    expect(h.presented[0]?.isDeadlineOnly).toBe(true)
+
+    // 未点确认，直接推进到 12月11日 09:30 -> 第二次提醒仍会投递
+    h.setNow(at(2026, 12, 11, 9, 30))
+    h.scheduler.pollNow()
+    expect(h.presented).toHaveLength(2)
+
+    // 用户在弹窗中点击“知道了”，12月12日 09:30 仍会投递第三次
+    const ack = h.scheduler.handleResponse({
+      eventId: created.data.eventId,
+      plannedAt: h.presented[1]!.plannedAt,
+      action: 'acknowledge'
+    })
+    expect(ack.ok).toBe(true)
+    if (ack.ok) expect(ack.data.nextPlannedAt).toBe(at(2026, 12, 12, 9, 30))
+
+    h.setNow(at(2026, 12, 12, 9, 30))
+    h.scheduler.pollNow()
+    expect(h.presented).toHaveLength(3)
+
+    // 截止前 10 分钟（23:49）进行最后一次提醒
+    h.setNow(at(2026, 12, 12, 23, 49))
+    h.scheduler.pollNow()
+    expect(h.presented).toHaveLength(4)
+
+    // 超过截止时间不再触发
+    h.setNow(at(2026, 12, 13, 9, 30))
+    h.scheduler.pollNow()
+    expect(h.presented).toHaveLength(4)
+  })
+
+  it('支持单事项自定义提醒频率（如每 48 小时）以及弹窗内即时修改频率后不报错', () => {
+    const h = createDeadlineHarness(at(2026, 12, 9, 8, 0))
+    const deadlineAt = at(2026, 12, 15, 23, 59)
+    const created = h.schedule.createEvent({
+      title: '准备年度总结',
+      startAt: at(2026, 12, 14, 9, 0),
+      endAt: at(2026, 12, 14, 10, 0),
+      isDeadlineOnly: true,
+      deadlineAt,
+      deadlineReminderIntervalHours: 48,
+      sourceModality: 'text'
+    })
+    expect(created.ok).toBe(true)
+    if (!created.ok) return
+
+    // 当天 09:30 触发第一次
+    h.setNow(at(2026, 12, 9, 9, 30))
+    h.scheduler.pollNow()
+    expect(h.presented).toHaveLength(1)
+
+    // 在弹窗展示期间用户把频率改为每 24 小时一次，并点击“知道了”
+    const updated = h.schedule.updateEvent(created.data.eventId, {
+      deadlineReminderIntervalHours: 24
+    })
+    expect(updated.ok).toBe(true)
+    const ack = h.scheduler.handleResponse({
+      eventId: created.data.eventId,
+      plannedAt: h.presented[0]!.plannedAt,
+      action: 'acknowledge'
+    })
+    expect(ack.ok).toBe(true)
+
+    // 第二天 09:30 就会按新的 24h 频率提醒
+    h.setNow(at(2026, 12, 10, 9, 30))
+    h.scheduler.pollNow()
+    expect(h.presented).toHaveLength(2)
+  })
+
+  it('修改全局默认频率后会重排现有截止事项，点击不再提醒后停止后续周期', () => {
+    const h = createDeadlineHarness(at(2026, 12, 9, 8, 0))
+    const deadlineAt = at(2026, 12, 14, 23, 59)
+    const created = h.schedule.createEvent({
+      title: '完成问卷填写',
+      startAt: at(2026, 12, 13, 9, 0),
+      endAt: at(2026, 12, 13, 10, 0),
+      isDeadlineOnly: true,
+      deadlineAt,
+      sourceModality: 'text'
+    })
+    expect(created.ok).toBe(true)
+    if (!created.ok) return
+
+    // 用户把全局设置改成每 6 小时提醒一次、锚点 10:00
+    h.setConfig({ intervalHours: 6, anchorTime: '10:00' })
+    h.setNow(at(2026, 12, 9, 10, 0))
+    h.scheduler.pollNow()
+    expect(h.presented).toHaveLength(1)
+
+    // 6 小时后（16:00）再次触发
+    h.setNow(at(2026, 12, 9, 16, 0))
+    h.scheduler.pollNow()
+    expect(h.presented).toHaveLength(2)
+
+    // 用户点击“不再提醒”（ignore），后续周期全部作废
+    const ignored = h.scheduler.handleResponse({
+      eventId: created.data.eventId,
+      plannedAt: h.presented[1]!.plannedAt,
+      action: 'ignore'
+    })
+    expect(ignored.ok).toBe(true)
+    if (ignored.ok) expect(ignored.data.reminderStatus).toBe('ignored')
+
+    h.setNow(at(2026, 12, 10, 10, 0))
+    h.scheduler.pollNow()
+    expect(h.presented).toHaveLength(2)
   })
 })

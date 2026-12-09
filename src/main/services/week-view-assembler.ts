@@ -55,6 +55,11 @@ function toWeekItem(event: ScheduleEvent, dayStart: number, dayEnd: number): Wee
     endAt: event.endAt,
     ...(event.location ? { location: event.location } : {}),
     timeLabel: 'timed',
+    ...(event.isDeadlineOnly ? { isDeadlineOnly: true } : {}),
+    ...(event.deadlineAt !== undefined ? { deadlineAt: event.deadlineAt } : {}),
+    ...(event.deadlineReminderIntervalHours !== undefined
+      ? { deadlineReminderIntervalHours: event.deadlineReminderIntervalHours }
+      : {}),
     hasConflict: event.hasConflict,
     continuation
   }
@@ -68,6 +73,11 @@ export function toEventDetail(event: ScheduleEvent): ScheduleEventDetail {
     ...(event.note ? { note: event.note } : {}),
     sourceModality: event.sourceModality,
     reminderStatus: event.reminderStatus,
+    ...(event.isDeadlineOnly ? { isDeadlineOnly: true } : {}),
+    ...(event.deadlineAt !== undefined ? { deadlineAt: event.deadlineAt } : {}),
+    ...(event.deadlineReminderIntervalHours !== undefined
+      ? { deadlineReminderIntervalHours: event.deadlineReminderIntervalHours }
+      : {}),
     createdAt: event.createdAt,
     updatedAt: event.updatedAt,
     ...(event.importSourceLabel ? { importSourceLabel: event.importSourceLabel } : {}),

@@ -1,4 +1,8 @@
 import type { ReminderPayload, ReminderResponse, ReminderOutcome } from '@shared/ipc-contracts'
+import {
+  DEFAULT_DEADLINE_REMINDER_INTERVAL_HOURS,
+  type DeadlineReminderConfig
+} from '@shared/reminder/deadline-reminder'
 import type { Result } from '@shared/result'
 import { describeRemaining } from '@shared/time-kit'
 import type { ReminderRepository } from '../storage/reminder-repository'
@@ -13,6 +17,7 @@ export interface ReminderSchedulerDeps {
   readonly logger: Logger
   readonly clock: () => number
   readonly present: (payload: ReminderPayload) => void
+  readonly getDeadlineConfig?: () => DeadlineReminderConfig
 }
 
 export class ReminderScheduler {
@@ -54,12 +59,21 @@ export class ReminderScheduler {
         if (!event || event.status !== 'active') continue
         const delivered = this.deps.reminders.markDelivered(record.eventId, record.plannedAt, 'in_app', now)
         if (!delivered.ok) continue
+        const deadlineAt = event.isDeadlineOnly ? (event.deadlineAt ?? event.endAt) : undefined
+        const effectiveInterval = event.isDeadlineOnly
+          ? (event.deadlineReminderIntervalHours ??
+            this.deps.getDeadlineConfig?.().intervalHours ??
+            DEFAULT_DEADLINE_REMINDER_INTERVAL_HOURS)
+          : undefined
         const payload: ReminderPayload = {
           eventId: event.eventId,
           plannedAt: record.plannedAt,
           title: event.title,
           startAt: event.startAt,
-          remainingMinutes: describeRemaining(event.startAt, now)
+          remainingMinutes: describeRemaining(deadlineAt ?? event.startAt, now),
+          ...(event.isDeadlineOnly ? { isDeadlineOnly: true } : {}),
+          ...(deadlineAt !== undefined ? { deadlineAt } : {}),
+          ...(effectiveInterval !== undefined ? { deadlineReminderIntervalHours: effectiveInterval } : {})
         }
         this.queue.push(payload)
         this.deps.logger.log({ eventType: 'reminder.delivered', resultStatus: 'success', durationMs: 0 })
