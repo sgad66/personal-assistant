@@ -159,4 +159,22 @@ describe('TimeKit 区间判定', () => {
     expect(durOnly.startAt).toBe(at(2026, 12, 10, 15, 0))
     expect(durOnly.endAt).toBe(at(2026, 12, 10, 16, 30))
   })
+
+  it('将截止类日期表达（X月Y日前 / Y号之前）在截止日前一天 09:00 安排提醒', () => {
+    const ref = at(2026, 12, 9, 21, 47)
+
+    const survey = normalizeExpression('12月18日前完成问卷填写', ref)
+    expect(survey.timeFound).toBe(true)
+    expect(survey.startAt).toBe(at(2026, 12, 17, 9, 0))
+    expect(survey.endAt).toBe(at(2026, 12, 17, 10, 0))
+
+    const bareDay = normalizeExpression('18号之前填问卷', ref)
+    expect(bareDay.timeFound).toBe(true)
+    expect(bareDay.startAt).toBe(at(2026, 12, 17, 9, 0))
+
+    // 当截止日前一天 09:00 已过，顺延到截止日当天 09:00
+    const tomorrow = normalizeExpression('12月10日前交作业', ref)
+    expect(tomorrow.timeFound).toBe(true)
+    expect(tomorrow.startAt).toBe(at(2026, 12, 10, 9, 0))
+  })
 })

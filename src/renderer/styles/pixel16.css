@@ -349,8 +349,10 @@ html[data-ui-theme="pixel16"] .app-shell.is-home-locked .app-main {
 }
 
 html[data-ui-theme="pixel16"] .app-shell:not(.is-home-locked) .app-main {
-  overflow-y: auto;
-  padding: 6px 20px 28px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0;
 }
 
 /* Top RPG Header Bar */
@@ -380,6 +382,8 @@ html[data-ui-theme="pixel16"] .dock-brand.px-brand {
   padding: 2px 6px 2px 2px;
   background: transparent;
   border: 0;
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 html[data-ui-theme="pixel16"] .px-brand-icon {
@@ -404,6 +408,8 @@ html[data-ui-theme="pixel16"] .px-version-badge {
   background: var(--px-bg);
   color: var(--px-gold);
   border: 2px solid var(--px-border);
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 html[data-ui-theme="pixel16"] #top-nav-bar.dock-nav {
@@ -430,12 +436,15 @@ html[data-ui-theme="pixel16"] .dock-actions.px-top-actions {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  flex-shrink: 0;
 }
 
 html[data-ui-theme="pixel16"] .px-tool-pill {
   padding: 5px 10px;
   font-size: 12px;
   height: 32px;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 html[data-ui-theme="pixel16"] .px-tool-sq {
@@ -443,6 +452,7 @@ html[data-ui-theme="pixel16"] .px-tool-sq {
   height: 32px;
   padding: 0;
   font-size: 13px;
+  flex-shrink: 0;
 }
 
 html[data-ui-theme="pixel16"] .px-tool-pill.is-active,
@@ -1125,8 +1135,23 @@ html[data-ui-theme="pixel16"] .px-kickoff-modal {
    8. Secondary Pages, Chat Bubbles, Media Previews & High-Contrast Buttons
    ========================================================================== */
 html[data-ui-theme="pixel16"] .app-shell:not(.is-home-locked) .page {
+  width: 100%;
   max-width: 1080px;
   margin: 0 auto;
+  padding: 8px 20px 28px;
+}
+
+html[data-ui-theme="pixel16"] .app-shell:not(.is-home-locked) .page.agent-page {
+  padding: 6px 18px 0 !important;
+  overflow: hidden;
+}
+
+html[data-ui-theme="pixel16"] .agent-page .agent-scroll {
+  padding: 6px 6px 20px !important;
+}
+
+html[data-ui-theme="pixel16"] .agent-page .composer-wrap {
+  padding: 6px 0 12px !important;
 }
 
 /* Readable RPG Header Banner across Week / Goals / Board / Darkroom / Settings / More */
@@ -1169,7 +1194,6 @@ html[data-ui-theme="pixel16"] .modal-card,
 html[data-ui-theme="pixel16"] .dialog-card,
 html[data-ui-theme="pixel16"] .week-shell,
 html[data-ui-theme="pixel16"] .week-overview,
-html[data-ui-theme="pixel16"] .week-controls,
 html[data-ui-theme="pixel16"] .empty-week-banner,
 html[data-ui-theme="pixel16"] .day-column,
 html[data-ui-theme="pixel16"] .agent-empty,
@@ -1721,12 +1745,28 @@ html[data-ui-theme="pixel16"] .px-world-btn {
   height: 30px;
 }
 
-html[data-ui-theme="pixel16"] .toast {
+html[data-ui-theme="pixel16"] .toast,
+html[data-ui-theme="pixel16"] .summary-toast {
   border-radius: 0 !important;
   border: 3px solid var(--px-border) !important;
   background-color: var(--px-bg) !important;
   color: var(--px-text) !important;
-  box-shadow: 4px 4px 0 0 rgba(0, 0, 0, 0.5) !important;
+  box-shadow:
+    inset 2px 2px 0 0 var(--px-highlight),
+    inset -2px -2px 0 0 var(--px-shadow),
+    4px 4px 0 0 rgba(0, 0, 0, 0.5) !important;
+}
+
+html[data-ui-theme="pixel16"] .summary-toast .toast-mark {
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  border: 1px solid var(--px-border);
+}
+
+html[data-ui-theme="pixel16"] .focus-node {
+  max-width: calc(100% - 16px);
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* Pixel Scrollbars for secondary pages */
@@ -1744,16 +1784,158 @@ html[data-ui-theme="pixel16"] ::-webkit-scrollbar-thumb {
   border: 2px solid var(--px-border);
 }
 
+/* Responsive Breakpoints for Half-Screen & Zoomed Windows */
+@media (max-width: 920px) {
+  html[data-ui-theme="pixel16"] .px-version-badge {
+    display: none;
+  }
+
+  html[data-ui-theme="pixel16"] .sidebar.top-dock.px-topbar {
+    padding: 6px 12px 4px;
+    gap: 6px;
+  }
+
+  html[data-ui-theme="pixel16"] .pixel-tab {
+    padding: 4px 9px;
+    font-size: 12.5px;
+  }
+}
+
 @media (max-width: 780px) {
   html[data-ui-theme="pixel16"] .px-hide-sm,
-html[data-ui-theme="pixel16"] .px-world-hint,
-html[data-ui-theme="pixel16"] .px-mascot-speech {
+  html[data-ui-theme="pixel16"] .px-world-hint,
+  html[data-ui-theme="pixel16"] .px-mascot-speech,
+  html[data-ui-theme="pixel16"] .px-topbar .dock-brand-name {
+    display: none;
+  }
+
+  html[data-ui-theme="pixel16"] .sidebar.top-dock.px-topbar {
+    height: auto;
+    min-height: 48px;
+    padding: 6px 10px 4px;
+    gap: 6px;
+  }
+
+  html[data-ui-theme="pixel16"] .pixel-tab {
+    padding: 4px 7px;
+    font-size: 12px;
+    gap: 3px;
+  }
+
+  html[data-ui-theme="pixel16"] .px-tool-pill {
+    padding: 0 7px;
+    height: 28px;
+    font-size: 12px;
+  }
+
+  html[data-ui-theme="pixel16"] .px-tool-pill span {
+    display: none;
+  }
+
+  html[data-ui-theme="pixel16"] .px-tool-pill span:first-child {
+    display: inline;
+  }
+
+  html[data-ui-theme="pixel16"] .px-tool-sq {
+    width: 28px;
+    height: 28px;
+    font-size: 12px;
+  }
+
+  html[data-ui-theme="pixel16"] .dock-actions.px-top-actions {
+    gap: 4px;
+  }
+
+  html[data-ui-theme="pixel16"] .app-shell:not(.is-home-locked) .page {
+    padding: 6px 12px 22px;
+  }
+
+  html[data-ui-theme="pixel16"] .app-shell:not(.is-home-locked) .page.agent-page {
+    padding: 4px 10px 0 !important;
+  }
+
+  html[data-ui-theme="pixel16"] .page.home-page.px-home-page {
+    padding: 2px 12px 8px !important;
+  }
+}
+
+@media (max-width: 680px) {
+  html[data-ui-theme="pixel16"] .dock-brand.px-brand {
+    display: none;
+  }
+
+  html[data-ui-theme="pixel16"] .pixel-tab {
+    padding: 4px 6px;
+    font-size: 11.5px;
+  }
+
+  html[data-ui-theme="pixel16"] .px-cloud-badge {
     display: none;
   }
 }
 
 @media (max-width: 560px) {
-  html[data-ui-theme="pixel16"] .px-hide-xs {
+  html[data-ui-theme="pixel16"] .px-hide-xs,
+  html[data-ui-theme="pixel16"] .pixel-tab > span:first-child {
     display: none;
+  }
+
+  html[data-ui-theme="pixel16"] .sidebar.top-dock.px-topbar {
+    flex-wrap: wrap;
+    justify-content: center;
+    row-gap: 4px;
+    padding: 5px 8px 4px;
+  }
+
+  html[data-ui-theme="pixel16"] .pixel-tab {
+    padding: 4px 8px;
+    font-size: 12px;
+  }
+
+  html[data-ui-theme="pixel16"] .px-status-pill {
+    font-size: 11px;
+    padding: 4px 9px;
+    max-width: 100%;
+  }
+}
+
+@media (max-height: 680px) {
+  html[data-ui-theme="pixel16"] .px-solar-wrap {
+    height: clamp(86px, 15.5vh, 126px);
+  }
+
+  html[data-ui-theme="pixel16"] .px-clock {
+    font-size: clamp(18px, 3vw, 24px);
+  }
+
+  html[data-ui-theme="pixel16"] .mascot-box {
+    width: 36px;
+    height: 36px;
+  }
+
+  html[data-ui-theme="pixel16"] .px-greeting-title {
+    font-size: clamp(17px, 2.4vw, 22px);
+  }
+
+  html[data-ui-theme="pixel16"] .px-hero-center {
+    gap: 4px;
+  }
+}
+
+@media (max-height: 540px), (max-width: 450px) {
+  html[data-ui-theme="pixel16"] .app-shell.is-home-locked .app-main,
+  html[data-ui-theme="pixel16"] .page.home-page.px-home-page {
+    overflow-y: auto !important;
+  }
+
+  html[data-ui-theme="pixel16"] .px-home-stage {
+    height: auto;
+    min-height: 100%;
+    overflow: visible;
+    padding-bottom: 12px;
+  }
+
+  html[data-ui-theme="pixel16"] .cloud-stage {
+    min-height: 170px;
   }
 }

@@ -155,4 +155,107 @@ describe('DesktopMonitorService integration', () => {
     now = at(2026, 4, 15, 10, 0) + DAY_MS
     expect(await monitor.runDueCheckin(now)).toBe(true)
   })
+
+  it('扫描微信群问卷截止通知时，在18号前（12月17日 09:00）自动安排提醒（兼容 OCR 与单跳多模态）', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'pa-monitor-deadline-'))
+    dirs.push(dir)
+
+    const now = at(2026, 12, 9, 21, 47)
+    const ctx = createAppContext({ userDataDir: dir, clock: () => now })
+
+    // 1. OCR -> Parser 路径：即使群消息只有“12月18日前完成问卷填写”，也能排进 12 月 17 日 09:00
+    const baseAccess = ctx.aiRegistry.current()
+    ctx.aiRegistry.publish({
+      ...baseAccess,
+      vision: {
+        kind: 'ready',
+        presetId: 'doubao',
+        endpoint: 'https://ark.cn-beijing.volces.com/api/v3',
+        model: 'doubao-seed-2-1-lite-260915',
+        provider: {
+          extract: async () =>
+            ok({
+              text: 'AI基础与应用教学评价:\nAI基础与应用教学评价问卷已在QMPlus平台开放，请同学们于12月18日前完成问卷填写'
+            })
+        }
+      }
+    })
+
+    const monitor = new DesktopMonitorService({
+      ctx,
+      userDataDir: dir,
+      captureScreen: async () => ({
+        bytes: Buffer.from('fake-wechat-screen'),
+        mimeType: 'image/jpeg',
+        hash: 'wechat-hash-1'
+      })
+    })
+
+    const ocrScan = await monitor.scanNow({ force: true })
+    expect(ocrScan.status).toBe('scheduled')
+    expect(ocrScan.createdCount).toBe(1)
+
+    const eventsAfterOcr = ctx.store.snapshot().events.filter((e) => e.status === 'active')
+    expect(eventsAfterOcr).toHaveLength(1)
+    expect(eventsAfterOcr[0]?.startAt).toBe(at(2026, 12, 17, 9, 0))
+    expect(eventsAfterOcr[0]?.endAt).toBe(at(2026, 12, 17, 10, 0))
+
+    // 2. 单跳 understandImage 路径 + 对话触发“扫描这个页面”
+    const dir2 = mkdtempSync(join(tmpdir(), 'pa-monitor-singlehop-'))
+    dirs.push(dir2)
+    const ctx2 = createAppContext({ userDataDir: dir2, clock: () => now })
+    const base2 = ctx2.aiRegistry.current()
+    ctx2.aiRegistry.publish({
+      ...base2,
+      vision: {
+        kind: 'ready',
+        presetId: 'doubao',
+        endpoint: 'https://ark.cn-beijing.volces.com/api/v3',
+        model: 'doubao-seed-2-1-lite-260915',
+        provider: {
+          extract: async () => ok({ text: '' }),
+          understandImage: async () =>
+            ok({
+              intentKind: 'schedule',
+              replyText: '已识别到 12 月 18 日前需要填写教学评价问卷。',
+              confidence: 0.95,
+              extractedText: 'AI基础与应用教学评价问卷已在QMPlus平台开放，请同学们于12月18日前完成问卷填写',
+              candidates: [
+                {
+                  title: '填写AI基础与应用教学评价问卷',
+                  startExpression: '12月18日前',
+                  note: 'QMPlus平台 Dashboard Timeline 设为 Next 30 days'
+                }
+              ]
+            })
+        }
+      }
+    })
+
+    const monitor2 = new DesktopMonitorService({
+      ctx: ctx2,
+      userDataDir: dir2,
+      captureScreen: async () => ({
+        bytes: Buffer.from('fake-wechat-screen-2'),
+        mimeType: 'image/jpeg',
+        hash: 'wechat-hash-2'
+      })
+    })
+    ctx2.conversation.setScreenScanner((opts) => monitor2.scanNow(opts))
+
+    const turnRes = await ctx2.conversation.submit({
+      clientMessageId: 'scan-page-1',
+      modality: 'text',
+      parts: [{ kind: 'text', text: '帮我扫描这个页面' }]
+    })
+    expect(turnRes.ok).toBe(true)
+    if (!turnRes.ok) return
+    expect(turnRes.data.assistantMessage.sourceLabel).toBe('桌面扫描')
+    expect(turnRes.data.assistantMessage.content).toContain('填写AI基础与应用教学评价问卷')
+
+    const scheduledEvents = ctx2.store.snapshot().events.filter((e) => e.status === 'active')
+    expect(scheduledEvents).toHaveLength(1)
+    expect(scheduledEvents[0]?.title).toBe('填写AI基础与应用教学评价问卷')
+    expect(scheduledEvents[0]?.startAt).toBe(at(2026, 12, 17, 9, 0))
+  })
 })

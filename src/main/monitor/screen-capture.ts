@@ -16,14 +16,14 @@ export async function captureDesktopScreen(): Promise<ScreenCaptureSample | unde
   const electron = await import('electron')
   const sources = await electron.desktopCapturer.getSources({
     types: ['screen'],
-    thumbnailSize: { width: 1280, height: 720 },
+    thumbnailSize: { width: 1600, height: 900 },
     fetchWindowIcons: false
   })
   const primary = sources[0]
   if (!primary) return undefined
   const thumb = primary.thumbnail
   if (thumb.isEmpty()) return undefined
-  const bytes = thumb.toJPEG(80)
+  const bytes = thumb.toJPEG(85)
   if (bytes.byteLength === 0) return undefined
 
   // Compute a coarse thumbnail hash to ignore sub-pixel jitter while catching real screen changes.

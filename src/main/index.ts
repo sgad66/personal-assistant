@@ -824,6 +824,7 @@ function bootstrapApp(): void {
   })
   const monitorScheduler = new MonitorScheduler(monitor)
   context = { ...baseContext, sync: syncRuntime, monitor, monitorScheduler }
+  baseContext.conversation.setScreenScanner((opts) => monitor.scanNow(opts))
   const ctx = context
   notifier = new Notifier(() => mainWindow, ctx.logger)
 

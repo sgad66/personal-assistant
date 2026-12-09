@@ -75,10 +75,30 @@ const CONFIRM_THRESHOLD = 0.6
 const CONTEXT_HINTS_MAX = 6
 const CONTEXT_HINT_CHARS = 200
 
+export type ScreenScanFn = (opts: {
+  readonly force?: boolean
+  readonly skipChatAppend?: boolean
+}) => Promise<{
+  readonly status: string
+  readonly summary: string
+  readonly createdCount: number
+  readonly details?: string
+}>
+
 export interface SubmitHooks {
   readonly onAccepted?: (userMessage: ConversationMessageDto) => void
   readonly onProgress?: (stage: string) => void
   readonly onDelta?: (text: string) => void
+}
+
+const SCREEN_SCAN_INTENT_RE =
+  /(?:扫描|截屏识别|看一眼|看看)(?:一下)?(?:当前|左侧|左边|右侧|右边|电脑|手机|这个)?(?:页面|屏幕|桌面|窗口)/
+
+function isScreenScanIntent(text: string): boolean {
+  const trimmed = text.trim()
+  if (!trimmed || extractHttpUrls(trimmed).length > 0) return false
+  if (/扫描版|pdf/i.test(trimmed)) return false
+  return SCREEN_SCAN_INTENT_RE.test(trimmed)
 }
 
 export class ConversationOrchestrator {
@@ -88,9 +108,14 @@ export class ConversationOrchestrator {
   private activeWebBundle:
     | { readonly results: readonly WebSearchResult[]; readonly pages: readonly WebPageSnapshot[] }
     | undefined = undefined
+  private screenScanner: ScreenScanFn | undefined = undefined
   private chain: Promise<void> = Promise.resolve()
 
   constructor(private readonly deps: ConversationDeps) {}
+
+  setScreenScanner(fn: ScreenScanFn): void {
+    this.screenScanner = fn
+  }
 
   async submit(envelope: SubmitEnvelope, hooks?: SubmitHooks): Promise<Result<ConversationTurn>> {
     const now = this.deps.clock()
@@ -172,6 +197,26 @@ export class ConversationOrchestrator {
           const assistant = this.appendAssistant(reply, 'parsed', now, undefined, '网页打开')
           return ok(this.turn('idle', userMessage, assistant))
         }
+      }
+
+      if (plainText && this.screenScanner && isScreenScanIntent(plainText)) {
+        hooks?.onProgress?.('正在扫描当前桌面画面…')
+        const scan = await this.screenScanner({ force: true, skipChatAppend: true })
+        this.setSession({ state: 'idle', pendingIntent: undefined }, now)
+        const reply =
+          scan.details && scan.details.length > 0
+            ? scan.status === 'scheduled'
+              ? `已扫描当前桌面画面，并为你安排好以下日程：\n${scan.details}`
+              : `已扫描当前桌面画面，发现以下待办事项：\n${scan.details}\n（当前未开启自动入库，可回复确认安排。）`
+            : scan.summary
+        const assistant = this.appendAssistant(
+          reply,
+          scan.status === 'error' || scan.status === 'need_vision' ? 'failed' : 'parsed',
+          now,
+          undefined,
+          '桌面扫描'
+        )
+        return ok(this.turn('idle', userMessage, assistant))
       }
 
       const webHints: string[] = []

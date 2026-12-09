@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import type { ConversationMessage, Goal, ScheduleEvent } from '@shared/domain/types'
+import type { ConversationMessage, Goal, PendingIntent, ScheduleEvent } from '@shared/domain/types'
 import {
   checkinPeriodLabel,
   createMonitorState,
@@ -14,15 +14,31 @@ import {
   type DesktopMonitorState,
   type MonitorActivityItem
 } from '@shared/monitor/rules'
-import { DAY_MS, MINUTE_MS, formatDateLabel, formatRange, formatTime, startOfDay } from '@shared/time-kit'
+import {
+  DAY_MS,
+  MINUTE_MS,
+  formatDateLabel,
+  formatRange,
+  formatTime,
+  isDeadlineExpression,
+  normalizeExpression,
+  resolveDateOnlyFallback,
+  startOfDay,
+  truncateToMinute
+} from '@shared/time-kit'
 import type { AppContext } from '../app-context'
-import type { IImageToTextProvider } from '../providers/types'
+import type { IImageToTextProvider, ParsedCandidate } from '../providers/types'
 import { captureDesktopScreen, type ScreenCaptureFn } from './screen-capture'
 
 const MAX_RECENT_LOGS = 20
 const MAX_TRACKED_SLOTS = 30
 const MAX_TRACKED_FINGERPRINTS = 200
 const TEXT_DEDUP_WINDOW_MS = 60 * MINUTE_MS
+const DESKTOP_SCAN_HINTS = [
+  '这是一次电脑桌面截图扫描，请忽略「AI 日程助手」自身窗口界面以及微信/通讯软件左侧列表的纯消息时间戳（如 14:30、昨天 17:59）。',
+  '重点提取聊天正文、群公告或网页中需要用户后续完成的未来事项，包括会议、活动、作业、考试、报名、问卷填写或教学评价等截止提醒（如“请同学们于12月18日前完成问卷填写”）。',
+  '只要识别到具体待办或截止日期，就必须将 intentKind 设为 "schedule"，在 title 中写明具体事项（如“填写AI基础与应用教学评价问卷”），在 note 中补充平台/操作提示（如“QMPlus平台 Dashboard”），并在 startExpression 原样保留截止表达（如“12月18日前”，不要省略“前”或“截止”）。'
+] as const
 
 export interface MonitorNoticeEvent {
   readonly kind: 'auto_scheduled' | 'detected' | 'checkin'
@@ -45,6 +61,7 @@ export interface MonitorScanResult {
   readonly status: 'scheduled' | 'detected' | 'unchanged' | 'no_schedule' | 'need_vision' | 'skipped' | 'error'
   readonly summary: string
   readonly createdCount: number
+  readonly details?: string
 }
 
 interface PersistedMonitorFile {
@@ -162,7 +179,7 @@ export class DesktopMonitorService {
     return this.scanNow({ force: false })
   }
 
-  async scanNow(opts: { force?: boolean } = {}): Promise<MonitorScanResult> {
+  async scanNow(opts: { force?: boolean; skipChatAppend?: boolean } = {}): Promise<MonitorScanResult> {
     if (this.scanning) {
       return { status: 'skipped', summary: '正在扫描中，请稍候', createdCount: 0 }
     }
@@ -206,84 +223,139 @@ export class DesktopMonitorService {
       )
 
       const ocrProvider = vision.provider as IImageToTextProvider
-      const ocrResult = await ocrProvider.extract(tempFilePath, capture.mimeType)
-      if (!ocrResult.ok) {
-        const summary = '本次桌面文字提取未返回内容'
-        this.state = {
-          ...this.state,
-          lastScanAt: now,
-          lastImageHash: capture.hash,
-          lastStatus: 'watching',
-          lastScanSummary: summary
-        }
-        this.persist()
-        return { status: 'no_schedule', summary, createdCount: 0 }
-      }
+      let rawCandidates: PendingIntent[] | undefined
+      let dedupText = ''
+      let resolvedViaSingleHop = false
 
-      const extractedText = ocrResult.data.text.trim()
-      if (extractedText.length < 4) {
-        const summary = '桌面未检测到有效文字'
-        this.state = {
-          ...this.state,
-          lastScanAt: now,
-          lastImageHash: capture.hash,
-          lastStatus: 'watching',
-          lastScanSummary: summary
-        }
-        this.persist()
-        return { status: 'no_schedule', summary, createdCount: 0 }
-      }
-
-      const textDigest = hashText(extractedText)
-      const recentlySameText =
-        this.state.lastTextHash === textDigest &&
-        this.state.lastTextHashAt !== undefined &&
-        now - this.state.lastTextHashAt < TEXT_DEDUP_WINDOW_MS
-      if (!opts.force && recentlySameText) {
-        const summary = '桌面文字与近期扫描一致，已跳过'
-        this.state = {
-          ...this.state,
-          lastScanAt: now,
-          lastImageHash: capture.hash,
-          lastStatus: 'watching',
-          lastScanSummary: summary
-        }
-        this.persist()
-        return { status: 'unchanged', summary, createdCount: 0 }
-      }
-
-      const snippet = extractedText.slice(0, 500)
-      const parseResult = await this.options.ctx.parser.parse(
-        {
-          clientMessageId: `monitor_${now}_${Math.random().toString(36).slice(2, 8)}`,
-          modality: 'text',
-          parts: [{ kind: 'text', text: snippet }]
-        },
-        {
+      if (typeof ocrProvider.understandImage === 'function') {
+        const directRes = await ocrProvider.understandImage(tempFilePath, capture.mimeType, {
+          description:
+            '请扫描这张电脑桌面截图，忽略「AI 日程助手」自身界面与侧边栏聊天时间，提取微信/群聊/通知/网页中所有未来需要安排的日程、会议、作业、问卷或截止提醒。',
           referenceTime: now,
-          timeZone: this.options.ctx.timeZone
+          timeZone: this.options.ctx.timeZone,
+          contextHints: [...DESKTOP_SCAN_HINTS]
+        })
+        if (directRes.ok) {
+          dedupText = (
+            directRes.data.extractedText ||
+            directRes.data.candidates.map((c) => `${c.title ?? ''} ${c.startExpression ?? ''}`).join('\n') ||
+            directRes.data.replyText
+          ).trim()
+          const textDigest = dedupText.length >= 4 ? hashText(dedupText) : undefined
+          const recentlySameText =
+            textDigest !== undefined &&
+            this.state.lastTextHash === textDigest &&
+            this.state.lastTextHashAt !== undefined &&
+            now - this.state.lastTextHashAt < TEXT_DEDUP_WINDOW_MS
+          if (!opts.force && recentlySameText) {
+            const summary = '桌面文字与近期扫描一致，已跳过'
+            this.state = {
+              ...this.state,
+              lastScanAt: now,
+              lastImageHash: capture.hash,
+              lastStatus: 'watching',
+              lastScanSummary: summary
+            }
+            this.persist()
+            return { status: 'unchanged', summary, createdCount: 0 }
+          }
+          if (directRes.data.intentKind === 'schedule' && directRes.data.candidates.length > 0) {
+            rawCandidates = normalizeMonitorCandidates(directRes.data.candidates, dedupText, now)
+            resolvedViaSingleHop = true
+            this.state = {
+              ...this.state,
+              lastScanAt: now,
+              lastImageHash: capture.hash,
+              ...(textDigest ? { lastTextHash: textDigest, lastTextHashAt: now } : {}),
+              lastStatus: 'watching'
+            }
+          }
         }
-      )
-
-      this.state = {
-        ...this.state,
-        lastScanAt: now,
-        lastImageHash: capture.hash,
-        lastTextHash: textDigest,
-        lastTextHashAt: now,
-        lastStatus: 'watching'
       }
 
-      if (!parseResult.ok || parseResult.data.intentKind !== 'schedule' || parseResult.data.candidates.length === 0) {
-        const summary = '已扫描桌面，未发现需要安排的新日程'
-        this.state = { ...this.state, lastScanSummary: summary }
-        this.persist()
-        return { status: 'no_schedule', summary, createdCount: 0 }
+      if (!resolvedViaSingleHop) {
+        const ocrResult = await ocrProvider.extract(tempFilePath, capture.mimeType)
+        if (!ocrResult.ok) {
+          const summary = '本次桌面文字提取未返回内容'
+          this.state = {
+            ...this.state,
+            lastScanAt: now,
+            lastImageHash: capture.hash,
+            lastStatus: 'watching',
+            lastScanSummary: summary
+          }
+          this.persist()
+          return { status: 'no_schedule', summary, createdCount: 0 }
+        }
+
+        const extractedText = ocrResult.data.text.trim()
+        if (extractedText.length < 4) {
+          const summary = '桌面未检测到有效文字'
+          this.state = {
+            ...this.state,
+            lastScanAt: now,
+            lastImageHash: capture.hash,
+            lastStatus: 'watching',
+            lastScanSummary: summary
+          }
+          this.persist()
+          return { status: 'no_schedule', summary, createdCount: 0 }
+        }
+
+        const textDigest = hashText(extractedText)
+        const recentlySameText =
+          this.state.lastTextHash === textDigest &&
+          this.state.lastTextHashAt !== undefined &&
+          now - this.state.lastTextHashAt < TEXT_DEDUP_WINDOW_MS
+        if (!opts.force && recentlySameText) {
+          const summary = '桌面文字与近期扫描一致，已跳过'
+          this.state = {
+            ...this.state,
+            lastScanAt: now,
+            lastImageHash: capture.hash,
+            lastStatus: 'watching',
+            lastScanSummary: summary
+          }
+          this.persist()
+          return { status: 'unchanged', summary, createdCount: 0 }
+        }
+
+        const snippet = extractedText.slice(0, 2400)
+        const parseResult = await this.options.ctx.parser.parse(
+          {
+            clientMessageId: `monitor_${now}_${Math.random().toString(36).slice(2, 8)}`,
+            modality: 'text',
+            parts: [{ kind: 'text', text: snippet }]
+          },
+          {
+            referenceTime: now,
+            timeZone: this.options.ctx.timeZone,
+            contextHints: [...DESKTOP_SCAN_HINTS]
+          }
+        )
+
+        this.state = {
+          ...this.state,
+          lastScanAt: now,
+          lastImageHash: capture.hash,
+          lastTextHash: textDigest,
+          lastTextHashAt: now,
+          lastStatus: 'watching'
+        }
+
+        if (!parseResult.ok || parseResult.data.intentKind !== 'schedule' || parseResult.data.candidates.length === 0) {
+          const summary = '已扫描桌面，未发现需要安排的新日程'
+          this.state = { ...this.state, lastScanSummary: summary }
+          this.persist()
+          return { status: 'no_schedule', summary, createdCount: 0 }
+        }
+
+        rawCandidates = enrichDateOnlyCandidates(parseResult.data.candidates, extractedText, now)
       }
 
       const existingEvents = this.options.ctx.store.snapshot().events
       const qualified = filterAutoScheduleCandidates(
-        parseResult.data.candidates,
+        rawCandidates ?? [],
         existingEvents,
         this.state.scheduledFingerprints,
         now
@@ -374,24 +446,27 @@ export class DesktopMonitorService {
         ...(createdIds[0] ? { relatedEventId: createdIds[0] } : {}),
         sourceLabel: this.settings.autoSchedule ? '桌面监听 · 自动安排' : '桌面监听 · 发现事项'
       }
-      this.options.ctx.conversationRepo.appendMessage(message)
-      this.options.ctx.events.emit('conversation-changed', { revision: this.options.ctx.store.revision })
+      if (!opts.skipChatAppend) {
+        this.options.ctx.conversationRepo.appendMessage(message)
+        this.options.ctx.events.emit('conversation-changed', { revision: this.options.ctx.store.revision })
 
-      this.options.onNotice?.({
-        kind: this.settings.autoSchedule ? 'auto_scheduled' : 'detected',
-        title: this.settings.autoSchedule
-          ? `桌面监听已自动安排 ${createdIds.length} 项日程`
-          : `桌面监听发现 ${createdLines.length} 项待安排事项`,
-        body: createdLines[0]?.replace(/^•\s*/, '') ?? header,
-        at: now,
-        message,
-        eventIds: createdIds
-      })
+        this.options.onNotice?.({
+          kind: this.settings.autoSchedule ? 'auto_scheduled' : 'detected',
+          title: this.settings.autoSchedule
+            ? `桌面监听已自动安排 ${createdIds.length} 项日程`
+            : `桌面监听发现 ${createdLines.length} 项待安排事项`,
+          body: createdLines[0]?.replace(/^•\s*/, '') ?? header,
+          at: now,
+          message,
+          eventIds: createdIds
+        })
+      }
 
       return {
         status: this.settings.autoSchedule ? 'scheduled' : 'detected',
         summary: this.state.lastScanSummary ?? '已完成扫描',
-        createdCount: createdIds.length
+        createdCount: createdIds.length,
+        details: createdLines.join('\n')
       }
     } catch {
       const summary = '本次桌面扫描发生异常，稍后会自动重试'
@@ -521,4 +596,70 @@ export function buildCheckinMessage(
 
   sections.push('如果有新安排，直接发给我一句话，我立刻帮你记进日程。')
   return sections.join('\n\n')
+}
+
+function normalizeMonitorCandidates(
+  rawCandidates: readonly ParsedCandidate[],
+  rawContext: string,
+  now: number
+): PendingIntent[] {
+  const preferDayBefore = isDeadlineExpression(rawContext)
+  return rawCandidates.map((candidate) => {
+    const title = (candidate.title ?? '').trim() || '桌面待办提醒'
+    const startExpr = candidate.startExpression?.trim() ?? ''
+    const endExpr = candidate.endExpression?.trim() ?? ''
+    const expr =
+      startExpr && endExpr && !startExpr.includes(endExpr) ? `${startExpr}到${endExpr}` : startExpr
+    const normalized = expr ? normalizeExpression(expr, now) : undefined
+    let startAt = normalized?.startAt
+    let endAt = normalized?.endAt
+
+    if (startAt === undefined) {
+      const deadlineHint = preferDayBefore || isDeadlineExpression(startExpr || title || rawContext)
+      const fallback =
+        (expr ? resolveDateOnlyFallback(expr, now, deadlineHint) : undefined) ??
+        resolveDateOnlyFallback(title, now, deadlineHint) ??
+        resolveDateOnlyFallback(rawContext, now, deadlineHint)
+      if (fallback) {
+        startAt = fallback.startAt
+        endAt = fallback.endAt
+      }
+    }
+
+    return {
+      title: title.slice(0, 50),
+      ...(startAt !== undefined ? { startAt: truncateToMinute(startAt) } : {}),
+      ...(endAt !== undefined ? { endAt: truncateToMinute(endAt) } : {}),
+      ...(candidate.location?.trim() ? { location: candidate.location.trim().slice(0, 100) } : {}),
+      ...(candidate.note?.trim() ? { note: candidate.note.trim().slice(0, 500) } : {}),
+      sourceModality: 'image',
+      originalText: [title, startExpr].filter(Boolean).join(' '),
+      missingFields: startAt === undefined ? ['startAt', 'duration'] : [],
+      confidence: startAt !== undefined ? 0.85 : 0.45
+    }
+  })
+}
+
+function enrichDateOnlyCandidates(
+  candidates: readonly PendingIntent[],
+  extractedText: string,
+  now: number
+): PendingIntent[] {
+  const preferDayBefore = isDeadlineExpression(extractedText)
+  return candidates.map((candidate) => {
+    if (candidate.startAt !== undefined) return candidate
+    const deadlineHint = preferDayBefore || isDeadlineExpression(candidate.originalText || candidate.title)
+    const fallback =
+      resolveDateOnlyFallback(candidate.originalText, now, deadlineHint) ??
+      resolveDateOnlyFallback(candidate.title, now, deadlineHint) ??
+      resolveDateOnlyFallback(extractedText, now, deadlineHint)
+    if (!fallback) return candidate
+    return {
+      ...candidate,
+      startAt: truncateToMinute(fallback.startAt),
+      endAt: truncateToMinute(fallback.endAt),
+      missingFields: [],
+      confidence: Math.max(candidate.confidence, 0.85)
+    }
+  })
 }
