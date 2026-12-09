@@ -263,7 +263,11 @@ body.crt-on #crt-overlay {
 }
 
 .pixel-text-shadow {
-  text-shadow: 3px 3px 0 rgba(0, 0, 0, 0.55);
+  text-shadow:
+    -1px -1px 0 rgba(23, 13, 33, 0.78),
+    1px -1px 0 rgba(23, 13, 33, 0.78),
+    -1px 1px 0 rgba(23, 13, 33, 0.78),
+    3px 3px 0 rgba(0, 0, 0, 0.65);
 }
 
 .px-svg-shadow {
