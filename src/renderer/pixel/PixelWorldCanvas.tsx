@@ -593,8 +593,8 @@ export default function PixelWorldCanvas({ currentPage }: PixelWorldCanvasProps)
     }
 
     const drawPixelAnimal = (a: PixelAnimal, time: number): void => {
-      const fastFrame = a.state === 'dragged' || a.state === 'flee'
-      const f = Math.floor(time / (fastFrame ? 80 : 190) + a.phase) % 2
+      const frameMs = a.state === 'dragged' ? 160 : a.state === 'flee' ? 95 : 190
+      const f = Math.floor(time / frameMs + a.phase) % 2
       const ax = Math.round(a.x)
       const ay = Math.round(a.y)
 
@@ -832,11 +832,11 @@ export default function PixelWorldCanvas({ currentPage }: PixelWorldCanvasProps)
         if (a.petCooldown > 0) a.petCooldown -= 16
 
         if (a.state === 'dragged') {
-          a.x += (mouse.x - a.x) * 0.45
-          a.y += (mouse.y + 5 - a.y) * 0.45
+          a.x += (mouse.x - a.x) * 0.32
+          a.y += (mouse.y + 5 - a.y) * 0.32
           if (a.bubbleCooldown <= 0) {
             spawnBubble(a.x, a.y - a.h - 3, '!?', '#FACC15')
-            a.bubbleCooldown = 750
+            a.bubbleCooldown = 900
           }
           drawPixelAnimal(a, time)
           continue
@@ -891,6 +891,7 @@ export default function PixelWorldCanvas({ currentPage }: PixelWorldCanvasProps)
           a.petAccum = Math.max(0, a.petAccum - 0.2)
         }
 
+        let holdNearMouse = false
         if (mouse.active && a.state !== 'leaving' && a.state !== 'falling' && a.state !== 'petted') {
           if (a.trait === 'shy' && distMouse < 26 && mouse.speed > 3.6) {
             a.state = 'flee'
@@ -903,9 +904,14 @@ export default function PixelWorldCanvas({ currentPage }: PixelWorldCanvasProps)
               a.bubbleCooldown = 1200
             }
           } else if (a.trait === 'friendly' && a.layer === 'ground' && distMouse < 30 && a.state === 'roam') {
-            a.dir = mouse.x >= a.x ? 1 : -1
-            if (distMouse > 11 && mouse.speed > 0.25 && mouse.speed < 3.5) {
-              a.x += a.dir * a.speed * 1.15
+            const dxToMouse = mouse.x - a.x
+            if (Math.abs(dxToMouse) > 8) {
+              a.dir = dxToMouse > 0 ? 1 : -1
+            } else {
+              holdNearMouse = true
+            }
+            if (distMouse > 12 && mouse.speed > 0.25 && mouse.speed < 3.5) {
+              a.x += a.dir * a.speed * 0.9
             }
             if (a.bubbleCooldown <= 0) {
               spawnBubble(a.x, a.y - a.h - 2, Math.random() < 0.5 ? '?' : '♥', '#FACC15')
@@ -973,7 +979,9 @@ export default function PixelWorldCanvas({ currentPage }: PixelWorldCanvasProps)
           } else if (a.state === 'leaving') {
             a.x += a.dir * a.speed * 1.8
           } else {
-            a.x += a.dir * a.speed
+            if (!holdNearMouse) {
+              a.x += a.dir * a.speed
+            }
 
             if (a.platform) {
               if (a.x < a.platform.left + 4 || a.x > a.platform.right - 4) {
@@ -1039,7 +1047,7 @@ export default function PixelWorldCanvas({ currentPage }: PixelWorldCanvasProps)
           } else if (mouse.stillTime > 2000 && distMouse < 55 && distMouse > 8) {
             const dx = mouse.x + 6 - a.x
             const dy = mouse.y - 4 - a.y
-            a.dir = dx >= 0 ? 1 : -1
+            if (Math.abs(dx) > 4) a.dir = dx >= 0 ? 1 : -1
             a.x += dx * 0.04
             a.y += dy * 0.04
             if (Math.hypot(dx, dy) < 3) {
@@ -1048,7 +1056,9 @@ export default function PixelWorldCanvas({ currentPage }: PixelWorldCanvasProps)
               spawnBubble(a.x, a.y - a.h - 2, '♥', '#FF8FA3')
             }
           } else {
-            a.x += a.dir * a.speed
+            if (!holdNearMouse) {
+              a.x += a.dir * a.speed
+            }
             a.y = a.baseY + Math.sin(time * 0.004 + a.phase) * (a.type === 'butterfly' ? 4 : 2)
 
             if (Math.random() < 0.005) {
@@ -1213,6 +1223,34 @@ export default function PixelWorldCanvas({ currentPage }: PixelWorldCanvasProps)
       }
     }
 
+    const releaseDraggedAnimal = (clientX?: number, clientY?: number): void => {
+      document.body.classList.remove('mouse-down')
+      mouse.isDown = false
+
+      if (!draggedAnimal) return
+      const a = draggedAnimal
+      draggedAnimal = null
+      const heldMs = performance.now() - mouse.downTime
+      const movedDist =
+        clientX !== undefined && clientY !== undefined
+          ? Math.hypot(clientX - mouse.downX, clientY - mouse.downY)
+          : 999
+      suppressNextBlankClick = true
+
+      if (heldMs < 220 && movedDist < 8) {
+        a.state = 'falling'
+        a.vy = -1.6
+        const spec = ANIMAL_SPECS[a.type] ?? ANIMAL_SPECS.cat!
+        const msg = spec.bubbles[Math.floor(Math.random() * spec.bubbles.length)]!
+        spawnBubble(a.x, a.y - a.h - 2, msg, msg === '♥' ? '#FF4D6D' : '#FACC15')
+        playSFX('pet', sfxOn())
+      } else {
+        a.state = 'falling'
+        a.vy = 0.2
+        a.vx = Math.max(-1.2, Math.min(1.2, (mouse.x - mouse.lastX) * 0.35))
+      }
+    }
+
     const onPointerDown = (e: PointerEvent): void => {
       document.body.classList.add('mouse-down')
       mouse.isDown = true
@@ -1222,8 +1260,13 @@ export default function PixelWorldCanvas({ currentPage }: PixelWorldCanvasProps)
 
       const px = e.clientX / PIXEL_SCALE
       const py = e.clientY / PIXEL_SCALE
+      mouse.x = px
+      mouse.y = py
+      mouse.lastX = px
+      mouse.lastY = py
       const hit = hitTestAnimal(px, py)
       if (hit && hit.layer === 'ground') {
+        e.preventDefault()
         draggedAnimal = hit
         hit.state = 'dragged'
         hit.platform = null
@@ -1232,32 +1275,21 @@ export default function PixelWorldCanvas({ currentPage }: PixelWorldCanvasProps)
     }
 
     const onPointerUp = (e: PointerEvent): void => {
-      document.body.classList.remove('mouse-down')
-      mouse.isDown = false
+      releaseDraggedAnimal(e.clientX, e.clientY)
+    }
 
-      if (draggedAnimal) {
-        const a = draggedAnimal
-        draggedAnimal = null
-        const heldMs = performance.now() - mouse.downTime
-        const movedDist = Math.hypot(e.clientX - mouse.downX, e.clientY - mouse.downY)
-        suppressNextBlankClick = true
+    const onPointerCancel = (): void => {
+      releaseDraggedAnimal()
+    }
 
-        if (heldMs < 220 && movedDist < 8) {
-          a.state = 'falling'
-          a.vy = -1.6
-          const spec = ANIMAL_SPECS[a.type] ?? ANIMAL_SPECS.cat!
-          const msg = spec.bubbles[Math.floor(Math.random() * spec.bubbles.length)]!
-          spawnBubble(a.x, a.y - a.h - 2, msg, msg === '♥' ? '#FF4D6D' : '#FACC15')
-          playSFX('pet', sfxOn())
-        } else {
-          a.state = 'falling'
-          a.vy = 0.2
-          a.vx = Math.max(-1.2, Math.min(1.2, (mouse.x - mouse.lastX) * 0.4))
-        }
-      }
+    const onWindowBlur = (): void => {
+      releaseDraggedAnimal()
     }
 
     const onPointerMove = (e: PointerEvent): void => {
+      if (draggedAnimal && (e.buttons & 1) === 0) {
+        releaseDraggedAnimal(e.clientX, e.clientY)
+      }
       const nx = e.clientX / PIXEL_SCALE
       const ny = e.clientY / PIXEL_SCALE
       mouse.speed = Math.hypot(nx - mouse.x, ny - mouse.y)
@@ -1380,7 +1412,9 @@ export default function PixelWorldCanvas({ currentPage }: PixelWorldCanvasProps)
 
     window.addEventListener('pointerdown', onPointerDown)
     window.addEventListener('pointerup', onPointerUp)
+    window.addEventListener('pointercancel', onPointerCancel)
     window.addEventListener('pointermove', onPointerMove)
+    window.addEventListener('blur', onWindowBlur)
     window.addEventListener('click', onWindowClick)
     window.addEventListener('resize', onResize)
 
@@ -1390,7 +1424,9 @@ export default function PixelWorldCanvas({ currentPage }: PixelWorldCanvasProps)
       window.clearInterval(animalTimer)
       window.removeEventListener('pointerdown', onPointerDown)
       window.removeEventListener('pointerup', onPointerUp)
+      window.removeEventListener('pointercancel', onPointerCancel)
       window.removeEventListener('pointermove', onPointerMove)
+      window.removeEventListener('blur', onWindowBlur)
       window.removeEventListener('click', onWindowClick)
       window.removeEventListener('resize', onResize)
       document.body.classList.remove('mouse-down', 'hover-animal')
@@ -1406,28 +1442,6 @@ export default function PixelWorldCanvas({ currentPage }: PixelWorldCanvasProps)
       <canvas id="sky-canvas" ref={skyCanvasRef} aria-hidden="true" />
       <canvas id="fx-canvas" ref={fxCanvasRef} aria-hidden="true" />
       <div id="crt-overlay" aria-hidden="true" />
-
-      {currentPage === 'home' && (
-        <div className="px-world-dock pixel-panel" aria-label="像素互动工具栏">
-          <span className="px-world-hint">✨ 摸/拎小动物互动 · 点空白召唤 UFO</span>
-          <button
-            type="button"
-            className="pixel-btn px-world-btn is-teal"
-            onClick={() => pixelEvents.summonAnimal()}
-          >
-            <span>🐾</span>
-            <span>召唤动物</span>
-          </button>
-          <button
-            type="button"
-            className="pixel-btn px-world-btn is-accent"
-            onClick={() => pixelEvents.summonUfo()}
-          >
-            <span>🛸</span>
-            <span>召唤 UFO</span>
-          </button>
-        </div>
-      )}
     </>
   )
 }

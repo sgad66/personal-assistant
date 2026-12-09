@@ -94,20 +94,31 @@ export default function FocusCloud({
     return () => obs.disconnect()
   }, [visible])
 
+  const shownKey = useMemo(() => shown.map((w) => w.word).join('|'), [shown])
+
   useLayoutEffect(() => {
     if (shown.length === 0) {
       setSizes([])
-      return
+      return undefined
     }
-    const next = shown.map((w, idx) => {
-      const el = measureRefs.current[idx]
-      return {
-        width: el?.offsetWidth && el.offsetWidth > 0 ? el.offsetWidth : Math.max(60, w.word.length * 16 + 24),
-        height: el?.offsetHeight && el.offsetHeight > 0 ? el.offsetHeight : idx === 0 ? 44 : 32
-      }
-    })
-    setSizes(next)
-  }, [shown, stageSize.width])
+    let cancelled = false
+    const measure = (): void => {
+      if (cancelled) return
+      const next = shown.map((w, idx) => {
+        const el = measureRefs.current[idx]
+        return {
+          width: el?.offsetWidth && el.offsetWidth > 0 ? el.offsetWidth : Math.max(60, w.word.length * 16 + 24),
+          height: el?.offsetHeight && el.offsetHeight > 0 ? el.offsetHeight : idx === 0 ? 44 : 32
+        }
+      })
+      setSizes(next)
+    }
+    measure()
+    void document.fonts?.ready.then(measure)
+    return () => {
+      cancelled = true
+    }
+  }, [shown, shownKey, stageSize.width, stageSize.height])
 
   const positions = useMemo(() => {
     if (shown.length === 0) return []
@@ -117,31 +128,59 @@ export default function FocusCloud({
       return { width: Math.max(64, word.word.length * 16 + 24), height: index === 0 ? 44 : 32 }
     })
 
+    const innerW = Math.max(240, stageSize.width - 40)
+    const innerH = Math.max(120, stageSize.height - 36)
     const raw = layoutFocusCloud(boxes, {
-      width: stageSize.width,
-      gap: 12,
-      minHeight: stageSize.height,
-      aspect: stageSize.height / Math.max(1, stageSize.width),
+      width: innerW,
+      gap: 16,
+      minHeight: innerH,
+      aspect: Math.min(0.68, Math.max(0.32, innerH / innerW)),
       maxWords: limit
     })
 
-    const padX = 56
-    const padY = 26
-    const usableW = Math.max(120, stageSize.width - padX * 2)
-    const usableH = Math.max(70, stageSize.height - padY * 2)
-    const rawH = Math.max(1, raw.height)
+    let minX = Number.POSITIVE_INFINITY
+    let maxX = Number.NEGATIVE_INFINITY
+    let minY = Number.POSITIVE_INFINITY
+    let maxY = Number.NEGATIVE_INFINITY
+    for (let i = 0; i < shown.length; i += 1) {
+      const p = raw.placements[i]
+      const b = boxes[i]
+      if (!p || !b) continue
+      minX = Math.min(minX, p.x - b.width / 2)
+      maxX = Math.max(maxX, p.x + b.width / 2)
+      minY = Math.min(minY, p.y - b.height / 2)
+      maxY = Math.max(maxY, p.y + b.height / 2)
+    }
+    if (!Number.isFinite(minX) || !Number.isFinite(minY)) {
+      minX = -innerW / 2
+      maxX = innerW / 2
+      minY = -innerH / 2
+      maxY = innerH / 2
+    }
+
+    const spanX = Math.max(1, maxX - minX)
+    const spanY = Math.max(1, maxY - minY)
+    const scaleX = Math.min(1, Math.max(0.55, (stageSize.width - 28) / spanX))
+    const scaleY = Math.min(1, Math.max(0.55, (stageSize.height - 28) / spanY))
+    const midX = (minX + maxX) / 2
+    const midY = (minY + maxY) / 2
+    const offsetX = stageSize.width / 2 - midX * scaleX
+    const offsetY = stageSize.height / 2 - midY * scaleY
 
     return shown.map((word, index) => {
       const placement = raw.placements[index]
-      if (!placement) return null
-      const normX = Math.max(0.08, Math.min(0.92, placement.x / Math.max(1, stageSize.width)))
-      const normY = Math.max(0.12, Math.min(0.86, placement.y / rawH))
+      const box = boxes[index]
+      if (!placement || !box) return null
+      const marginX = box.width / 2 + 10
+      const marginY = box.height / 2 + 10
+      const cx = offsetX + placement.x * scaleX
+      const cy = offsetY + placement.y * scaleY
       return {
         word,
         group: primaryGroupOf(word),
         tier: tierOf(index),
-        x: Math.round(padX + normX * usableW),
-        y: Math.round(padY + normY * usableH),
+        x: Math.round(Math.max(marginX, Math.min(Math.max(marginX, stageSize.width - marginX), cx))),
+        y: Math.round(Math.max(marginY, Math.min(Math.max(marginY, stageSize.height - marginY), cy))),
         phase: index * 0.9,
         speed: 0.0018 + (index % 4) * 0.00035,
         ampY: index === 0 ? 2.5 : 3.5

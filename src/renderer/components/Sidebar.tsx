@@ -34,10 +34,8 @@ export default function Sidebar({
   onOpenWalkie
 }: SidebarProps): React.ReactElement {
   const minutesOfDay = usePixelStore((state) => state.minutesOfDay)
-  const isTimeLapsePlaying = usePixelStore((state) => state.isTimeLapsePlaying)
   const sfxEnabled = usePixelStore((state) => state.sfxEnabled)
   const crtEnabled = usePixelStore((state) => state.crtEnabled)
-  const toggleTimeLapse = usePixelStore((state) => state.toggleTimeLapse)
   const toggleSfx = usePixelStore((state) => state.toggleSfx)
   const toggleCrt = usePixelStore((state) => state.toggleCrt)
   const quickSwitchDayNight = usePixelStore((state) => state.quickSwitchDayNight)
@@ -124,16 +122,6 @@ export default function Sidebar({
         >
           <span>🎙</span>
           <span className="px-hide-sm">对讲机</span>
-        </button>
-
-        <button
-          type="button"
-          className={`pixel-btn px-tool-pill ${isTimeLapsePlaying ? 'is-active' : ''}`}
-          onClick={toggleTimeLapse}
-          title="开启/暂停 24 小时像素昼夜流转"
-        >
-          <span>{isTimeLapsePlaying ? '❚❚' : '▶'}</span>
-          <span className="px-hide-sm">{isTimeLapsePlaying ? '暂停' : '昼夜演示'}</span>
         </button>
 
         <button

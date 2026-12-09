@@ -20,7 +20,7 @@ import Icon from '../components/Icon'
 const MASCOT_QUOTES = [
   '喵！今天也要元气满满~',
   '点空白处可以召唤 UFO 哦！',
-  '要不要试试顶部昼夜演示？',
+  '拖拽日晷可以切换白昼和星夜哦~',
   '摸摸地面小动物会冒爱心 ♥'
 ]
 
