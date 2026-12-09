@@ -8,21 +8,21 @@ export interface PastelColor {
 }
 
 export const LIGHT_PASTELS: readonly PastelColor[] = [
-  { key: 'pink', bg: '#FFE6EE', fg: '#7A2E46', border: '#FFB3C6' },
-  { key: 'mint', bg: '#E3F7EF', fg: '#205E47', border: '#9BE0C7' },
-  { key: 'butter', bg: '#FFF5D6', fg: '#6E5010', border: '#F6D57A' },
-  { key: 'lavender', bg: '#EFEAFF', fg: '#46338A', border: '#C9B8FA' },
-  { key: 'sky', bg: '#E3F2FF', fg: '#1D4F7A', border: '#A3D3FB' },
-  { key: 'peach', bg: '#FFECE0', fg: '#7A3E1E', border: '#FFC19E' }
+  { key: 'pink', bg: '#FFE6EE', fg: '#681E37', border: '#E47E9E' },
+  { key: 'mint', bg: '#DFF5EC', fg: '#144B37', border: '#5EC09E' },
+  { key: 'butter', bg: '#FFF2CC', fg: '#573C06', border: '#DDB03D' },
+  { key: 'lavender', bg: '#ECE4FF', fg: '#352275', border: '#A28BF0' },
+  { key: 'sky', bg: '#DEEEFF', fg: '#123D66', border: '#6EB2F3' },
+  { key: 'peach', bg: '#FFE5D4', fg: '#682B0E', border: '#E8976B' }
 ] as const
 
 export const DARK_PASTELS: readonly PastelColor[] = [
-  { key: 'pink', bg: '#4E2A3A', fg: '#FFD9E5', border: '#9E5673' },
-  { key: 'mint', bg: '#22473B', fg: '#C9F5E5', border: '#4F9A82' },
-  { key: 'butter', bg: '#4C3E1E', fg: '#FFEBB0', border: '#A38541' },
-  { key: 'lavender', bg: '#382E5E', fg: '#E4DAFF', border: '#7763B8' },
-  { key: 'sky', bg: '#223D54', fg: '#CFE9FF', border: '#4E82AD' },
-  { key: 'peach', bg: '#4E3125', fg: '#FFE0CE', border: '#A16850' }
+  { key: 'pink', bg: '#5B263C', fg: '#FFF2F6', border: '#DF84A8' },
+  { key: 'mint', bg: '#1B4D3E', fg: '#E8FFF7', border: '#60CFA9' },
+  { key: 'butter', bg: '#574316', fg: '#FFF6D4', border: '#E7BF5C' },
+  { key: 'lavender', bg: '#3E2E6E', fg: '#F3EEFF', border: '#A58EEB' },
+  { key: 'sky', bg: '#1B3F5E', fg: '#EAF5FF', border: '#6FB7F5' },
+  { key: 'peach', bg: '#5E331F', fg: '#FFF2E8', border: '#EA9D73' }
 ] as const
 
 /**

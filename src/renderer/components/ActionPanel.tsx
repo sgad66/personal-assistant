@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react'
 import type { ResolutionCommand } from '@shared/ipc-contracts'
 import type { ConversationState, ParsePreview } from '@shared/domain/types'
-import { formatDateLabel, formatRange } from '@shared/time-kit'
+import { formatDateLabel, formatRange, formatTime } from '@shared/time-kit'
+import { detectEndTimeNeed } from '@shared/conversation/end-time'
 import { useAgentStore } from '../stores/agent-store'
 import ImportContextBlock, { type ImportPanelContext } from './ImportContextBlock'
 import Icon from './Icon'
@@ -33,6 +34,62 @@ export default function ActionPanel({
   }, [candidates])
 
   if (conversationState === 'clarifying') {
+    const waitingEndTime =
+      preview?.missingFields.includes('endAt') && preview.startAt !== undefined
+    if (waitingEndTime && preview.startAt !== undefined) {
+      const need = detectEndTimeNeed(preview.title ?? '', '')
+      const endLabel = need.endLabel || '结束时间'
+      const quickOptions =
+        need.category === 'class'
+          ? [
+              { label: '45分钟 (1节)', text: '45分钟' },
+              { label: '1.5小时 (2节)', text: '90分钟' },
+              { label: '1小时', text: '1小时' },
+              { label: '2小时', text: '2小时' }
+            ]
+          : [
+              { label: '30分钟', text: '30分钟' },
+              { label: '1小时', text: '1小时' },
+              { label: '1.5小时', text: '90分钟' },
+              { label: '2小时', text: '2小时' }
+            ]
+      return (
+        <section className="decision-card is-clarify">
+          <div className="decision-head">
+            <span className="decision-icon">
+              <Icon name="clock" size={18} />
+            </span>
+            <div>
+              <h3>请问{endLabel}是几点？</h3>
+              <p>
+                {preview.title ?? '该事项'} · {formatDateLabel(preview.startAt)}{' '}
+                {formatTime(preview.startAt)} 开始。直接输入时间（如“5点20”“17:30”）或点选时长：
+              </p>
+            </div>
+          </div>
+          <div className="decision-quick-row">
+            {quickOptions.map((option) => (
+              <button
+                key={option.text}
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => onResolve({ kind: 'supplement', text: option.text })}
+              >
+                {option.label}
+              </button>
+            ))}
+            <button
+              type="button"
+              className="btn btn-quiet btn-sm"
+              onClick={() => onResolve({ kind: 'supplement', text: '取消' })}
+            >
+              取消
+            </button>
+          </div>
+        </section>
+      )
+    }
+
     return (
       <section className="decision-card is-clarify">
         <div className="decision-head">

@@ -21,9 +21,15 @@ import { messageKeyOf } from '@shared/error-catalog'
 import { errorText, translate } from '@shared/message-catalog'
 import { goalCadenceLabel } from '@shared/goals/schedule'
 import { fail, ok, type Result } from '@shared/result'
-import { formatDateLabel, formatRange, truncateToMinute } from '@shared/time-kit'
+import { formatDateLabel, formatRange, formatTime, truncateToMinute } from '@shared/time-kit'
 import { presentFailure } from '@shared/ai/failure-text'
 import { judgeNextStep } from '@shared/conversation/rules'
+import {
+  buildEndTimeQuestion,
+  detectEndTimeNeed,
+  resolveEndTimeReply,
+  type EndTimeReplyResolution
+} from '@shared/conversation/end-time'
 import { stripImportHeader } from '@shared/import/header'
 import type { ConversationRepository } from '../storage/conversation-repository'
 import type { DataStore } from '../storage/data-store'
@@ -136,6 +142,21 @@ export class ConversationOrchestrator {
               .join('\n')
               .trim()
           : ''
+
+      if (plainText) {
+        const pendingSession = this.deps.store.session
+        if (
+          pendingSession.state === 'clarifying' &&
+          pendingSession.pendingIntent &&
+          pendingSession.pendingIntent.startAt !== undefined &&
+          pendingSession.pendingIntent.missingFields.includes('endAt')
+        ) {
+          const endResolution = resolveEndTimeReply(plainText, pendingSession.pendingIntent.startAt)
+          if (endResolution.kind !== 'unmatched') {
+            return ok(this.completePendingEndTime(pendingSession.pendingIntent, endResolution, userMessage, now))
+          }
+        }
+      }
 
       if (plainText && this.deps.web) {
         const openIntent = detectOpenWebIntent(plainText)
@@ -328,6 +349,30 @@ export class ConversationOrchestrator {
     if (command.kind === 'supplement') {
       if (session.state !== 'clarifying' && session.state !== 'failed') {
         return this.stateMismatch(userMessage, now)
+      }
+      if (
+        session.state === 'clarifying' &&
+        session.pendingIntent &&
+        session.pendingIntent.startAt !== undefined &&
+        session.pendingIntent.missingFields.includes('endAt')
+      ) {
+        const endResolution = resolveEndTimeReply(command.text, session.pendingIntent.startAt)
+        if (endResolution.kind !== 'unmatched') {
+          return ok(this.completePendingEndTime(session.pendingIntent, endResolution, userMessage, now))
+        }
+        const looksLikeNewTopic =
+          /[?？]|^(?:你好|嗨|帮我|请问|查一下|搜索|打开|今天天气)/.test(command.text.trim()) ||
+          /(?:明天|后天|下周|今天).{0,6}(?:点|[:：.]\d{2})/.test(command.text.trim())
+        if (looksLikeNewTopic) {
+          this.setSession({ state: 'idle', pendingIntent: undefined }, now)
+          const resumedTopic = await this.resumeText(command.text.trim(), now)
+          if (!resumedTopic.ok) {
+            const assistant = this.appendAssistant(errorText(resumedTopic.error.code), 'failed', now)
+            this.setSession({ state: 'failed' }, now)
+            return ok(this.turn('failed', userMessage, assistant, { errorCode: resumedTopic.error.code }))
+          }
+          return ok({ ...resumedTopic.data, userMessage: toDto(userMessage) })
+        }
       }
       const base = session.pendingIntent?.originalText ?? session.pendingInput ?? ''
       const merged = `${base}${base.length > 0 ? '，' : ''}${command.text}`.trim()
@@ -648,6 +693,25 @@ export class ConversationOrchestrator {
     })
 
     if (leadingStep === 'ask_missing') {
+      if (
+        candidate.startAt !== undefined &&
+        candidate.missingFields.includes('endAt') &&
+        !candidate.missingFields.includes('startAt')
+      ) {
+        const need = detectEndTimeNeed(candidate.title, candidate.originalText)
+        const endLabel = need.endLabel || '结束时间'
+        this.setSession({ state: 'clarifying', pendingIntent: candidate }, now)
+        const assistant = this.appendAssistant(
+          buildEndTimeQuestion(candidate.title, candidate.startAt, endLabel),
+          'clarifying',
+          now
+        )
+        return ok(
+          this.turn('clarifying', userMessage, assistant, {
+            parsePreview: previewOf(candidate)
+          })
+        )
+      }
       this.setSession({ state: 'clarifying', pendingIntent: candidate }, now)
       const assistant = this.appendAssistant(
         '还差一点信息，请补充：\n1. 具体几点开始？\n2. 大概多长时间？',
@@ -838,6 +902,95 @@ export class ConversationOrchestrator {
       now
     )
     return ok(this.turn('idle', userMessage, assistant, { createdEventId: lastEventId }))
+  }
+
+  private completePendingEndTime(
+    pending: PendingIntent,
+    resolution: Exclude<EndTimeReplyResolution, { kind: 'unmatched' }>,
+    userMessage: ConversationMessage,
+    now: number
+  ): ConversationTurn {
+    const startAt = pending.startAt!
+    const need = detectEndTimeNeed(pending.title, pending.originalText)
+    const endLabel = need.endLabel || '结束时间'
+
+    if (resolution.kind === 'cancel') {
+      this.setSession({ state: 'idle', pendingIntent: undefined }, now)
+      const assistant = this.appendAssistant('好的，已取消刚才的安排，没有写入日程。', 'parsed', now)
+      return this.turn('idle', userMessage, assistant)
+    }
+
+    if (resolution.kind === 'before_start') {
+      this.setSession({ state: 'clarifying', pendingIntent: pending }, now)
+      const assistant = this.appendAssistant(
+        `${endLabel}（${formatTime(resolution.endAt)}）不能早于开始时间（${formatTime(startAt)}），请重新告诉我${endLabel}或持续时长。`,
+        'clarifying',
+        now
+      )
+      return this.turn('clarifying', userMessage, assistant, {
+        parsePreview: previewOf(pending),
+        errorCode: 'E_TIME_INCONSISTENT'
+      })
+    }
+
+    const completed: PendingIntent = {
+      ...pending,
+      endAt: resolution.endAt,
+      missingFields: pending.missingFields.filter((field) => field !== 'endAt')
+    }
+
+    const duplicateHit = this.deps.schedule.findDuplicate(completed.title, startAt, now)
+    const conflicts = this.deps.schedule.detectConflict({ startAt, endAt: resolution.endAt })
+    const step = judgeNextStep({
+      missingFields: completed.missingFields,
+      startAt,
+      endAt: resolution.endAt,
+      now,
+      ...(duplicateHit ? { duplicateEventId: duplicateHit.eventId } : {}),
+      conflicts,
+      confidence: completed.confidence,
+      threshold: CONFIRM_THRESHOLD
+    })
+
+    if (step === 'ask_duplicate') {
+      this.setSession({ state: 'duplicate', pendingIntent: undefined }, now)
+      const assistant = this.appendAssistant(errorText('E_DUPLICATE_EVENT'), 'failed', now)
+      return this.turn('duplicate', userMessage, assistant, {
+        parsePreview: previewOf(completed),
+        errorCode: 'E_DUPLICATE_EVENT'
+      })
+    }
+
+    if (step === 'ask_conflict') {
+      this.setSession(
+        { state: 'conflict', pendingIntent: completed, pendingConflictIds: conflicts.map((item) => item.eventId) },
+        now
+      )
+      const assistant = this.appendAssistant(
+        `与已有事项《${conflicts[0]?.title ?? ''}》时间冲突。请选择：改时间 / 仍然创建 / 放弃。`,
+        'parsed',
+        now
+      )
+      return this.turn('conflict', userMessage, assistant, {
+        parsePreview: previewOf(completed),
+        conflicts,
+        errorCode: 'E_CONFLICT_EXISTS'
+      })
+    }
+
+    if (step === 'confirm_recap') {
+      this.setSession({ state: 'confirming', pendingIntent: completed }, now)
+      const assistant = this.appendAssistant(
+        `我理解的是：${describeIntent(completed)}，对吗？`,
+        'clarifying',
+        now
+      )
+      return this.turn('confirming', userMessage, assistant, {
+        parsePreview: previewOf(completed)
+      })
+    }
+
+    return this.writeCandidateTurn(completed, userMessage, false, now)
   }
 
   private writeCandidateTurn(

@@ -328,17 +328,60 @@ function resolveTimeHint(text: string): TimeHint {
   return { hour: 0, minute: 0, found: false, explicit: false }
 }
 
-function resolveDurationMs(text: string): number | undefined {
-  const hourMatch = /(\d+(?:\.\d+)?|半)\s*(?:个)?\s*(?:小时|钟头)/.exec(text)
+export function parseDurationMs(text: string): number | undefined {
+  const compound =
+    /(\d+|[一二两三四五六七八九十]{1,3})\s*(?:个)?\s*(?:小时|钟头)\s*(\d+|[一二两三四五六七八九十]{1,3})\s*分(?:钟)?/.exec(
+      text
+    )
+  if (compound) {
+    const hours = parseChineseNumber(compound[1])
+    const minutes = parseChineseNumber(compound[2])
+    if (hours !== undefined && minutes !== undefined && (hours > 0 || minutes > 0)) {
+      return hours * HOUR_MS + minutes * MINUTE_MS
+    }
+  }
+
+  const halfAfterHour = /(\d+|[一二两三四五六七八九十]{1,2})\s*(?:个)?\s*半\s*(?:小时|钟头)/.exec(text)
+  if (halfAfterHour) {
+    const hours = parseChineseNumber(halfAfterHour[1])
+    if (hours !== undefined && hours > 0) {
+      return Math.round((hours + 0.5) * HOUR_MS)
+    }
+  }
+
+  const hourMatch = /(\d+(?:\.\d+)?|半|[一二两三四五六七八九十]{1,2})\s*(?:个)?\s*(?:小时|钟头)/.exec(text)
   if (hourMatch) {
     if (hourMatch[1] === '半') return 30 * MINUTE_MS
-    return Math.round(Number(hourMatch[1]) * HOUR_MS)
+    const numeric = /^\d+(?:\.\d+)?$/.test(hourMatch[1]) ? Number(hourMatch[1]) : parseChineseNumber(hourMatch[1])
+    if (numeric !== undefined && numeric > 0) {
+      return Math.round(numeric * HOUR_MS)
+    }
   }
-  const minuteMatch = /(\d+)\s*分钟/.exec(text)
+
+  const periodClass = /(\d+|[一二两三四五六七八九十]{1,2})\s*节(?:大|小)?课?/.exec(text)
+  if (periodClass && !/第\s*(?:\d+|[一二两三四五六七八九十]{1,2})\s*节/.test(text.slice(Math.max(0, periodClass.index - 2), periodClass.index + periodClass[0].length))) {
+    const count = parseChineseNumber(periodClass[1])
+    if (count !== undefined && count > 0 && count <= 8) {
+      return count * 45 * MINUTE_MS
+    }
+  }
+
+  const minuteMatch = /(\d+|[一二两三四五六七八九十]{1,3})\s*分钟/.exec(text)
   if (minuteMatch) {
-    return Number(minuteMatch[1]) * MINUTE_MS
+    const minutes = parseChineseNumber(minuteMatch[1])
+    if (minutes !== undefined && minutes > 0) {
+      return minutes * MINUTE_MS
+    }
   }
+
+  if (/三刻钟/.test(text)) return 45 * MINUTE_MS
+  if (/一刻钟/.test(text)) return 15 * MINUTE_MS
+
   return undefined
+}
+
+function resolveDurationMs(text: string): number | undefined {
+  return parseDurationMs(text)
 }
 
 function resolveExplicitEndTime(text: string): { hour: number; minute: number } | undefined {
@@ -452,12 +495,25 @@ export function normalizeExpression(text: string, referenceTime: number): Parsed
   }
 }
 
+const TRAILING_END_CLOCK_RE =
+  /[，,、;；\s]+((?:(?:次日|第二天|明天|明日|后天)\s*)?(?:(?:凌晨|早上|早晨|上午|中午|下午|傍晚|晚上|夜里|晚间)\s*)?(?:\d{1,2}\s*[:：.．。]\s*[0-5]\d|[零一二两三四五六七八九十\d]{1,3}\s*[点時时]\s*(?:半|一刻|三刻|[零一二两三四五六七八九十\d]{1,2}\s*分?)?)\s*(?:下课|结束|下班|散场|放学|完毕))/
+
+function findTrailingEndMarker(text: string): { index: number; fragment: string } | undefined {
+  const match = TRAILING_END_CLOCK_RE.exec(text)
+  if (!match || match.index <= 0) return undefined
+  const before = text.slice(0, match.index)
+  if (!resolveTimeHint(before).found) return undefined
+  return { index: match.index, fragment: match[1].trim() }
+}
+
 function extractEndFragment(text: string): string | undefined {
   const match = /(?:到|至|~|—)|(?<=[:：.．。][0-5]\d)\s*-|(?<=[点时半分])\s*-/.exec(text)
-  if (!match) return undefined
-  const start = match.index + match[0].length
-  const fragment = text.slice(start).trim()
-  return fragment.length > 0 ? fragment : undefined
+  if (match) {
+    const start = match.index + match[0].length
+    const fragment = text.slice(start).trim()
+    return fragment.length > 0 ? fragment : undefined
+  }
+  return findTrailingEndMarker(text)?.fragment
 }
 
 function extractStartFragment(text: string): string {
@@ -469,6 +525,10 @@ function extractStartFragment(text: string): string {
     const dashIndex = dash[0].indexOf('-')
     if (dashIndex > 0) return text.slice(0, dash.index + dashIndex).trim()
   }
+
+  const trailingEnd = findTrailingEndMarker(text)
+  if (trailingEnd) return text.slice(0, trailingEnd.index).trim()
+
   return text
 }
 

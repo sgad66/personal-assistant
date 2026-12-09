@@ -17,7 +17,8 @@ import { failureClassOfCategory } from '@shared/ai/failure'
 import { sourceDisplayNameOf } from '@shared/ai/failure-text'
 import type { AiFailureClass } from '@shared/ai/access-config'
 import type { AiChannelKind, PresetId } from '@shared/ai/preset-catalog'
-import { normalizeExpression, truncateToMinute } from '@shared/time-kit'
+import { normalizeExpression, parseDurationMs, truncateToMinute } from '@shared/time-kit'
+import { detectEndTimeNeed, hasExplicitEndClue } from '@shared/conversation/end-time'
 import { CLOCK_ONLY_SOURCE, EXTRACT_TIME_SOURCE } from '@shared/import/time-clues'
 import { stripImportHeader, type ImportHeaderMeta } from '@shared/import/header'
 import type { ImportFailureKind } from '@shared/import/limits'
@@ -487,7 +488,15 @@ export class ParseOrchestrator {
         })
       }
 
-      const candidates = buildCandidates(result.candidates, description, modality, envelope.attachment ? undefined : ocrText, context, !!envelope.attachment)
+      const candidates = buildCandidates(
+        result.candidates,
+        description,
+        modality,
+        envelope.attachment ? undefined : ocrText,
+        context,
+        !!envelope.attachment,
+        result.intentKind
+      )
       this.logger.success('parse.completed', elapsed, {
         channel: 'text',
         presetId: access.text.presetId,
@@ -680,35 +689,74 @@ function buildCandidates(
   modality: InputModality,
   ocrText: string | undefined,
   context: ParseContext,
-  attachment: boolean
+  attachment: boolean,
+  intentKind: ParseOutcome['intentKind'] = 'schedule'
 ): PendingIntent[] {
   const source = rawCandidates.length > 0 ? rawCandidates : [{}]
   const items: PendingIntent[] = []
+  const descHasEndClue = attachment || hasExplicitEndClue(description)
+  const descNormalized = !attachment ? normalizeExpression(description, context.referenceTime) : undefined
 
   for (const candidate of source) {
     const startExpression = candidate.startExpression ?? (attachment ? undefined : extractTimeFromDescription(description))
+    const trustedEndExpression =
+      candidate.endExpression && descHasEndClue ? candidate.endExpression : undefined
     const normalized = startExpression
-      ? normalizeExpression(candidate.endExpression && !startExpression.includes(candidate.endExpression)
-        ? `${startExpression}到${candidate.endExpression}` : startExpression, context.referenceTime)
+      ? normalizeExpression(
+          trustedEndExpression && !startExpression.includes(trustedEndExpression)
+            ? `${startExpression}到${trustedEndExpression}`
+            : startExpression,
+          context.referenceTime
+        )
       : normalizeExpression(attachment ? '' : description, context.referenceTime)
+
+    let startAt = normalized.startAt
+    let endAt = normalized.endAt
+    let explicitEnd = normalized.explicitEnd
+    let durationFound = normalized.durationFound
+
+    if (!attachment && startAt !== undefined && !explicitEnd && !durationFound && descNormalized) {
+      if (descNormalized.explicitEnd && descNormalized.endAt !== undefined && descNormalized.endAt > startAt) {
+        endAt = descNormalized.endAt
+        explicitEnd = true
+      } else if (descNormalized.durationFound) {
+        const parsedDuration = parseDurationMs(description)
+        if (parsedDuration !== undefined && parsedDuration > 0) {
+          endAt = startAt + parsedDuration
+          durationFound = true
+        }
+      }
+    }
+
+    const title =
+      (candidate.title ?? '').trim().length > 0
+        ? (candidate.title as string).trim()
+        : summarize(description)
     const missingFields: string[] = []
-    if (normalized.startAt === undefined) {
+    if (startAt === undefined) {
       missingFields.push('startAt')
       missingFields.push('duration')
+    } else if (
+      intentKind === 'schedule' &&
+      !attachment &&
+      source.length === 1 &&
+      !explicitEnd &&
+      !durationFound &&
+      detectEndTimeNeed(title, description).needed
+    ) {
+      missingFields.push('endAt')
+      endAt = undefined
     }
-    const title = (candidate.title ?? '').trim().length > 0
-      ? (candidate.title as string).trim()
-      : summarize(description)
     items.push({
       title: title.slice(0, 50),
-      ...(normalized.startAt !== undefined ? { startAt: truncateToMinute(normalized.startAt) } : {}),
-      ...(normalized.endAt !== undefined ? { endAt: truncateToMinute(normalized.endAt) } : {}),
+      ...(startAt !== undefined ? { startAt: truncateToMinute(startAt) } : {}),
+      ...(endAt !== undefined ? { endAt: truncateToMinute(endAt) } : {}),
       ...(candidate.location ? { location: candidate.location.slice(0, 100) } : {}),
       ...(candidate.note ? { note: candidate.note.slice(0, 500) } : {}),
       sourceModality: modality,
       originalText: attachment ? [candidate.title, startExpression].filter(Boolean).join('，') : description,
       missingFields,
-      confidence: normalized.startAt !== undefined ? 0.9 : 0.5
+      confidence: startAt !== undefined ? 0.9 : 0.5
     })
   }
 

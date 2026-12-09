@@ -1,8 +1,10 @@
 import React from 'react'
 import type { DayColumn, WeekItem } from '@shared/domain/types'
 import { formatRange, startOfDay } from '@shared/time-kit'
-import { pastelOf } from '@shared/pastel'
+import { pastelOf, type PastelTheme } from '@shared/pastel'
 import { usePreferencesStore } from '../stores/preferences-store'
+import { usePixelStore } from '../pixel/pixel-store'
+import { skyModeOfHour } from '../pixel/sky-math'
 import { busyMinutesOf } from '../schedule-insights'
 import { weekdayShort } from '../ui-text'
 import Icon from './Icon'
@@ -16,6 +18,9 @@ interface WeekOverviewProps {
 
 export default function WeekOverview({ days, onSelect, onCreate, highlightEventId }: WeekOverviewProps): React.ReactElement {
   const theme = usePreferencesStore((state) => state.theme)
+  const minutesOfDay = usePixelStore((state) => state.minutesOfDay)
+  const effectiveTheme: PastelTheme =
+    skyModeOfHour(minutesOfDay / 60) === 'day' && theme !== 'dark' ? 'light' : 'dark'
   return (
     <div className="week-overview">
       {days.map((day) => {
@@ -41,7 +46,7 @@ export default function WeekOverview({ days, onSelect, onCreate, highlightEventI
                 </button>
               ) : (
                 day.items.slice(0, 3).map((item) => {
-                  const pastel = item.hasConflict ? undefined : pastelOf(item.eventId, theme)
+                  const pastel = item.hasConflict ? undefined : pastelOf(item.eventId, effectiveTheme)
                   return (
                     <button
                       key={`${item.eventId}-${item.continuation}`}

@@ -377,3 +377,126 @@ describe('冲突与重复（T6、T8）', () => {
     expect(harness.store.snapshot().events).toHaveLength(1)
   })
 })
+
+describe('需结束/下课时间的事项自动追问与补全', () => {
+  it('只提供上课开始时间（下午4.35上课）时先询问下课时间，直接回复下课时刻后写入', async () => {
+    const harness = createHarness(at(2026, 12, 10, 10, 0))
+    const first = await harness.submit('下午4.35上课')
+    expect(first.ok).toBe(true)
+    if (!first.ok) return
+    expect(first.data.state).toBe('clarifying')
+    expect(first.data.assistantMessage.content).toContain('下课时间')
+    expect(first.data.parsePreview?.missingFields).toContain('endAt')
+    expect(harness.store.snapshot().events).toHaveLength(0)
+
+    const second = await harness.submit('5.20')
+    expect(second.ok).toBe(true)
+    if (!second.ok) return
+    expect(second.data.state).toBe('idle')
+    const events = harness.store.snapshot().events
+    expect(events).toHaveLength(1)
+    expect(events[0]?.title).toBe('上课')
+    expect(new Date(events[0]!.startAt).getHours()).toBe(16)
+    expect(new Date(events[0]!.startAt).getMinutes()).toBe(35)
+    expect(new Date(events[0]!.endAt).getHours()).toBe(17)
+    expect(new Date(events[0]!.endAt).getMinutes()).toBe(20)
+  })
+
+  it('通过 supplement 补充课时（两节课）后正确写入起止时间', async () => {
+    const harness = createHarness(at(2026, 12, 10, 10, 0))
+    const first = await harness.submit('明天上午8点上高数课')
+    expect(first.ok).toBe(true)
+    if (!first.ok) return
+    expect(first.data.state).toBe('clarifying')
+    expect(first.data.assistantMessage.content).toContain('下课时间')
+
+    const second = await harness.conversation.resolve({
+      kind: 'supplement',
+      text: '两节课'
+    })
+    expect(second.ok).toBe(true)
+    if (!second.ok) return
+    expect(second.data.state).toBe('idle')
+    const events = harness.store.snapshot().events
+    expect(events).toHaveLength(1)
+    expect(new Date(events[0]!.startAt).getHours()).toBe(8)
+    expect(new Date(events[0]!.endAt).getHours()).toBe(9)
+    expect(new Date(events[0]!.endAt).getMinutes()).toBe(30)
+  })
+
+  it('考试/值班等类型也会询问结束/下班时间，若回复早于开始时间则提示重试', async () => {
+    const harness = createHarness(at(2026, 12, 10, 10, 0))
+    const first = await harness.submit('明天下午2点考试')
+    expect(first.ok).toBe(true)
+    if (!first.ok) return
+    expect(first.data.state).toBe('clarifying')
+    expect(first.data.assistantMessage.content).toContain('结束时间')
+
+    const bad = await harness.submit('13:00')
+    expect(bad.ok).toBe(true)
+    if (!bad.ok) return
+    expect(bad.data.state).toBe('clarifying')
+    expect(bad.data.errorCode).toBe('E_TIME_INCONSISTENT')
+    expect(harness.store.snapshot().events).toHaveLength(0)
+
+    const good = await harness.submit('4点')
+    expect(good.ok).toBe(true)
+    if (!good.ok) return
+    expect(good.data.state).toBe('idle')
+    const events = harness.store.snapshot().events
+    expect(events).toHaveLength(1)
+    expect(new Date(events[0]!.startAt).getHours()).toBe(14)
+    expect(new Date(events[0]!.endAt).getHours()).toBe(16)
+  })
+
+  it('已明确说明结束时间或时长时直接写入，不再重复追问', async () => {
+    const harness = createHarness(at(2026, 12, 10, 10, 0))
+    const r1 = await harness.submit('下午4.35-5.20上课')
+    expect(r1.ok).toBe(true)
+    if (r1.ok) expect(r1.data.state).toBe('idle')
+
+    const r2 = await harness.submit('明天下午2点考试两小时')
+    expect(r2.ok).toBe(true)
+    if (r2.ok) expect(r2.data.state).toBe('idle')
+
+    const r3 = await harness.submit('后天上午8点上课，9点半下课')
+    expect(r3.ok).toBe(true)
+    if (r3.ok) expect(r3.data.state).toBe('idle')
+
+    expect(harness.store.snapshot().events).toHaveLength(3)
+  })
+
+  it('即使外部模型擅自脑补默认 endExpression，只要原话未提结束时间仍会追问', async () => {
+    const hallucinatingAccess = baseAccess({
+      text: {
+        kind: 'ready',
+        presetId: 'deepseek',
+        presetName: 'DeepSeek',
+        endpoint: 'https://api.deepseek.com',
+        model: 'deepseek-chat',
+        provider: {
+          parse: async () =>
+            ok({
+              intentKind: 'schedule',
+              candidates: [
+                {
+                  title: '上课',
+                  startExpression: '下午4.35',
+                  endExpression: '下午5.35'
+                }
+              ],
+              replyText: '好的',
+              confidence: 0.95
+            })
+        }
+      }
+    })
+    const harness = createHarness(at(2026, 12, 10, 10, 0), { access: hallucinatingAccess })
+    const first = await harness.submit('下午4.35上课')
+    expect(first.ok).toBe(true)
+    if (!first.ok) return
+    expect(first.data.state).toBe('clarifying')
+    expect(first.data.assistantMessage.content).toContain('下课时间')
+    expect(harness.store.snapshot().events).toHaveLength(0)
+  })
+})

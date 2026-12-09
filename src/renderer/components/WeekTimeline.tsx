@@ -1,8 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react'
 import type { DayColumn } from '@shared/domain/types'
 import { formatRange, formatTime } from '@shared/time-kit'
-import { pastelOf } from '@shared/pastel'
+import { pastelOf, type PastelTheme } from '@shared/pastel'
 import { usePreferencesStore } from '../stores/preferences-store'
+import { usePixelStore } from '../pixel/pixel-store'
+import { skyModeOfHour } from '../pixel/sky-math'
 import { HOUR_HEIGHT, buildWeekTimeline, nowLineTop, type TimelineSegment } from '../schedule-insights'
 import { weekdayShort } from '../ui-text'
 import Icon from './Icon'
@@ -25,6 +27,9 @@ export default function WeekTimeline({
   highlightEventId
 }: WeekTimelineProps): React.ReactElement {
   const theme = usePreferencesStore((state) => state.theme)
+  const minutesOfDay = usePixelStore((state) => state.minutesOfDay)
+  const effectiveTheme: PastelTheme =
+    skyModeOfHour(minutesOfDay / 60) === 'day' && theme !== 'dark' ? 'light' : 'dark'
   const [now, setNow] = useState(() => Date.now())
   const scrollRef = useRef<HTMLDivElement | null>(null)
   const layout = buildWeekTimeline(days)
@@ -134,7 +139,7 @@ export default function WeekTimeline({
                     const first = cluster[0]
                     if (!first) return null
                     if (cluster.length === 1) {
-                      const pastel = first.item.hasConflict ? undefined : pastelOf(first.item.eventId, theme)
+                      const pastel = first.item.hasConflict ? undefined : pastelOf(first.item.eventId, effectiveTheme)
                       return (
                         <button
                           key={`${first.item.eventId}-${first.startAt}`}

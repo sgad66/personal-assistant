@@ -27,6 +27,7 @@ export function judgeNextStep(input: JudgeInput): JudgeStep {
   if (input.missingFields.includes('startAt') || input.startAt === undefined) return 'ask_missing'
   if (input.endAt !== undefined && input.endAt <= input.startAt) return 'ask_inconsistent'
   if (input.startAt <= input.now) return 'ask_past'
+  if (input.missingFields.includes('endAt')) return 'ask_missing'
   if (input.duplicateEventId !== undefined) return 'ask_duplicate'
   if (input.conflicts.length > 0) return 'ask_conflict'
   if (input.confidence < input.threshold) return 'confirm_recap'
