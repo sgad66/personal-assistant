@@ -34,6 +34,7 @@ import {
   truncateToMinute
 } from '@shared/time-kit'
 import type { AppContext } from '../app-context'
+import { LIMITS } from '@shared/schemas'
 import type { ProactiveService } from '../proactive/proactive-service'
 import type { IImageToTextProvider, ParsedCandidate } from '../providers/types'
 import { captureDesktopScreen, type ScreenCaptureFn } from './screen-capture'
@@ -45,7 +46,7 @@ const TEXT_DEDUP_WINDOW_MS = 180 * MINUTE_MS
 const DESKTOP_SCAN_HINTS = [
   '这是一次电脑桌面截图扫描，请忽略「AI 日程助手」自身窗口界面以及微信/通讯软件左侧列表的纯消息时间戳（如 14:30、昨天 17:59）。',
   '重点提取聊天正文、群公告或网页中需要用户后续完成的未来事项，包括会议、活动、作业、考试、报名、问卷填写或教学评价等截止提醒（如“请同学们于12月18日前完成问卷填写”）。',
-  '只要识别到具体待办或截止日期，就必须将 intentKind 设为 "schedule"，在 title 中写明具体事项（如“填写AI基础与应用教学评价问卷”），在 note 中补充平台/操作提示（如“QMPlus平台 Dashboard”），并在 startExpression 原样保留截止表达（如“12月18日前”，不要省略“前”或“截止”）。'
+  '只要识别到具体待办或截止日期，就必须将 intentKind 设为 "schedule"，在 title 中写明简明事项（如“填写AI基础与应用教学评价问卷”），在 note 中尽量保留画面里可见的完整详细内容、平台/链接、操作步骤、提交要求与注意事项，并在 startExpression 原样保留截止表达（如“12月18日前”，不要省略“前”或“截止”）。'
 ] as const
 
 export interface MonitorNoticeEvent {
@@ -741,7 +742,7 @@ function normalizeMonitorCandidates(
       ...(startAt !== undefined ? { startAt: truncateToMinute(startAt) } : {}),
       ...(endAt !== undefined ? { endAt: truncateToMinute(endAt) } : {}),
       ...(candidate.location?.trim() ? { location: candidate.location.trim().slice(0, 100) } : {}),
-      ...(candidate.note?.trim() ? { note: candidate.note.trim().slice(0, 500) } : {}),
+      ...(candidate.note?.trim() ? { note: candidate.note.trim().slice(0, LIMITS.noteChars) } : {}),
       ...(isDeadlineOnly && startAt !== undefined ? { isDeadlineOnly: true } : {}),
       ...(isDeadlineOnly && deadlineAt !== undefined ? { deadlineAt: truncateToMinute(deadlineAt) } : {}),
       sourceModality: 'image',

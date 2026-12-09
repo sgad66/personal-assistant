@@ -248,6 +248,66 @@ export default function FocusCloud(props: FocusCloudProps): React.ReactElement {
   return <PixelFocusCloud {...props} />
 }
 
+interface NodeDragSession {
+  readonly word: string
+  readonly pointerId: number
+  readonly startClientX: number
+  readonly startClientY: number
+  readonly originX: number
+  readonly originY: number
+  readonly halfW: number
+  readonly halfH: number
+  moved: boolean
+}
+
+type CustomCloudPositions = Readonly<Record<string, { readonly rx: number; readonly ry: number }>>
+
+const PIXEL_CLOUD_POS_STORAGE_KEY = 'pa-pixel-cloud-pos-v1'
+
+function clampNum(value: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, value))
+}
+
+function loadCustomCloudPositions(): CustomCloudPositions {
+  try {
+    const raw = window.localStorage.getItem(PIXEL_CLOUD_POS_STORAGE_KEY)
+    if (!raw) return {}
+    const parsed = JSON.parse(raw) as Record<string, unknown>
+    if (!parsed || typeof parsed !== 'object') return {}
+    const result: Record<string, { readonly rx: number; readonly ry: number }> = {}
+    for (const [key, val] of Object.entries(parsed)) {
+      if (!val || typeof val !== 'object') continue
+      const entry = val as { rx?: unknown; ry?: unknown }
+      if (
+        typeof entry.rx === 'number' &&
+        typeof entry.ry === 'number' &&
+        Number.isFinite(entry.rx) &&
+        Number.isFinite(entry.ry)
+      ) {
+        result[key] = {
+          rx: clampNum(entry.rx, 0, 1),
+          ry: clampNum(entry.ry, 0, 1)
+        }
+      }
+    }
+    return result
+  } catch {
+    return {}
+  }
+}
+
+function saveCustomCloudPositions(next: CustomCloudPositions): void {
+  try {
+    if (Object.keys(next).length === 0) {
+      window.localStorage.removeItem(PIXEL_CLOUD_POS_STORAGE_KEY)
+    } else {
+      window.localStorage.setItem(PIXEL_CLOUD_POS_STORAGE_KEY, JSON.stringify(next))
+    }
+  } catch {
+    // ignore storage quota failures
+  }
+}
+
 function PixelFocusCloud({
   words,
   recordCount,
@@ -258,10 +318,17 @@ function PixelFocusCloud({
   const stageRef = useRef<HTMLDivElement | null>(null)
   const measureRefs = useRef<Array<HTMLSpanElement | null>>([])
   const nodeRefs = useRef<Array<HTMLButtonElement | null>>([])
+  const dragRef = useRef<NodeDragSession | null>(null)
+  const draggingWordRef = useRef<string | null>(null)
+  const suppressClickWordRef = useRef<string | null>(null)
 
   const [stageSize, setStageSize] = useState<{ width: number; height: number }>({ width: 720, height: 220 })
   const [sizes, setSizes] = useState<readonly WordBox[]>([])
   const [selectedWord, setSelectedWord] = useState<FocusWord | null>(null)
+  const [draggingWord, setDraggingWord] = useState<string | null>(null)
+  const [customPositions, setCustomPositions] = useState<CustomCloudPositions>(() => loadCustomCloudPositions())
+  const customPositionsRef = useRef<CustomCloudPositions>(customPositions)
+  customPositionsRef.current = customPositions
 
   const limit = useMemo(() => limitForWidth(stageSize.width), [stageSize.width])
   const shown = useMemo(() => (visible ? words.slice(0, limit) : []), [visible, words, limit])
@@ -351,32 +418,62 @@ function PixelFocusCloud({
     const offsetX = stageSize.width / 2 - midX
     const offsetY = stageSize.height / 2 - midY
 
+    const placedAuto: Array<{ readonly x: number; readonly y: number; readonly halfW: number; readonly halfH: number }> = []
+    const overlapGap = 4
+
     return shown.map((word, index) => {
       const placement = raw.placements[index]
       const box = boxes[index]
       if (!placement || !box) return null
-      const cx = offsetX + placement.x
-      const cy = offsetY + placement.y
       const halfW = box.width / 2
       const halfH = box.height / 2
-      if (
-        index > 0 &&
-        (cx - halfW < 6 || cx + halfW > stageSize.width - 6 || cy - halfH < 6 || cy + halfH > stageSize.height - 6)
-      ) {
-        return null
+      const minXBound = halfW + 6
+      const maxXBound = Math.max(minXBound, stageSize.width - halfW - 6)
+      const minYBound = halfH + 6
+      const maxYBound = Math.max(minYBound, stageSize.height - halfH - 6)
+
+      const custom = customPositions[word.word]
+      let x: number
+      let y: number
+      if (custom) {
+        x = Math.round(clampNum(custom.rx * stageSize.width, minXBound, maxXBound))
+        y = Math.round(clampNum(custom.ry * stageSize.height, minYBound, maxYBound))
+      } else {
+        const cx = offsetX + placement.x
+        const cy = offsetY + placement.y
+        if (
+          index > 0 &&
+          (cx - halfW < 6 || cx + halfW > stageSize.width - 6 || cy - halfH < 6 || cy + halfH > stageSize.height - 6)
+        ) {
+          return null
+        }
+        x = Math.round(clampNum(cx, minXBound, maxXBound))
+        y = Math.round(clampNum(cy, minYBound, maxYBound))
+        const collides = placedAuto.some(
+          (other) =>
+            Math.abs(x - other.x) < halfW + other.halfW + overlapGap &&
+            Math.abs(y - other.y) < halfH + other.halfH + overlapGap
+        )
+        if (index > 0 && collides) {
+          return null
+        }
+        placedAuto.push({ x, y, halfW, halfH })
       }
+
       return {
         word,
         group: primaryGroupOf(word),
         tier: tierOf(index),
-        x: Math.round(Math.max(halfW + 6, Math.min(Math.max(halfW + 6, stageSize.width - halfW - 6), cx))),
-        y: Math.round(Math.max(halfH + 6, Math.min(Math.max(halfH + 6, stageSize.height - halfH - 6), cy))),
+        x,
+        y,
+        halfW,
+        halfH,
         phase: index * 0.9,
         speed: 0.0018 + (index % 4) * 0.00035,
         ampY: index === 0 ? 2 : 3
       }
     })
-  }, [shown, sizes, stageSize, limit])
+  }, [shown, sizes, stageSize, limit, customPositions])
 
   // Gentle stepped pixel bobbing in the SVG/node layer
   useEffect(() => {
@@ -387,6 +484,10 @@ function PixelFocusCloud({
       positions.forEach((pos, idx) => {
         const el = nodeRefs.current[idx]
         if (!pos || !el) return
+        if (draggingWordRef.current === pos.word.word) {
+          el.style.top = `${pos.y}px`
+          return
+        }
         const dy = Math.round(Math.sin(time * pos.speed + pos.phase) * pos.ampY)
         el.style.top = `${pos.y + dy}px`
       })
@@ -447,20 +548,22 @@ function PixelFocusCloud({
             近期焦点
           </h2>
           <span className="px-cloud-badge pixel-panel">
-            {visible ? '点击词牌查看 RPG 档案' : '快捷像素起点'}
+            {visible ? '拖动词牌自由排布 · 点击查看档案' : '快捷像素起点'}
           </span>
         </div>
         <div className="px-cloud-meta">
           <span className="pixel-text-shadow">
             近 14 天 · {recordCount} 条记录
           </span>
-          {selectedWord && (
+          {(selectedWord || Object.keys(customPositions).length > 0) && (
             <button
               type="button"
               id="reset-cloud-btn"
               className="pixel-btn px-reset-btn"
               onClick={() => {
                 setSelectedWord(null)
+                setCustomPositions({})
+                saveCustomCloudPositions({})
               }}
             >
               重置
@@ -519,6 +622,7 @@ function PixelFocusCloud({
                 if (!pos) return null
                 const isSameGroup = selectedGroup !== undefined && pos.group === selectedGroup
                 const isDimmed = selectedGroup !== undefined && pos.group !== selectedGroup
+                const isDragging = draggingWord === pos.word.word
                 return (
                   <button
                     key={pos.word.word}
@@ -526,14 +630,84 @@ function PixelFocusCloud({
                       nodeRefs.current[idx] = el
                     }}
                     type="button"
-                    className={`focus-node ${pos.tier} ${isSameGroup ? 'highlighted' : ''} ${isDimmed ? 'dimmed' : ''}`}
+                    className={`focus-node ${pos.tier} ${isSameGroup ? 'highlighted' : ''} ${isDimmed ? 'dimmed' : ''} ${isDragging ? 'is-dragging' : ''}`}
                     style={{
                       left: `${pos.x}px`,
                       top: `${pos.y}px`,
-                      zIndex: pos.tier === 'hero-word' ? 20 : pos.tier === 'major-word' ? 14 : 10
+                      zIndex: isDragging ? 45 : pos.tier === 'hero-word' ? 20 : pos.tier === 'major-word' ? 14 : 10
+                    }}
+                    onPointerDown={(e) => {
+                      if (e.button !== 0) return
+                      e.stopPropagation()
+                      suppressClickWordRef.current = null
+                      e.currentTarget.setPointerCapture(e.pointerId)
+                      dragRef.current = {
+                        word: pos.word.word,
+                        pointerId: e.pointerId,
+                        startClientX: e.clientX,
+                        startClientY: e.clientY,
+                        originX: pos.x,
+                        originY: pos.y,
+                        halfW: pos.halfW,
+                        halfH: pos.halfH,
+                        moved: false
+                      }
+                    }}
+                    onPointerMove={(e) => {
+                      const session = dragRef.current
+                      if (!session || session.pointerId !== e.pointerId || session.word !== pos.word.word) return
+                      const dx = e.clientX - session.startClientX
+                      const dy = e.clientY - session.startClientY
+                      if (!session.moved && Math.hypot(dx, dy) < 5) return
+                      if (!session.moved) {
+                        session.moved = true
+                        draggingWordRef.current = pos.word.word
+                        setDraggingWord(pos.word.word)
+                        setSelectedWord((cur) => (cur ? null : cur))
+                      }
+                      const minXBound = session.halfW + 6
+                      const maxXBound = Math.max(minXBound, stageSize.width - session.halfW - 6)
+                      const minYBound = session.halfH + 6
+                      const maxYBound = Math.max(minYBound, stageSize.height - session.halfH - 6)
+                      const nextX = clampNum(session.originX + dx, minXBound, maxXBound)
+                      const nextY = clampNum(session.originY + dy, minYBound, maxYBound)
+                      const rx = stageSize.width > 0 ? nextX / stageSize.width : 0.5
+                      const ry = stageSize.height > 0 ? nextY / stageSize.height : 0.5
+                      setCustomPositions((prev) => ({
+                        ...prev,
+                        [pos.word.word]: { rx, ry }
+                      }))
+                    }}
+                    onPointerUp={(e) => {
+                      const session = dragRef.current
+                      if (!session || session.pointerId !== e.pointerId) return
+                      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                        e.currentTarget.releasePointerCapture(e.pointerId)
+                      }
+                      dragRef.current = null
+                      if (session.moved) {
+                        suppressClickWordRef.current = session.word
+                        saveCustomCloudPositions(customPositionsRef.current)
+                      }
+                      draggingWordRef.current = null
+                      setDraggingWord(null)
+                    }}
+                    onPointerCancel={(e) => {
+                      const session = dragRef.current
+                      if (!session || session.pointerId !== e.pointerId) return
+                      dragRef.current = null
+                      if (session.moved) {
+                        saveCustomCloudPositions(customPositionsRef.current)
+                      }
+                      draggingWordRef.current = null
+                      setDraggingWord(null)
                     }}
                     onClick={(e) => {
                       e.stopPropagation()
+                      if (suppressClickWordRef.current === pos.word.word) {
+                        suppressClickWordRef.current = null
+                        return
+                      }
                       setSelectedWord(pos.word)
                     }}
                   >

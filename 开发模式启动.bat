@@ -2,6 +2,16 @@
 setlocal enabledelayedexpansion
 chcp 65001 >nul 2>nul
 pushd "%~dp0"
+if /i "%PA_LAUNCHER_CONSOLE%"=="1" goto :console_mode
+echo(%* | findstr /i /c:"--console" /c:"--debug-window" /c:"--no-gui" >nul
+if not errorlevel 1 goto :console_mode
+if exist "%~dp0scripts\launcher\launch-hidden.vbs" (
+  start "" "%SystemRoot%\System32\wscript.exe" //nologo "%~dp0scripts\launcher\launch-hidden.vbs" --mode dev %*
+  popd
+  exit /b 0
+)
+
+:console_mode
 call "%~dp0scripts\launcher\ensure-node.bat"
 if errorlevel 1 (
   set "EXIT_CODE=!ERRORLEVEL!"

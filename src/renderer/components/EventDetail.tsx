@@ -21,6 +21,7 @@ export default function EventDetail({ onClose }: EventDetailProps): React.ReactE
   const setSeedPrompt = useAgentStore((state) => state.setSeedPrompt)
   const closeButtonRef = useRef<HTMLButtonElement>(null)
   const [copied, setCopied] = useState<'idle' | 'ok' | 'fail'>('idle')
+  const [detailCopied, setDetailCopied] = useState<'idle' | 'ok'>('idle')
   const [editing, setEditing] = useState(false)
   const [saving, setSaving] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
@@ -49,10 +50,17 @@ export default function EventDetail({ onClose }: EventDetailProps): React.ReactE
   }, [copied])
 
   useEffect(() => {
+    if (detailCopied === 'idle') return
+    const timer = window.setTimeout(() => setDetailCopied('idle'), 2_000)
+    return () => window.clearTimeout(timer)
+  }, [detailCopied])
+
+  useEffect(() => {
     setEditing(false)
     setConfirmDelete(false)
     setConflictTip(undefined)
     setLightboxOpen(false)
+    setDetailCopied('idle')
   }, [detail?.eventId])
 
   useEffect(() => {
@@ -103,6 +111,19 @@ export default function EventDetail({ onClose }: EventDetailProps): React.ReactE
       setCopied('fail')
     }
   }
+
+  const copyDetailOnly = async (): Promise<void> => {
+    const text = detail.note?.trim()
+    if (!text) return
+    try {
+      await navigator.clipboard.writeText(text)
+      setDetailCopied('ok')
+    } catch {
+      // ignore clipboard error
+    }
+  }
+
+  const trimmedNote = detail.note?.trim() ?? ''
 
   const handleDelete = async (): Promise<void> => {
     if (!confirmDelete) {
@@ -215,6 +236,34 @@ export default function EventDetail({ onClose }: EventDetailProps): React.ReactE
               )}
             </div>
 
+            {trimmedNote.length > 0 && (
+              <section className="drawer-detail-card" aria-label="安排详细内容">
+                <header className="drawer-detail-head">
+                  <span className="drawer-detail-title">
+                    <Icon name="note" size={14} />
+                    <strong>详细内容</strong>
+                  </span>
+                  <button
+                    type="button"
+                    className="btn btn-quiet btn-sm"
+                    onClick={() => void copyDetailOnly()}
+                  >
+                    {detailCopied === 'ok' ? '已复制 ✓' : '复制详情'}
+                  </button>
+                </header>
+                <div className="drawer-detail-body">
+                  {trimmedNote.split(/\r?\n/).map((line, lineIdx) => (
+                    <p
+                      key={lineIdx}
+                      className={`drawer-detail-line ${isBulletLine(line) ? 'is-bullet' : ''}`}
+                    >
+                      {line.trim().length > 0 ? renderTextWithLinks(line) : '\u00A0'}
+                    </p>
+                  ))}
+                </div>
+              </section>
+            )}
+
             <dl className="drawer-fields">
               {detail.isDeadlineOnly && (
                 <div>
@@ -262,13 +311,20 @@ export default function EventDetail({ onClose }: EventDetailProps): React.ReactE
                 </dt>
                 <dd>{detail.location || '未填写'}</dd>
               </div>
-              <div>
-                <dt>
-                  <Icon name="note" size={15} />
-                  备注
-                </dt>
-                <dd>{detail.note || '未填写'}</dd>
-              </div>
+              {trimmedNote.length === 0 && (
+                <div>
+                  <dt>
+                    <Icon name="note" size={15} />
+                    详细内容
+                  </dt>
+                  <dd className="drawer-empty-detail">
+                    <span>未填写</span>
+                    <button type="button" className="drawer-inline-add" onClick={() => setEditing(true)}>
+                      添加
+                    </button>
+                  </dd>
+                </div>
+              )}
               <div>
                 <dt>
                   <Icon name="clock" size={15} />
@@ -394,6 +450,31 @@ export default function EventDetail({ onClose }: EventDetailProps): React.ReactE
       )}
     </div>
   )
+}
+
+function isBulletLine(line: string): boolean {
+  return /^\s*(?:[-*•·]|\d+[.)、])\s+/.test(line)
+}
+
+function renderTextWithLinks(line: string): React.ReactNode {
+  const urlRegex = /(https?:\/\/[^\s<>"')\]]+)/gi
+  const parts = line.split(urlRegex)
+  if (parts.length <= 1) return line
+  return parts.map((part, idx) => {
+    if (/^https?:\/\//i.test(part)) {
+      return (
+        <button
+          key={idx}
+          type="button"
+          className="drawer-detail-link"
+          onClick={() => void window.pa.desktop?.openExternal?.(part)}
+        >
+          {part}
+        </button>
+      )
+    }
+    return <React.Fragment key={idx}>{part}</React.Fragment>
+  })
 }
 
 function modalityText(modality: string): string {

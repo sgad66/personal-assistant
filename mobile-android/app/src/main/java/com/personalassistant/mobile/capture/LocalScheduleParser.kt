@@ -28,6 +28,8 @@ object LocalScheduleParser {
     private val ticketRouteRegex = Regex("""([\u4e00-\u9fff]{2,6}站?)\s*(?:->|→|至|开往)\s*([\u4e00-\u9fff]{2,6}站?)""")
     private val ticketGateRegex = Regex("""检票口[:：\s]*([A-Za-z0-9]+)""")
     private val deadlineKeywordRegex = Regex("""(截止|DDL|之前交|前提交|前完成|之前完成|\bdue\b)""", RegexOption.IGNORE_CASE)
+    private val explicitDetailRegex = Regex("""(?:[，,;；\s]+)?(?:备注|详情|详细内容|内容|要求|议题|议程|链接|会议号|密码|注意|注意事项|记得带|需要准备|步骤)\s*[:：]\s*(.+)$""")
+    private val detailUrlRegex = Regex("""https?://\S+""", RegexOption.IGNORE_CASE)
     private val fullDateRegex = Regex("""(\d{4})[-/年](\d{1,2})[-/月](\d{1,2})日?""")
     private val monthDayRegex = Regex("""(\d{1,2})月(\d{1,2})[日号]""")
     private val weekdayRegex = Regex("""(本周|这周|下周)?(?:周|星期)([一二三四五六日天])""")
@@ -40,8 +42,16 @@ object LocalScheduleParser {
         existingEvents: List<ScheduleEvent>,
         now: Long = System.currentTimeMillis()
     ): ParsedScheduleCandidate? {
+        val rawLines = text.replace("\r\n", "\n")
+            .split('\n')
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+        if (rawLines.isEmpty()) return null
+
         val cleaned = text.replace('\r', ' ').replace('\n', ' ').trim()
         if (cleaned.length < 2) return null
+
+        val extractedDetail = extractScheduleDetail(rawLines)
 
         val cal = Calendar.getInstance().apply { timeInMillis = now }
         var hasExplicitDate = false
@@ -223,6 +233,7 @@ object LocalScheduleParser {
             endAt = resolvedStart + durationMs,
             location = location,
             note = when {
+                !extractedDetail.isNullOrBlank() -> extractedDetail
                 isTicket -> "由截屏/分享票务自动识别"
                 deadlineTimestamp != null -> "由截止时间自动识别（默认每日提醒）"
                 else -> "由手机本地快捷识别"
@@ -238,6 +249,24 @@ object LocalScheduleParser {
 
     private fun overlapsAny(startAt: Long, endAt: Long, events: List<ScheduleEvent>): Boolean {
         return events.any { startAt < it.endAt && endAt > it.startAt }
+    }
+
+    private fun extractScheduleDetail(rawLines: List<String>): String? {
+        if (rawLines.size >= 2) {
+            val rest = rawLines.drop(1).joinToString("\n").trim()
+            if (rest.isNotBlank()) return rest.take(2000)
+        }
+        val first = rawLines.firstOrNull().orEmpty()
+        val detailMatch = explicitDetailRegex.find(first)
+        if (detailMatch != null) {
+            val valText = detailMatch.groupValues[1].trim()
+            if (valText.isNotEmpty()) return valText.take(2000)
+        }
+        val urlMatch = detailUrlRegex.find(first)
+        if (urlMatch != null) {
+            return urlMatch.value.trim().take(2000)
+        }
+        return null
     }
 
     private fun extractCleanTitle(text: String): String {

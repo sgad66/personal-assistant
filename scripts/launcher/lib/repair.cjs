@@ -3,7 +3,7 @@
 
 const fs = require('node:fs')
 const path = require('node:path')
-const { execFileSync } = require('node:child_process')
+const { execFileSync, spawn } = require('node:child_process')
 const { describe } = require('./messages.cjs')
 const { probeDeps, probeBinary, probeArtifacts } = require('./env-probe.cjs')
 const { countdown } = require('./ui.cjs')
@@ -77,8 +77,91 @@ function runCommand(command, args, options) {
 }
 
 /**
+ * @param {string} command
+ * @param {string[]} args
+ * @param {{ cwd: string, timeoutMs: number, env?: NodeJS.ProcessEnv, live?: boolean, onProgress?: (tick: { elapsedSec: number, message?: string }) => void }} options
+ * @returns {Promise<{ ok: boolean, timedOut: boolean, output: string }>}
+ */
+function runCommandAsync(command, args, options) {
+  if (!options.onProgress && options.live) {
+    return Promise.resolve(runCommand(command, args, options))
+  }
+  return new Promise((resolve) => {
+    const started = Date.now()
+    let timedOut = false
+    let settled = false
+    let tail = ''
+    /** @type {NodeJS.Timeout | null} */
+    let heartbeat = null
+    /** @type {NodeJS.Timeout | null} */
+    let timeoutHandle = null
+
+    const child = spawn(command, args, {
+      cwd: options.cwd,
+      env: options.env || process.env,
+      windowsHide: true,
+      stdio: ['ignore', 'pipe', 'pipe']
+    })
+
+    const appendTail = (/** @type {Buffer | string} */ chunk) => {
+      const text = String(chunk || '')
+      if (!text) return
+      tail = (tail + text).slice(-2000)
+    }
+
+    if (child.stdout) child.stdout.on('data', appendTail)
+    if (child.stderr) child.stderr.on('data', appendTail)
+
+    if (options.onProgress) {
+      heartbeat = setInterval(() => {
+        const elapsedSec = Math.floor((Date.now() - started) / 1000)
+        const lines = tail.split(/\r?\n/).map((line) => line.trim()).filter(Boolean)
+        const lastLine = lines.length > 0 ? lines[lines.length - 1] : undefined
+        options.onProgress && options.onProgress({ elapsedSec, message: lastLine })
+      }, 1200)
+    }
+
+    const cleanup = () => {
+      if (heartbeat) clearInterval(heartbeat)
+      if (timeoutHandle) clearTimeout(timeoutHandle)
+    }
+
+    timeoutHandle = setTimeout(() => {
+      timedOut = true
+      try {
+        child.kill()
+      } catch {
+        // 忽略杀进程失败
+      }
+    }, options.timeoutMs)
+
+    child.on('error', (error) => {
+      if (settled) return
+      settled = true
+      cleanup()
+      resolve({
+        ok: false,
+        timedOut,
+        output: error instanceof Error ? error.message : '命令执行失败'
+      })
+    })
+
+    child.on('close', (code) => {
+      if (settled) return
+      settled = true
+      cleanup()
+      resolve({
+        ok: !timedOut && code === 0,
+        timedOut,
+        output: tail
+      })
+    })
+  })
+}
+
+/**
  * @param {string} root
- * @param {{ autoInstall?: boolean, onHeartbeat?: (text: string) => void }} [options]
+ * @param {{ autoInstall?: boolean, gui?: boolean, onProgress?: (tick: { elapsedSec: number, message?: string }) => void, onHeartbeat?: (text: string) => void }} [options]
  * @returns {Promise<RepairResult>}
  */
 async function repairDeps(root, options) {
@@ -86,28 +169,33 @@ async function repairDeps(root, options) {
   if (options && options.autoInstall === false) {
     return { ok: false, code: 'E_LAUNCH_DEPS_MISSING', detail: '已关闭自动安装，请手动执行依赖安装' }
   }
-  console.log('首次运行需要安装依赖，预计 3-10 分钟，请勿关闭窗口')
-  const proceed = await countdown(3, true)
-  if (!proceed) {
-    return { ok: false, cancelled: true, detail: '已取消依赖安装' }
+  const gui = Boolean(options && options.gui)
+  if (!gui) {
+    console.log('首次运行需要安装依赖，预计 3-10 分钟，请勿关闭窗口')
+    const proceed = await countdown(3, true)
+    if (!proceed) {
+      return { ok: false, cancelled: true, detail: '已取消依赖安装' }
+    }
+    console.log('正在安装依赖，请稍候…')
   }
-  console.log('正在安装依赖，请稍候…')
   const projectMirror = readNpmrcValue(root, 'electron_mirror')
   const mirror = projectMirror || FALLBACK_MIRROR
   const baseEnv = { ...process.env, ELECTRON_MIRROR: mirror, npm_config_electron_mirror: mirror }
-  let result = runCommand('cmd.exe', ['/d', '/c', 'npm.cmd install --no-audit --no-fund'], {
+  let result = await runCommandAsync('cmd.exe', ['/d', '/c', 'npm.cmd install --no-audit --no-fund'], {
     cwd: root,
     timeoutMs: INSTALL_TIMEOUT_MS,
     env: baseEnv,
-    live: true
+    live: !gui,
+    onProgress: options && options.onProgress
   })
   if (!result.ok && !result.timedOut && !process.env.npm_config_registry) {
-    console.log('默认源安装失败，正在自动切换国内镜像重试…')
-    result = runCommand('cmd.exe', ['/d', '/c', 'npm.cmd install --no-audit --no-fund'], {
+    if (!gui) console.log('默认源安装失败，正在自动切换国内镜像重试…')
+    result = await runCommandAsync('cmd.exe', ['/d', '/c', 'npm.cmd install --no-audit --no-fund'], {
       cwd: root,
       timeoutMs: INSTALL_TIMEOUT_MS,
       env: { ...baseEnv, npm_config_registry: NPM_MIRROR_REGISTRY },
-      live: true
+      live: !gui,
+      onProgress: options && options.onProgress
     })
   }
   const durationMs = Date.now() - started
@@ -127,7 +215,7 @@ async function repairDeps(root, options) {
 
 /**
  * @param {string} root
- * @param {{ autoRepairBinary?: boolean }} [options]
+ * @param {{ autoRepairBinary?: boolean, gui?: boolean, onProgress?: (tick: { elapsedSec: number, message?: string }) => void }} [options]
  * @returns {Promise<RepairResult>}
  */
 async function repairBinary(root, options) {
@@ -143,12 +231,19 @@ async function repairBinary(root, options) {
   if (!fs.existsSync(installer)) {
     return { ok: false, code: 'E_LAUNCH_ELECTRON_BINARY_MISSING', detail: '未找到依赖自带安装脚本' }
   }
-  console.log('正在修复 Electron 运行文件，约 1-5 分钟…')
+  const gui = Boolean(options && options.gui)
+  if (!gui) console.log('正在修复 Electron 运行文件，约 1-5 分钟…')
   const projectMirror = readNpmrcValue(root, 'electron_mirror')
   const mirror = projectMirror || FALLBACK_MIRROR
   const source = projectMirror ? 'project' : 'convention'
   const env = { ...process.env, ELECTRON_MIRROR: mirror, npm_config_electron_mirror: mirror }
-  const result = runCommand(process.execPath, [installer], { cwd: root, timeoutMs: BINARY_TIMEOUT_MS, env, live: true })
+  const result = await runCommandAsync(process.execPath, [installer], {
+    cwd: root,
+    timeoutMs: BINARY_TIMEOUT_MS,
+    env,
+    live: !gui,
+    onProgress: options && options.onProgress
+  })
   const durationMs = Date.now() - started
   log(root, {
     phase: '修复',
@@ -173,16 +268,23 @@ async function repairBinary(root, options) {
 
 /**
  * @param {string} root
+ * @param {{ gui?: boolean, onProgress?: (tick: { elapsedSec: number, message?: string }) => void }} [options]
  * @returns {Promise<RepairResult>}
  */
-async function buildArtifacts(root) {
+async function buildArtifacts(root, options) {
   const started = Date.now()
   const entry = path.join(root, 'node_modules', 'electron-vite', 'bin', 'electron-vite.js')
   if (!fs.existsSync(entry)) {
     return { ok: false, code: 'E_LAUNCH_BUILD_INCOMPLETE', detail: '未找到构建入口' }
   }
-  console.log('正在构建应用，预计 1-10 分钟…')
-  const result = runCommand(process.execPath, [entry, 'build'], { cwd: root, timeoutMs: BUILD_TIMEOUT_MS, live: true })
+  const gui = Boolean(options && options.gui)
+  if (!gui) console.log('正在构建应用，预计 1-10 分钟…')
+  const result = await runCommandAsync(process.execPath, [entry, 'build'], {
+    cwd: root,
+    timeoutMs: BUILD_TIMEOUT_MS,
+    live: !gui,
+    onProgress: options && options.onProgress
+  })
   const durationMs = Date.now() - started
   log(root, {
     phase: '修复',
@@ -247,7 +349,7 @@ function probeMediaEnv(root) {
 
 /**
  * @param {string} root
- * @param {{ autoSetupMedia?: boolean }} [options]
+ * @param {{ autoSetupMedia?: boolean, gui?: boolean, onProgress?: (tick: { elapsedSec: number, message?: string }) => void }} [options]
  * @returns {Promise<RepairResult>}
  */
 async function repairMedia(root, options) {
@@ -259,11 +361,12 @@ async function repairMedia(root, options) {
   if (!fs.existsSync(scriptPath)) {
     return { ok: false, detail: '未找到离线媒体安装脚本' }
   }
-  console.log('正在配置本地离线识别环境与语音模型（首次约需 2-10 分钟，下载失败也不影响打开应用）…')
-  const result = runCommand(
+  const gui = Boolean(options && options.gui)
+  if (!gui) console.log('正在配置本地离线识别环境与语音模型（首次约需 2-10 分钟，下载失败也不影响打开应用）…')
+  const result = await runCommandAsync(
     'powershell.exe',
     ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', scriptPath, '-Root', root],
-    { cwd: root, timeoutMs: INSTALL_TIMEOUT_MS, live: true }
+    { cwd: root, timeoutMs: INSTALL_TIMEOUT_MS, live: !gui, onProgress: options && options.onProgress }
   )
   const durationMs = Date.now() - started
   const check = probeMediaEnv(root)

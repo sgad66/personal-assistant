@@ -3,6 +3,8 @@ import {
   CONTRACT_VERSION,
   IPC_CHANNELS,
   type AiAccessConfigInput,
+  type AutoLaunchPatch,
+  type AutoLaunchSettings,
 
   type AiConfigChangedNotice,
   type AiConfigInput,
@@ -180,6 +182,12 @@ const api: PaBridge = {
     showMain: () => ipcRenderer.invoke(IPC_CHANNELS.desktopShowMain) as Promise<void>,
     setUiStyle: (style: 'pixel16' | 'classic') =>
       ipcRenderer.invoke(IPC_CHANNELS.desktopSetUiStyle, style) as Promise<void>,
+    setTheme: (theme: 'light' | 'dark') =>
+      ipcRenderer.invoke(IPC_CHANNELS.desktopSetTheme, theme) as Promise<void>,
+    getAutoLaunch: () =>
+      ipcRenderer.invoke(IPC_CHANNELS.desktopGetAutoLaunch) as Promise<AutoLaunchSettings>,
+    setAutoLaunch: (patch: AutoLaunchPatch) =>
+      ipcRenderer.invoke(IPC_CHANNELS.desktopSetAutoLaunch, patch) as Promise<AutoLaunchSettings>,
     openExternal: (url: string) =>
       ipcRenderer.invoke(IPC_CHANNELS.desktopOpenExternal, { url }) as Promise<{
         readonly opened: boolean

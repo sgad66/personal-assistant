@@ -74,6 +74,11 @@ export default function WeekGrid({
                 <span className="event-time">
                   {item.continuation === 'continues_from_prev' ? '延续' : formatRange(item.startAt, item.endAt)}
                   {item.continuation === 'starts_here' ? ' →' : ''}
+                  {item.hasNote && (
+                    <span className="event-has-note" title="含详细内容，点击查看" aria-label="含详细内容">
+                      <Icon name="note" size={11} />
+                    </span>
+                  )}
                 </span>
                 <span className="event-title">{item.title}</span>
                 {item.location && (

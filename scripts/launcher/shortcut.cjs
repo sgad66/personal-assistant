@@ -8,7 +8,9 @@ const { log } = require('./lib/logger.cjs')
 const { waitAnyKey } = require('./lib/ui.cjs')
 
 const ROOT = path.resolve(__dirname, '..', '..')
-const TARGET = path.join(ROOT, '启动个人助理.bat')
+const LEGACY_BAT = path.join(ROOT, '启动个人助理.bat')
+const HIDDEN_VBS = path.join(ROOT, 'scripts', 'launcher', 'launch-hidden.vbs')
+const WSCRIPT = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'wscript.exe')
 const ICON = path.join(ROOT, 'node_modules', 'electron', 'dist', 'electron.exe')
 
 /**
@@ -35,7 +37,9 @@ async function main() {
   const spec = {
     root: ROOT,
     name: args.name || config.shortcutName,
-    target: TARGET,
+    target: WSCRIPT,
+    args: `//nologo "${HIDDEN_VBS}" --mode auto`,
+    legacyTargets: [LEGACY_BAT],
     icon: ICON,
     description: 'AI 日程助手'
   }

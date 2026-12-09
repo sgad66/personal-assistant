@@ -193,13 +193,13 @@ export default function EventForm({
       </label>
 
       <label className="drawer-edit-field">
-        <span>备注（可选）</span>
+        <span>详细内容 / 备注（可选）</span>
         <textarea
           value={note}
           onChange={(event) => setNote(event.target.value)}
           maxLength={LIMITS.noteChars}
-          rows={3}
-          placeholder="补充背景或需要准备的事项"
+          rows={5}
+          placeholder="补充会议议程、提交要求、链接或需要准备的事项（支持换行）"
         />
       </label>
 

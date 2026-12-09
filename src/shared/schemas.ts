@@ -7,7 +7,7 @@ export const LIMITS = {
   imageBytes: 10 * 1024 * 1024,
   titleChars: 50,
   locationChars: 100,
-  noteChars: 500,
+  noteChars: 2000,
   contentChars: 1000
 } as const
 

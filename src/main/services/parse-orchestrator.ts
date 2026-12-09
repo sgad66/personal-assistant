@@ -3,6 +3,7 @@ import type { InputModality, PendingIntent } from '@shared/domain/types'
 import type { ChannelSourceTrace, SubmitEnvelope } from '@shared/ipc-contracts'
 import { messageKeyOf } from '@shared/error-catalog'
 import { normalizeGoalDraft, type GoalDraft } from '@shared/goals/schedule'
+import { LIMITS } from '@shared/schemas'
 import type { ConversationContext, ParsedGoal } from '@shared/parse/types'
 import {
   fail,
@@ -1049,12 +1050,15 @@ function buildCandidates(
       missingFields.push('endAt')
       endAt = undefined
     }
+    const resolvedNote =
+      candidate.note?.trim() ||
+      (source.length === 1 && !attachment ? deriveFallbackDetail(description, ocrText, title) : undefined)
     items.push({
       title: title.slice(0, 50),
       ...(startAt !== undefined ? { startAt: truncateToMinute(startAt) } : {}),
       ...(endAt !== undefined ? { endAt: truncateToMinute(endAt) } : {}),
       ...(candidate.location ? { location: candidate.location.slice(0, 100) } : {}),
-      ...(candidate.note ? { note: candidate.note.slice(0, 500) } : {}),
+      ...(resolvedNote ? { note: resolvedNote.slice(0, LIMITS.noteChars) } : {}),
       ...(isDeadlineOnly && startAt !== undefined ? { isDeadlineOnly: true } : {}),
       ...(isDeadlineOnly && deadlineAt !== undefined ? { deadlineAt: truncateToMinute(deadlineAt) } : {}),
       sourceModality: modality,
@@ -1102,6 +1106,33 @@ function extractTimeFromDescription(description: string): string | undefined {
 function summarize(text: string): string {
   const compact = text.replace(/\s+/g, ' ').trim()
   return compact.length > 20 ? compact.slice(0, 20) : compact
+}
+
+const DETAIL_CUE_REGEX = /(?:议题|议程|要求|详情|详细内容|备注|内容|会议号|密码|链接|步骤|材料|注意事项|https?:\/\/)/i
+
+function deriveFallbackDetail(description: string, ocrText: string | undefined, title: string): string | undefined {
+  const trimmedDesc = description.trim()
+  const descLines = trimmedDesc
+    .split(/\n+/)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0)
+  if (descLines.length >= 2) {
+    const rest = descLines.slice(1).join('\n')
+    return (rest.length >= 4 ? rest : trimmedDesc).slice(0, LIMITS.noteChars)
+  }
+  const compactDesc = trimmedDesc.replace(/\s+/g, ' ')
+  const cleanTitle = title.trim()
+  if (
+    DETAIL_CUE_REGEX.test(compactDesc) ||
+    (compactDesc.length >= cleanTitle.length + 24 && compactDesc.length >= 36)
+  ) {
+    return trimmedDesc.slice(0, LIMITS.noteChars)
+  }
+  const trimmedOcr = ocrText?.trim()
+  if (trimmedOcr && trimmedOcr.length > cleanTitle.length + 12) {
+    return trimmedOcr.slice(0, LIMITS.noteChars)
+  }
+  return undefined
 }
 function buildGoals(
   rawGoals: readonly ParsedGoal[] | undefined,

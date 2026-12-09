@@ -51,5 +51,28 @@ describe('本地规则解析器', () => {
     expect(result.candidates).toHaveLength(1)
     expect(result.candidates[0]?.title).toBe('上课')
     expect(result.candidates[0]?.startExpression).toBe('下午4.35')
+    expect(result.candidates[0]?.note).toBeUndefined()
+  })
+
+  it('单行显式详情或链接自动拆入 note，保持标题简洁', () => {
+    const result = localParse('明天下午三点开项目评审，详情：讨论Q3路线图，https://meet.example.com/abc', REF)
+    expect(result.intentKind).toBe('schedule')
+    expect(result.candidates).toHaveLength(1)
+    expect(result.candidates[0]?.title).toContain('项目评审')
+    expect(result.candidates[0]?.note).toContain('讨论Q3路线图')
+    expect(result.candidates[0]?.note).toContain('https://meet.example.com/abc')
+  })
+
+  it('多行含单时间行与细则说明时合并为日程 + 完整多行 note', () => {
+    const result = localParse(
+      '周五下午两点 产品技术评审\n1. 确认发布窗口\n2. 对齐接口字段\n链接：https://doc.example.com/spec',
+      REF
+    )
+    expect(result.intentKind).toBe('schedule')
+    expect(result.candidates).toHaveLength(1)
+    expect(result.candidates[0]?.title).toContain('产品技术评审')
+    expect(result.candidates[0]?.note).toContain('1. 确认发布窗口')
+    expect(result.candidates[0]?.note).toContain('2. 对齐接口字段')
+    expect(result.candidates[0]?.note).toContain('https://doc.example.com/spec')
   })
 })

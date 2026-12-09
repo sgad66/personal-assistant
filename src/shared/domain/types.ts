@@ -246,6 +246,7 @@ export interface WeekItem {
   startAt: number
   endAt: number
   location?: string
+  hasNote?: boolean
   timeLabel: 'timed' | 'all_day_pending'
   isDeadlineOnly?: boolean
   deadlineAt?: number

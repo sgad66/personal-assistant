@@ -942,14 +942,22 @@ export class ConversationOrchestrator {
       const assistant = this.appendAssistant('还没有可以修改的安排，请先创建一条。', 'parsed', now)
       return ok(this.turn('idle', userMessage, assistant))
     }
-    if (!candidate || candidate.startAt === undefined) {
+    const hasTimePatch = candidate?.startAt !== undefined
+    const hasMetadataPatch =
+      candidate !== undefined &&
+      (Boolean(candidate.note?.trim()) ||
+        Boolean(candidate.location?.trim()) ||
+        (Boolean(candidate.title?.trim()) && candidate.title !== userMessage.content.trim().slice(0, 50)))
+    if (!candidate || (!hasTimePatch && !hasMetadataPatch)) {
       this.setSession({ state: 'clarifying' }, now)
-      const assistant = this.appendAssistant('请告诉我改成什么时间，例如“改到明天下午四点”。', 'clarifying', now)
+      const assistant = this.appendAssistant('请告诉我需要调整的时间或备注内容，例如“改到明天下午四点”。', 'clarifying', now)
       return ok(this.turn('clarifying', userMessage, assistant))
     }
     const updated = this.deps.schedule.updateEvent(lastEventId, {
-      startAt: candidate.startAt,
-      ...(candidate.endAt !== undefined ? { endAt: candidate.endAt } : {})
+      ...(candidate.startAt !== undefined ? { startAt: candidate.startAt } : {}),
+      ...(candidate.endAt !== undefined ? { endAt: candidate.endAt } : {}),
+      ...(candidate.location?.trim() ? { location: candidate.location.trim() } : {}),
+      ...(candidate.note?.trim() ? { note: candidate.note.trim() } : {})
     })
     if (!updated.ok) {
       if (updated.error.code === 'E_CONFLICT_EXISTS') {

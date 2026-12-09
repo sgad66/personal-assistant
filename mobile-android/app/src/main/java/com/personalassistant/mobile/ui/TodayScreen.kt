@@ -875,6 +875,18 @@ private fun TodayEventCard(event: ScheduleEvent, onClick: () -> Unit) {
                             modifier = Modifier.padding(horizontal = 7.dp, vertical = 1.dp)
                         )
                     }
+                } else if (!event.note.isNullOrBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = Color.White.copy(alpha = 0.72f)
+                    ) {
+                        Text(
+                            text = "详情",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MacaronPalette.Ink2,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 1.dp)
+                        )
+                    }
                 }
             }
             Text(

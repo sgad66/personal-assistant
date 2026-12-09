@@ -54,6 +54,7 @@ function toWeekItem(event: ScheduleEvent, dayStart: number, dayEnd: number): Wee
     startAt: event.startAt,
     endAt: event.endAt,
     ...(event.location ? { location: event.location } : {}),
+    ...(event.note?.trim() ? { hasNote: true } : {}),
     timeLabel: 'timed',
     ...(event.isDeadlineOnly ? { isDeadlineOnly: true } : {}),
     ...(event.deadlineAt !== undefined ? { deadlineAt: event.deadlineAt } : {}),

@@ -13,6 +13,8 @@ const POWERSHELL_ARGS = ['-NoProfile', '-NonInteractive', '-Command']
  * @property {string} root
  * @property {string} name
  * @property {string} target
+ * @property {string} [args]
+ * @property {string[]} [legacyTargets]
  * @property {string} [icon]
  * @property {string} [description]
  */
@@ -89,6 +91,20 @@ function lnkPathOf(spec) {
 
 /**
  * @param {ShortcutSpec} spec
+ * @param {string} target
+ * @returns {boolean}
+ */
+function matchesSpecTarget(spec, target) {
+  const actual = normalizePath(target)
+  if (actual === normalizePath(spec.target)) return true
+  if (Array.isArray(spec.legacyTargets)) {
+    return spec.legacyTargets.some((legacy) => normalizePath(legacy) === actual)
+  }
+  return false
+}
+
+/**
+ * @param {ShortcutSpec} spec
  * @returns {ShortcutStatus}
  */
 function status(spec) {
@@ -97,7 +113,7 @@ function status(spec) {
   if (!fs.existsSync(lnk)) return 'absent'
   const target = readTarget(lnk)
   if (!target) return 'unknown'
-  return normalizePath(target) === normalizePath(spec.target) ? 'pointsToProject' : 'pointsElsewhere'
+  return matchesSpecTarget(spec, target) ? 'pointsToProject' : 'pointsElsewhere'
 }
 
 /**
@@ -115,17 +131,19 @@ function create(spec) {
   let updated = false
   if (fs.existsSync(lnk)) {
     const target = readTarget(lnk)
-    if (target && normalizePath(target) !== normalizePath(spec.target)) {
+    if (target && !matchesSpecTarget(spec, target)) {
       return { ok: false, code: 'E_LAUNCH_SHORTCUT_CONFLICT', detail: '桌面已有同名快捷方式且指向其他程序' }
     }
     updated = true
   }
   const icon = spec.icon && fs.existsSync(spec.icon) ? `${spec.icon},0` : ''
   const description = spec.description || 'AI 日程助手'
+  const argsProp = spec.args ? `$link.Arguments = '${quoteForPowerShell(spec.args)}'; ` : ''
   const script =
     `$shell = New-Object -ComObject WScript.Shell; ` +
     `$link = $shell.CreateShortcut('${quoteForPowerShell(lnk)}'); ` +
     `$link.TargetPath = '${quoteForPowerShell(spec.target)}'; ` +
+    argsProp +
     `$link.WorkingDirectory = '${quoteForPowerShell(spec.root)}'; ` +
     `$link.Description = '${quoteForPowerShell(description)}'; ` +
     (icon ? `$link.IconLocation = '${quoteForPowerShell(icon)}'; ` : '') +
@@ -162,10 +180,12 @@ function createWithVbs(spec, lnk, icon) {
   try {
     fs.mkdirSync(dir, { recursive: true })
     const iconLine = icon ? `link.IconLocation = "${icon}"\r\n` : ''
+    const argsLine = spec.args ? `link.Arguments = "${spec.args.replace(/"/g, '""')}"\r\n` : ''
     const content =
       'Set shell = CreateObject("WScript.Shell")\r\n' +
       `Set link = shell.CreateShortcut("${lnk}")\r\n` +
       `link.TargetPath = "${spec.target}"\r\n` +
+      `${argsLine}` +
       `link.WorkingDirectory = "${spec.root}"\r\n` +
       `link.Description = "${spec.description || 'AI 日程助手'}"\r\n` +
       `${iconLine}` +
@@ -198,7 +218,7 @@ function remove(spec) {
     return { ok: false, detail: '名称不匹配，未做删除' }
   }
   const target = readTarget(lnk)
-  if (!target || normalizePath(target) !== normalizePath(spec.target)) {
+  if (!target || !matchesSpecTarget(spec, target)) {
     return { ok: false, detail: '快捷方式指向其他程序，未做删除' }
   }
   try {

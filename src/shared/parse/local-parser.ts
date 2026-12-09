@@ -1,4 +1,5 @@
 import type { ParseResult, ParsedCandidate, ParsedGoal, ParseRequest } from './types'
+import { LIMITS } from '@shared/schemas'
 import { normalizeExpression, formatTime, formatDateLabel, parseChineseNumber } from '@shared/time-kit'
 
 const TIME_WORD_PATTERN =
@@ -176,6 +177,57 @@ export function parseLocalAttachment(request: ParseRequest): ParseResult {
   return { intentKind: 'chitchat', candidates: [], replyText: text + '\n' + excerpt, confidence: 1 }
 }
 
+const EXPLICIT_DETAIL_PATTERN =
+  /(?:[，,;；\s]+)?(?:备注|详情|详细内容|内容|要求|议题|议程|链接|会议号|密码|注意|注意事项|记得带|需要准备|步骤)\s*[:：]\s*(.+)$/
+const URL_PATTERN = /https?:\/\/\S+/i
+
+function extractInlineDetail(line: string): { readonly cleanLine: string; readonly note?: string } {
+  const detailMatch = EXPLICIT_DETAIL_PATTERN.exec(line)
+  if (detailMatch?.[1]) {
+    const detailText = detailMatch[1].trim()
+    const cleanLine = line.slice(0, detailMatch.index).trim()
+    if (detailText.length > 0 && cleanLine.length > 0) {
+      return { cleanLine, note: detailText.slice(0, LIMITS.noteChars) }
+    }
+  }
+  const urlMatch = URL_PATTERN.exec(line)
+  if (urlMatch?.[0]) {
+    const url = urlMatch[0].trim()
+    const withoutUrl = line.replace(url, ' ').replace(/\s+/g, ' ').trim()
+    if (withoutUrl.length >= 2) {
+      return { cleanLine: withoutUrl, note: url.slice(0, LIMITS.noteChars) }
+    }
+  }
+  return { cleanLine: line }
+}
+
+function buildScheduleCandidate(
+  line: string,
+  referenceTime: number,
+  extraNote?: string
+): ParsedCandidate {
+  const inline = extractInlineDetail(line)
+  const working = inline.cleanLine
+  const timeExpr = extractTimeExpression(working) ?? extractTimeExpression(line)
+  const title = extractTitle(working, line)
+  const location = extractLocation(working) ?? extractLocation(line)
+  const startExpression = timeExpr
+  const normalized = timeExpr ? normalizeExpression(timeExpr, referenceTime) : undefined
+  const combinedNote = [inline.note, extraNote]
+    .filter((part): part is string => typeof part === 'string' && part.trim().length > 0)
+    .join('\n')
+    .slice(0, LIMITS.noteChars)
+  return {
+    title,
+    ...(startExpression ? { startExpression } : {}),
+    ...(location ? { location } : {}),
+    ...(combinedNote.length > 0 ? { note: combinedNote } : {}),
+    ...(normalized?.explicitEnd
+      ? { endExpression: working.slice(working.indexOf('到') + 1, working.indexOf('到') + 20) }
+      : {})
+  }
+}
+
 export function localParse(description: string, referenceTime: number): ParseResult {
   const text = description.trim()
   if (text.length === 0) {
@@ -237,23 +289,15 @@ export function localParse(description: string, referenceTime: number): ParseRes
     .filter((line) => line.length > 0)
 
   const timedLines = lines.filter((line) => extractTimeExpression(line) !== undefined)
-  const candidateLines = lines.length > 1 ? (timedLines.length > 0 ? timedLines : lines) : [text]
-  const candidates: ParsedCandidate[] = candidateLines.map((line) => {
-    const timeExpr = extractTimeExpression(line)
-    const title = extractTitle(line, line)
-    const location = extractLocation(line)
-    const startExpression = timeExpr
-    const normalized = timeExpr ? normalizeExpression(timeExpr, referenceTime) : undefined
-    const candidate: ParsedCandidate = {
-      title,
-      ...(startExpression ? { startExpression } : {}),
-      ...(location ? { location } : {}),
-      ...(normalized?.explicitEnd
-        ? { endExpression: line.slice(line.indexOf('到') + 1, line.indexOf('到') + 20) }
-        : {})
-    }
-    return candidate
-  })
+  let candidates: ParsedCandidate[]
+  if (lines.length > 1 && timedLines.length === 1) {
+    const leadLine = timedLines[0]!
+    const detailLines = lines.filter((line) => line !== leadLine).join('\n')
+    candidates = [buildScheduleCandidate(leadLine, referenceTime, detailLines)]
+  } else {
+    const candidateLines = lines.length > 1 ? (timedLines.length > 0 ? timedLines : lines) : [text]
+    candidates = candidateLines.map((line) => buildScheduleCandidate(line, referenceTime))
+  }
 
   const firstTimed = candidates.find((item) => item.startExpression !== undefined) ?? candidates[0]
   const timeFound = firstTimed?.startExpression !== undefined

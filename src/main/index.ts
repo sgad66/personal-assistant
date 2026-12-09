@@ -1,14 +1,21 @@
 import { app, BrowserWindow, clipboard, globalShortcut, ipcMain, Menu, nativeImage, net, screen, shell, Tray } from 'electron'
-import { existsSync, mkdirSync, copyFileSync, readFileSync, statSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { basename, dirname, extname, join } from 'node:path'
 import { createAppContext } from './app-context'
 import { registerIpcHandlers } from './ipc/handlers'
 import { createSyncRuntime } from './sync/runtime'
 import { DesktopMonitorService } from './monitor/monitor-service'
 import { MonitorScheduler } from './monitor/monitor-scheduler'
+import { AutoLaunchService } from './services/auto-launch-service'
 import { Notifier } from './reminder/notifier'
-import { IPC_CHANNELS, type ClipboardSnapshotDto, type SubmitEnvelope } from '@shared/ipc-contracts'
+import {
+  IPC_CHANNELS,
+  type AutoLaunchPatch,
+  type ClipboardSnapshotDto,
+  type SubmitEnvelope
+} from '@shared/ipc-contracts'
 import { summarizeUfoReply } from '@shared/capture/ufo-scene'
+import { buildSplashHtml, splashBackgroundColor } from '@shared/ui/splash-html'
 import { destroyUfoOverlays, showDesktopUfoOverlay, showUfoCompletePopup } from './ufo-overlay'
 import { PlainFileVault, type ICredentialVault } from './ai/credential-vault'
 import { SafeStorageVault } from './ai/safe-storage-vault'
@@ -18,61 +25,32 @@ let mainWindow: BrowserWindow | null = null
 let splashWindow: BrowserWindow | null = null
 let miniWindow: BrowserWindow | null = null
 let currentUiStyle: 'pixel16' | 'classic' = 'pixel16'
+let currentTheme: 'light' | 'dark' = 'light'
 let tray: Tray | null = null
 let isQuitting = false
 let closeToTray = true
 let splashStartedAt = 0
 let ufoCaptureBusy = false
 
+const progressFile = process.env.PA_PROGRESS_FILE?.trim() || ''
+const externalSplash = process.env.PA_LAUNCHER_SPLASH === '1'
+const isSilentStart = process.argv.includes('--silent') || process.env.PA_START_SILENT === '1'
+
 const TRAY_ICON = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAJcEhZcwAADsMAAA7DAcdvqGQAAABjSURBVFhH7c6xCQAhFINh57lR3MqJrnMBy9viFtFeQUIUbf4HaR4kfCHHp95M6B+nAwDAFFDevy7dl4bNPgB0gDDmdAAA0AHOAdgKEMacDgAAOsA5AFsBwpjTmQJOBACA64AGPZAyNWzs46oAAAAASUVORK5CYII='
 let context: ReturnType<typeof createAppContext> | null = null
+let autoLaunchService: AutoLaunchService | null = null
 
-const SPLASH_HTML = `<!doctype html>
-<html lang="zh-CN">
-<head>
-<meta charset="utf-8" />
-<style>
-  * { box-sizing: border-box; }
-  body {
-    margin: 0; height: 100vh; overflow: hidden;
-    background: #f3f0e8; color: #1b1915;
-    font-family: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
-    -webkit-user-select: none;
-  }
-  .card { position: relative; height: 100%; padding: 36px 38px 28px; display: flex; flex-direction: column; justify-content: space-between; overflow: hidden; }
-  .halo { position: absolute; right: -80px; top: -100px; width: 280px; height: 280px; border-radius: 50%; background: radial-gradient(circle, rgba(182, 74, 42, 0.18), transparent 68%); }
-  .top { position: relative; display: flex; align-items: center; gap: 12px; }
-  .mark { width: 44px; height: 44px; border-radius: 13px; background: #b64a2a; color: #fffaf3; display: grid; place-items: center; font-family: Georgia, "Songti SC", serif; font-size: 21px; font-weight: 600; box-shadow: 0 10px 24px rgba(182, 74, 42, 0.18); animation: pop 600ms cubic-bezier(0.22, 0.8, 0.3, 1) both; }
-  .brand { font-size: 16px; font-weight: 600; letter-spacing: -0.01em; }
-  .sub { margin-top: 2px; font-size: 8.5px; letter-spacing: 0.2em; color: #7a7264; }
-  .mid { position: relative; }
-  .quote { margin-bottom: 18px; font-size: 19px; font-weight: 600; letter-spacing: -0.02em; color: #14120f; animation: fade 700ms 120ms ease both; }
-  .line { height: 2px; width: 100%; border-radius: 999px; background: rgba(27, 25, 21, 0.09); overflow: hidden; }
-  .line span { display: block; height: 100%; width: 0; border-radius: 999px; background: #b64a2a; animation: load 1150ms 100ms cubic-bezier(0.4, 0, 0.2, 1) forwards; }
-  .foot { position: relative; display: flex; justify-content: space-between; font-size: 10px; color: #6b6355; letter-spacing: 0.02em; }
-  @keyframes pop { from { opacity: 0; transform: translateY(8px) scale(0.92); } to { opacity: 1; transform: none; } }
-  @keyframes fade { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
-  @keyframes load { to { width: 100%; } }
-</style>
-</head>
-<body>
-  <div class="card">
-    <div class="halo"></div>
-    <div class="top">
-      <div class="mark">日</div>
-      <div>
-        <div class="brand">AI 日程助手</div>
-        <div class="sub">PERSONAL ASSISTANT</div>
-      </div>
-    </div>
-    <div class="mid">
-      <div class="quote">把要记住的事，交给今天。</div>
-      <div class="line"><span></span></div>
-    </div>
-    <div class="foot"><span>本机存储 · 提前十分钟提醒</span><span>正在启动</span></div>
-  </div>
-</body>
-</html>`
+function buildAppSplashHtml(): string {
+  return buildSplashHtml({
+    uiStyle: currentUiStyle,
+    theme: currentTheme,
+    percent: 25,
+    stage: '正在启动 AI 日程助手',
+    detail: '正在准备本机数据库与提醒调度…',
+    stepIndex: 3,
+    showSteps: true
+  })
+}
 
 function buildMiniHtml(initialStyle: 'pixel16' | 'classic'): string {
   return `<!doctype html>
@@ -445,6 +423,74 @@ if (!customUserData) {
 app.setPath('userData', dataDir)
 app.setPath('sessionData', dataDir)
 
+function loadInitialUiPrefs(): void {
+  const candidates = [
+    join(dataDir, 'ui-prefs.json'),
+    join(projectRoot, '.launcher', 'ui-theme.json')
+  ]
+  for (const file of candidates) {
+    try {
+      if (!existsSync(file)) continue
+      const parsed = JSON.parse(readFileSync(file, 'utf-8')) as { uiStyle?: unknown; theme?: unknown }
+      currentUiStyle = parsed.uiStyle === 'classic' ? 'classic' : 'pixel16'
+      currentTheme = parsed.theme === 'dark' ? 'dark' : 'light'
+      return
+    } catch {
+      // 忽略损坏的偏好文件
+    }
+  }
+}
+
+function writeJsonAtomic(filePath: string, payload: unknown): void {
+  try {
+    mkdirSync(dirname(filePath), { recursive: true })
+    const tmp = `${filePath}.${process.pid}.tmp`
+    writeFileSync(tmp, JSON.stringify(payload), 'utf-8')
+    try {
+      renameSync(tmp, filePath)
+    } catch {
+      copyFileSync(tmp, filePath)
+    }
+  } catch {
+    // 写入偏好失败不影响主流程
+  }
+}
+
+function persistUiPrefs(): void {
+  const payload = { uiStyle: currentUiStyle, theme: currentTheme, updatedAt: Date.now() }
+  writeJsonAtomic(join(dataDir, 'ui-prefs.json'), payload)
+  if (!app.isPackaged) {
+    writeJsonAtomic(join(projectRoot, '.launcher', 'ui-theme.json'), payload)
+  }
+}
+
+function reportStartupProgress(
+  percent: number,
+  stage: string,
+  detail: string,
+  status: 'running' | 'done' = 'running'
+): void {
+  const payload = {
+    percent,
+    stage,
+    detail,
+    stepIndex: 3,
+    status,
+    mainPid: process.pid,
+    updatedAt: Date.now()
+  }
+  if (progressFile) {
+    writeJsonAtomic(progressFile, payload)
+  }
+  if (splashWindow && !splashWindow.isDestroyed()) {
+    void splashWindow.webContents
+      .executeJavaScript(`window.__setSplashProgress && window.__setSplashProgress(${JSON.stringify(payload)})`)
+      .catch(() => undefined)
+  }
+}
+
+loadInitialUiPrefs()
+
 const gotLock = app.requestSingleInstanceLock()
 if (!gotLock) {
   app.quit()
@@ -453,7 +499,7 @@ if (!gotLock) {
 function createSplashWindow(): void {
   splashStartedAt = Date.now()
   const splash = new BrowserWindow({
-    width: 440,
+    width: 460,
     height: 320,
     frame: false,
     resizable: false,
@@ -462,9 +508,10 @@ function createSplashWindow(): void {
     fullscreenable: false,
     show: false,
     center: true,
-    skipTaskbar: true,
+    skipTaskbar: false,
     alwaysOnTop: true,
-    backgroundColor: '#FAF9F6',
+    title: 'PA_SPLASH_LOADER',
+    backgroundColor: splashBackgroundColor(currentUiStyle, currentTheme),
     webPreferences: {
       sandbox: true,
       contextIsolation: true,
@@ -478,12 +525,13 @@ function createSplashWindow(): void {
   splash.on('closed', () => {
     if (splashWindow === splash) splashWindow = null
   })
-  void splash.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(SPLASH_HTML))
+  void splash.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(buildAppSplashHtml()))
 }
 
 function revealWindow(window: BrowserWindow): void {
+  reportStartupProgress(100, '启动完成', '正在进入 AI 日程助手…', 'done')
   const override = Number.parseInt(process.env.PA_SPLASH_MS ?? '', 10)
-  const minimum = Number.isFinite(override) && override > 0 ? override : 900
+  const minimum = externalSplash ? 0 : Number.isFinite(override) && override > 0 ? override : 700
   const wait = Math.max(0, minimum - (Date.now() - splashStartedAt))
   setTimeout(() => {
     if (splashWindow && !splashWindow.isDestroyed()) {
@@ -497,7 +545,8 @@ function revealWindow(window: BrowserWindow): void {
   }, wait)
 }
 
-function createWindow(): BrowserWindow {
+function createWindow(options?: { readonly silent?: boolean }): BrowserWindow {
+  const silent = options?.silent === true
   const { workAreaSize } = screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
   const window = new BrowserWindow({
     width: Math.min(1180, workAreaSize.width),
@@ -506,7 +555,7 @@ function createWindow(): BrowserWindow {
     minHeight: Math.min(420, workAreaSize.height),
     show: false,
     title: process.env.PA_WINDOW_TITLE?.trim() || 'AI 日程助手',
-    backgroundColor: '#170D21',
+    backgroundColor: splashBackgroundColor(currentUiStyle, currentTheme),
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       contextIsolation: true,
@@ -515,14 +564,16 @@ function createWindow(): BrowserWindow {
     }
   })
 
-  let revealed = false
-  const reveal = (): void => {
-    if (revealed) return
-    revealed = true
-    revealWindow(window)
+  if (!silent) {
+    let revealed = false
+    const reveal = (): void => {
+      if (revealed) return
+      revealed = true
+      revealWindow(window)
+    }
+    window.once('ready-to-show', reveal)
+    setTimeout(reveal, 8_000)
   }
-  window.once('ready-to-show', reveal)
-  setTimeout(reveal, 8_000)
 
   window.on('focus', () => {
     window.webContents.send(IPC_CHANNELS.desktopPresence, 'foreground')
@@ -889,9 +940,37 @@ function bootstrapApp(): void {
 
   ipcMain.handle(IPC_CHANNELS.desktopSetUiStyle, (_event, style: unknown) => {
     currentUiStyle = style === 'classic' ? 'classic' : 'pixel16'
+    persistUiPrefs()
     syncMiniTheme()
     refreshTrayMenu()
     return undefined
+  })
+
+  ipcMain.handle(IPC_CHANNELS.desktopSetTheme, (_event, nextTheme: unknown) => {
+    currentTheme = nextTheme === 'dark' ? 'dark' : 'light'
+    persistUiPrefs()
+    return undefined
+  })
+
+  autoLaunchService = new AutoLaunchService({
+    isPackaged: app.isPackaged,
+    execPath: process.execPath,
+    projectRoot,
+    userDataDir: dataDir,
+    setLoginItemSettings: (settings) => {
+      app.setLoginItemSettings({
+        openAtLogin: settings.openAtLogin,
+        path: settings.path,
+        args: settings.args
+      })
+    }
+  })
+
+  ipcMain.handle(IPC_CHANNELS.desktopGetAutoLaunch, () => autoLaunchService!.getSettings())
+
+  ipcMain.handle(IPC_CHANNELS.desktopSetAutoLaunch, (_event, patch: unknown) => {
+    const raw = (patch && typeof patch === 'object' ? patch : {}) as AutoLaunchPatch
+    return autoLaunchService!.updateSettings(raw)
   })
 
   ipcMain.handle(IPC_CHANNELS.desktopOpenAgent, () => {
@@ -1000,8 +1079,16 @@ function bootstrapApp(): void {
     }
   })
 
-  createSplashWindow()
-  mainWindow = createWindow()
+  if (!isSilentStart && !externalSplash) {
+    createSplashWindow()
+  }
+  reportStartupProgress(externalSplash ? 92 : 58, '初始化服务', '正在加载本地数据库与调度服务…')
+  mainWindow = createWindow({ silent: isSilentStart })
+  if (isSilentStart) {
+    createTray()
+    monitor.setBackground(true)
+  }
+  reportStartupProgress(externalSplash ? 96 : 82, '加载界面', isSilentStart ? '正在后台初始化并驻留托盘…' : '正在渲染主界面…')
   let blurBgTimer: NodeJS.Timeout | null = null
   const clearBlurBgTimer = (): void => {
     if (blurBgTimer) {
@@ -1047,6 +1134,9 @@ function bootstrapApp(): void {
   })
 
   mainWindow.webContents.on('did-finish-load', () => {
+    if (isSilentStart) {
+      reportStartupProgress(100, '静默启动完成', '已驻留系统托盘', 'done')
+    }
     const expired = ctx.scheduler.emitExpiredSummary()
     if (expired > 0 && mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.send(IPC_CHANNELS.expiredSummary, { startedEventCount: expired })
@@ -1058,8 +1148,10 @@ function bootstrapApp(): void {
     ctx.mindScheduler.start(60_000)
   })
 
-  app.on('second-instance', () => {
-    showMainWindow()
+  app.on('second-instance', (_event, argv) => {
+    if (!argv.includes('--silent')) {
+      showMainWindow()
+    }
   })
 }
 

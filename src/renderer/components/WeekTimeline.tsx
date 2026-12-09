@@ -172,6 +172,11 @@ export default function WeekTimeline({
                             {first.item.continuation === 'continues_from_prev'
                               ? '延续'
                               : formatRange(first.item.startAt, first.item.endAt)}
+                            {first.item.hasNote && (
+                              <span className="event-has-note" title="含详细内容，点击查看" aria-label="含详细内容">
+                                <Icon name="note" size={10} />
+                              </span>
+                            )}
                           </span>
                           <span className="timeline-event-title">{first.item.title}</span>
                           {first.height > 76 && first.item.location && (

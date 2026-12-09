@@ -1,4 +1,5 @@
 import { localParse, stripSchedulePhrases } from '@shared/parse/local-parser'
+import { LIMITS } from '@shared/schemas'
 import {
   formatDateLabel,
   formatTime,
@@ -73,6 +74,19 @@ export function parseClipboardCapture(
 
   const parsed = localParse(working || trimmed, referenceTime)
   const firstCandidate = parsed.candidates[0]
+  if (!note) {
+    if (firstCandidate?.note?.trim()) {
+      note = firstCandidate.note.trim().slice(0, LIMITS.noteChars)
+    } else {
+      const nonEmptyLines = trimmed
+        .split(/\n+/)
+        .map((line) => line.trim())
+        .filter((line) => line.length > 0)
+      if (nonEmptyLines.length >= 2) {
+        note = nonEmptyLines.slice(1).join('\n').slice(0, LIMITS.noteChars)
+      }
+    }
+  }
   if (!location && firstCandidate?.location) {
     location = firstCandidate.location
   }

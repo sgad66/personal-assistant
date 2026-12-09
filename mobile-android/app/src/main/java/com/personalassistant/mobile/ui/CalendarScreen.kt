@@ -1,5 +1,7 @@
 package com.personalassistant.mobile.ui
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -27,9 +29,12 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
 import com.personalassistant.mobile.reminder.DeadlineReminderCalculator
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
@@ -437,8 +442,9 @@ fun CalendarScreen(
                 if (!evt.location.isNullOrBlank()) {
                     Text("地点：${evt.location}", style = MaterialTheme.typography.bodyMedium, color = MacaronPalette.Ink2)
                 }
-                if (!evt.note.isNullOrBlank()) {
-                    Text("备注：${evt.note}", style = MaterialTheme.typography.bodyMedium, color = MacaronPalette.Ink2)
+                val noteDetail = evt.note?.trim().orEmpty()
+                if (noteDetail.isNotEmpty()) {
+                    EventDetailContentCard(note = noteDetail)
                 }
                 if (!online) {
                     Text("连上电脑后可编辑或删除", style = MaterialTheme.typography.labelMedium, color = MacaronPalette.Muted)
@@ -591,6 +597,15 @@ private fun CalendarEventCard(event: ScheduleEvent, onClick: () -> Unit) {
                         text = "重叠",
                         style = MaterialTheme.typography.labelMedium,
                         color = MacaronPalette.Warn,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                    )
+                }
+            } else if (!event.note.isNullOrBlank()) {
+                Surface(shape = RoundedCornerShape(999.dp), color = Color.White.copy(alpha = 0.72f)) {
+                    Text(
+                        text = "详情",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MacaronPalette.Ink2,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                     )
                 }
@@ -815,9 +830,9 @@ private fun EventFormSheet(
             )
             OutlinedTextField(
                 value = note,
-                onValueChange = { note = it.take(500) },
-                label = { Text("备注（可选）") },
-                maxLines = 3,
+                onValueChange = { note = it.take(2000) },
+                label = { Text("详细内容 / 备注（可选）") },
+                maxLines = 6,
                 shape = FieldShape,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -874,6 +889,72 @@ private fun EventFormSheet(
                 Text(if (saving) "保存中…" else "保存")
             }
             Spacer(Modifier.height(16.dp))
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun EventDetailContentCard(note: String) {
+    val context = LocalContext.current
+    val urls = remember(note) {
+        Regex("""https?://[^\s<>"')\]]+""", RegexOption.IGNORE_CASE)
+            .findAll(note)
+            .map { it.value }
+            .distinct()
+            .toList()
+    }
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = MacaronPalette.Surface2,
+        border = BorderStroke(1.dp, MacaronPalette.Line),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = "详细内容",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MacaronPalette.Ink2
+            )
+            SelectionContainer {
+                Text(
+                    text = note,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MacaronPalette.Ink
+                )
+            }
+            if (urls.isNotEmpty()) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    urls.forEach { url ->
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = MacaronPalette.Accent.copy(alpha = 0.12f),
+                            modifier = Modifier.tactileClickable(HapticPattern.SOFT_TAP) {
+                                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                }
+                                runCatching { context.startActivity(intent) }
+                            }
+                        ) {
+                            Text(
+                                text = "打开链接：$url",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MacaronPalette.Accent,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }

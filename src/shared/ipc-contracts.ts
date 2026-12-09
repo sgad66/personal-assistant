@@ -170,6 +170,9 @@ export const IPC_CHANNELS = {
   desktopShowMini: 'desktop:show-mini',
   desktopShowMain: 'desktop:show-main',
   desktopSetUiStyle: 'desktop:set-ui-style',
+  desktopSetTheme: 'desktop:set-theme',
+  desktopGetAutoLaunch: 'desktop:get-auto-launch',
+  desktopSetAutoLaunch: 'desktop:set-auto-launch',
   reminderPresented: 'event:reminder-presented',
   expiredSummary: 'event:expired-summary',
   scheduleChanged: 'event:schedule-changed',
@@ -241,6 +244,17 @@ export interface ClipboardSnapshotDto {
   readonly imageBase64?: string
   readonly imageMimeType?: 'image/png' | 'image/jpeg' | 'image/webp'
   readonly fileName?: string
+}
+
+export interface AutoLaunchSettings {
+  readonly enabled: boolean
+  readonly silent: boolean
+  readonly supported: boolean
+}
+
+export interface AutoLaunchPatch {
+  readonly enabled?: boolean
+  readonly silent?: boolean
 }
 
 export type IpcChannel = (typeof IPC_CHANNELS)[keyof typeof IPC_CHANNELS]
@@ -749,6 +763,9 @@ export interface PaBridge {
     showMini(): Promise<void>
     showMain(): Promise<void>
     setUiStyle(style: 'pixel16' | 'classic'): Promise<void>
+    setTheme(theme: 'light' | 'dark'): Promise<void>
+    getAutoLaunch(): Promise<AutoLaunchSettings>
+    setAutoLaunch(patch: AutoLaunchPatch): Promise<AutoLaunchSettings>
     openExternal(url: string): Promise<{ readonly opened: boolean; readonly url?: string; readonly error?: string }>
     readClipboard(): Promise<ClipboardSnapshotDto>
     onClipboardUfo(callback: (payload: ClipboardSnapshotDto) => void): () => void

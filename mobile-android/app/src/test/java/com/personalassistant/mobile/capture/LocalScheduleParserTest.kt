@@ -67,4 +67,15 @@ class LocalScheduleParserTest {
         assertEquals(cal(2026, 4, 17, 23, 59), parsed.deadlineAt)
         assertEquals(cal(2026, 4, 17, 23, 59), parsed.endAt)
     }
+
+    @Test
+    fun preservesMultilineDetailLinesInNote() {
+        val monday = cal(2026, 4, 13, 10, 0)
+        val input = "周五下午 2 点 技术评审会\n1. 确认发版节奏\n2. 链接：https://meet.example.com/123"
+        val parsed = LocalScheduleParser.parse(input, emptyList(), monday)
+        assertNotNull(parsed)
+        val note = parsed!!.note.orEmpty()
+        assertTrue(note.contains("确认发版节奏"))
+        assertTrue(note.contains("https://meet.example.com/123"))
+    }
 }
