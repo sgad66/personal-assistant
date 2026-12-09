@@ -31,6 +31,7 @@ import {
   mindSettingsPatchSchema,
   monitorSettingsPatchSchema,
   openExternalSchema,
+  proactiveSettingsPatchSchema,
   webSettingsPatchSchema,
   reminderResponseSchema,
   resolutionCommandSchema,
@@ -305,8 +306,9 @@ export function registerIpcHandlers(ctx: AppContext): void {
 
   ipcMain.handle(IPC_CHANNELS.desktopPresence, async (_event, state: PresenceState) => {
     presence.value = state === 'background' ? 'background' : 'foreground'
-    ctx.monitor?.setBackground(presence.value === 'background')
-    if (presence.value === 'background') {
+    if (presence.value === 'foreground') {
+      ctx.monitor?.setBackground(false)
+    } else {
       ctx.tempFiles.purgeRetainedExcept([])
     }
     return undefined
@@ -467,6 +469,16 @@ export function registerIpcHandlers(ctx: AppContext): void {
     const parsed = webSettingsPatchSchema.safeParse(patch)
     if (!parsed.success) throwWith('联网设置参数有误')
     return ctx.web.setSettings(parsed.data)
+  })
+
+  ipcMain.handle(IPC_CHANNELS.proactiveGetView, () => {
+    return ctx.proactive.view()
+  })
+
+  ipcMain.handle(IPC_CHANNELS.proactiveUpdateSettings, (_event, patch: unknown) => {
+    const parsed = proactiveSettingsPatchSchema.safeParse(patch)
+    if (!parsed.success) throwWith('消息频率参数有误')
+    return ctx.proactive.updateSettings(parsed.data)
   })
 
   void presence

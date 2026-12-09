@@ -43,6 +43,7 @@ import type { DesktopMonitorService } from './monitor/monitor-service'
 import type { MonitorScheduler } from './monitor/monitor-scheduler'
 import { MindService } from './mind/mind-service'
 import { MindScheduler } from './mind/mind-scheduler'
+import { ProactiveService } from './proactive/proactive-service'
 import { WebAccessService } from './web/web-service'
 import { ChatMediaStore } from './services/chat-media-store'
 
@@ -75,6 +76,7 @@ export interface AppContext {
   readonly monitorScheduler?: MonitorScheduler
   readonly mind: MindService
   readonly mindScheduler: MindScheduler
+  readonly proactive: ProactiveService
   readonly web: WebAccessService
   loadAiConfig(): AiConfigLoadOutcome
   saveAiConfig(input: unknown): Promise<AiConfigSaveOutcome>
@@ -198,6 +200,11 @@ export function createAppContext(options: AppContextOptions): AppContext {
     clock
   })
 
+  const proactive = new ProactiveService({
+    userDataDir: options.userDataDir,
+    clock
+  })
+
   const mind = new MindService({
     ctx: {
       store,
@@ -208,7 +215,7 @@ export function createAppContext(options: AppContextOptions): AppContext {
     userDataDir: options.userDataDir,
     onEvent: (notice) => events.emit('mind-event', notice)
   })
-  const mindScheduler = new MindScheduler(mind)
+  const mindScheduler = new MindScheduler(mind, proactive)
 
   const web = new WebAccessService({
     userDataDir: options.userDataDir,
@@ -244,6 +251,7 @@ export function createAppContext(options: AppContextOptions): AppContext {
     logger,
     clock,
     timeZone,
+    proactive,
     onRan: (notice) => events.emit('care-ran', notice)
   })
   const careScheduler = new CareScheduler({ care, logger, clock })
@@ -273,6 +281,7 @@ export function createAppContext(options: AppContextOptions): AppContext {
     scheduler,
     mind,
     mindScheduler,
+    proactive,
     web,
     logger,
     tempFiles,

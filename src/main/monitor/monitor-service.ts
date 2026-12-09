@@ -27,13 +27,14 @@ import {
   truncateToMinute
 } from '@shared/time-kit'
 import type { AppContext } from '../app-context'
+import type { ProactiveService } from '../proactive/proactive-service'
 import type { IImageToTextProvider, ParsedCandidate } from '../providers/types'
 import { captureDesktopScreen, type ScreenCaptureFn } from './screen-capture'
 
 const MAX_RECENT_LOGS = 20
 const MAX_TRACKED_SLOTS = 30
 const MAX_TRACKED_FINGERPRINTS = 200
-const TEXT_DEDUP_WINDOW_MS = 60 * MINUTE_MS
+const TEXT_DEDUP_WINDOW_MS = 180 * MINUTE_MS
 const DESKTOP_SCAN_HINTS = [
   '这是一次电脑桌面截图扫描，请忽略「AI 日程助手」自身窗口界面以及微信/通讯软件左侧列表的纯消息时间戳（如 14:30、昨天 17:59）。',
   '重点提取聊天正文、群公告或网页中需要用户后续完成的未来事项，包括会议、活动、作业、考试、报名、问卷填写或教学评价等截止提醒（如“请同学们于12月18日前完成问卷填写”）。',
@@ -72,6 +73,7 @@ interface PersistedMonitorFile {
 export interface DesktopMonitorServiceOptions {
   readonly ctx: AppContext
   readonly userDataDir: string
+  readonly proactive?: ProactiveService
   readonly captureScreen?: ScreenCaptureFn
   readonly onNotice?: (notice: MonitorNoticeEvent) => void
 }
@@ -174,8 +176,13 @@ export class DesktopMonitorService {
     if (!this.settings.screenWatchEnabled) return undefined
     if (!this.isBackground) return undefined
     const now = this.options.ctx.clock()
+    const proactive = this.options.proactive
+    if (proactive && !proactive.canSend(now).allowed) return undefined
+    const effectiveInterval = proactive
+      ? proactive.effectiveMonitorInterval(this.settings.intervalMinutes)
+      : this.settings.intervalMinutes
     const last = this.state.lastScanAt ?? 0
-    if (now - last < this.settings.intervalMinutes * MINUTE_MS) return undefined
+    if (now - last < effectiveInterval * MINUTE_MS) return undefined
     return this.scanNow({ force: false })
   }
 
@@ -447,6 +454,9 @@ export class DesktopMonitorService {
         sourceLabel: this.settings.autoSchedule ? '桌面监听 · 自动安排' : '桌面监听 · 发现事项'
       }
       if (!opts.skipChatAppend) {
+        if (!opts.force) {
+          this.options.proactive?.recordDelivered('monitor_scan', now)
+        }
         this.options.ctx.conversationRepo.appendMessage(message)
         this.options.ctx.events.emit('conversation-changed', { revision: this.options.ctx.store.revision })
 
@@ -485,6 +495,9 @@ export class DesktopMonitorService {
     if (this.checkingIn) return false
     const slot = dueCheckinSlot(this.settings, this.state, now)
     if (!slot) return false
+    if (this.options.proactive && !this.options.proactive.tryConsume('monitor_checkin', now)) {
+      return false
+    }
     await this.triggerCheckin(slot, now, true)
     return true
   }

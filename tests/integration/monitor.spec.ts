@@ -79,8 +79,8 @@ describe('DesktopMonitorService integration', () => {
     expect(existsSync(stagedPath)).toBe(false)
     expect(readdirSync(ctx.tempFiles.directory)).toHaveLength(0)
 
-    // Re-scanning after interval with identical hash skips without creating duplicates.
-    now += 10 * 60_000
+    // Re-scanning after default 20-min interval with identical hash skips without creating duplicates.
+    now += 25 * 60_000
     const unchanged = await monitor.scanIfDue()
     expect(unchanged?.status).toBe('unchanged')
     expect(activeEvents()).toHaveLength(1)
@@ -88,7 +88,7 @@ describe('DesktopMonitorService integration', () => {
     // Even with a changed image hash, identical schedule text should not create duplicate events.
     imageHash = 'frame-hash-2'
     screenText = '明天下午三点在3号会议室开项目评审会'
-    now += 10 * 60_000
+    now += 25 * 60_000
     const repeat = await monitor.scanIfDue()
     expect(repeat?.status).toBe('unchanged')
     expect(activeEvents()).toHaveLength(1)
@@ -257,5 +257,37 @@ describe('DesktopMonitorService integration', () => {
     expect(scheduledEvents).toHaveLength(1)
     expect(scheduledEvents[0]?.title).toBe('填写AI基础与应用教学评价问卷')
     expect(scheduledEvents[0]?.startAt).toBe(at(2026, 12, 17, 9, 0))
+  })
+
+  it('enforces global proactive cooldown and quiet-hours pacing across monitor and care', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'pa-monitor-pacing-'))
+    dirs.push(dir)
+
+    let now = at(2026, 4, 15, 10, 0)
+    const ctx = createAppContext({ userDataDir: dir, clock: () => now })
+    const monitor = new DesktopMonitorService({
+      ctx,
+      userDataDir: dir,
+      proactive: ctx.proactive,
+      captureScreen: async () => undefined
+    })
+
+    // 10:00 monitor check-in consumes global proactive slot
+    expect(await monitor.runDueCheckin(now)).toBe(true)
+
+    // 10:15 morning care is deferred because 60-min global cooldown is active
+    now = at(2026, 4, 15, 10, 15)
+    const beforeCount = ctx.store.snapshot().messages.length
+    await ctx.care.runDue(now)
+    expect(ctx.store.snapshot().messages.length).toBe(beforeCount)
+
+    // 11:05 (65 min later) morning care is allowed again
+    now = at(2026, 4, 15, 11, 5)
+    await ctx.care.runDue(now)
+    expect(ctx.store.snapshot().messages.length).toBe(beforeCount + 1)
+
+    // Even if monitor interval was configured to 5 min, gentle pacing enforces >= 20 min floor
+    monitor.updateSettings({ intervalMinutes: 5 })
+    expect(ctx.proactive.effectiveMonitorInterval(monitor.view().settings.intervalMinutes)).toBe(20)
   })
 })

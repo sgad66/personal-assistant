@@ -27,7 +27,17 @@ import { useMemoryStore } from './stores/memory-store'
 import { useMindStore } from './stores/mind-store'
 
 import { careKindLabel } from '@shared/care/schedule'
-import type { CareKind } from '@shared/domain/types'
+
+interface ProactiveToast {
+  readonly className: string
+  readonly title: string
+  readonly text: string
+  readonly actionLabel: string
+  readonly target: 'agent' | 'darkroom' | 'home'
+}
+
+const PROACTIVE_TOAST_COOLDOWN_MS = 90_000
+const PROACTIVE_TOAST_DURATION_MS = 6_500
 
 class ErrorBoundary extends React.Component<{ children: React.ReactNode }, { hasError: boolean }> {
   constructor(props: { children: React.ReactNode }) {
@@ -73,17 +83,11 @@ export default function App(): React.ReactElement {
   const closeToTray = usePreferencesStore((state) => state.closeToTray)
 
   const bodyRef = useRef<HTMLDivElement>(null)
+  const lastProactiveToastAtRef = useRef(0)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [walkieSignal, setWalkieSignal] = useState(0)
   const [summary, setSummary] = useState<number | null>(null)
-  const [goalNotice, setGoalNotice] = useState<{ title: string; text: string } | null>(null)
-  const [careNotice, setCareNotice] = useState<{ kind: CareKind; text: string } | null>(null)
-  const [monitorNotice, setMonitorNotice] = useState<{ title: string; text: string } | null>(null)
-  const [mindNotice, setMindNotice] = useState<{
-    title: string
-    text: string
-    target: 'darkroom' | 'home'
-  } | null>(null)
+  const [proactiveNotice, setProactiveNotice] = useState<ProactiveToast | null>(null)
   const activeRescue = useMindStore((state) => state.view?.activeRescue)
   const dismissRescue = useMindStore((state) => state.dismissRescue)
 
@@ -105,14 +109,11 @@ export default function App(): React.ReactElement {
   }, [uiStyle])
 
   useEffect(() => {
-    if (page === 'agent') {
-      setGoalNotice(null)
-      setCareNotice(null)
-      setMonitorNotice(null)
-    }
-    if (page === 'darkroom') {
-      setMindNotice(null)
-    }
+    setProactiveNotice((current) => {
+      if (!current) return null
+      if (current.target === page) return null
+      return current
+    })
   }, [page])
 
   useEffect(() => {
@@ -141,12 +142,25 @@ export default function App(): React.ReactElement {
     const offAi = window.pa.app.onAiConfigChanged((notice) => {
       setAiStatus(notice.status, notice.channelStates)
     })
+    const showProactiveToast = (toast: ProactiveToast): void => {
+      const now = Date.now()
+      if (now - lastProactiveToastAtRef.current < PROACTIVE_TOAST_COOLDOWN_MS) return
+      lastProactiveToastAtRef.current = now
+      setProactiveNotice(toast)
+    }
+
     const offGoal = window.pa.goal.onChanged((notice) => {
       useGoalStore.getState().applyNotice(notice)
       if (notice.message) useAgentStore.getState().appendMessage(notice.message)
       if (notice.reason === 'run' && notice.goal && notice.message) {
         if (useNavigationStore.getState().page !== 'agent') {
-          setGoalNotice({ title: notice.goal.title, text: notice.message.content })
+          showProactiveToast({
+            className: 'goal-toast',
+            title: `目标跟进 · ${notice.goal.title}`,
+            text: notice.message.content,
+            actionLabel: '查看对话',
+            target: 'agent'
+          })
         }
       }
     })
@@ -156,7 +170,13 @@ export default function App(): React.ReactElement {
     const offCare = window.pa.care.onRan((notice) => {
       useAgentStore.getState().appendMessage(notice.message)
       if (useNavigationStore.getState().page !== 'agent') {
-        setCareNotice({ kind: notice.kind, text: notice.message.content })
+        showProactiveToast({
+          className: 'care-toast',
+          title: careKindLabel(notice.kind),
+          text: notice.message.content,
+          actionLabel: '查看对话',
+          target: 'agent'
+        })
       }
     })
     const offConversation = window.pa.agent.onChanged(() => {
@@ -165,7 +185,13 @@ export default function App(): React.ReactElement {
     const offMonitor = window.pa.monitor.onNotice((notice) => {
       useAgentStore.getState().appendMessage(notice.message)
       if (useNavigationStore.getState().page !== 'agent') {
-        setMonitorNotice({ title: notice.title, text: notice.message.content })
+        showProactiveToast({
+          className: 'monitor-toast',
+          title: notice.title,
+          text: notice.message.content,
+          actionLabel: '去回复 / 查看',
+          target: 'agent'
+        })
       }
     })
     const offNavigate = window.pa.desktop.onNavigate((targetPage) => {
@@ -176,9 +202,11 @@ export default function App(): React.ReactElement {
       if (notice.kind === 'rescue') return
       const current = useNavigationStore.getState().page
       if (notice.kind === 'kickoff' || current !== 'darkroom') {
-        setMindNotice({
+        showProactiveToast({
+          className: 'mind-toast',
           title: notice.title,
           text: notice.body,
+          actionLabel: notice.kind === 'kickoff' ? '查看启动包' : '进入暗房看看',
           target: notice.kind === 'kickoff' ? 'home' : 'darkroom'
         })
       }
@@ -234,33 +262,15 @@ export default function App(): React.ReactElement {
 
   useEffect(() => {
     if (summary === null) return
-    const timer = window.setTimeout(() => setSummary(null), 8_000)
+    const timer = window.setTimeout(() => setSummary(null), 7_000)
     return () => window.clearTimeout(timer)
   }, [summary])
 
   useEffect(() => {
-    if (!goalNotice) return
-    const timer = window.setTimeout(() => setGoalNotice(null), 9_000)
+    if (!proactiveNotice) return
+    const timer = window.setTimeout(() => setProactiveNotice(null), PROACTIVE_TOAST_DURATION_MS)
     return () => window.clearTimeout(timer)
-  }, [goalNotice])
-
-  useEffect(() => {
-    if (!careNotice) return
-    const timer = window.setTimeout(() => setCareNotice(null), 10_000)
-    return () => window.clearTimeout(timer)
-  }, [careNotice])
-
-  useEffect(() => {
-    if (!monitorNotice) return
-    const timer = window.setTimeout(() => setMonitorNotice(null), 12_000)
-    return () => window.clearTimeout(timer)
-  }, [monitorNotice])
-
-  useEffect(() => {
-    if (!mindNotice) return
-    const timer = window.setTimeout(() => setMindNotice(null), 11_000)
-    return () => window.clearTimeout(timer)
-  }, [mindNotice])
+  }, [proactiveNotice])
 
   return (
     <ErrorBoundary>
@@ -306,94 +316,30 @@ export default function App(): React.ReactElement {
           />
         )}
 
-        {mindNotice !== null && (
-          <div className="summary-toast mind-toast" role="status">
+        {proactiveNotice !== null && (
+          <div className={`summary-toast ${proactiveNotice.className}`} role="status">
             <span className="toast-mark" aria-hidden="true" />
             <div>
-              <strong>{mindNotice.title}</strong>
-              <p>{excerptOf(mindNotice.text)}</p>
+              <strong>{proactiveNotice.title}</strong>
+              <p>{excerptOf(proactiveNotice.text)}</p>
               <button
                 type="button"
                 className="toast-link"
                 onClick={() => {
-                  const target = mindNotice.target
-                  setMindNotice(null)
+                  const target = proactiveNotice.target
+                  setProactiveNotice(null)
                   navigate(target)
                 }}
               >
-                {mindNotice.target === 'home' ? '查看启动包' : '进入暗房看看'}
+                {proactiveNotice.actionLabel}
               </button>
             </div>
-            <button type="button" className="toast-close" onClick={() => setMindNotice(null)} aria-label="关闭">
-              ×
-            </button>
-          </div>
-        )}
-
-        {monitorNotice !== null && (
-          <div className="summary-toast monitor-toast" role="status">
-            <span className="toast-mark" aria-hidden="true" />
-            <div>
-              <strong>{monitorNotice.title}</strong>
-              <p>{excerptOf(monitorNotice.text)}</p>
-              <button
-                type="button"
-                className="toast-link"
-                onClick={() => {
-                  setMonitorNotice(null)
-                  navigate('agent')
-                }}
-              >
-                去回复 / 查看
-              </button>
-            </div>
-            <button type="button" className="toast-close" onClick={() => setMonitorNotice(null)} aria-label="关闭">
-              ×
-            </button>
-          </div>
-        )}
-
-        {careNotice !== null && (
-          <div className="summary-toast care-toast" role="status">
-            <span className="toast-mark" aria-hidden="true" />
-            <div>
-              <strong>{careKindLabel(careNotice.kind)}</strong>
-              <p>{excerptOf(careNotice.text)}</p>
-              <button
-                type="button"
-                className="toast-link"
-                onClick={() => {
-                  setCareNotice(null)
-                  navigate('agent')
-                }}
-              >
-                查看对话
-              </button>
-            </div>
-            <button type="button" className="toast-close" onClick={() => setCareNotice(null)} aria-label="关闭">
-              ×
-            </button>
-          </div>
-        )}
-
-        {goalNotice !== null && (
-          <div className="summary-toast goal-toast" role="status">
-            <span className="toast-mark" aria-hidden="true" />
-            <div>
-              <strong>目标跟进 · {goalNotice.title}</strong>
-              <p>{excerptOf(goalNotice.text)}</p>
-              <button
-                type="button"
-                className="toast-link"
-                onClick={() => {
-                  setGoalNotice(null)
-                  navigate('agent')
-                }}
-              >
-                查看对话
-              </button>
-            </div>
-            <button type="button" className="toast-close" onClick={() => setGoalNotice(null)} aria-label="关闭">
+            <button
+              type="button"
+              className="toast-close"
+              onClick={() => setProactiveNotice(null)}
+              aria-label="关闭"
+            >
               ×
             </button>
           </div>

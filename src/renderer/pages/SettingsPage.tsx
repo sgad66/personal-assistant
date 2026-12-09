@@ -1,11 +1,16 @@
 import React, { useEffect, useState } from 'react'
 import type { MemoryKind } from '@shared/domain/types'
 import type {
+  CareSettingsView,
   DesktopMonitorSettings,
   MonitorViewDto,
+  ProactivePace,
+  ProactiveSettings,
+  ProactiveView,
   SyncPairingChallengeView,
   SyncStateView
 } from '@shared/ipc-contracts'
+import { PROACTIVE_PRESETS } from '@shared/proactive/pacing'
 import { formatDateLabel, formatTime } from '@shared/time-kit'
 import { useAppStore } from '../stores/app-store'
 import { usePreferencesStore } from '../stores/preferences-store'
@@ -33,6 +38,23 @@ const KIND_OPTIONS: readonly MemoryKind[] = [
   'relation',
   'commitment'
 ]
+
+const PACE_OPTIONS: readonly ProactivePace[] = ['minimal', 'gentle', 'normal']
+
+const CHECKIN_PRESETS: readonly { readonly key: string; readonly label: string; readonly times: readonly string[] }[] = [
+  { key: '1', label: '每天 1 次（20:00）', times: ['20:00'] },
+  { key: '2', label: '每天 2 次（10:00 · 20:00）', times: ['10:00', '20:00'] },
+  { key: '3', label: '每天 3 次（10:00 · 14:00 · 20:00）', times: ['10:00', '14:00', '20:00'] }
+]
+
+const MONITOR_INTERVAL_OPTIONS: readonly number[] = [10, 15, 20, 30, 60]
+
+function checkinPresetKeyOf(times: readonly string[] | undefined): string {
+  const count = times?.length ?? 3
+  if (count <= 1) return '1'
+  if (count === 2) return '2'
+  return '3'
+}
 
 
 interface SettingsPageProps {
@@ -74,6 +96,45 @@ export default function SettingsPage({ onOpenAiSettings }: SettingsPageProps): R
   const previewRescue = useMindStore((state) => state.previewRescue)
   const [mindTip, setMindTip] = useState<string | undefined>(undefined)
   const [webEnabled, setWebEnabled] = useState(true)
+  const [proactiveView, setProactiveView] = useState<ProactiveView | undefined>(undefined)
+  const [careSettings, setCareSettings] = useState<CareSettingsView | undefined>(undefined)
+
+  useEffect(() => {
+    let active = true
+    void window.pa.proactive
+      ?.getView?.()
+      .then((view) => {
+        if (active) setProactiveView(view)
+      })
+      .catch(() => {})
+    void window.pa.care
+      ?.getSettings?.()
+      .then((settings) => {
+        if (active) setCareSettings(settings)
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [])
+
+  const patchProactive = async (patch: Partial<ProactiveSettings>): Promise<void> => {
+    try {
+      const next = await window.pa.proactive?.updateSettings?.(patch)
+      if (next) setProactiveView(next)
+    } catch {
+      // ignore transient errors
+    }
+  }
+
+  const patchCare = async (patch: Partial<CareSettingsView>): Promise<void> => {
+    try {
+      const next = await window.pa.care?.setSettings?.(patch)
+      if (next) setCareSettings(next)
+    } catch {
+      // ignore transient errors
+    }
+  }
 
   useEffect(() => {
     let active = true
@@ -366,6 +427,101 @@ export default function SettingsPage({ onOpenAiSettings }: SettingsPageProps): R
 
         <section className="settings-card">
           <header className="settings-head">
+            <h2>主动消息与防打扰频率</h2>
+            <p>统一控制桌面监听、每日关怀、暗房灵感等主动消息的最小间隔与每日上限，不影响日程提前提醒。</p>
+          </header>
+
+          <div className="settings-row">
+            <div className="settings-row-copy">
+              <strong>主动发消息频率</strong>
+              <p>
+                {(() => {
+                  const s = proactiveView?.settings
+                  if (!s) return PROACTIVE_PRESETS.gentle.summary
+                  return `两次主动消息至少间隔 ${s.minIntervalMinutes} 分钟 · 每日上限 ${s.maxDailyMessages} 条（今日已发 ${proactiveView.sentToday} 条）· ${s.quietStart}–${s.quietEnd} 免打扰`
+                })()}
+              </p>
+            </div>
+            <div className="segmented" role="radiogroup" aria-label="主动发消息频率">
+              {PACE_OPTIONS.map((option) => {
+                const active = (proactiveView?.settings.pace ?? 'gentle') === option
+                return (
+                  <button
+                    key={option}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    className={active ? 'is-active' : ''}
+                    onClick={() => void patchProactive({ pace: option })}
+                  >
+                    {PROACTIVE_PRESETS[option].label}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+
+          <div className="settings-row">
+            <div className="settings-row-copy">
+              <strong>后台主动通知静音</strong>
+              <p>开启后，例行询问、晚间回顾、桌面监听与暗房提示仅静默展示不响铃；日程提前提醒保持正常响铃。</p>
+            </div>
+            <Toggle
+              on={proactiveView?.settings.silentBackgroundNotify ?? true}
+              label="切换后台主动通知静音"
+              onClick={() =>
+                void patchProactive({
+                  silentBackgroundNotify: !(proactiveView?.settings.silentBackgroundNotify ?? true)
+                })
+              }
+            />
+          </div>
+
+          <div className="settings-row">
+            <div className="settings-row-copy">
+              <strong>每日回顾与关怀消息</strong>
+              <p>
+                {careSettings?.enabled !== false
+                  ? '可单独关闭早间计划、晚间回顾或每周回顾，减少非必要的主动消息。'
+                  : '已关闭每日回顾与关怀消息。'}
+              </p>
+            </div>
+            <Toggle
+              on={careSettings?.enabled ?? true}
+              label="切换每日回顾与关怀消息"
+              onClick={() => void patchCare({ enabled: !(careSettings?.enabled ?? true) })}
+            />
+          </div>
+
+          {(careSettings?.enabled ?? true) && (
+            <div className="care-chip-row" aria-label="每日关怀子开关">
+              <button
+                type="button"
+                className={`btn btn-sm ${(careSettings?.morningEnabled ?? true) ? 'btn-secondary' : 'btn-quiet'}`}
+                onClick={() => void patchCare({ morningEnabled: !(careSettings?.morningEnabled ?? true) })}
+              >
+                早间计划 {careSettings?.morningTime ?? '08:30'} · {(careSettings?.morningEnabled ?? true) ? '开' : '关'}
+              </button>
+              <button
+                type="button"
+                className={`btn btn-sm ${(careSettings?.eveningEnabled ?? true) ? 'btn-secondary' : 'btn-quiet'}`}
+                onClick={() => void patchCare({ eveningEnabled: !(careSettings?.eveningEnabled ?? true) })}
+              >
+                晚间回顾 {careSettings?.eveningTime ?? '21:30'} · {(careSettings?.eveningEnabled ?? true) ? '开' : '关'}
+              </button>
+              <button
+                type="button"
+                className={`btn btn-sm ${(careSettings?.weeklyEnabled ?? true) ? 'btn-secondary' : 'btn-quiet'}`}
+                onClick={() => void patchCare({ weeklyEnabled: !(careSettings?.weeklyEnabled ?? true) })}
+              >
+                每周回顾 · {(careSettings?.weeklyEnabled ?? true) ? '开' : '关'}
+              </button>
+            </div>
+          )}
+        </section>
+
+        <section className="settings-card">
+          <header className="settings-head">
             <h2>长期记忆</h2>
             <p>
               助理会从对话中自动学习你的偏好、习惯和承诺，也会在每次提问时按需带上相关记忆。
@@ -457,7 +613,11 @@ export default function SettingsPage({ onOpenAiSettings }: SettingsPageProps): R
               <strong>后台桌面监听</strong>
               <p>
                 {monitorView?.settings.screenWatchEnabled
-                  ? `应用最小化或切到后台时，每 ${monitorView.settings.intervalMinutes} 分钟扫描一次桌面（画面无变化自动跳过）`
+                  ? (() => {
+                      const rawMin = monitorView.settings.intervalMinutes
+                      const effMin = Math.max(rawMin, proactiveView?.effectiveMonitorIntervalMinutes ?? rawMin)
+                      return `应用最小化或在后台超过 3 分钟后，每 ${effMin} 分钟扫描一次桌面（画面无变化或免打扰时段自动跳过）`
+                    })()
                   : '已暂停后台桌面监听'}
               </p>
             </div>
@@ -473,20 +633,28 @@ export default function SettingsPage({ onOpenAiSettings }: SettingsPageProps): R
           <div className="settings-row">
             <div className="settings-row-copy">
               <strong>扫描间隔与自动安排</strong>
-              <p>识别到带有明确未来时间的事项后自动写入日程，并通知你确认。</p>
+              <p>识别到带有明确未来时间的事项后自动写入日程，并遵循全局防打扰间隔通知你。</p>
             </div>
             <div className="monitor-controls">
               <select
                 className="monitor-select"
                 aria-label="扫描间隔"
-                value={monitorView?.settings.intervalMinutes ?? 5}
+                value={monitorView?.settings.intervalMinutes ?? 20}
                 disabled={monitorBusy || !(monitorView?.settings.screenWatchEnabled ?? true)}
                 onChange={(event) => void patchMonitor({ intervalMinutes: Number(event.target.value) })}
               >
-                <option value={2}>每 2 分钟</option>
-                <option value={5}>每 5 分钟</option>
-                <option value={10}>每 10 分钟</option>
-                <option value={15}>每 15 分钟</option>
+                {Array.from(
+                  new Set([
+                    ...MONITOR_INTERVAL_OPTIONS,
+                    ...(monitorView?.settings.intervalMinutes ? [monitorView.settings.intervalMinutes] : [])
+                  ])
+                )
+                  .sort((a, b) => a - b)
+                  .map((minutes) => (
+                    <option key={minutes} value={minutes}>
+                      每 {minutes} 分钟{minutes === 20 ? '（推荐）' : ''}
+                    </option>
+                  ))}
               </select>
               <Toggle
                 on={monitorView?.settings.autoSchedule ?? true}
@@ -507,22 +675,40 @@ export default function SettingsPage({ onOpenAiSettings }: SettingsPageProps): R
 
           <div className="settings-row">
             <div className="settings-row-copy">
-              <strong>定时询问日程（10:00 · 14:00 · 20:00）</strong>
+              <strong>定时例行询问</strong>
               <p>
                 {monitorView?.settings.checkinEnabled
-                  ? `每天上午 10:00、下午 14:00、晚上 20:00 各询问一次新日程与近期需要完成的事${
+                  ? `当前时段：${(monitorView.settings.checkinTimes ?? ['10:00', '14:00', '20:00']).join(' · ')}${
                       monitorView.nextCheckinLabel ? `（下次 ${monitorView.nextCheckinLabel}）` : ''
                     }`
                   : '已关闭定时例行询问'}
               </p>
             </div>
-            <Toggle
-              on={monitorView?.settings.checkinEnabled ?? true}
-              label="切换定时例行询问"
-              onClick={() =>
-                void patchMonitor({ checkinEnabled: !(monitorView?.settings.checkinEnabled ?? true) })
-              }
-            />
+            <div className="monitor-controls">
+              <select
+                className="monitor-select"
+                aria-label="每日例行询问次数"
+                value={checkinPresetKeyOf(monitorView?.settings.checkinTimes)}
+                disabled={monitorBusy || !(monitorView?.settings.checkinEnabled ?? true)}
+                onChange={(event) => {
+                  const chosen = CHECKIN_PRESETS.find((item) => item.key === event.target.value)
+                  if (chosen) void patchMonitor({ checkinTimes: [...chosen.times] })
+                }}
+              >
+                {CHECKIN_PRESETS.map((preset) => (
+                  <option key={preset.key} value={preset.key}>
+                    {preset.label}
+                  </option>
+                ))}
+              </select>
+              <Toggle
+                on={monitorView?.settings.checkinEnabled ?? true}
+                label="切换定时例行询问"
+                onClick={() =>
+                  void patchMonitor({ checkinEnabled: !(monitorView?.settings.checkinEnabled ?? true) })
+                }
+              />
+            </div>
           </div>
 
           <div className="monitor-actions">

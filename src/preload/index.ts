@@ -45,6 +45,8 @@ import {
   type MonitorViewDto,
   type PaBridge,
   type PresenceState,
+  type ProactiveSettings,
+  type ProactiveView,
   type ReadMediaResponse,
   type RescueNote,
   type ReminderOutcome,
@@ -254,6 +256,11 @@ const api: PaBridge = {
     getSettings: () => ipcRenderer.invoke(IPC_CHANNELS.webGetSettings) as Promise<WebSettings>,
     setSettings: (patch: Partial<WebSettings>) =>
       ipcRenderer.invoke(IPC_CHANNELS.webSetSettings, patch) as Promise<WebSettings>
+  },
+  proactive: {
+    getView: () => ipcRenderer.invoke(IPC_CHANNELS.proactiveGetView) as Promise<ProactiveView>,
+    updateSettings: (patch: Partial<ProactiveSettings>) =>
+      ipcRenderer.invoke(IPC_CHANNELS.proactiveUpdateSettings, patch) as Promise<ProactiveView>
   }
 }
 

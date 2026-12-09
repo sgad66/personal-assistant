@@ -38,7 +38,7 @@ export interface DesktopMonitorState {
 
 export const DEFAULT_MONITOR_SETTINGS: DesktopMonitorSettings = {
   screenWatchEnabled: true,
-  intervalMinutes: 5,
+  intervalMinutes: 20,
   autoSchedule: true,
   checkinEnabled: true,
   checkinTimes: [...DEFAULT_CHECKIN_TIMES]
@@ -56,8 +56,14 @@ export function createMonitorState(): DesktopMonitorState {
 export function normalizeMonitorSettings(
   raw: Partial<DesktopMonitorSettings> | undefined
 ): DesktopMonitorSettings {
-  const intervalRaw = typeof raw?.intervalMinutes === 'number' ? Math.round(raw.intervalMinutes) : 5
-  const intervalMinutes = Math.min(60, Math.max(1, Number.isFinite(intervalRaw) ? intervalRaw : 5))
+  const intervalRaw =
+    typeof raw?.intervalMinutes === 'number'
+      ? Math.round(raw.intervalMinutes)
+      : DEFAULT_MONITOR_SETTINGS.intervalMinutes
+  const intervalMinutes = Math.min(
+    60,
+    Math.max(1, Number.isFinite(intervalRaw) ? intervalRaw : DEFAULT_MONITOR_SETTINGS.intervalMinutes)
+  )
 
   const rawTimes = Array.isArray(raw?.checkinTimes) ? raw.checkinTimes : DEFAULT_CHECKIN_TIMES
   const normalizedTimes = Array.from(

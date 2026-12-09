@@ -807,8 +807,17 @@ body {
 .monitor-controls {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
+  flex-wrap: wrap;
+  gap: 8px 10px;
   flex-shrink: 0;
+  max-width: 100%;
+}
+
+.care-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 6px 0 4px;
 }
 
 .monitor-select {

@@ -18,6 +18,7 @@ import type {
 } from '../providers/types'
 import type { MemoryService } from './memory-service'
 import type { ConversationSummaryService } from './conversation-summary-service'
+import type { ProactiveService } from '../proactive/proactive-service'
 
 const CARE_MAX_MESSAGE = 1000
 const MINUTE_MS = 60_000
@@ -32,6 +33,7 @@ export interface CareServiceDeps {
   readonly logger: Logger
   readonly clock: () => number
   readonly timeZone: string
+  readonly proactive?: ProactiveService
   readonly onRan?: (notice: CareNotice) => void
 }
 
@@ -62,6 +64,7 @@ export class CareService {
     if (this.running) return
     const kind = careDueKind(this.settings(), this.state(), now)
     if (!kind) return
+    if (this.deps.proactive && !this.deps.proactive.tryConsume('care', now)) return
     this.running = true
     try {
       await this.run(kind, now)

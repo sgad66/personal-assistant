@@ -844,6 +844,7 @@ function bootstrapApp(): void {
   const monitor = new DesktopMonitorService({
     ctx: baseContext,
     userDataDir,
+    proactive: baseContext.proactive,
     onNotice: (notice) => {
       if (mainWindow && !mainWindow.isDestroyed()) {
         mainWindow.webContents.send(IPC_CHANNELS.monitorNotice, notice)
@@ -855,7 +856,10 @@ function bootstrapApp(): void {
   context = { ...baseContext, sync: syncRuntime, monitor, monitorScheduler }
   baseContext.conversation.setScreenScanner((opts) => monitor.scanNow(opts))
   const ctx = context
-  notifier = new Notifier(() => mainWindow, ctx.logger)
+  notifier = new Notifier(() => mainWindow, ctx.logger, {
+    isSilentBackground: () => ctx.proactive.silentBackgroundNotify(),
+    clock: ctx.clock
+  })
 
   registerIpcHandlers(ctx)
   void syncRuntime.init()
@@ -944,6 +948,7 @@ function bootstrapApp(): void {
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.send(IPC_CHANNELS.careRan, notice)
     }
+    if (ctx.care.settings().notify === false) return
     const firstLine = notice.message?.content?.split('\n').find((line) => line.trim().length > 0) ?? ''
     notifier?.presentCare(
       notice.kind === 'morning' ? '今日计划' : notice.kind === 'evening' ? '晚间回顾' : '每周回顾',
@@ -952,6 +957,7 @@ function bootstrapApp(): void {
   })
 
   ctx.events.on('goal-run-finished', (result: { goal?: { title?: string }; summary?: string }) => {
+    if (!ctx.proactive.tryConsume('goal', ctx.clock())) return
     const title = result.goal?.title ?? '目标'
     const summary = result.summary ?? '我完成了一次进度跟进，打开应用查看最新记录。'
     notifier?.presentGoal(title, summary)
@@ -967,6 +973,14 @@ function bootstrapApp(): void {
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.send(IPC_CHANNELS.mindEvent, notice)
     }
+    if (notice.kind === 'rescue') return
+    const channel =
+      notice.kind === 'kickoff'
+        ? 'mind_kickoff'
+        : notice.kind === 'crystal'
+          ? 'mind_crystal'
+          : 'mind_spark'
+    if (!ctx.proactive.tryConsume(channel, ctx.clock())) return
     if (notice.kind === 'kickoff') {
       notifier?.presentMind(notice.title, notice.body, 'home')
     } else if (notice.kind === 'serendipity' || notice.kind === 'crystal') {
@@ -976,7 +990,15 @@ function bootstrapApp(): void {
 
   createSplashWindow()
   mainWindow = createWindow()
+  let blurBgTimer: NodeJS.Timeout | null = null
+  const clearBlurBgTimer = (): void => {
+    if (blurBgTimer) {
+      clearTimeout(blurBgTimer)
+      blurBgTimer = null
+    }
+  }
   mainWindow.on('closed', () => {
+    clearBlurBgTimer()
     mainWindow = null
   })
   mainWindow.on('close', (event) => {
@@ -984,12 +1006,33 @@ function bootstrapApp(): void {
     event.preventDefault()
     hideToTray()
   })
-  mainWindow.on('hide', () => monitor.setBackground(true))
-  mainWindow.on('minimize', () => monitor.setBackground(true))
-  mainWindow.on('blur', () => monitor.setBackground(true))
-  mainWindow.on('show', () => monitor.setBackground(false))
-  mainWindow.on('focus', () => monitor.setBackground(false))
-  mainWindow.on('restore', () => monitor.setBackground(false))
+  mainWindow.on('hide', () => {
+    clearBlurBgTimer()
+    monitor.setBackground(true)
+  })
+  mainWindow.on('minimize', () => {
+    clearBlurBgTimer()
+    monitor.setBackground(true)
+  })
+  mainWindow.on('blur', () => {
+    clearBlurBgTimer()
+    blurBgTimer = setTimeout(() => {
+      blurBgTimer = null
+      monitor.setBackground(true)
+    }, 3 * 60_000)
+  })
+  mainWindow.on('show', () => {
+    clearBlurBgTimer()
+    monitor.setBackground(false)
+  })
+  mainWindow.on('focus', () => {
+    clearBlurBgTimer()
+    monitor.setBackground(false)
+  })
+  mainWindow.on('restore', () => {
+    clearBlurBgTimer()
+    monitor.setBackground(false)
+  })
 
   mainWindow.webContents.on('did-finish-load', () => {
     const expired = ctx.scheduler.emitExpiredSummary()

@@ -317,6 +317,17 @@ export const webSettingsPatchSchema = z.object({
   enabled: z.boolean().optional()
 })
 
+export const proactiveSettingsPatchSchema = z
+  .object({
+    pace: z.enum(['minimal', 'gentle', 'normal']),
+    minIntervalMinutes: z.number().int().min(10).max(360),
+    maxDailyMessages: z.number().int().min(1).max(20),
+    quietStart: careClockSchema,
+    quietEnd: careClockSchema,
+    silentBackgroundNotify: z.boolean()
+  })
+  .partial()
+
 export const openExternalSchema = z.object({
   url: z.string().min(4).max(2048)
 })

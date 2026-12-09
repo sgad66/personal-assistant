@@ -4,12 +4,21 @@ import type { ReminderPayload } from '@shared/ipc-contracts'
 import { IPC_CHANNELS } from '@shared/ipc-contracts'
 import type { Logger } from '../observability/logger'
 
+const SYSTEM_NOTIFY_FLOOR_MS = 10 * 60_000
+
+export interface NotifierOptions {
+  readonly isSilentBackground?: () => boolean
+  readonly clock?: () => number
+}
+
 export class Notifier {
   private readonly notified = new Set<string>()
+  private lastSystemNotifyAt = 0
 
   constructor(
     private readonly getWindow: () => BrowserWindow | null,
-    private readonly logger: Logger
+    private readonly logger: Logger,
+    private readonly options?: NotifierOptions
   ) {}
 
   present(payload: ReminderPayload): void {
@@ -72,8 +81,14 @@ export class Notifier {
     const window = this.getWindow()
     if (window && !window.isDestroyed() && window.isVisible() && window.isFocused()) return
     if (!Notification.isSupported()) return
+    const now = this.options?.clock ? this.options.clock() : Date.now()
+    if (this.lastSystemNotifyAt > 0 && now - this.lastSystemNotifyAt < SYSTEM_NOTIFY_FLOOR_MS) {
+      return
+    }
+    this.lastSystemNotifyAt = now
+    const silent = this.options?.isSilentBackground ? this.options.isSilentBackground() : true
     try {
-      const notification = new Notification({ title, body, silent: false })
+      const notification = new Notification({ title, body, silent })
       notification.on('click', () => {
         const current = this.getWindow()
         if (!current || current.isDestroyed()) return

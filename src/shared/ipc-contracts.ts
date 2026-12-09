@@ -41,6 +41,7 @@ import type {
   SerendipitySpark
 } from './mind/types'
 import type { WebSettings } from './web/rules'
+import type { ProactivePace, ProactiveSettings, ProactiveView } from './proactive/pacing'
 import type {
   AiAccessConfigInput,
   AiAccessConfigView,
@@ -65,6 +66,9 @@ export type {
   DesktopMonitorSettings,
   DesktopMonitorState,
   MonitorActivityItem,
+  ProactivePace,
+  ProactiveSettings,
+  ProactiveView,
   WebSettings
 }
 
@@ -211,7 +215,9 @@ export const IPC_CHANNELS = {
   desktopClipboardUfo: 'event:desktop-clipboard-ufo',
   desktopOpenAgent: 'desktop:open-agent',
   webGetSettings: 'web:get-settings',
-  webSetSettings: 'web:set-settings'
+  webSetSettings: 'web:set-settings',
+  proactiveGetView: 'proactive:get-view',
+  proactiveUpdateSettings: 'proactive:update-settings'
 } as const
 
 export interface ClipboardSnapshotDto {
@@ -729,6 +735,10 @@ export interface PaBridge {
   web: {
     getSettings(): Promise<WebSettings>
     setSettings(patch: Partial<WebSettings>): Promise<WebSettings>
+  }
+  proactive: {
+    getView(): Promise<ProactiveView>
+    updateSettings(patch: Partial<ProactiveSettings>): Promise<ProactiveView>
   }
   monitor: {
     getState(): Promise<MonitorViewDto>
