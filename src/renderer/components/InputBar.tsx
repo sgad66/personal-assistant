@@ -103,6 +103,13 @@ export default function InputBar({
     textareaRef.current?.focus()
   }, [seedText, onSeedConsumed])
 
+  useEffect(() => {
+    const el = textareaRef.current
+    if (!el) return
+    el.style.height = 'auto'
+    el.style.height = `${Math.min(160, Math.max(46, el.scrollHeight))}px`
+  }, [text])
+
   const blockedMessageOf = useCallback(
     (channel: AiChannelKind): string => {
       if (aiStatus === 'deepseek_text_only' && channel !== 'text' && states[channel] !== 'available') {
@@ -227,6 +234,8 @@ export default function InputBar({
       setLocalError(undefined)
     } catch {
       setLocalError('图片保存失败，请重试')
+    } finally {
+      textareaRef.current?.focus()
     }
   }
 
@@ -476,7 +485,11 @@ export default function InputBar({
                   <button
                     type="button"
                     aria-label="移除附件"
-                    onClick={() => setAttachments((current) => current.filter((_item, i) => i !== index))}
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={() => {
+                      setAttachments((current) => current.filter((_item, i) => i !== index))
+                      textareaRef.current?.focus()
+                    }}
                   >
                     <Icon name="close" size={12} />
                   </button>
@@ -506,12 +519,6 @@ export default function InputBar({
             ref={textareaRef}
             value={text}
             onChange={(event) => setText(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter' && !event.shiftKey) {
-                event.preventDefault()
-                void send()
-              }
-            }}
             onPaste={(event) => {
               const file = Array.from(event.clipboardData.files).find((item) => item.type.startsWith('image/'))
               if (file) {
@@ -532,7 +539,9 @@ export default function InputBar({
               type="button"
               className={`tool-button ${voiceReady ? '' : 'is-blocked'}`}
               aria-disabled={voiceReady ? undefined : 'true'}
-              onClick={() => {
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={(event) => {
+                event.currentTarget.blur()
                 if (!voiceReady) {
                   blockChannel('asr')
                   return
@@ -549,7 +558,9 @@ export default function InputBar({
               type="button"
               className={`tool-button ${visionReady ? '' : 'is-blocked'}`}
               aria-disabled={visionReady ? undefined : 'true'}
-              onClick={() => {
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={(event) => {
+                event.currentTarget.blur()
                 if (!visionReady) {
                   blockChannel('vision')
                   return
@@ -571,6 +582,7 @@ export default function InputBar({
                 const file = event.target.files?.[0]
                 if (file) guardImage(file)
                 event.target.value = ''
+                textareaRef.current?.focus()
               }}
             />
           </div>
@@ -595,7 +607,7 @@ export default function InputBar({
       </div>
 
       <p className="composer-hint">
-        可连续输入，回答会依次输出；选中消息文字后点「引用」可带上下文中提问 · Enter 发送，Shift + Enter 换行
+        可连续输入，回答会依次输出；选中消息文字后点「引用」可带上下文提问 · Enter 换行，点击发送箭头输出
       </p>
     </footer>
   )

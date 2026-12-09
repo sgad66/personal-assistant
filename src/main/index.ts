@@ -576,42 +576,53 @@ function createMiniWindow(): BrowserWindow {
   return win
 }
 
+function buildTrayMenu(): Menu {
+  const captureLabel =
+    currentUiStyle === 'classic'
+      ? '✦ 素笺摘录剪贴板 (Ctrl+Shift+V / Alt+V)'
+      : '🛸 UFO 捕获剪贴板 (Ctrl+Shift+V / Alt+V)'
+  return Menu.buildFromTemplate([
+    { label: '打开主窗口', click: () => showMainWindow() },
+    { label: captureLabel, click: () => { void triggerGlobalUfoCapture() } },
+    {
+      label: '打开思维暗房',
+      click: () => {
+        showMainWindow()
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send(IPC_CHANNELS.navigatePage, 'darkroom')
+        }
+      }
+    },
+    { label: '小窗模式', click: () => showMiniWindow() },
+    { type: 'separator' },
+    {
+      label: '立即扫描桌面',
+      click: () => {
+        void context?.monitor?.scanNow({ force: true })
+      }
+    },
+    {
+      label: '发起一次询问',
+      click: () => {
+        void context?.monitor?.runCheckinNow()
+      }
+    },
+    { type: 'separator' },
+    { label: '退出', click: () => app.quit() }
+  ])
+}
+
+function refreshTrayMenu(): void {
+  if (!tray) return
+  tray.setContextMenu(buildTrayMenu())
+}
+
 function createTray(): void {
   if (tray) return
   const icon = nativeImage.createFromDataURL(TRAY_ICON)
   tray = new Tray(icon)
   tray.setToolTip('AI 日程助手')
-  tray.setContextMenu(
-    Menu.buildFromTemplate([
-      { label: '打开主窗口', click: () => showMainWindow() },
-      { label: '🛸 UFO 捕获剪贴板 (Ctrl+Shift+V / Alt+V)', click: () => { void triggerGlobalUfoCapture() } },
-      {
-        label: '打开思维暗房',
-        click: () => {
-          showMainWindow()
-          if (mainWindow && !mainWindow.isDestroyed()) {
-            mainWindow.webContents.send(IPC_CHANNELS.navigatePage, 'darkroom')
-          }
-        }
-      },
-      { label: '小窗模式', click: () => showMiniWindow() },
-      { type: 'separator' },
-      {
-        label: '立即扫描桌面',
-        click: () => {
-          void context?.monitor?.scanNow({ force: true })
-        }
-      },
-      {
-        label: '发起一次询问',
-        click: () => {
-          void context?.monitor?.runCheckinNow()
-        }
-      },
-      { type: 'separator' },
-      { label: '退出', click: () => app.quit() }
-    ])
-  )
+  tray.setContextMenu(buildTrayMenu())
   tray.on('click', () => showMainWindow())
 }
 
@@ -718,15 +729,23 @@ async function triggerGlobalUfoCapture(): Promise<void> {
   const cursor = screen.getCursorScreenPoint()
   const display = screen.getDisplayNearestPoint(cursor)
   const payload = readSystemClipboard()
+  const style = currentUiStyle
+  const isClassic = style === 'classic'
 
   if (payload.kind === 'empty') {
-    showUfoCompletePopup(display, {
-      title: '🛸 剪贴板为空',
-      sentExcerpt: '请先在微信或任意窗口选中文字并 Ctrl+C 复制',
-      replyExcerpt: '复制后按 Ctrl+Shift+V 或 Alt+V，UFO 会从底栏飞出扫描并自动发送',
-      isError: true,
-      autoCloseMs: 4500
-    })
+    showUfoCompletePopup(
+      display,
+      {
+        title: isClassic ? '剪贴板为空' : '🛸 剪贴板为空',
+        sentExcerpt: '请先在微信或任意窗口选中文字并 Ctrl+C 复制',
+        replyExcerpt: isClassic
+          ? '复制后按 Ctrl+Shift+V 或 Alt+V，素笺摘录会提取内容并送入对话'
+          : '复制后按 Ctrl+Shift+V 或 Alt+V，UFO 会从底栏飞出扫描并自动发送',
+        isError: true,
+        autoCloseMs: 4500
+      },
+      style
+    )
     return
   }
 
@@ -735,7 +754,7 @@ async function triggerGlobalUfoCapture(): Promise<void> {
   ufoCaptureBusy = true
 
   try {
-    const animPromise = showDesktopUfoOverlay(display, cursor, payload)
+    const animPromise = showDesktopUfoOverlay(display, cursor, payload, style)
     const submitPromise = (async (): Promise<{ ok: boolean; replyText: string }> => {
       try {
         const clientMessageId = `ufo_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`
@@ -778,16 +797,26 @@ async function triggerGlobalUfoCapture(): Promise<void> {
     })()
 
     const [, submitResult] = await Promise.all([animPromise, submitPromise])
-    showUfoCompletePopup(display, {
-      title: submitResult.ok ? '✓ UFO 已完成投递' : '⚠ UFO 投递遇到问题',
-      sentExcerpt:
-        payload.kind === 'image'
-          ? '已发送：剪贴板截图（自动写入 AI 助手对话框）'
-          : `已发送：${summarizeUfoReply(payload.text ?? '', 34)}`,
-      replyExcerpt: summarizeUfoReply(submitResult.replyText, 78),
-      isError: !submitResult.ok,
-      autoCloseMs: 7500
-    })
+    showUfoCompletePopup(
+      display,
+      {
+        title: submitResult.ok
+          ? isClassic
+            ? '已摘录并投递'
+            : '✓ UFO 已完成投递'
+          : isClassic
+            ? '摘录投递遇到问题'
+            : '⚠ UFO 投递遇到问题',
+        sentExcerpt:
+          payload.kind === 'image'
+            ? '已发送：剪贴板截图（自动写入 AI 助手对话框）'
+            : `已发送：${summarizeUfoReply(payload.text ?? '', 34)}`,
+        replyExcerpt: summarizeUfoReply(submitResult.replyText, 78),
+        isError: !submitResult.ok,
+        autoCloseMs: 7500
+      },
+      style
+    )
   } finally {
     ufoCaptureBusy = false
   }
@@ -854,6 +883,7 @@ function bootstrapApp(): void {
   ipcMain.handle(IPC_CHANNELS.desktopSetUiStyle, (_event, style: unknown) => {
     currentUiStyle = style === 'classic' ? 'classic' : 'pixel16'
     syncMiniTheme()
+    refreshTrayMenu()
     return undefined
   })
 

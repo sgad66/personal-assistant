@@ -97,7 +97,7 @@ export default function Sidebar({
             className="dock-tool"
             onClick={onOpenWalkie}
             aria-label="打开长按空格对讲机"
-            title="语音对讲机（按住空格）· Ctrl+V / Alt+V 召唤 UFO 吸取剪贴板"
+            title="语音对讲机（按住空格）· Ctrl+V / Alt+V 素笺摘录剪贴板"
           >
             <Icon name="mic" size={16} />
           </button>

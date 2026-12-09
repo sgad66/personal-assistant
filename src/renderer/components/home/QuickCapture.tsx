@@ -127,6 +127,7 @@ export default function QuickCapture({
       setAttachment({ file, kind, previewUrl })
       setFeedback(undefined)
     }
+    inputRef.current?.focus()
   }
 
   const fillTemplate = (prompt: string): void => {
@@ -280,7 +281,9 @@ export default function QuickCapture({
               <div className="capture-menu" role="group" aria-label="附件与快捷指令">
                 <button
                   type="button"
-                  onClick={() => {
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={(e) => {
+                    e.currentTarget.blur()
                     setMenuOpen(false)
                     imageRef.current?.click()
                   }}
@@ -290,7 +293,9 @@ export default function QuickCapture({
                 </button>
                 <button
                   type="button"
-                  onClick={() => {
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={(e) => {
+                    e.currentTarget.blur()
                     setMenuOpen(false)
                     fileRef.current?.click()
                   }}
@@ -406,7 +411,9 @@ export default function QuickCapture({
           <button
             type="button"
             className="pixel-btn px-pop-btn"
-            onClick={() => {
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={(e) => {
+              e.currentTarget.blur()
               setMenuOpen(false)
               imageRef.current?.click()
             }}
@@ -416,7 +423,9 @@ export default function QuickCapture({
           <button
             type="button"
             className="pixel-btn px-pop-btn"
-            onClick={() => {
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={(e) => {
+              e.currentTarget.blur()
               setMenuOpen(false)
               fileRef.current?.click()
             }}
@@ -446,6 +455,7 @@ export default function QuickCapture({
             aria-label="快捷指令或附件"
             title="快捷指令 / 图片 / 文件"
             aria-expanded={menuOpen}
+            onMouseDown={(e) => e.preventDefault()}
             onClick={() => {
               setMenuOpen((v) => !v)
             }}

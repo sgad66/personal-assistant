@@ -41,6 +41,12 @@ ol {
   list-style: none;
 }
 
+input,
+textarea {
+  user-select: text;
+  -webkit-user-select: text;
+}
+
 button,
 input,
 textarea,
@@ -72,7 +78,8 @@ code {
 }
 
 ::selection {
-  background: var(--accent-soft);
+  background: var(--selection-bg, #C7DCFA);
+  color: var(--selection-ink, inherit);
 }
 
 ::-webkit-scrollbar {

@@ -3,6 +3,8 @@ import { join } from 'node:path'
 import type { ClipboardSnapshotDto } from '@shared/ipc-contracts'
 import { computeUfoScene } from '@shared/capture/ufo-scene'
 
+export type OverlayUiStyle = 'pixel16' | 'classic'
+
 export interface UfoPopupOptions {
   readonly title: string
   readonly sentExcerpt: string
@@ -817,10 +819,548 @@ const UFO_DONE_HTML = `<!doctype html>
 </body>
 </html>`
 
+const CLASSIC_OVERLAY_HTML = `<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<style>
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: transparent;
+    pointer-events: none;
+    user-select: none;
+  }
+  canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+</style>
+</head>
+<body>
+<canvas id="stage"></canvas>
+<script>
+(function () {
+  var canvas = document.getElementById('stage');
+  var ctx = canvas.getContext('2d');
+
+  function clamp01(t) { return Math.max(0, Math.min(1, t)); }
+  function easeOutCubic(t) { return 1 - Math.pow(1 - t, 3); }
+  function easeInCubic(t) { return t * t * t; }
+  function easeInOutQuad(t) { return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2; }
+
+  function roundRectPath(x, y, w, h, r) {
+    var rad = Math.max(0, Math.min(r, w / 2, h / 2));
+    ctx.beginPath();
+    ctx.moveTo(x + rad, y);
+    ctx.lineTo(x + w - rad, y);
+    ctx.arcTo(x + w, y, x + w, y + rad, rad);
+    ctx.lineTo(x + w, y + h - rad);
+    ctx.arcTo(x + w, y + h, x + w - rad, y + h, rad);
+    ctx.lineTo(x + rad, y + h);
+    ctx.arcTo(x, y + h, x, y + h - rad, rad);
+    ctx.lineTo(x, y + rad);
+    ctx.arcTo(x, y, x + rad, y, rad);
+    ctx.closePath();
+  }
+
+  function drawCropMarks(x, y, w, h, len, inset, color, alpha) {
+    if (alpha <= 0.01) return;
+    var x0 = x + inset;
+    var y0 = y + inset;
+    var x1 = x + w - inset;
+    var y1 = y + h - inset;
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1.2;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(x0, y0 + len); ctx.lineTo(x0, y0); ctx.lineTo(x0 + len, y0);
+    ctx.moveTo(x1 - len, y0); ctx.lineTo(x1, y0); ctx.lineTo(x1, y0 + len);
+    ctx.moveTo(x0, y1 - len); ctx.lineTo(x0, y1); ctx.lineTo(x0 + len, y1);
+    ctx.moveTo(x1 - len, y1); ctx.lineTo(x1, y1); ctx.lineTo(x1, y1 - len);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  window.__startClassicExtract = function (input) {
+    var scene = input.scene;
+    var dpr = Math.min(2, window.devicePixelRatio || 1);
+    canvas.width = Math.round(scene.width * dpr);
+    canvas.height = Math.round(scene.height * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.imageSmoothingEnabled = true;
+
+    var img = null;
+    var started = false;
+    function launch() {
+      if (started) return;
+      started = true;
+      var isImage = scene.isImage && !!img;
+      var lines = isImage ? [] : (scene.previewLines || ['已捕获内容']);
+      var fontSpec = '500 16px "HarmonyOS Sans SC", "PingFang SC", "Microsoft YaHei UI", "Segoe UI", sans-serif';
+      var headerFont = '600 10px "HarmonyOS Sans SC", "PingFang SC", "Microsoft YaHei UI", "Segoe UI", sans-serif';
+      ctx.font = fontSpec;
+
+      var lineWidths = [];
+      var maxLineW = 0;
+      for (var i = 0; i < lines.length; i++) {
+        var lw = ctx.measureText(lines[i]).width;
+        lineWidths.push(lw);
+        if (lw > maxLineW) maxLineW = lw;
+      }
+
+      var padX = 22;
+      var headerH = 30;
+      var lineH = 26;
+      var bodyPadTop = 12;
+      var bodyPadBottom = 16;
+
+      var fullW = isImage ? 276 : Math.max(248, Math.min(410, Math.ceil(maxLineW) + padX * 2));
+      var fullH = isImage ? (headerH + bodyPadTop + 94 + bodyPadBottom) : (headerH + bodyPadTop + Math.max(1, lines.length) * lineH + bodyPadBottom);
+
+      var T = {
+        enterEnd: 280,
+        sweepStart: 240,
+        sweepEnd: 1240,
+        condenseStart: 1240,
+        condenseEnd: 1620,
+        glideStart: 1620,
+        end: 2200
+      };
+
+      var startAt = performance.now();
+      var motes = [];
+      var trail = [];
+      var lastMoteAt = 0;
+
+      function frame(now) {
+        var elapsed = now - startAt;
+        ctx.clearRect(0, 0, scene.width, scene.height);
+
+        var enterP = easeOutCubic(clamp01(elapsed / T.enterEnd));
+        var condenseP = easeInOutQuad(clamp01((elapsed - T.condenseStart) / (T.condenseEnd - T.condenseStart)));
+        var glideP = easeInCubic(clamp01((elapsed - T.glideStart) / (T.end - T.glideStart)));
+
+        var curW = fullW + (42 - fullW) * condenseP;
+        var curH = fullH + (30 - fullH) * condenseP;
+        var curR = 16 + (8 - 16) * condenseP;
+
+        var cx = scene.targetX;
+        var cy = scene.targetY + (1 - enterP) * 14;
+        if (glideP > 0) {
+          var u = 1 - glideP;
+          var ctrlX = (scene.targetX + scene.taskbarX) * 0.5 + 36;
+          var ctrlY = scene.targetY - 42;
+          cx = u * u * scene.targetX + 2 * u * glideP * ctrlX + glideP * glideP * scene.taskbarX;
+          cy = u * u * scene.targetY + 2 * u * glideP * ctrlY + glideP * glideP * scene.taskbarY;
+          trail.push({ x: cx, y: cy, life: 1 });
+        }
+
+        // Faint warm ribbon trail during glide
+        for (var ti = trail.length - 1; ti >= 0; ti--) {
+          var tr = trail[ti];
+          tr.life -= 0.055;
+          if (tr.life <= 0) {
+            trail.splice(ti, 1);
+            continue;
+          }
+          ctx.save();
+          ctx.globalAlpha = clamp01(tr.life) * 0.28 * (1 - glideP * 0.6);
+          ctx.fillStyle = '#E06D53';
+          ctx.beginPath();
+          ctx.arc(tr.x, tr.y, 2.5 * tr.life, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+
+        var alpha = enterP * (1 - clamp01((glideP - 0.72) / 0.28));
+        var cardX = cx - curW / 2;
+        var cardY = cy - curH / 2;
+
+        ctx.save();
+        ctx.globalAlpha = alpha;
+
+        // Warm-ceramic editorial slip surface
+        ctx.save();
+        ctx.shadowColor = 'rgba(20, 18, 16, 0.16)';
+        ctx.shadowBlur = 22;
+        ctx.shadowOffsetY = 8;
+        roundRectPath(cardX, cardY, curW, curH, curR);
+        ctx.fillStyle = '#FAF9F6';
+        ctx.fill();
+        ctx.restore();
+
+        roundRectPath(cardX, cardY, curW, curH, curR);
+        ctx.strokeStyle = 'rgba(25, 24, 22, 0.14)';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+
+        // Fade inner text/image out cleanly as slip condenses into folded note
+        var contentAlpha = alpha * (1 - clamp01(condenseP * 1.45));
+        if (contentAlpha > 0.02) {
+          ctx.save();
+          ctx.globalAlpha = contentAlpha;
+
+          drawCropMarks(cardX, cardY, curW, curH, 7, 8, 'rgba(224, 109, 83, 0.5)', 0.9);
+
+          var dotX = cardX + padX + 3;
+          var dotY = cardY + 18;
+          ctx.beginPath();
+          ctx.arc(dotX, dotY, 3, 0, Math.PI * 2);
+          ctx.fillStyle = '#E06D53';
+          ctx.fill();
+
+          ctx.font = headerFont;
+          ctx.fillStyle = '#847F77';
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'middle';
+          ctx.fillText('EXCERPT · 素笺摘录', dotX + 9, dotY + 0.5);
+
+          ctx.beginPath();
+          ctx.moveTo(cardX + padX, cardY + headerH);
+          ctx.lineTo(cardX + curW - padX, cardY + headerH);
+          ctx.strokeStyle = 'rgba(25, 24, 22, 0.08)';
+          ctx.lineWidth = 1;
+          ctx.stroke();
+
+          var contentTop = cardY + headerH + bodyPadTop;
+          if (isImage) {
+            var iw = 168;
+            var ih = 94;
+            var ix = Math.round(cardX + (curW - iw) / 2);
+            var iy = Math.round(contentTop);
+            ctx.save();
+            roundRectPath(ix, iy, iw, ih, 9);
+            ctx.clip();
+            ctx.drawImage(img, ix, iy, iw, ih);
+            if (elapsed >= T.sweepStart && elapsed <= T.sweepEnd + 50) {
+              var sp = easeInOutQuad(clamp01((elapsed - T.sweepStart) / (T.sweepEnd - T.sweepStart)));
+              var sy = iy + ih * sp;
+              var wake = ctx.createLinearGradient(0, sy - 24, 0, sy + 2);
+              wake.addColorStop(0, 'rgba(224, 109, 83, 0)');
+              wake.addColorStop(1, 'rgba(224, 109, 83, 0.34)');
+              ctx.fillStyle = wake;
+              ctx.fillRect(ix, sy - 24, iw, 26);
+              ctx.strokeStyle = '#E06D53';
+              ctx.lineWidth = 1.6;
+              ctx.beginPath();
+              ctx.moveTo(ix, sy);
+              ctx.lineTo(ix + iw, sy);
+              ctx.stroke();
+            }
+            ctx.restore();
+            roundRectPath(ix, iy, iw, ih, 9);
+            ctx.strokeStyle = 'rgba(25, 24, 22, 0.12)';
+            ctx.lineWidth = 1;
+            ctx.stroke();
+          } else {
+            var totalSweep = T.sweepEnd - T.sweepStart;
+            var lineSpan = totalSweep / Math.max(1, lines.length);
+            for (var li = 0; li < lines.length; li++) {
+              var line = lines[li];
+              var lw2 = Math.min(curW - padX * 2, lineWidths[li] || 0);
+              var lx = cardX + padX;
+              var ly = contentTop + li * lineH;
+              var lp = easeInOutQuad(clamp01((elapsed - (T.sweepStart + li * lineSpan * 0.82)) / (lineSpan * 0.92)));
+              if (lp > 0.01 && lw2 > 2) {
+                roundRectPath(lx - 3, ly + 2, Math.max(6, (lw2 + 6) * lp), 20, 5);
+                ctx.fillStyle = 'rgba(224, 109, 83, 0.18)';
+                ctx.fill();
+                ctx.strokeStyle = 'rgba(224, 109, 83, 0.42)';
+                ctx.lineWidth = 1.1;
+                ctx.beginPath();
+                ctx.moveTo(lx, ly + 22.5);
+                ctx.lineTo(lx + lw2 * lp, ly + 22.5);
+                ctx.stroke();
+              }
+              ctx.font = fontSpec;
+              ctx.fillStyle = '#191816';
+              ctx.textAlign = 'left';
+              ctx.textBaseline = 'top';
+              ctx.fillText(line, lx, ly + 4);
+
+              if (lp > 0.02 && lp < 0.98 && elapsed <= T.sweepEnd) {
+                var nx = lx + lw2 * lp;
+                ctx.strokeStyle = '#E06D53';
+                ctx.lineWidth = 1.5;
+                ctx.beginPath();
+                ctx.moveTo(nx, ly + 2);
+                ctx.lineTo(nx, ly + 22);
+                ctx.stroke();
+                if (elapsed - lastMoteAt > 48 && motes.length < 16) {
+                  lastMoteAt = elapsed;
+                  motes.push({ x: nx, y: ly + 4 + Math.random() * 14, vx: (Math.random() - 0.5) * 0.4, vy: -0.4 - Math.random() * 0.4, r: 1.2 + Math.random() * 0.8, life: 1 });
+                }
+              }
+            }
+          }
+          ctx.restore();
+        }
+
+        // Folded slip minimalist seal & expanding coral hairline ripple
+        if (condenseP > 0.25) {
+          var sealAlpha = alpha * clamp01((condenseP - 0.25) / 0.5);
+          ctx.save();
+          ctx.globalAlpha = sealAlpha;
+          ctx.strokeStyle = 'rgba(25, 24, 22, 0.12)';
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(cardX + 6, cardY + 7);
+          ctx.lineTo(cx, cy + 2);
+          ctx.lineTo(cardX + curW - 6, cardY + 7);
+          ctx.stroke();
+
+          ctx.fillStyle = '#E06D53';
+          ctx.beginPath();
+          ctx.arc(cx, cy + 2, 3.6, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+
+        if (elapsed >= T.condenseStart && elapsed <= T.condenseEnd) {
+          var rp = easeOutCubic(clamp01((elapsed - T.condenseStart) / (T.condenseEnd - T.condenseStart)));
+          ctx.save();
+          ctx.globalAlpha = alpha * (1 - rp) * 0.72;
+          ctx.strokeStyle = '#E06D53';
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.arc(cx, cy, 8 + rp * 24, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        for (var mi = motes.length - 1; mi >= 0; mi--) {
+          var m = motes[mi];
+          m.x += m.vx;
+          m.y += m.vy;
+          m.life -= 0.05;
+          if (m.life <= 0) {
+            motes.splice(mi, 1);
+            continue;
+          }
+          ctx.save();
+          ctx.globalAlpha = alpha * clamp01(m.life) * 0.7;
+          ctx.fillStyle = '#E06D53';
+          ctx.beginPath();
+          ctx.arc(m.x, m.y, m.r, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+
+        ctx.restore();
+
+        if (elapsed < T.end) {
+          requestAnimationFrame(frame);
+        }
+      }
+
+      requestAnimationFrame(frame);
+    }
+
+    if (input.imageDataUrl) {
+      img = new Image();
+      img.onload = launch;
+      img.onerror = launch;
+      img.src = input.imageDataUrl;
+    } else {
+      launch();
+    }
+  };
+})();
+</script>
+</body>
+</html>`
+
+const CLASSIC_DONE_HTML = `<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: transparent;
+    font-family: "HarmonyOS Sans SC", "PingFang SC", "Microsoft YaHei UI", "Segoe UI", sans-serif;
+  }
+  .card {
+    position: relative;
+    height: calc(100% - 12px);
+    margin: 6px;
+    padding: 13px 16px 14px;
+    background: #FAF9F6;
+    color: #191816;
+    border: 1px solid rgba(25, 24, 22, 0.12);
+    border-radius: 16px;
+    box-shadow: 0 12px 28px rgba(20, 18, 16, 0.14);
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    overflow: hidden;
+    animation: popIn 220ms cubic-bezier(0.22, 0.8, 0.3, 1) forwards;
+  }
+  .head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13.5px;
+    font-weight: 650;
+    color: #191816;
+  }
+  .mark {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: rgba(224, 109, 83, 0.12);
+    color: #E06D53;
+    flex: none;
+  }
+  .card.is-error .mark {
+    background: rgba(201, 138, 46, 0.14);
+    color: #C98A2E;
+  }
+  .close {
+    width: 24px;
+    height: 24px;
+    border: 1px solid rgba(25, 24, 22, 0.10);
+    border-radius: 999px;
+    background: #FFFFFF;
+    color: #847F77;
+    font-size: 14px;
+    line-height: 1;
+    cursor: pointer;
+    display: grid;
+    place-items: center;
+  }
+  .close:hover {
+    color: #191816;
+    background: #F4F2ED;
+  }
+  .sent {
+    font-size: 11.5px;
+    color: #847F77;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .reply {
+    font-size: 12.5px;
+    line-height: 1.42;
+    color: #4A4742;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .hint {
+    font-size: 11px;
+    color: #847F77;
+  }
+  .btn {
+    padding: 5px 13px;
+    border: 0;
+    border-radius: 999px;
+    background: #191816;
+    color: #FAF9F6;
+    font-size: 11.5px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .btn:hover { opacity: 0.88; }
+  .bar {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 2px;
+    background: #E06D53;
+    transform-origin: left center;
+    animation: shrink var(--close-ms, 7500ms) linear forwards;
+  }
+  .card.is-error .bar { background: #C98A2E; }
+  @keyframes popIn {
+    from { opacity: 0; transform: translateY(10px) scale(0.97); }
+    to { opacity: 1; transform: none; }
+  }
+  @keyframes shrink {
+    from { transform: scaleX(1); }
+    to { transform: scaleX(0); }
+  }
+</style>
+</head>
+<body>
+  <div class="card" id="card">
+    <div class="head">
+      <div class="title">
+        <span class="mark" aria-hidden="true">
+          <svg width="11" height="11" viewBox="0 0 16 16" fill="none">
+            <path d="M8 1.5L9.7 6.3L14.5 8L9.7 9.7L8 14.5L6.3 9.7L1.5 8L6.3 6.3L8 1.5Z" fill="currentColor"/>
+          </svg>
+        </span>
+        <span id="title">已摘录并投递</span>
+      </div>
+      <button type="button" class="close" id="closeBtn" aria-label="关闭">×</button>
+    </div>
+    <div class="sent" id="sent"></div>
+    <div class="reply" id="reply"></div>
+    <div class="foot">
+      <span class="hint">已写入 AI 助手对话并整理</span>
+      <button type="button" class="btn" id="openBtn">查看对话</button>
+    </div>
+    <div class="bar" id="bar"></div>
+  </div>
+  <script>
+    window.__setPopup = function (opts) {
+      var card = document.getElementById('card');
+      if (opts.isError) card.classList.add('is-error');
+      document.getElementById('title').textContent = opts.title || '已摘录并投递';
+      document.getElementById('sent').textContent = opts.sentExcerpt || '';
+      document.getElementById('reply').textContent = opts.replyExcerpt || '';
+      var bar = document.getElementById('bar');
+      bar.style.setProperty('--close-ms', (opts.autoCloseMs || 7500) + 'ms');
+      document.getElementById('closeBtn').addEventListener('click', function () {
+        window.close();
+      });
+      document.getElementById('openBtn').addEventListener('click', function () {
+        if (window.pa && window.pa.desktop && window.pa.desktop.openAgent) {
+          void window.pa.desktop.openAgent();
+        }
+        window.close();
+      });
+    };
+  </script>
+</body>
+</html>`
+
 export function showDesktopUfoOverlay(
   display: Display,
   cursor: Point,
-  payload: ClipboardSnapshotDto
+  payload: ClipboardSnapshotDto,
+  uiStyle: OverlayUiStyle = 'pixel16'
 ): Promise<void> {
   if (activeOverlayWindow && !activeOverlayWindow.isDestroyed()) {
     try {
@@ -831,6 +1371,7 @@ export function showDesktopUfoOverlay(
     activeOverlayWindow = null
   }
 
+  const isClassic = uiStyle === 'classic'
   const scene = computeUfoScene(display.bounds, cursor, payload)
   const win = new BrowserWindow({
     x: display.bounds.x,
@@ -891,17 +1432,24 @@ export function showDesktopUfoOverlay(
         scene,
         imageDataUrl: payload.kind === 'image' ? (payload.imageDataUrl ?? null) : null
       })
-      void win.webContents.executeJavaScript(`window.__startUfo(${initData})`).catch(() => undefined)
-      cleanupTimer = setTimeout(finish, 3800)
+      const entryFn = isClassic ? '__startClassicExtract' : '__startUfo'
+      void win.webContents.executeJavaScript(`window.${entryFn}(${initData})`).catch(() => undefined)
+      cleanupTimer = setTimeout(finish, isClassic ? 2450 : 3800)
     })
 
     // Safety fallback in case load fails
     cleanupTimer = setTimeout(finish, 5000)
-    void win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(UFO_OVERLAY_HTML))
+    void win.loadURL(
+      'data:text/html;charset=utf-8,' + encodeURIComponent(isClassic ? CLASSIC_OVERLAY_HTML : UFO_OVERLAY_HTML)
+    )
   })
 }
 
-export function showUfoCompletePopup(display: Display, options: UfoPopupOptions): void {
+export function showUfoCompletePopup(
+  display: Display,
+  options: UfoPopupOptions,
+  uiStyle: OverlayUiStyle = 'pixel16'
+): void {
   if (popupTimer) {
     clearTimeout(popupTimer)
     popupTimer = null
@@ -915,6 +1463,7 @@ export function showUfoCompletePopup(display: Display, options: UfoPopupOptions)
     activePopupWindow = null
   }
 
+  const isClassic = uiStyle === 'classic'
   const autoCloseMs = options.autoCloseMs ?? 7500
   const width = 376
   const height = 152
@@ -977,7 +1526,9 @@ export function showUfoCompletePopup(display: Display, options: UfoPopupOptions)
     }, autoCloseMs)
   })
 
-  void win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(UFO_DONE_HTML))
+  void win.loadURL(
+    'data:text/html;charset=utf-8,' + encodeURIComponent(isClassic ? CLASSIC_DONE_HTML : UFO_DONE_HTML)
+  )
 }
 
 export function destroyUfoOverlays(): void {

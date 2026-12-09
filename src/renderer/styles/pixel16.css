@@ -73,6 +73,8 @@ html[data-ui-theme="pixel16"][data-sky-mode="night"][data-theme="dark"] {
   --px-active-text: #070B1A;
   --px-track: #2D3E78;
   --accent-text: #070B1A;
+  --selection-bg: #264F78;
+  --selection-ink: #FFFFFF;
   --lav: #2A245C;
   --butter: #4A3A14;
   --mint: #154034;
@@ -100,6 +102,8 @@ html[data-ui-theme="pixel16"][data-sky-mode][data-theme="dark"] {
   --accent: var(--px-accent);
   --accent-2: var(--px-gold);
   --accent-soft: color-mix(in srgb, var(--px-accent) 18%, transparent);
+  --selection-bg: #93C5FD;
+  --selection-ink: #0F172A;
   --card-dark: var(--px-active-bg);
   --card-dark-text: var(--px-active-text);
   --sage: #2EC4B6;
@@ -941,8 +945,20 @@ html[data-ui-theme="pixel16"] .focus-cloud-measure {
   position: absolute;
   left: -9999px;
   top: -9999px;
+  width: max-content;
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 12px;
   visibility: hidden;
   pointer-events: none;
+}
+
+html[data-ui-theme="pixel16"] .focus-cloud-measure .focus-node {
+  position: static;
+  transform: none;
+  display: inline-block;
+  max-width: none;
+  overflow: visible;
 }
 
 html[data-ui-theme="pixel16"] .focus-node {
@@ -1763,7 +1779,7 @@ html[data-ui-theme="pixel16"] .summary-toast .toast-mark {
   border: 1px solid var(--px-border);
 }
 
-html[data-ui-theme="pixel16"] .focus-node {
+html[data-ui-theme="pixel16"] .px-word-nodes-layer .focus-node {
   max-width: calc(100% - 16px);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1857,6 +1873,21 @@ html[data-ui-theme="pixel16"] ::-webkit-scrollbar-thumb {
   html[data-ui-theme="pixel16"] .page.home-page.px-home-page {
     padding: 2px 12px 8px !important;
   }
+
+  html[data-ui-theme="pixel16"] .focus-node.hero-word {
+    font-size: clamp(14px, 2.4vw, 18px);
+    padding: 5px 12px;
+  }
+
+  html[data-ui-theme="pixel16"] .focus-node.major-word {
+    font-size: 12.5px;
+    padding: 4px 9px;
+  }
+
+  html[data-ui-theme="pixel16"] .focus-node.minor-word {
+    font-size: 11px;
+    padding: 3px 7px;
+  }
 }
 
 @media (max-width: 680px) {
@@ -1919,6 +1950,16 @@ html[data-ui-theme="pixel16"] ::-webkit-scrollbar-thumb {
 
   html[data-ui-theme="pixel16"] .px-hero-center {
     gap: 4px;
+  }
+}
+
+@media (max-height: 600px) {
+  html[data-ui-theme="pixel16"] .px-phase-badge {
+    display: none;
+  }
+
+  html[data-ui-theme="pixel16"] .px-solar-readout {
+    inset: 0 0 8px 0;
   }
 }
 

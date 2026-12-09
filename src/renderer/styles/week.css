@@ -418,3 +418,65 @@
   border-color: color-mix(in srgb, var(--accent) 35%, var(--line));
   background: var(--accent-soft);
 }
+
+/* Keep day headers crisp and single-line across half-screen / zoomed windows */
+.timeline-col-head {
+  height: auto;
+  min-height: 54px;
+}
+
+.timeline-col-date {
+  min-width: 0;
+}
+
+.timeline-col-date .day-name,
+.day-head-copy .day-name {
+  white-space: nowrap;
+}
+
+@media (max-width: 820px), (max-height: 760px) {
+  .week-pulse {
+    padding: 12px 14px;
+    gap: 10px;
+    margin: 0 0 10px;
+  }
+
+  .pulse-copy h2 {
+    font-size: 16px;
+  }
+
+  .pulse-stats {
+    gap: 10px;
+    margin-top: 4px;
+  }
+
+  .pulse-track {
+    height: 42px;
+  }
+
+  .pulse-hint {
+    display: none;
+  }
+
+  .timeline-scroll {
+    max-height: clamp(320px, calc(100vh - 220px), 680px);
+  }
+}
+
+@media (max-width: 760px) {
+  .timeline-canvas {
+    grid-template-columns: 44px repeat(7, minmax(88px, 1fr));
+    gap: 5px;
+  }
+
+  .timeline-legend {
+    flex-wrap: wrap;
+    gap: 6px 12px;
+  }
+}
+
+@media (max-width: 600px) {
+  .legend-hint {
+    display: none;
+  }
+}

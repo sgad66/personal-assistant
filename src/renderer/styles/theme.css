@@ -13,6 +13,8 @@
   --accent-2: #EC8871;
   --accent-soft: rgba(224, 109, 83, 0.10);
   --accent-text: #FFFFFF;
+  --selection-bg: #C7DCFA;
+  --selection-ink: #111827;
   --sage: #3D8B74;
   --sage-soft: rgba(61, 139, 116, 0.10);
   --warn: #C98A2E;
@@ -53,6 +55,8 @@
   --accent-2: #F59D8A;
   --accent-soft: rgba(238, 130, 107, 0.14);
   --accent-text: #141210;
+  --selection-bg: #264F78;
+  --selection-ink: #FFFFFF;
   --sage: #6AC2A5;
   --sage-soft: rgba(106, 194, 165, 0.13);
   --warn: #E2AE5B;

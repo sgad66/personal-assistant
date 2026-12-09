@@ -1650,6 +1650,10 @@ export default function PixelWorldCanvas({ currentPage }: PixelWorldCanvasProps)
     }
 
     const onPointerDown = (e: PointerEvent): void => {
+      const target = e.target as HTMLElement | null
+      if (target?.closest('input, textarea, [contenteditable="true"]')) {
+        return
+      }
       document.body.classList.add('mouse-down')
       mouse.isDown = true
       mouse.downTime = performance.now()

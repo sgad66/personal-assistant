@@ -40,10 +40,10 @@ const STARTER_PROMPTS: readonly string[] = [
 ]
 
 function limitForWidth(width: number): number {
-  if (width >= 760) return 16
-  if (width >= 600) return 13
-  if (width >= 460) return 10
-  return 8
+  if (width >= 820) return 14
+  if (width >= 640) return 10
+  if (width >= 500) return 7
+  return 5
 }
 
 function tierOf(index: number): 'hero-word' | 'major-word' | 'minor-word' {
@@ -371,17 +371,19 @@ function PixelFocusCloud({
     if (shown.length === 0) return []
     const boxes = shown.map((word, index) => {
       const measured = sizes[index]
-      if (measured) return measured
-      return { width: Math.max(64, word.word.length * 16 + 24), height: index === 0 ? 44 : 32 }
+      if (measured && measured.width > 0 && measured.height > 0) {
+        return { width: measured.width + 6, height: measured.height + 6 }
+      }
+      return { width: Math.max(64, word.word.length * 16 + 30), height: index === 0 ? 50 : 38 }
     })
 
-    const innerW = Math.max(240, stageSize.width - 40)
-    const innerH = Math.max(120, stageSize.height - 36)
+    const innerW = Math.max(220, stageSize.width - 28)
+    const innerH = Math.max(120, stageSize.height - 28)
     const raw = layoutFocusCloud(boxes, {
       width: innerW,
-      gap: 16,
+      gap: stageSize.width < 640 ? 10 : 14,
       minHeight: innerH,
-      aspect: Math.min(0.68, Math.max(0.32, innerH / innerW)),
+      aspect: Math.min(0.66, Math.max(0.32, innerH / innerW)),
       maxWords: limit
     })
 
@@ -405,32 +407,34 @@ function PixelFocusCloud({
       maxY = innerH / 2
     }
 
-    const spanX = Math.max(1, maxX - minX)
-    const spanY = Math.max(1, maxY - minY)
-    const scaleX = Math.min(1, Math.max(0.55, (stageSize.width - 36) / spanX))
-    const scaleY = Math.min(1, Math.max(0.55, (stageSize.height - 40) / spanY))
     const midX = (minX + maxX) / 2
     const midY = (minY + maxY) / 2
-    const offsetX = stageSize.width / 2 - midX * scaleX
-    const offsetY = stageSize.height / 2 - midY * scaleY
+    const offsetX = stageSize.width / 2 - midX
+    const offsetY = stageSize.height / 2 - midY
 
     return shown.map((word, index) => {
       const placement = raw.placements[index]
       const box = boxes[index]
       if (!placement || !box) return null
-      const marginX = box.width / 2 + 14
-      const marginY = box.height / 2 + 16
-      const cx = offsetX + placement.x * scaleX
-      const cy = offsetY + placement.y * scaleY
+      const cx = offsetX + placement.x
+      const cy = offsetY + placement.y
+      const halfW = box.width / 2
+      const halfH = box.height / 2
+      if (
+        index > 0 &&
+        (cx - halfW < 6 || cx + halfW > stageSize.width - 6 || cy - halfH < 6 || cy + halfH > stageSize.height - 6)
+      ) {
+        return null
+      }
       return {
         word,
         group: primaryGroupOf(word),
         tier: tierOf(index),
-        x: Math.round(Math.max(marginX, Math.min(Math.max(marginX, stageSize.width - marginX), cx))),
-        y: Math.round(Math.max(marginY, Math.min(Math.max(marginY, stageSize.height - marginY), cy))),
+        x: Math.round(Math.max(halfW + 6, Math.min(Math.max(halfW + 6, stageSize.width - halfW - 6), cx))),
+        y: Math.round(Math.max(halfH + 6, Math.min(Math.max(halfH + 6, stageSize.height - halfH - 6), cy))),
         phase: index * 0.9,
         speed: 0.0018 + (index % 4) * 0.00035,
-        ampY: index === 0 ? 2.5 : 3.5
+        ampY: index === 0 ? 2 : 3
       }
     })
   }, [shown, sizes, stageSize, limit])

@@ -8,8 +8,10 @@ import { useMindStore } from '../../stores/mind-store'
 import { useMemoryStore } from '../../stores/memory-store'
 import { useAgentStore } from '../../stores/agent-store'
 import { useNavigationStore, type Page } from '../../stores/navigation-store'
+import { usePreferencesStore } from '../../stores/preferences-store'
 import { validateImage } from '../../input-collector'
 import UfoDissolveCanvas from './UfoDissolveCanvas'
+import ClassicExtractCanvas from './ClassicExtractCanvas'
 
 type Phase = 'idle' | 'beaming' | 'card' | 'warping'
 
@@ -54,7 +56,13 @@ function base64ToFile(base64: string, fileName: string, mimeType: string): File 
   return new File([bytes], fileName, { type: mimeType })
 }
 
-function kindLabel(kind: UfoCaptureTarget, isImage?: boolean): string {
+function kindLabel(kind: UfoCaptureTarget, isImage?: boolean, isClassic?: boolean): string {
+  if (isClassic) {
+    if (isImage) return '截图摘录'
+    if (kind === 'schedule') return '日程摘录'
+    if (kind === 'todo') return '待办摘录'
+    return '焦点摘录'
+  }
   if (isImage) return '截图视觉捕获'
   if (kind === 'schedule') return '像素日程卡'
   if (kind === 'todo') return '像素待办卡'
@@ -63,6 +71,9 @@ function kindLabel(kind: UfoCaptureTarget, isImage?: boolean): string {
 
 export default function ClipboardUfoRadar(): React.ReactElement | null {
   const navigate = useNavigationStore((state) => state.navigate)
+  const uiStyle = usePreferencesStore((state) => state.uiStyle)
+  const theme = usePreferencesStore((state) => state.theme)
+  const isClassic = uiStyle === 'classic'
 
   const [phase, setPhase] = useState<Phase>('idle')
   const [capture, setCapture] = useState<ActiveCapture | null>(null)
@@ -165,7 +176,7 @@ export default function ClipboardUfoRadar(): React.ReactElement | null {
           title: '剪贴板截图解析',
           note: '确认后自动提取截图文字并入库',
           rawText: '【剪贴板截图】',
-          tags: ['截图捕获', '像素光束'],
+          tags: isClassic ? ['截图摘录', '素笺识别'] : ['截图捕获', '像素光束'],
           isImage: true
         }
         openWithDraft(imageDraft, file, snap.imageDataUrl)
@@ -179,12 +190,14 @@ export default function ClipboardUfoRadar(): React.ReactElement | null {
       }
 
       showToast({
-        text: '剪贴板里还没有文字或截图，先 Ctrl+C 复制后再召唤 UFO',
+        text: isClassic
+          ? '剪贴板里还没有文字或截图，先 Ctrl+C 复制后再按 Ctrl+V 摘录'
+          : '剪贴板里还没有文字或截图，先 Ctrl+C 复制后再召唤 UFO',
         targetPage: 'home',
         actionLabel: '知道了'
       })
     },
-    [openWithDraft, showToast]
+    [openWithDraft, showToast, isClassic]
   )
 
   useEffect(() => {
@@ -231,7 +244,7 @@ export default function ClipboardUfoRadar(): React.ReactElement | null {
           title: '剪贴板截图解析',
           note: '确认后自动提取截图文字并入库',
           rawText: '【剪贴板截图】',
-          tags: ['截图捕获', '像素光束'],
+          tags: isClassic ? ['截图摘录', '素笺识别'] : ['截图捕获', '像素光束'],
           isImage: true
         }
         openWithDraft(imageDraft, imageFile, url)
@@ -253,7 +266,7 @@ export default function ClipboardUfoRadar(): React.ReactElement | null {
       window.removeEventListener('keydown', onKeyDown, true)
       window.removeEventListener('paste', onPaste)
     }
-  }, [openFromSnapshot, openWithDraft])
+  }, [openFromSnapshot, openWithDraft, isClassic])
 
   const handleConfirm = useCallback(async () => {
     if (!capture || committing || phase === 'warping') return
@@ -270,7 +283,7 @@ export default function ClipboardUfoRadar(): React.ReactElement | null {
       warpTimerRef.current = window.setTimeout(() => {
         warpTimerRef.current = null
         resolve()
-      }, 320)
+      }, isClassic ? 240 : 320)
     })
 
     if (draft.isImage && imageFile) {
@@ -295,7 +308,11 @@ export default function ClipboardUfoRadar(): React.ReactElement | null {
         resetCapture()
         navigate('agent')
         void useAgentStore.getState().sendParts(promptParts)
-        showToast({ text: 'UFO 已把截图送入对话识别！', targetPage: 'agent', actionLabel: '查看识别' })
+        showToast({
+          text: isClassic ? '已将截图摘录并送入对话识别' : 'UFO 已把截图送入对话识别！',
+          targetPage: 'agent',
+          actionLabel: '查看识别'
+        })
       } catch {
         resetCapture()
         showToast({ text: '截图读取失败，请再试一次', targetPage: 'agent', actionLabel: '去对话' })
@@ -355,7 +372,7 @@ export default function ClipboardUfoRadar(): React.ReactElement | null {
       targetPage: 'home',
       actionLabel: '看焦点'
     })
-  }, [capture, committing, phase, editKind, editTitle, editLocation, editNote, editTimeStr, resetCapture, navigate, showToast])
+  }, [capture, committing, phase, editKind, editTitle, editLocation, editNote, editTimeStr, resetCapture, navigate, showToast, isClassic])
 
   useEffect(() => {
     if (phase !== 'card' && phase !== 'beaming') return
@@ -394,34 +411,51 @@ export default function ClipboardUfoRadar(): React.ReactElement | null {
   return (
     <>
       {phase !== 'idle' && capture && (
-        <div className="ufo-radar-backdrop" role="dialog" aria-modal="true" aria-label="UFO 剪贴板捕获">
+        <div
+          className={`ufo-radar-backdrop ${isClassic ? 'is-classic' : ''}`}
+          role="dialog"
+          aria-modal="true"
+          aria-label={isClassic ? '剪贴板素笺摘录' : 'UFO 剪贴板捕获'}
+        >
           <div className="ufo-radar-scrim" onClick={resetCapture} />
-          <div className={`ufo-stage ${phase === 'warping' ? 'is-warping' : ''}`}>
+          <div className={`ufo-stage ${isClassic ? 'is-classic' : ''} ${phase === 'warping' ? 'is-warping' : ''}`}>
             {phase === 'beaming' ? (
               <div
-                className="ufo-dissolve-wrap"
+                className={`ufo-dissolve-wrap ${isClassic ? 'classic-extract-wrap' : ''}`}
                 onClick={() => setPhase('card')}
                 title="点击可立即展开整理卡片"
               >
-                <UfoDissolveCanvas
-                  rawText={capture.draft.rawText}
-                  imageUrl={capture.imagePreviewUrl}
-                  onComplete={() => setPhase('card')}
-                />
+                {isClassic ? (
+                  <ClassicExtractCanvas
+                    rawText={capture.draft.rawText}
+                    imageUrl={capture.imagePreviewUrl}
+                    theme={theme}
+                    onComplete={() => setPhase('card')}
+                  />
+                ) : (
+                  <UfoDissolveCanvas
+                    rawText={capture.draft.rawText}
+                    imageUrl={capture.imagePreviewUrl}
+                    onComplete={() => setPhase('card')}
+                  />
+                )}
               </div>
             ) : (
-              <>
-                <PixelUfoSvg />
-                <div className="ufo-beam-cone" aria-hidden="true" />
-              </>
+              !isClassic && (
+                <>
+                  <PixelUfoSvg />
+                  <div className="ufo-beam-cone" aria-hidden="true" />
+                </>
+              )
             )}
 
             {(phase === 'card' || phase === 'warping') && (
               <div className="pixel-task-card">
                 <div className="pixel-card-header">
                   <div className="pixel-card-badge-row">
+                    {isClassic && <span className="classic-card-dot" aria-hidden="true" />}
                     <span className={`pixel-pill is-${editKind}`}>
-                      {kindLabel(editKind, capture.draft.isImage)}
+                      {kindLabel(editKind, capture.draft.isImage, isClassic)}
                     </span>
                     {capture.draft.timeLabel && <span className="pixel-pill is-meta">{capture.draft.timeLabel}</span>}
                     {editLocation && <span className="pixel-pill is-meta">@ {editLocation}</span>}
