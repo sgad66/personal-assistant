@@ -46,70 +46,76 @@ const UFO_OVERLAY_HTML = `<!doctype html>
 
   function easeOutCubic(t) { return 1 - Math.pow(1 - t, 3); }
   function easeInCubic(t) { return t * t * t; }
+  function easeInOutQuad(t) { return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2; }
   function clamp01(t) { return Math.max(0, Math.min(1, t)); }
 
-  var MAX_CELLS = 1600;
+  var MAX_CELLS = 1800;
+  // 4-stage refined choreography:
+  // 1) Approach & Beam Lock (0..420ms)
+  // 2) Smooth Text -> 16-bit Pixel Crystallization sweep (440..1380ms)
+  // 3) Pixel Layer Peeling & Anti-Gravity Levitation (1380..2020ms)
+  // 4) Helical Tractor-Beam Vortex Absorption & Core Flare (1700..2940ms) -> Warp out (2960..3460ms)
   var T = {
-    flyIn: 460,
-    panelIn: 460,
-    scanStart: 600,
-    scanEnd: 1050,
-    morphStart: 1000,
-    morphEnd: 1650,
-    peelStart: 1650,
-    peelDur: 360,
-    suckDur: 600,
-    beamOut: 2800,
-    flashStart: 2750,
-    flashEnd: 3050,
-    flyOut: 3000,
-    flyOutDur: 540,
-    end: 3600
+    flyIn: 420,
+    textIn: 140,
+    beamOn: 320,
+    morphStart: 480,
+    morphEnd: 1380,
+    peelStart: 1400,
+    peelDur: 440,
+    suckDur: 680,
+    beamOut: 2820,
+    flashStart: 2740,
+    flashEnd: 3040,
+    flyOut: 2980,
+    flyOutDur: 480,
+    end: 3500
   };
 
-  // UFO sprite: 40x20 grid, 2px per cell -> 80x40 px on screen
-  var UFO_CELL = 2;
-  var UFO_COLS = 40;
-  var UFO_ROWS = 20;
+  // Miniature refined pixel UFO: 36x18 sprite rendered at 1.5x -> 54x27 px
+  var UFO_COLS = 36;
+  var UFO_ROWS = 18;
+  var UFO_SCALE = 1.5;
   var UFO_HALF = [
-    '....................',
-    '.............ooooooo',
-    '............oggggggg',
-    '...........ogggggggg',
-    '..........oGGGGGGGGG',
-    '..........oGGGGGGGGG',
-    '..........oGGGGGGGGG',
-    '....oLLLLLLLLLLLLLLL',
-    '..oLLLLLLLLLLLLLLLLL',
-    '.oLMMMMMMMMMMMMMMMMM',
-    'oMMMMMMMMMMMMMMMMMMM',
-    'ommmmmmmmmmmmmmmmmmm',
-    '.ommmmmmmmmmmmmmmmmm',
-    '...oBBBBBBBBBBBBBBBB',
-    '......oBBBBBBBBBBBBB',
-    '.........oBBBBBBBBBB',
-    '............oEEEEEEE',
-    '..............oEEEEE',
-    '................oEEE',
-    '....................'
+    '..................',
+    '............oooooo',
+    '..........oogggggg',
+    '.........ogggggggg',
+    '........ogGGgggggg',
+    '........oGGGaaGGGG',
+    '........oGGGGGGGGG',
+    '....ooooLLLLLLLLLL',
+    '..ooLLLLLLLLLLLLLL',
+    '.oLMMMMMMMMMMMMMMM',
+    'oMMMMMMMMMMMMMMMMM',
+    '.ommmmmmmmmmmmmmmm',
+    '...ooBBBBBBBBBBBBB',
+    '......ooBBBBBBBBBB',
+    '.........ooEEEEEEE',
+    '...........oEEeeee',
+    '.............oeeee',
+    '..................'
   ];
   var UFO_PALETTE = {
-    o: '#0B1220',
-    g: '#7DF9FF',
+    o: '#0F172A',
+    g: '#AEF8FF',
     G: '#38BDF8',
-    L: '#E2E8F0',
-    M: '#475569',
+    a: '#4ADE80',
+    L: '#F8FAFC',
+    M: '#64748B',
     m: '#334155',
     B: '#1E293B',
-    E: '#22F3E8'
+    E: '#22F3E8',
+    e: '#E0F7FF'
   };
-  var LAMP_COLS = [4, 11, 19, 27, 34];
-  var LAMP_COLORS = ['#22F3E8', '#FDE047', '#FF7E5F'];
+  var LAMP_COLS = [5, 11, 17, 23, 29];
+  var LAMP_COLORS = ['#22F3E8', '#FDE047', '#FF7E5F', '#A78BFA', '#22F3E8'];
 
   var ufoSprite = (function () {
+    var scale = 2;
     var c = document.createElement('canvas');
-    c.width = UFO_COLS * UFO_CELL;
-    c.height = UFO_ROWS * UFO_CELL;
+    c.width = UFO_COLS * scale;
+    c.height = UFO_ROWS * scale;
     var g = c.getContext('2d');
     for (var y = 0; y < UFO_ROWS; y++) {
       var half = UFO_HALF[y];
@@ -118,83 +124,130 @@ const UFO_OVERLAY_HTML = `<!doctype html>
         var color = UFO_PALETTE[ch];
         if (!color) continue;
         g.fillStyle = color;
-        g.fillRect(x * UFO_CELL, y * UFO_CELL, UFO_CELL, UFO_CELL);
+        g.fillRect(x * scale, y * scale, scale, scale);
       }
     }
+    // Glass dome specular highlight
     g.fillStyle = '#FFFFFF';
-    g.fillRect(15 * UFO_CELL, 2 * UFO_CELL, 3 * UFO_CELL, UFO_CELL);
-    g.fillRect(14 * UFO_CELL, 3 * UFO_CELL, 2 * UFO_CELL, 2 * UFO_CELL);
+    g.fillRect(13 * scale, 2 * scale, 3 * scale, scale);
+    g.fillRect(12 * scale, 3 * scale, 2 * scale, 2 * scale);
     return c;
   })();
 
   function drawPixelUfo(x, y, tiltRad, absorb, tick) {
-    var w = UFO_COLS * UFO_CELL;
-    var h = UFO_ROWS * UFO_CELL;
+    var w = UFO_COLS * UFO_SCALE;
+    var h = UFO_ROWS * UFO_SCALE;
     ctx.save();
     ctx.translate(x, y);
     ctx.rotate(tiltRad);
 
-    var halo = ctx.createRadialGradient(0, 2, 4, 0, 2, 44);
-    halo.addColorStop(0, 'rgba(34, 243, 232, ' + (0.18 + absorb * 0.3).toFixed(3) + ')');
+    var halo = ctx.createRadialGradient(0, 2, 2, 0, 2, 30);
+    halo.addColorStop(0, 'rgba(34, 243, 232, ' + (0.18 + absorb * 0.34).toFixed(3) + ')');
     halo.addColorStop(1, 'rgba(34, 243, 232, 0)');
     ctx.fillStyle = halo;
-    ctx.fillRect(-56, -44, 112, 88);
+    ctx.fillRect(-34, -26, 68, 52);
 
-    ctx.shadowColor = 'rgba(34, 243, 232, 0.7)';
-    ctx.shadowBlur = 7 + absorb * 9;
-    ctx.drawImage(ufoSprite, -w / 2, -h / 2);
+    ctx.shadowColor = 'rgba(34, 243, 232, 0.72)';
+    ctx.shadowBlur = 5 + absorb * 8;
+    ctx.drawImage(ufoSprite, -w / 2, -h / 2, w, h);
     ctx.shadowBlur = 0;
 
     for (var i = 0; i < LAMP_COLS.length; i++) {
-      var lx = LAMP_COLS[i] * UFO_CELL - w / 2;
-      var on = ((tick / 700 + i * 0.2) % 1) < 0.42;
-      ctx.globalAlpha = on ? 1 : 0.35;
+      var lx = LAMP_COLS[i] * UFO_SCALE - w / 2;
+      var on = ((tick / 560 + i * 0.2) % 1) < 0.44;
+      ctx.globalAlpha = on ? 1 : 0.3;
       ctx.fillStyle = LAMP_COLORS[i % LAMP_COLORS.length];
-      ctx.fillRect(lx, 0, 4, 4);
+      ctx.fillRect(lx, 0.5, 3, 2.5);
       if (on) {
         ctx.globalAlpha = 1;
         ctx.fillStyle = '#FFFFFF';
-        ctx.fillRect(lx + 1, 1, 2, 2);
+        ctx.fillRect(lx + 0.75, 1, 1.5, 1.5);
       }
     }
 
     if (absorb > 0.01) {
-      var glowAlpha = Math.min(1, absorb * 1.3);
-      var bloom = ctx.createRadialGradient(0, 18, 1, 0, 18, 16);
-      bloom.addColorStop(0, 'rgba(255, 255, 255, ' + (0.95 * glowAlpha).toFixed(3) + ')');
-      bloom.addColorStop(0.5, 'rgba(125, 249, 255, ' + (0.5 * glowAlpha).toFixed(3) + ')');
+      var glowAlpha = Math.min(1, absorb * 1.35);
+      var bloom = ctx.createRadialGradient(0, 12, 1, 0, 12, 14);
+      bloom.addColorStop(0, 'rgba(255, 255, 255, ' + (0.96 * glowAlpha).toFixed(3) + ')');
+      bloom.addColorStop(0.5, 'rgba(125, 249, 255, ' + (0.55 * glowAlpha).toFixed(3) + ')');
       bloom.addColorStop(1, 'rgba(34, 243, 232, 0)');
       ctx.fillStyle = bloom;
-      ctx.fillRect(-18, 4, 36, 28);
+      ctx.fillRect(-15, -2, 30, 26);
       ctx.globalAlpha = glowAlpha;
       ctx.fillStyle = '#FFFFFF';
-      ctx.fillRect(-8, 16, 16, 4);
+      ctx.fillRect(-5, 11, 10, 2.5);
     }
     ctx.restore();
   }
 
   function buildSource(scene, img) {
     var isImage = scene.isImage && !!img;
-    var boxW = isImage ? 216 : 420;
-    var boxH = isImage ? 128 : Math.max(60, scene.previewLines.length * 28 + 22);
-    var src = document.createElement('canvas');
-    src.width = boxW;
-    src.height = boxH;
-    var s = src.getContext('2d');
     if (isImage) {
-      s.drawImage(img, 0, 0, boxW, boxH);
-    } else {
-      s.font = '20px "Microsoft YaHei UI", "Segoe UI", sans-serif';
-      s.textBaseline = 'top';
-      for (var i = 0; i < scene.previewLines.length; i++) {
-        s.fillStyle = i === 0 ? '#AEF8F2' : '#E2F8FF';
-        s.fillText(scene.previewLines[i], 16, 13 + i * 28);
-      }
+      var iw = 188;
+      var ih = 112;
+      var ic = document.createElement('canvas');
+      ic.width = iw;
+      ic.height = ih;
+      var ig = ic.getContext('2d');
+      ig.drawImage(img, 0, 0, iw, ih);
+      return { canvas: ic, cleanCanvas: ic, boxW: iw, boxH: ih, cell: 5, isImage: true };
     }
-    return { canvas: src, boxW: boxW, boxH: boxH, cell: isImage ? 6 : 2 };
+
+    // Tightly measure floating text with zero background box
+    var fontSpec = '600 22px "Microsoft YaHei UI", "PingFang SC", "Segoe UI", sans-serif';
+    var probe = document.createElement('canvas').getContext('2d');
+    probe.font = fontSpec;
+    var maxLineW = 0;
+    for (var m = 0; m < scene.previewLines.length; m++) {
+      var lw = probe.measureText(scene.previewLines[m]).width;
+      if (lw > maxLineW) maxLineW = lw;
+    }
+    var padX = 14;
+    var padY = 10;
+    var lineH = 30;
+    var boxW = Math.max(96, Math.min(440, Math.ceil(maxLineW) + padX * 2));
+    var boxH = Math.max(44, scene.previewLines.length * lineH + padY * 2);
+
+    // 1) Crisp floating original text canvas (boxless, high-contrast micro-stroke)
+    var clean = document.createElement('canvas');
+    clean.width = boxW;
+    clean.height = boxH;
+    var cg = clean.getContext('2d');
+    cg.font = fontSpec;
+    cg.textBaseline = 'top';
+    cg.textAlign = 'center';
+    cg.lineJoin = 'round';
+    for (var i = 0; i < scene.previewLines.length; i++) {
+      var ly = padY + i * lineH;
+      cg.save();
+      cg.shadowColor = 'rgba(7, 11, 26, 0.72)';
+      cg.shadowBlur = 5;
+      cg.shadowOffsetY = 1;
+      cg.strokeStyle = 'rgba(11, 18, 32, 0.92)';
+      cg.lineWidth = 3.2;
+      cg.strokeText(scene.previewLines[i], boxW / 2, ly);
+      cg.fillStyle = i === 0 ? '#FFFFFF' : '#E2F8FF';
+      cg.fillText(scene.previewLines[i], boxW / 2, ly);
+      cg.restore();
+    }
+
+    // 2) Pure glyph alpha mask canvas for crisp 3x3 pixel-art crystallization
+    var mask = document.createElement('canvas');
+    mask.width = boxW;
+    mask.height = boxH;
+    var mg = mask.getContext('2d');
+    mg.font = fontSpec;
+    mg.textBaseline = 'top';
+    mg.textAlign = 'center';
+    for (var j = 0; j < scene.previewLines.length; j++) {
+      mg.fillStyle = j === 0 ? '#FFF9EB' : '#AEF8F2';
+      mg.fillText(scene.previewLines[j], boxW / 2, padY + j * lineH);
+    }
+
+    return { canvas: mask, cleanCanvas: clean, boxW: boxW, boxH: boxH, cell: 3, isImage: false };
   }
 
-  function buildCells(src, boxW, boxH, scene, cell) {
+  function buildCells(src, boxW, boxH, scene, cell, isImage) {
     var data = src.getContext('2d').getImageData(0, 0, boxW, boxH).data;
     var cols = Math.floor(boxW / cell);
     var rows = Math.floor(boxH / cell);
@@ -206,7 +259,7 @@ const UFO_OVERLAY_HTML = `<!doctype html>
           for (var sx = 0; sx < cell; sx++) {
             var idx = ((gy * cell + sy) * boxW + gx * cell + sx) * 4;
             var alpha = data[idx + 3];
-            if (alpha < 24) continue;
+            if (alpha < 30) continue;
             r += data[idx];
             g += data[idx + 1];
             b += data[idx + 2];
@@ -216,19 +269,26 @@ const UFO_OVERLAY_HTML = `<!doctype html>
         }
         if (n === 0) continue;
         var coverage = a / (cell * cell * 255);
-        if (coverage < 0.4) continue;
-        var phase = ((gx * 13 + gy * 7) % 100) / 100;
+        if (coverage < (isImage ? 0.35 : 0.22)) continue;
+        var phase = ((gx * 17 + gy * 11) % 100) / 100;
+        var nx = cols > 1 ? gx / (cols - 1) : 0.5;
+        var ny = rows > 1 ? gy / (rows - 1) : 0.5;
+        var baseColor = isImage
+          ? 'rgb(' + Math.round(r / n) + ',' + Math.round(g / n) + ',' + Math.round(b / n) + ')'
+          : (gy % 3 === 0 ? '#FFF9EB' : (gx % 2 === 0 ? '#B8FAFF' : '#7DF9FF'));
         cells.push({
           ox: Math.round(scene.targetX - boxW / 2 + gx * cell),
           oy: Math.round(scene.targetY - boxH / 2 + gy * cell),
-          nx: gx / cols,
+          nx: nx,
+          ny: ny,
           phase: phase,
           coverage: coverage,
-          color: 'rgb(' + Math.round(r / n) + ',' + Math.round(g / n) + ',' + Math.round(b / n) + ')',
-          dx: Math.sin(phase * 6.283) * 8,
-          dy: -(16 + phase * 14),
-          curve: Math.sin(phase * 12.566) * 34,
-          done: false
+          color: baseColor,
+          dx: Math.sin(phase * 6.283) * 7,
+          dy: -(14 + phase * 14),
+          curve: (nx - 0.5) * 42 + Math.sin(phase * 12.566) * 24,
+          done: false,
+          morphSparked: false
         });
       }
     }
@@ -247,8 +307,9 @@ const UFO_OVERLAY_HTML = `<!doctype html>
     var sy = c.oy + c.dy;
     var u = 1 - e;
     var cx = (sx + hatchX) * 0.5 + c.curve;
-    var cy = hatchY + (sy - hatchY) * 0.25;
-    posX = u * u * sx + 2 * u * e * cx + e * e * hatchX + Math.sin(st * 9 + c.phase * 6.283) * (1 - st) * 9;
+    var cy = hatchY + (sy - hatchY) * 0.32;
+    var swirl = Math.sin(st * 11 + c.phase * 6.283) * (1 - st) * 11;
+    posX = u * u * sx + 2 * u * e * cx + e * e * hatchX + swirl;
     posY = u * u * sy + 2 * u * e * cy + e * e * hatchY;
   }
 
@@ -269,252 +330,310 @@ const UFO_OVERLAY_HTML = `<!doctype html>
       var boxW = source.boxW;
       var boxH = source.boxH;
       var cell = source.cell;
-      var cells = buildCells(source.canvas, boxW, boxH, scene, cell);
+      var cells = buildCells(source.canvas, boxW, boxH, scene, cell, source.isImage);
       var boxLeft = Math.round(scene.targetX - boxW / 2);
       var boxTop = Math.round(scene.targetY - boxH / 2);
+      var hoverY = Math.max(66, boxTop - 74);
       var startAt = performance.now();
       var exhaust = [];
       var sparks = [];
+      var motes = [];
+      for (var mi = 0; mi < 16; mi++) {
+        motes.push({
+          rx: (Math.random() - 0.5) * 0.9,
+          ry: Math.random(),
+          speed: 0.008 + Math.random() * 0.012,
+          size: Math.random() < 0.5 ? 1.5 : 2
+        });
+      }
 
       function frame(now) {
         var elapsed = now - startAt;
         ctx.clearRect(0, 0, scene.width, scene.height);
 
         var ufoX = scene.hoverX;
-        var ufoY = scene.hoverY + Math.sin(elapsed / 190) * 2.5;
-        var tilt = 0;
+        var ufoY = hoverY + Math.sin(elapsed / 180) * 2.2;
+        var tilt = Math.sin(elapsed / 420) * 0.03;
         var beam = 0;
 
         if (elapsed < T.flyIn) {
           var p1 = easeOutCubic(clamp01(elapsed / T.flyIn));
           ufoX = scene.taskbarX + (scene.hoverX - scene.taskbarX) * p1;
-          ufoY = scene.taskbarY + (scene.hoverY - scene.taskbarY) * p1;
-          tilt = -0.16 * (1 - p1);
-          if (Math.random() < 0.7) {
-            exhaust.push({ x: ufoX + (Math.random() - 0.5) * 14, y: ufoY + 20, vy: 1.8, life: 1 });
+          ufoY = scene.taskbarY + (hoverY - scene.taskbarY) * p1;
+          tilt = -0.18 * (1 - p1);
+          if (Math.random() < 0.72) {
+            exhaust.push({ x: ufoX + (Math.random() - 0.5) * 10, y: ufoY + 13, vy: 1.4, life: 1 });
           }
         } else if (elapsed < T.flyOut) {
-          if (elapsed < T.flyIn + 200) {
-            beam = clamp01((elapsed - T.flyIn) / 200);
+          if (elapsed < T.beamOn + 220) {
+            beam = easeOutCubic(clamp01((elapsed - T.beamOn) / 220));
           } else if (elapsed > T.beamOut) {
-            beam = clamp01(1 - (elapsed - T.beamOut) / 200);
+            beam = clamp01(1 - (elapsed - T.beamOut) / 180);
           } else {
             beam = 1;
           }
         } else {
           var p5 = easeInCubic(clamp01((elapsed - T.flyOut) / T.flyOutDur));
           ufoX = scene.hoverX + (scene.taskbarX - scene.hoverX) * p5;
-          ufoY = scene.hoverY + (scene.taskbarY - scene.hoverY) * p5;
-          tilt = 0.2 * p5;
+          ufoY = hoverY + (scene.taskbarY - hoverY) * p5;
+          tilt = 0.22 * p5;
           if (Math.random() < 0.75) {
-            exhaust.push({ x: ufoX + (Math.random() - 0.5) * 14, y: ufoY - 20, vy: -1.6, life: 1 });
+            exhaust.push({ x: ufoX + (Math.random() - 0.5) * 10, y: ufoY - 12, vy: -1.4, life: 1 });
           }
         }
 
         var hatchX = ufoX;
-        var hatchY = ufoY + 20;
+        var hatchY = ufoY + 13;
 
+        // Engine stardust exhaust
         for (var e = exhaust.length - 1; e >= 0; e--) {
           var ex = exhaust[e];
           ex.y += ex.vy;
-          ex.life -= 0.055;
+          ex.life -= 0.06;
           if (ex.life <= 0) {
             exhaust.splice(e, 1);
             continue;
           }
-          ctx.fillStyle = 'rgba(34, 243, 232, ' + ex.life.toFixed(2) + ')';
-          ctx.fillRect(Math.round(ex.x), Math.round(ex.y), 3, 3);
+          ctx.fillStyle = 'rgba(125, 249, 255, ' + ex.life.toFixed(2) + ')';
+          ctx.fillRect(Math.round(ex.x), Math.round(ex.y), 2, 2);
         }
 
+        // Refined holographic tractor beam (wraps text silhouette tightly without drawing any box)
         if (beam > 0.02) {
-          var topY = hatchY - 2;
-          var botY = boxTop + boxH + 10;
-          var grad = ctx.createLinearGradient(0, topY, 0, botY);
-          grad.addColorStop(0, 'rgba(34, 243, 232, ' + (0.55 * beam).toFixed(3) + ')');
-          grad.addColorStop(0.7, 'rgba(34, 243, 232, ' + (0.18 * beam).toFixed(3) + ')');
-          grad.addColorStop(1, 'rgba(34, 243, 232, 0.02)');
+          var topY = hatchY - 1;
+          var botY = boxTop + boxH + 12;
+          var spreadHalf = Math.min(boxW * 0.56 + 14, 240);
+          var beamGrad = ctx.createLinearGradient(0, topY, 0, botY);
+          beamGrad.addColorStop(0, 'rgba(125, 249, 255, ' + (0.46 * beam).toFixed(3) + ')');
+          beamGrad.addColorStop(0.55, 'rgba(34, 243, 232, ' + (0.16 * beam).toFixed(3) + ')');
+          beamGrad.addColorStop(1, 'rgba(34, 243, 232, 0.01)');
+
           ctx.save();
           ctx.beginPath();
-          ctx.moveTo(ufoX - 9, topY);
-          ctx.lineTo(ufoX + 9, topY);
-          ctx.lineTo(boxLeft + boxW + 14, botY);
-          ctx.lineTo(boxLeft - 14, botY);
+          ctx.moveTo(ufoX - 5.5, topY);
+          ctx.lineTo(ufoX + 5.5, topY);
+          ctx.lineTo(ufoX + spreadHalf, botY);
+          ctx.lineTo(ufoX - spreadHalf, botY);
           ctx.closePath();
-          ctx.fillStyle = grad;
+          ctx.fillStyle = beamGrad;
           ctx.fill();
+
+          // Narrow bright plasma core cone
+          var coreGrad = ctx.createLinearGradient(0, topY, 0, botY);
+          coreGrad.addColorStop(0, 'rgba(255, 255, 255, ' + (0.42 * beam).toFixed(3) + ')');
+          coreGrad.addColorStop(0.65, 'rgba(125, 249, 255, ' + (0.08 * beam).toFixed(3) + ')');
+          coreGrad.addColorStop(1, 'rgba(125, 249, 255, 0)');
+          ctx.beginPath();
+          ctx.moveTo(ufoX - 2.5, topY);
+          ctx.lineTo(ufoX + 2.5, topY);
+          ctx.lineTo(ufoX + spreadHalf * 0.42, botY);
+          ctx.lineTo(ufoX - spreadHalf * 0.42, botY);
+          ctx.closePath();
+          ctx.fillStyle = coreGrad;
+          ctx.fill();
+
+          // Ascending plasma rings inside beam
           ctx.clip();
-          var bandOffset = (elapsed * 0.12) % 16;
-          ctx.fillStyle = 'rgba(255, 255, 255, ' + (0.12 * beam).toFixed(3) + ')';
-          for (var sy = botY + 16; sy > topY; sy -= 16) {
-            ctx.fillRect(boxLeft - 30, sy - bandOffset, boxW + 60, 2);
+          for (var ri = 0; ri < 4; ri++) {
+            var rp = 1 - (((elapsed * 0.00085) + ri * 0.25) % 1);
+            var ry = topY + (botY - topY) * rp;
+            var rw = 6 + (spreadHalf - 6) * rp;
+            ctx.strokeStyle = 'rgba(224, 247, 255, ' + ((1 - rp) * 0.34 * beam).toFixed(3) + ')';
+            ctx.lineWidth = 1.2;
+            ctx.beginPath();
+            ctx.ellipse(ufoX, ry, rw, Math.max(2, rw * 0.11), 0, 0, Math.PI * 2);
+            ctx.stroke();
+          }
+          // Rising beam ion motes
+          for (var mj = 0; mj < motes.length; mj++) {
+            var mt = motes[mj];
+            mt.ry -= mt.speed;
+            if (mt.ry < 0) {
+              mt.ry = 1;
+              mt.rx = (Math.random() - 0.5) * 0.9;
+            }
+            var my = topY + (botY - topY) * mt.ry;
+            var mx = ufoX + mt.rx * (6 + (spreadHalf - 6) * mt.ry);
+            ctx.fillStyle = 'rgba(255, 255, 255, ' + (0.55 * beam * (1 - Math.abs(mt.ry - 0.5))).toFixed(2) + ')';
+            ctx.fillRect(Math.round(mx), Math.round(my), mt.size, mt.size);
           }
           ctx.restore();
         }
 
-        // Scan panel with corner brackets, fades away as the text peels off
-        if (elapsed >= T.panelIn && elapsed < T.peelStart + 420) {
-          var panelAlpha = clamp01((elapsed - T.panelIn) / 180) *
-            (elapsed > T.peelStart ? clamp01(1 - (elapsed - T.peelStart) / 420) : 1);
-          ctx.save();
-          ctx.globalAlpha = panelAlpha;
-          ctx.fillStyle = 'rgba(11, 18, 32, 0.8)';
-          ctx.fillRect(boxLeft, boxTop, boxW, boxH);
-          ctx.strokeStyle = 'rgba(34, 243, 232, 0.25)';
-          ctx.lineWidth = 1;
-          ctx.strokeRect(boxLeft + 0.5, boxTop + 0.5, boxW - 1, boxH - 1);
-          ctx.strokeStyle = '#22F3E8';
-          ctx.lineWidth = 2;
-          var cl = 12;
-          ctx.beginPath();
-          ctx.moveTo(boxLeft, boxTop + cl);
-          ctx.lineTo(boxLeft, boxTop);
-          ctx.lineTo(boxLeft + cl, boxTop);
-          ctx.moveTo(boxLeft + boxW - cl, boxTop);
-          ctx.lineTo(boxLeft + boxW, boxTop);
-          ctx.lineTo(boxLeft + boxW, boxTop + cl);
-          ctx.moveTo(boxLeft + boxW, boxTop + boxH - cl);
-          ctx.lineTo(boxLeft + boxW, boxTop + boxH);
-          ctx.lineTo(boxLeft + boxW - cl, boxTop + boxH);
-          ctx.moveTo(boxLeft + cl, boxTop + boxH);
-          ctx.lineTo(boxLeft, boxTop + boxH);
-          ctx.lineTo(boxLeft, boxTop + boxH - cl);
-          ctx.stroke();
-          ctx.restore();
-        }
-
-        // Crisp recognized text survives only below the pixelation front
-        var morphP = clamp01((elapsed - T.morphStart) / (T.morphEnd - T.morphStart));
-        var frontY = boxTop - 30 + (boxH + 60) * morphP;
-        if (elapsed >= T.panelIn && morphP < 1 && frontY < boxTop + boxH) {
-          var clipTop = Math.max(boxTop, frontY);
+        // Stage 2: Smooth floating text (no box!) remains ONLY to the right of the left-to-right pixelation wave
+        var morphP = easeInOutQuad(clamp01((elapsed - T.morphStart) / (T.morphEnd - T.morphStart)));
+        var waveX = boxLeft - 14 + (boxW + 28) * morphP;
+        if (elapsed >= T.textIn && morphP < 1 && waveX < boxLeft + boxW) {
+          var clipLeft = Math.max(boxLeft, waveX);
+          var textAlpha = clamp01((elapsed - T.textIn) / 220);
           ctx.save();
           ctx.beginPath();
-          ctx.rect(boxLeft, clipTop, boxW, boxTop + boxH - clipTop);
+          ctx.rect(clipLeft, boxTop - 4, boxLeft + boxW - clipLeft + 4, boxH + 8);
           ctx.clip();
-          ctx.globalAlpha = clamp01((elapsed - T.panelIn) / 180);
-          ctx.drawImage(source.canvas, boxLeft, boxTop);
+          ctx.globalAlpha = textAlpha;
+          ctx.drawImage(source.cleanCanvas, boxLeft, boxTop);
           ctx.restore();
         }
 
-        if (elapsed >= T.scanStart && elapsed <= T.scanEnd + 80) {
-          var sp = clamp01((elapsed - T.scanStart) / (T.scanEnd - T.scanStart));
-          var ly = boxTop + boxH * sp;
-          var scanFade = elapsed > T.scanEnd ? clamp01(1 - (elapsed - T.scanEnd) / 80) : 1;
+        // Delicate luminous vertical pixel-quantizer laser front
+        if (elapsed >= T.morphStart && elapsed <= T.morphEnd + 60) {
+          var laserFade = elapsed > T.morphEnd ? clamp01(1 - (elapsed - T.morphEnd) / 60) : 1;
+          var lx = Math.max(boxLeft - 2, Math.min(boxLeft + boxW + 2, waveX));
           ctx.save();
-          ctx.globalAlpha = scanFade;
-          var trail = ctx.createLinearGradient(0, ly - 24, 0, ly);
-          trail.addColorStop(0, 'rgba(125, 249, 255, 0)');
-          trail.addColorStop(1, 'rgba(125, 249, 255, 0.32)');
-          ctx.fillStyle = trail;
-          ctx.fillRect(boxLeft, ly - 24, boxW, 24);
-          ctx.fillStyle = '#7DF9FF';
-          ctx.fillRect(boxLeft - 6, ly - 1, boxW + 12, 2);
+          ctx.globalAlpha = laserFade;
+          var haloScan = ctx.createLinearGradient(lx - 18, 0, lx + 4, 0);
+          haloScan.addColorStop(0, 'rgba(34, 243, 232, 0)');
+          haloScan.addColorStop(0.75, 'rgba(125, 249, 255, 0.34)');
+          haloScan.addColorStop(1, 'rgba(255, 255, 255, 0.72)');
+          ctx.fillStyle = haloScan;
+          ctx.fillRect(lx - 18, boxTop - 4, 22, boxH + 8);
           ctx.fillStyle = '#FFFFFF';
-          ctx.fillRect(boxLeft - 2, ly - 1, boxW + 4, 1);
+          ctx.fillRect(Math.round(lx), boxTop - 5, 2, boxH + 10);
+          ctx.fillStyle = '#FDE047';
+          ctx.fillRect(Math.round(lx) - 1, boxTop - 7, 4, 3);
+          ctx.fillRect(Math.round(lx) - 1, boxTop + boxH + 4, 4, 3);
           ctx.restore();
         }
 
-        if (morphP > 0 && morphP < 1) {
-          ctx.fillStyle = '#FDE047';
-          ctx.fillRect(boxLeft - 6, Math.round(Math.min(frontY, boxTop + boxH)) - 1, boxW + 12, 2);
-        }
-
-        // Pixel text -> peel off original spot -> swirl into the hatch
+        // Stage 2 -> 3 -> 4: Pixel-Art Glyphs -> Layer Peeling (with dissolving afterimage) -> Vortex Absorption
         var absorbed = 0;
-        var trailSize = Math.max(1, cell * 0.5);
+        var drawCell = Math.max(1.5, cell - 0.45);
+        var trailSize = Math.max(1.2, cell * 0.5);
         if (elapsed >= T.morphStart) {
           for (var ci = 0; ci < cells.length; ci++) {
             var c = cells[ci];
+
+            // Crystallization progress at waveX
+            var morphLocal = clamp01((waveX - c.ox) / 22);
+            if (morphLocal <= 0) continue;
+
+            if (morphLocal < 1 && !c.morphSparked && Math.random() < 0.08) {
+              c.morphSparked = true;
+              sparks.push({
+                x: c.ox,
+                y: c.oy,
+                vx: (Math.random() - 0.5) * 1.1,
+                vy: -0.5 - Math.random() * 0.9,
+                life: 0.75,
+                col: '#7DF9FF'
+              });
+            }
+
             if (elapsed < T.peelStart) {
-              var m = clamp01((frontY - c.oy) / 30);
-              if (m <= 0) continue;
-              ctx.globalAlpha = m;
-              ctx.fillStyle = m < 0.6 ? '#7DF9FF' : c.color;
-              ctx.fillRect(c.ox, c.oy, cell, cell);
+              // Crisp quantized pixel-art block with subtle pixel drop-shadow
+              ctx.globalAlpha = morphLocal;
+              ctx.fillStyle = 'rgba(11, 18, 32, 0.78)';
+              ctx.fillRect(c.ox + 1, c.oy + 1, drawCell, drawCell);
+              ctx.fillStyle = morphLocal < 0.55 ? '#FFFFFF' : (morphLocal < 0.85 ? '#7DF9FF' : c.color);
+              ctx.fillRect(c.ox, c.oy, drawCell, drawCell);
               continue;
             }
 
-            var lt = elapsed - T.peelStart - (c.nx * 260 + c.phase * 100);
+            // Peel stagger: left-to-right + top-edge peels first for natural lifting wave
+            var peelDelay = c.nx * 300 + c.ny * 120 + c.phase * 110;
+            var lt = elapsed - T.peelStart - peelDelay;
             if (lt < 0) {
+              // Waiting to peel: subtle magnetic tremor right before lifting off
+              var preJitter = lt > -110 ? Math.sin(elapsed * 0.06 + c.phase * 12) * 0.8 : 0;
               ctx.globalAlpha = 1;
-              ctx.fillStyle = c.color;
-              ctx.fillRect(c.ox, c.oy, cell, cell);
+              ctx.fillStyle = 'rgba(11, 18, 32, 0.78)';
+              ctx.fillRect(c.ox + 1, c.oy + 1 + preJitter, drawCell, drawCell);
+              ctx.fillStyle = lt > -90 ? '#B8FAFF' : c.color;
+              ctx.fillRect(c.ox, c.oy + preJitter, drawCell, drawCell);
               continue;
             }
 
-            var ghostAlpha = 0.22 * (1 - clamp01((elapsed - T.peelStart - 260) / 900));
-            if (ghostAlpha > 0.01) {
+            // Faint dissolving afterimage at original stroke position as pixels peel away
+            var ghostAlpha = 0.28 * (1 - clamp01(lt / 420));
+            if (ghostAlpha > 0.02) {
               ctx.globalAlpha = ghostAlpha;
-              ctx.fillStyle = c.color;
-              ctx.fillRect(c.ox, c.oy, cell, cell);
+              ctx.fillStyle = '#38BDF8';
+              ctx.fillRect(c.ox, c.oy, drawCell, drawCell);
             }
 
+            // Stage 3: Peeling off & levitating
             if (lt < T.peelDur) {
               var pt = easeOutCubic(clamp01(lt / T.peelDur));
+              var px = Math.round(c.ox + c.dx * pt);
+              var py = Math.round(c.oy + c.dy * pt);
               ctx.globalAlpha = 1;
-              ctx.fillStyle = pt < 0.4 ? '#7DF9FF' : c.color;
-              ctx.fillRect(Math.round(c.ox + c.dx * pt), Math.round(c.oy + c.dy * pt), cell, cell);
+              ctx.fillStyle = 'rgba(11, 18, 32, 0.45)';
+              ctx.fillRect(px + 1, py + 1, drawCell, drawCell);
+              ctx.fillStyle = pt < 0.35 ? '#FFFFFF' : (pt < 0.7 ? '#7DF9FF' : c.color);
+              ctx.fillRect(px, py, drawCell, drawCell);
               continue;
             }
 
+            // Stage 4: Vortex spiral suction into UFO hatch
             var st = (lt - T.peelDur) / T.suckDur;
             if (st >= 1) {
               absorbed++;
               if (!c.done) {
                 c.done = true;
-                sparks.push({
-                  x: hatchX + (Math.random() - 0.5) * 12,
-                  y: hatchY + (Math.random() - 0.5) * 4,
-                  vx: (Math.random() - 0.5) * 2.2,
-                  vy: 0.4 + Math.random() * 1.4,
-                  life: 1
-                });
+                if (Math.random() < 0.45) {
+                  sparks.push({
+                    x: hatchX + (Math.random() - 0.5) * 9,
+                    y: hatchY + (Math.random() - 0.5) * 3,
+                    vx: (Math.random() - 0.5) * 1.9,
+                    vy: 0.3 + Math.random() * 1.1,
+                    life: 0.9,
+                    col: Math.random() < 0.5 ? '#FDE047' : '#7DF9FF'
+                  });
+                }
               }
               continue;
             }
 
-            cellPath(c, Math.max(0, st - 0.1), hatchX, hatchY);
-            ctx.globalAlpha = 0.2;
-            ctx.fillStyle = '#7DF9FF';
+            cellPath(c, Math.max(0, st - 0.11), hatchX, hatchY);
+            ctx.globalAlpha = 0.18;
+            ctx.fillStyle = '#38BDF8';
             ctx.fillRect(Math.round(posX), Math.round(posY), trailSize, trailSize);
-            cellPath(c, Math.max(0, st - 0.05), hatchX, hatchY);
-            ctx.globalAlpha = 0.42;
+            cellPath(c, Math.max(0, st - 0.055), hatchX, hatchY);
+            ctx.globalAlpha = 0.44;
+            ctx.fillStyle = '#7DF9FF';
             ctx.fillRect(Math.round(posX), Math.round(posY), trailSize, trailSize);
             cellPath(c, st, hatchX, hatchY);
             ctx.globalAlpha = 1;
-            ctx.fillStyle = st > 0.55 ? '#7DF9FF' : c.color;
-            var sz = st < 0.4 ? cell : (st < 0.8 ? cell * 0.75 : cell * 0.5);
+            ctx.fillStyle = st > 0.65 ? '#FFFFFF' : (st > 0.35 ? '#7DF9FF' : c.color);
+            var sz = st < 0.35 ? drawCell : (st < 0.72 ? drawCell * 0.78 : Math.max(1.2, drawCell * 0.52));
             ctx.fillRect(Math.round(posX), Math.round(posY), sz, sz);
           }
           ctx.globalAlpha = 1;
         }
 
+        // Pixel sparks
         for (var si = sparks.length - 1; si >= 0; si--) {
           var sk = sparks[si];
           sk.x += sk.vx;
           sk.y += sk.vy;
-          sk.life -= 0.07;
+          sk.life -= 0.065;
           if (sk.life <= 0) {
             sparks.splice(si, 1);
             continue;
           }
-          ctx.fillStyle = 'rgba(253, 224, 71, ' + sk.life.toFixed(2) + ')';
+          ctx.globalAlpha = clamp01(sk.life);
+          ctx.fillStyle = sk.col || '#FDE047';
           ctx.fillRect(Math.round(sk.x), Math.round(sk.y), 2, 2);
         }
+        ctx.globalAlpha = 1;
 
+        // Absorption complete plasma pulse ring
         if (elapsed >= T.flashStart && elapsed <= T.flashEnd) {
-          var bp = clamp01((elapsed - T.flashStart) / (T.flashEnd - T.flashStart));
+          var bp = easeOutCubic(clamp01((elapsed - T.flashStart) / (T.flashEnd - T.flashStart)));
           ctx.save();
           ctx.globalAlpha = 1 - bp;
-          ctx.strokeStyle = '#FDE047';
-          ctx.lineWidth = 2;
-          var rad = 6 + bp * 22;
-          ctx.strokeRect(hatchX - rad, hatchY - rad * 0.4, rad * 2, rad * 0.8);
+          ctx.strokeStyle = bp < 0.5 ? '#FFFFFF' : '#FDE047';
+          ctx.lineWidth = 1.6;
+          var rx = 5 + bp * 22;
+          var ry = 2 + bp * 8;
+          ctx.beginPath();
+          ctx.ellipse(hatchX, hatchY, rx, ry, 0, 0, Math.PI * 2);
+          ctx.stroke();
           ctx.restore();
         }
 
         var glow = cells.length > 0 ? absorbed / cells.length : 0;
-        glow *= 1 - clamp01((elapsed - T.flashEnd) / 260);
+        glow *= 1 - clamp01((elapsed - T.flashEnd) / 240);
         drawPixelUfo(ufoX, ufoY, tilt, glow, elapsed);
 
         if (elapsed < T.end) {

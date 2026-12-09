@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, globalShortcut, ipcMain, Menu, nativeImage, screen, shell, Tray } from 'electron'
+import { app, BrowserWindow, clipboard, globalShortcut, ipcMain, Menu, nativeImage, net, screen, shell, Tray } from 'electron'
 import { existsSync, mkdirSync, copyFileSync, readFileSync, statSync } from 'node:fs'
 import { basename, dirname, extname, join } from 'node:path'
 import { createAppContext } from './app-context'
@@ -12,6 +12,7 @@ import { summarizeUfoReply } from '@shared/capture/ufo-scene'
 import { destroyUfoOverlays, showDesktopUfoOverlay, showUfoCompletePopup } from './ufo-overlay'
 import { PlainFileVault, type ICredentialVault } from './ai/credential-vault'
 import { SafeStorageVault } from './ai/safe-storage-vault'
+import { setHttpFetchImpl } from './providers/http-client'
 
 let mainWindow: BrowserWindow | null = null
 let splashWindow: BrowserWindow | null = null
@@ -514,6 +515,7 @@ async function triggerGlobalUfoCapture(): Promise<void> {
 }
 
 function bootstrapApp(): void {
+  setHttpFetchImpl((input, init) => net.fetch(input, init as Parameters<typeof net.fetch>[1]))
   const userDataDir = app.getPath('userData')
   let vault: ICredentialVault = new PlainFileVault()
   try {
