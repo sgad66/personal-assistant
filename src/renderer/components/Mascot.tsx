@@ -43,15 +43,15 @@ const BODY_ROWS: readonly string[] = [
   '....OWWWWHHHWWWWWWWWO....', // 9
   '...OWWWWHWWWWWWWWWWWWO...', // 10
   '...OWWWWWWWWWWWWWWWWWO...', // 11
-  '..OWWWWWWWWWWWWWWWWWWWWO.', // 12
-  '..OWWWWWWWWWWWWWWWWWWWWO.', // 13
-  '..OWWWWWWWWWWWWWWWWWWWWO.', // 14
-  '..OWWWWWWWWWWWWWWWWWWWWO.', // 15
-  '..OWWBBBWWWWWWWWWBBBWWWO.', // 16
-  '..OWWWbWWWWWWWWWWWbWWWWO.', // 17
+  '..OWWWWWWWWWWWWWWWWWWWO..', // 12
+  '..OWWWWWWWWWWWWWWWWWWWO..', // 13
+  '..OWWWWWWWWWWWWWWWWWWWO..', // 14
+  '..OWWWWWWWWWWWWWWWWWWWO..', // 15
+  '..OWWBBBWWWWWWWWWBBBWWO..', // 16
+  '..OWWWbWWWWWWWWWWWbWWWO..', // 17
   '...OSWWWWWWWWWWWWWWWSO...', // 18
   '...OSSWWWWWWWWWWWWWSSO...', // 19
-  '....OSSSSWWWWWWWSSSSO....', // 20
+  '....OSSSWWWWWWWWWSSSO....', // 20
   '.....OOSSSSSSSSSSSOO.....', // 21
   '.......OOOOOOOOOOO.......', // 22
   '.........................', // 23
@@ -99,7 +99,8 @@ export default function Mascot({
         aria-hidden={label ? undefined : true}
       >
         <svg viewBox="0 0 25 25" width={size} height={size} shapeRendering="crispEdges" fill="none">
-          <rect x="7" y="23" width="11" height="1" fill="#191816" fillOpacity="0.18" />
+          <rect x="8" y="23" width="9" height="1" fill="#191816" fillOpacity="0.18" />
+          <rect x="10" y="24" width="5" height="1" fill="#191816" fillOpacity="0.09" />
           <g className="dango-body">
             {BODY_RUNS.map((run) => (
               <rect key={run.key} x={run.x} y={run.y} width={run.w} height="1" fill={run.fill} />
@@ -166,73 +167,96 @@ export default function Mascot({
   )
 }
 
+function PixelHeart({ x, y }: { readonly x: number; readonly y: number }): React.ReactElement {
+  return (
+    <g>
+      <rect x={x + 1} y={y} width="1" height="1" fill="#E05A47" />
+      <rect x={x + 3} y={y} width="1" height="1" fill="#E05A47" />
+      <rect x={x} y={y + 1} width="5" height="1" fill="#E05A47" />
+      <rect x={x + 1} y={y + 1} width="1" height="1" fill="#FF9E8E" />
+      <rect x={x + 1} y={y + 2} width="3" height="1" fill="#E05A47" />
+      <rect x={x + 2} y={y + 3} width="1" height="1" fill="#E05A47" />
+    </g>
+  )
+}
+
 function renderPixelEyes(mood: MascotMood): React.ReactElement {
   if (mood === 'sleepy') {
     return (
       <>
-        <rect x="7" y="13" width="3" height="1" fill="#2A202F" />
-        <rect x="15" y="13" width="3" height="1" fill="#2A202F" />
+        <rect x="6" y="13" width="1" height="1" fill="#231F20" />
+        <rect x="7" y="14" width="2" height="1" fill="#231F20" />
+        <rect x="9" y="13" width="1" height="1" fill="#231F20" />
+        <rect x="15" y="13" width="1" height="1" fill="#231F20" />
+        <rect x="16" y="14" width="2" height="1" fill="#231F20" />
+        <rect x="18" y="13" width="1" height="1" fill="#231F20" />
       </>
     )
   }
   if (mood === 'love') {
     return (
       <>
-        <rect x="7" y="12" width="1" height="1" fill="#FF5D73" />
-        <rect x="9" y="12" width="1" height="1" fill="#FF5D73" />
-        <rect x="7" y="13" width="3" height="1" fill="#FF5D73" />
-        <rect x="8" y="14" width="1" height="1" fill="#FF5D73" />
-        <rect x="15" y="12" width="1" height="1" fill="#FF5D73" />
-        <rect x="17" y="12" width="1" height="1" fill="#FF5D73" />
-        <rect x="15" y="13" width="3" height="1" fill="#FF5D73" />
-        <rect x="16" y="14" width="1" height="1" fill="#FF5D73" />
+        <PixelHeart x={6} y={12} />
+        <PixelHeart x={14} y={12} />
       </>
     )
   }
   if (mood === 'surprised') {
     return (
       <>
-        <rect x="7" y="12" width="3" height="3" fill="#2A202F" />
-        <rect x="8" y="12" width="1" height="1" fill="#FFFFFF" />
-        <rect x="15" y="12" width="3" height="3" fill="#2A202F" />
-        <rect x="16" y="12" width="1" height="1" fill="#FFFFFF" />
+        <rect x="7" y="12" width="3" height="3" fill="#231F20" />
+        <rect x="7" y="12" width="1" height="1" fill="#FFFFFF" />
+        <rect x="15" y="12" width="3" height="3" fill="#231F20" />
+        <rect x="15" y="12" width="1" height="1" fill="#FFFFFF" />
       </>
     )
   }
   if (mood === 'thinking') {
     return (
       <>
-        <rect x="8" y="12" width="2" height="2" fill="#2A202F" />
-        <rect x="8" y="12" width="1" height="1" fill="#FFFFFF" />
-        <rect x="15" y="13" width="3" height="1" fill="#2A202F" />
+        <rect x="7" y="12" width="2" height="3" fill="#231F20" />
+        <rect x="7" y="12" width="1" height="1" fill="#FFFFFF" />
+        <rect x="15" y="13" width="1" height="1" fill="#231F20" />
+        <rect x="16" y="12" width="2" height="1" fill="#231F20" />
+        <rect x="18" y="13" width="1" height="1" fill="#231F20" />
       </>
     )
   }
   return (
     <>
-      <rect x="8" y="12" width="2" height="2" fill="#2A202F" />
-      <rect x="8" y="12" width="1" height="1" fill="#FFFFFF" />
-      <rect x="15" y="12" width="2" height="2" fill="#2A202F" />
-      <rect x="15" y="12" width="1" height="1" fill="#FFFFFF" />
+      <rect x="7" y="12" width="2" height="3" fill="#231F20" />
+      <rect x="7" y="12" width="1" height="1" fill="#FFFFFF" />
+      <rect x="16" y="12" width="2" height="3" fill="#231F20" />
+      <rect x="16" y="12" width="1" height="1" fill="#FFFFFF" />
     </>
   )
 }
 
 function renderPixelMouth(mood: MascotMood): React.ReactElement {
   if (mood === 'surprised') {
-    return <rect x="12" y="15" width="1" height="2" fill="#E06D53" />
+    return (
+      <g>
+        <rect x="12" y="16" width="1" height="1" fill="#231F20" />
+        <rect x="11" y="17" width="1" height="1" fill="#231F20" />
+        <rect x="12" y="17" width="1" height="1" fill="#E05A47" />
+        <rect x="13" y="17" width="1" height="1" fill="#231F20" />
+        <rect x="12" y="18" width="1" height="1" fill="#231F20" />
+      </g>
+    )
   }
   if (mood === 'thinking') {
-    return <rect x="11" y="16" width="3" height="1" fill="#2A202F" />
+    return <rect x="11" y="17" width="3" height="1" fill="#231F20" />
   }
   if (mood === 'sleepy') {
-    return <rect x="12" y="16" width="1" height="1" fill="#E06D53" />
+    return <rect x="12" y="17" width="1" height="1" fill="#E05A47" />
   }
   return (
     <>
-      <rect x="11" y="15" width="1" height="1" fill="#2A202F" />
-      <rect x="12" y="16" width="1" height="1" fill="#2A202F" />
-      <rect x="13" y="15" width="1" height="1" fill="#2A202F" />
+      <rect x="10" y="16" width="1" height="1" fill="#231F20" />
+      <rect x="11" y="17" width="1" height="1" fill="#231F20" />
+      <rect x="12" y="16" width="1" height="1" fill="#231F20" />
+      <rect x="13" y="17" width="1" height="1" fill="#231F20" />
+      <rect x="14" y="16" width="1" height="1" fill="#231F20" />
     </>
   )
 }
@@ -240,30 +264,23 @@ function renderPixelMouth(mood: MascotMood): React.ReactElement {
 function renderPixelAccessory(mood: MascotMood): React.ReactElement | null {
   if (mood === 'thinking') {
     return (
-      <>
-        <rect x="20" y="5" width="1" height="1" fill="#FF7B47" />
-        <rect x="22" y="3" width="2" height="2" fill="#FF7B47" />
-      </>
+      <g fill="#E05A47" fillOpacity="0.85">
+        <rect x="20" y="4" width="2" height="2" />
+        <rect x="22" y="1" width="3" height="3" />
+      </g>
     )
   }
   if (mood === 'sleepy') {
     return (
-      <>
-        <rect x="19" y="3" width="3" height="1" fill="#95B2E0" />
-        <rect x="20" y="4" width="1" height="1" fill="#95B2E0" />
-        <rect x="19" y="5" width="3" height="1" fill="#95B2E0" />
-      </>
+      <g fill="#847F77">
+        <rect x="20" y="2" width="3" height="1" />
+        <rect x="21" y="3" width="1" height="1" />
+        <rect x="20" y="4" width="3" height="1" />
+      </g>
     )
   }
   if (mood === 'love') {
-    return (
-      <>
-        <rect x="11" y="2" width="1" height="1" fill="#FF5D73" />
-        <rect x="13" y="2" width="1" height="1" fill="#FF5D73" />
-        <rect x="11" y="3" width="3" height="1" fill="#FF5D73" />
-        <rect x="12" y="4" width="1" height="1" fill="#FF5D73" />
-      </>
-    )
+    return <PixelHeart x={10} y={1} />
   }
   return null
 }

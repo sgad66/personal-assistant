@@ -69,6 +69,13 @@ function classicLimitForWidth(width: number): number {
   return 10
 }
 
+function classicLimitForSize(width: number, height: number): number {
+  const base = classicLimitForWidth(width || 720)
+  if (height > 0 && height < 140) return Math.min(base, 10)
+  if (height > 0 && height < 190) return Math.min(base, 14)
+  return base
+}
+
 function classicToneOf(index: number): string {
   if (index === 0) return 'is-lead'
   if (index < 4) return 'is-warm'
@@ -101,24 +108,33 @@ function classicEstimateWidth(word: string, fontSize: number): number {
 function ClassicFocusCloud({ words, recordCount, onPick, onQuickPrompt }: FocusCloudProps): React.ReactElement {
   const visible = words.length >= MIN_VISIBLE_WORDS
   const hostRef = useRef<HTMLElement | null>(null)
+  const canvasRef = useRef<HTMLDivElement | null>(null)
   const measureRefs = useRef<Array<HTMLSpanElement | null>>([])
-  const [width, setWidth] = useState(0)
+  const [stageSize, setStageSize] = useState<{ width: number; height: number }>({ width: 0, height: 0 })
   const [sizes, setSizes] = useState<readonly WordBox[]>([])
   const [measureTick, setMeasureTick] = useState(0)
 
-  const limit = useMemo(() => classicLimitForWidth(width || 720), [width])
+  const limit = useMemo(
+    () => classicLimitForSize(stageSize.width, stageSize.height),
+    [stageSize.width, stageSize.height]
+  )
   const shown = useMemo(() => (visible ? words.slice(0, limit) : []), [visible, words, limit])
 
   useLayoutEffect(() => {
-    const host = hostRef.current
-    if (!host) return undefined
+    const target = (visible ? canvasRef.current : hostRef.current) ?? hostRef.current
+    if (!target) return undefined
     const update = (): void => {
-      const next = Math.floor(host.clientWidth)
-      setWidth((current) => (Math.abs(current - next) > 1 ? next : current))
+      const nextW = Math.floor(target.clientWidth)
+      const nextH = Math.floor(target.clientHeight)
+      setStageSize((current) =>
+        Math.abs(current.width - nextW) > 1 || Math.abs(current.height - nextH) > 1
+          ? { width: nextW, height: nextH }
+          : current
+      )
     }
     update()
     const observer = new ResizeObserver(update)
-    observer.observe(host)
+    observer.observe(target)
     return () => observer.disconnect()
   }, [visible])
 
@@ -140,7 +156,7 @@ function ClassicFocusCloud({ words, recordCount, onPick, onQuickPrompt }: FocusC
         current.every((item, index) => item.width === next[index].width && item.height === next[index].height)
       return same ? current : next
     })
-  }, [shown, width, measureTick])
+  }, [shown, stageSize.width, measureTick])
 
   useEffect(() => {
     let active = true
@@ -153,7 +169,9 @@ function ClassicFocusCloud({ words, recordCount, onPick, onQuickPrompt }: FocusC
   }, [])
 
   const layout = useMemo(() => {
-    if (shown.length === 0) return { placements: [], height: 0 }
+    if (shown.length === 0) {
+      return { placements: [], fitScale: 1, midX: 0, midY: 0 }
+    }
     const boxes = shown.map((word, index) => {
       const size = sizes[index]
       const fontSize = classicFontSizeOf(shown, word.weight, index)
@@ -162,14 +180,49 @@ function ClassicFocusCloud({ words, recordCount, onPick, onQuickPrompt }: FocusC
         height: size && size.height > 0 ? size.height : Math.round(fontSize * 1.45)
       }
     })
-    return layoutFocusCloud(boxes, {
-      width: width || 720,
-      gap: 14,
-      minHeight: 240,
-      aspect: 0.48,
+    const availW = stageSize.width || 720
+    const availH = stageSize.height || 240
+    const gap = availH < 180 ? 10 : 14
+    const aspect = Math.min(0.52, Math.max(0.28, (availH - 16) / Math.max(240, availW)))
+    const raw = layoutFocusCloud(boxes, {
+      width: availW,
+      gap,
+      minHeight: Math.max(100, availH),
+      aspect,
       maxWords: limit
     })
-  }, [shown, sizes, width, limit])
+
+    let minX = Number.POSITIVE_INFINITY
+    let maxX = Number.NEGATIVE_INFINITY
+    let minY = Number.POSITIVE_INFINITY
+    let maxY = Number.NEGATIVE_INFINITY
+    for (let index = 0; index < shown.length; index += 1) {
+      const placement = raw.placements[index]
+      const box = boxes[index]
+      if (!placement || !box) continue
+      minX = Math.min(minX, placement.x - box.width / 2 - 4)
+      maxX = Math.max(maxX, placement.x + box.width / 2 + 4)
+      minY = Math.min(minY, placement.y - box.height / 2 - 4)
+      maxY = Math.max(maxY, placement.y + box.height / 2 + 4)
+    }
+
+    if (!Number.isFinite(minX) || !Number.isFinite(minY)) {
+      return { placements: raw.placements, fitScale: 1, midX: 0, midY: 0 }
+    }
+
+    const spanX = Math.max(1, maxX - minX)
+    const spanY = Math.max(1, maxY - minY)
+    const midX = (minX + maxX) / 2
+    const midY = (minY + maxY) / 2
+    const fitScale = Math.min(1, Math.max(100, availW - 16) / spanX, Math.max(70, availH - 14) / spanY)
+
+    return {
+      placements: raw.placements,
+      fitScale,
+      midX,
+      midY
+    }
+  }, [shown, sizes, stageSize.width, stageSize.height, limit])
 
   return (
     <section className="focus-cloud" ref={hostRef} aria-labelledby="focus-cloud-title">
@@ -183,7 +236,7 @@ function ClassicFocusCloud({ words, recordCount, onPick, onQuickPrompt }: FocusC
       )}
 
       {visible ? (
-        <div className="focus-cloud-canvas" style={{ height: `${layout.height}px` }}>
+        <div className="focus-cloud-canvas" ref={canvasRef}>
           <div className="focus-cloud-measure" aria-hidden="true">
             {shown.map((word, index) => (
               <span
@@ -198,30 +251,37 @@ function ClassicFocusCloud({ words, recordCount, onPick, onQuickPrompt }: FocusC
               </span>
             ))}
           </div>
-          {shown.map((word, index) => {
-            const placement = layout.placements[index]
-            if (!placement) return null
-            return (
-              <button
-                key={word.word}
-                type="button"
-                className={`focus-word ${classicToneOf(index)}`}
-                style={
-                  {
-                    fontSize: `${classicFontSizeOf(shown, word.weight, index)}px`,
-                    animationDelay: `${Math.min(index * 24, 260)}ms`,
-                    '--cloud-x': `${placement.x}px`,
-                    '--cloud-y': `${placement.y}px`,
-                    '--cloud-rotate': `${placement.rotate}deg`
-                  } as React.CSSProperties
-                }
-                title={classicHintOf(word)}
-                onClick={() => onPick(word.word)}
-              >
-                {word.word}
-              </button>
-            )
-          })}
+          <div
+            className="focus-cloud-stage"
+            style={{
+              transform: `scale(${layout.fitScale}) translate(${-layout.midX}px, ${-layout.midY}px)`
+            }}
+          >
+            {shown.map((word, index) => {
+              const placement = layout.placements[index]
+              if (!placement) return null
+              return (
+                <button
+                  key={word.word}
+                  type="button"
+                  className={`focus-word ${classicToneOf(index)}`}
+                  style={
+                    {
+                      fontSize: `${classicFontSizeOf(shown, word.weight, index)}px`,
+                      animationDelay: `${Math.min(index * 24, 260)}ms`,
+                      '--cloud-x': `${placement.x}px`,
+                      '--cloud-y': `${placement.y}px`,
+                      '--cloud-rotate': `${placement.rotate}deg`
+                    } as React.CSSProperties
+                  }
+                  title={classicHintOf(word)}
+                  onClick={() => onPick(word.word)}
+                >
+                  {word.word}
+                </button>
+              )
+            })}
+          </div>
         </div>
       ) : (
         <div className="zen-starters" aria-label="快捷灵感">
@@ -272,7 +332,7 @@ function PixelFocusCloud({
     if (!el) return undefined
     const update = (): void => {
       const w = Math.max(260, Math.floor(el.clientWidth))
-      const h = Math.max(130, Math.floor(el.clientHeight))
+      const h = Math.max(80, Math.floor(el.clientHeight))
       setStageSize((cur) => (Math.abs(cur.width - w) > 2 || Math.abs(cur.height - h) > 2 ? { width: w, height: h } : cur))
     }
     update()

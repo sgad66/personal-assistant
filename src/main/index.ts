@@ -17,6 +17,7 @@ import { setHttpFetchImpl } from './providers/http-client'
 let mainWindow: BrowserWindow | null = null
 let splashWindow: BrowserWindow | null = null
 let miniWindow: BrowserWindow | null = null
+let currentUiStyle: 'pixel16' | 'classic' = 'pixel16'
 let tray: Tray | null = null
 let isQuitting = false
 let closeToTray = true
@@ -73,8 +74,9 @@ const SPLASH_HTML = `<!doctype html>
 </body>
 </html>`
 
-const MINI_HTML = `<!doctype html>
-<html lang="zh-CN">
+function buildMiniHtml(initialStyle: 'pixel16' | 'classic'): string {
+  return `<!doctype html>
+<html lang="zh-CN" data-ui-theme="${initialStyle}">
 <head>
 <meta charset="utf-8" />
 <style>
@@ -92,14 +94,19 @@ const MINI_HTML = `<!doctype html>
     -webkit-app-region: drag; overflow: hidden;
   }
   .halo { position: absolute; right: -40px; top: -60px; width: 160px; height: 160px; border-radius: 50%; background: radial-gradient(circle, rgba(182, 74, 42, 0.35), transparent 68%); }
+  .px-deco { display: none; }
+  .px-cat { display: none; }
   .top { position: relative; display: flex; align-items: center; gap: 8px; }
-  .mark { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 9px; background: #b64a2a; color: #fffaf3; font-family: Georgia, "Songti SC", serif; font-size: 15px; font-weight: 600; }
+  .mark { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 9px; background: #b64a2a; color: #fffaf3; font-family: Georgia, "Songti SC", serif; font-size: 15px; font-weight: 600; flex-shrink: 0; }
+  .mark-px { display: none; }
+  .brand-row { display: flex; align-items: center; gap: 5px; }
   .brand { font-size: 12px; font-weight: 600; letter-spacing: -0.01em; }
+  .px-badge { display: none; }
   .meta { font-size: 9px; color: #a89f8f; }
   .status { display: flex; align-items: center; gap: 5px; margin-left: auto; font-size: 9px; color: #c8bfae; }
   .dot { width: 5px; height: 5px; border-radius: 50%; background: #8fd3b4; box-shadow: 0 0 0 2px rgba(143, 211, 180, 0.2); }
   .clock { position: relative; margin-top: 3px; font-family: Georgia, "Times New Roman", serif; font-size: 31px; line-height: 1; letter-spacing: -0.04em; }
-  .next { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10.5px; color: #d9d2c2; margin-top: auto; }
+  .next { position: relative; max-width: 192px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10.5px; color: #d9d2c2; margin-top: auto; }
   .open {
     position: absolute; right: 14px; bottom: 13px;
     height: 26px; padding: 0 10px; border: 0; border-radius: 999px;
@@ -107,14 +114,257 @@ const MINI_HTML = `<!doctype html>
     cursor: pointer; -webkit-app-region: no-drag;
   }
   .open:hover { background: #d96a45; }
+
+  /* ==================== 16-Bit Pixel RPG Mini Widget ==================== */
+  html[data-ui-theme="pixel16"] {
+    --px-bg: #111836;
+    --px-bg-alt: #1A244D;
+    --px-border: #070B1A;
+    --px-hi: #3D5299;
+    --px-sh: #060914;
+    --px-text: #E8F4FF;
+    --px-sub: #95B2E0;
+    --px-accent: #38BDF8;
+    --px-accent-text: #070B1A;
+    --px-dot: #4ADE80;
+    --px-gold: #FACC15;
+    --px-scan: rgba(0, 0, 0, 0.14);
+  }
+  html[data-ui-theme="pixel16"][data-sky-mode="day"] {
+    --px-bg: #FFF9EB;
+    --px-bg-alt: #F4E8CE;
+    --px-border: #2C223B;
+    --px-hi: #FFFFFF;
+    --px-sh: #C7B28E;
+    --px-text: #221A2E;
+    --px-sub: #5E4E6E;
+    --px-accent: #FF6B35;
+    --px-accent-text: #FFFFFF;
+    --px-dot: #2EC4B6;
+    --px-gold: #FFB703;
+    --px-scan: rgba(44, 34, 59, 0.045);
+  }
+  html[data-ui-theme="pixel16"][data-sky-mode="dusk"] {
+    --px-bg: #2E1F3D;
+    --px-bg-alt: #3E2A52;
+    --px-border: #170D21;
+    --px-hi: #6D4C85;
+    --px-sh: #1A0F26;
+    --px-text: #FFF3E2;
+    --px-sub: #E3C2B0;
+    --px-accent: #FF7B47;
+    --px-accent-text: #1A0F26;
+    --px-dot: #FFCA3A;
+    --px-gold: #FFCA3A;
+    --px-scan: rgba(0, 0, 0, 0.12);
+  }
+  html[data-ui-theme="pixel16"] body {
+    padding: 3px;
+    font-family: "DotGothic16", "Silkscreen", "Cascadia Mono", "Consolas", "Microsoft YaHei", monospace;
+    color: var(--px-text);
+    image-rendering: pixelated;
+  }
+  html[data-ui-theme="pixel16"] .card {
+    padding: 12px 14px 12px;
+    border-radius: 0;
+    background: var(--px-bg);
+    border: 3px solid var(--px-border);
+    box-shadow:
+      inset 3px 3px 0 0 var(--px-hi),
+      inset -3px -3px 0 0 var(--px-sh),
+      4px 4px 0 0 rgba(0, 0, 0, 0.45);
+  }
+  html[data-ui-theme="pixel16"] .card::after {
+    content: "";
+    position: absolute;
+    inset: 3px;
+    pointer-events: none;
+    background: repeating-linear-gradient(
+      0deg,
+      transparent 0px,
+      transparent 2px,
+      var(--px-scan) 2px,
+      var(--px-scan) 4px
+    );
+  }
+  html[data-ui-theme="pixel16"] .halo { display: none; }
+  html[data-ui-theme="pixel16"] .px-deco {
+    display: block;
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+  }
+  html[data-ui-theme="pixel16"] .px-star {
+    position: absolute;
+    width: 3px;
+    height: 3px;
+    background: var(--px-gold);
+    opacity: 0.75;
+    animation: pxTwinkle 1.8s steps(2, end) infinite;
+  }
+  html[data-ui-theme="pixel16"] .px-star.s1 { right: 16px; top: 48px; animation-delay: 0s; }
+  html[data-ui-theme="pixel16"] .px-star.s2 { right: 54px; top: 64px; width: 2px; height: 2px; background: var(--px-accent); animation-delay: 0.6s; }
+  html[data-ui-theme="pixel16"] .px-star.s3 { right: 28px; top: 76px; width: 2px; height: 2px; animation-delay: 1.1s; }
+  html[data-ui-theme="pixel16"] .px-cat {
+    display: block;
+    position: absolute;
+    right: 22px;
+    bottom: 46px;
+    width: 28px;
+    height: 22px;
+    pointer-events: none;
+    animation: pxBob 1.6s steps(2, end) infinite;
+  }
+  html[data-ui-theme="pixel16"] .mark {
+    width: 28px;
+    height: 28px;
+    border-radius: 0;
+    background: var(--px-bg-alt);
+    color: var(--px-accent);
+    border: 2px solid var(--px-border);
+    box-shadow: inset 2px 2px 0 var(--px-hi), 2px 2px 0 rgba(0, 0, 0, 0.35);
+  }
+  html[data-ui-theme="pixel16"] .mark-classic { display: none; }
+  html[data-ui-theme="pixel16"] .mark-px { display: block; }
+  html[data-ui-theme="pixel16"] .brand {
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--px-text);
+    letter-spacing: 0.02em;
+  }
+  html[data-ui-theme="pixel16"] .px-badge {
+    display: inline-block;
+    padding: 1px 4px;
+    font-size: 8px;
+    font-weight: 700;
+    background: var(--px-border);
+    color: var(--px-gold);
+    border: 1px solid var(--px-hi);
+    line-height: 1.1;
+  }
+  html[data-ui-theme="pixel16"] .meta {
+    font-size: 10px;
+    color: var(--px-sub);
+  }
+  html[data-ui-theme="pixel16"] .status {
+    padding: 3px 7px;
+    background: var(--px-bg-alt);
+    border: 2px solid var(--px-border);
+    box-shadow: 2px 2px 0 rgba(0, 0, 0, 0.32);
+    color: var(--px-text);
+    font-size: 10px;
+    font-weight: 700;
+  }
+  html[data-ui-theme="pixel16"] .dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 0;
+    background: var(--px-dot);
+    border: 1px solid var(--px-border);
+    box-shadow: none;
+    animation: pxTwinkle 1.4s steps(2, end) infinite;
+  }
+  html[data-ui-theme="pixel16"] .clock {
+    margin-top: 2px;
+    font-family: "Press Start 2P", "Silkscreen", "Cascadia Mono", "Consolas", monospace;
+    font-size: 28px;
+    font-weight: 800;
+    line-height: 1.08;
+    letter-spacing: 0.06em;
+    color: var(--px-text);
+    text-shadow: 2px 2px 0 var(--px-sh);
+  }
+  html[data-ui-theme="pixel16"][data-sky-mode="day"] .clock {
+    text-shadow: 2px 2px 0 rgba(44, 34, 59, 0.22);
+  }
+  html[data-ui-theme="pixel16"] .next {
+    max-width: 176px;
+    padding: 3px 7px;
+    background: var(--px-bg-alt);
+    border: 2px solid var(--px-border);
+    color: var(--px-text);
+    font-size: 10.5px;
+    font-weight: 600;
+  }
+  html[data-ui-theme="pixel16"] .open {
+    right: 12px;
+    bottom: 11px;
+    height: 28px;
+    padding: 0 11px;
+    border-radius: 0;
+    border: 2px solid var(--px-border);
+    background: var(--px-accent);
+    color: var(--px-accent-text);
+    font-family: inherit;
+    font-size: 11px;
+    font-weight: 700;
+    box-shadow:
+      inset 2px 2px 0 rgba(255, 255, 255, 0.28),
+      inset -2px -2px 0 rgba(0, 0, 0, 0.22),
+      2px 2px 0 rgba(0, 0, 0, 0.42);
+    transition: transform 60ms steps(1);
+  }
+  html[data-ui-theme="pixel16"] .open:hover {
+    filter: brightness(1.08);
+  }
+  html[data-ui-theme="pixel16"] .open:active {
+    transform: translate(2px, 2px);
+    box-shadow: none;
+  }
+  @keyframes pxTwinkle {
+    0%, 100% { opacity: 0.9; }
+    50% { opacity: 0.35; }
+  }
+  @keyframes pxBob {
+    0%, 100% { transform: translateY(0); }
+    50% { transform: translateY(-2px); }
+  }
 </style>
 </head>
 <body>
   <div class="card">
     <div class="halo"></div>
+    <div class="px-deco" aria-hidden="true">
+      <span class="px-star s1"></span>
+      <span class="px-star s2"></span>
+      <span class="px-star s3"></span>
+    </div>
+    <svg class="px-cat" viewBox="0 0 14 11" shape-rendering="crispEdges" aria-hidden="true">
+      <rect x="2" y="1" width="2" height="2" fill="#FFB703" />
+      <rect x="10" y="1" width="2" height="2" fill="#FFB703" />
+      <rect x="3" y="2" width="1" height="1" fill="#FF8FA3" />
+      <rect x="10" y="2" width="1" height="1" fill="#FF8FA3" />
+      <rect x="2" y="3" width="10" height="6" fill="#FFF7E6" />
+      <rect x="3" y="2" width="8" height="1" fill="#FFF7E6" />
+      <rect x="3" y="9" width="8" height="1" fill="#E4DACB" />
+      <rect x="4" y="5" width="2" height="2" fill="#170D21" />
+      <rect x="8" y="5" width="2" height="2" fill="#170D21" />
+      <rect x="4" y="5" width="1" height="1" fill="#FFFFFF" />
+      <rect x="8" y="5" width="1" height="1" fill="#FFFFFF" />
+      <rect x="3" y="7" width="1" height="1" fill="#FF8FA3" />
+      <rect x="10" y="7" width="1" height="1" fill="#FF8FA3" />
+      <rect x="6" y="7" width="2" height="1" fill="#170D21" />
+    </svg>
     <div class="top">
-      <div class="mark">日</div>
-      <div><div class="brand">AI 日程助手</div><div class="meta">常驻右下角</div></div>
+      <div class="mark">
+        <span class="mark-classic">日</span>
+        <svg class="mark-px" viewBox="0 0 12 12" width="16" height="16" shape-rendering="crispEdges" fill="none">
+          <rect x="3" y="1" width="6" height="1" fill="currentColor" />
+          <rect x="3" y="10" width="6" height="1" fill="currentColor" />
+          <rect x="1" y="3" width="1" height="6" fill="currentColor" />
+          <rect x="10" y="3" width="1" height="6" fill="currentColor" />
+          <rect x="2" y="2" width="1" height="1" fill="currentColor" />
+          <rect x="9" y="2" width="1" height="1" fill="currentColor" />
+          <rect x="2" y="9" width="1" height="1" fill="currentColor" />
+          <rect x="9" y="9" width="1" height="1" fill="currentColor" />
+          <rect x="5" y="3" width="1" height="4" fill="#FF6B35" />
+          <rect x="6" y="6" width="3" height="1" fill="#FF6B35" />
+        </svg>
+      </div>
+      <div>
+        <div class="brand-row"><div class="brand">AI 日程助手</div><span class="px-badge">16-BIT</span></div>
+        <div class="meta">常驻右下角</div>
+      </div>
       <div class="status"><span class="dot"></span><span id="count">今天</span></div>
     </div>
     <div class="clock" id="clock">--:--</div>
@@ -125,11 +375,26 @@ const MINI_HTML = `<!doctype html>
   <script>
     (function () {
       function two(value) { return String(value).padStart(2, '0'); }
+      function skyModeOfHour(hour) {
+        if (hour >= 7.2 && hour < 15.6) return 'day';
+        if ((hour >= 5.2 && hour < 7.2) || (hour >= 15.6 && hour < 18.6)) return 'dusk';
+        return 'night';
+      }
+      function applySky() {
+        var now = new Date();
+        var hour = now.getHours() + now.getMinutes() / 60;
+        document.documentElement.dataset.skyMode = skyModeOfHour(hour);
+      }
+      window.__applyMiniTheme = function (style) {
+        document.documentElement.dataset.uiTheme = style === 'classic' ? 'classic' : 'pixel16';
+        applySky();
+      };
       function tick() {
         var now = new Date();
         document.getElementById('clock').textContent = two(now.getHours()) + ':' + two(now.getMinutes());
         var weekday = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][now.getDay()];
         document.getElementById('date').textContent = (now.getMonth() + 1) + '月' + now.getDate() + '日 · ' + weekday;
+        applySky();
       }
       tick();
       setInterval(tick, 30000);
@@ -157,11 +422,13 @@ const MINI_HTML = `<!doctype html>
           document.getElementById('next').textContent = '打开主窗口查看日程';
         }
       }
+      window.__reloadMiniSchedule = load;
       load();
     })();
   </script>
 </body>
 </html>`
+}
 
 const customUserData = process.env.PA_USER_DATA?.trim()
 const projectRoot = app.isPackaged ? dirname(process.execPath) : app.getAppPath()
@@ -305,7 +572,7 @@ function createMiniWindow(): BrowserWindow {
   win.on('closed', () => {
     if (miniWindow === win) miniWindow = null
   })
-  void win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(MINI_HTML))
+  void win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(buildMiniHtml(currentUiStyle)))
   return win
 }
 
@@ -354,6 +621,14 @@ function hideToTray(): void {
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.hide()
 }
 
+function syncMiniTheme(): void {
+  if (!miniWindow || miniWindow.isDestroyed()) return
+  const style = currentUiStyle
+  void miniWindow.webContents
+    .executeJavaScript(`window.__applyMiniTheme && window.__applyMiniTheme(${JSON.stringify(style)})`)
+    .catch(() => undefined)
+}
+
 function showMiniWindow(): void {
   createTray()
   if (!miniWindow || miniWindow.isDestroyed()) {
@@ -361,6 +636,10 @@ function showMiniWindow(): void {
   } else {
     const area = screen.getPrimaryDisplay().workArea
     miniWindow.setPosition(area.x + area.width - 336, area.y + area.height - 196)
+    syncMiniTheme()
+    void miniWindow.webContents
+      .executeJavaScript('window.__reloadMiniSchedule && window.__reloadMiniSchedule()')
+      .catch(() => undefined)
     miniWindow.show()
     miniWindow.focus()
   }
@@ -568,6 +847,12 @@ function bootstrapApp(): void {
 
   ipcMain.handle(IPC_CHANNELS.desktopShowMain, () => {
     showMainWindow()
+    return undefined
+  })
+
+  ipcMain.handle(IPC_CHANNELS.desktopSetUiStyle, (_event, style: unknown) => {
+    currentUiStyle = style === 'classic' ? 'classic' : 'pixel16'
+    syncMiniTheme()
     return undefined
   })
 

@@ -96,7 +96,7 @@ export default function DayArc({ now, items, onSelect }: DayArcProps): React.Rea
     const classicSun = classicPolar(progress)
     return (
       <div className="day-arc-wrap" aria-label={`当前时间 ${formatTime(now)}`}>
-        <svg className="day-arc-svg" viewBox="0 0 360 148" fill="none">
+        <svg className="day-arc-svg" viewBox="0 -4 360 154" fill="none">
           <defs>
             <linearGradient id={gradId} x1="60" y1="132" x2="300" y2="132" gradientUnits="userSpaceOnUse">
               <stop offset="0%" stopColor="var(--ink)" stopOpacity="0.22" />

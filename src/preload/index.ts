@@ -174,6 +174,8 @@ const api: PaBridge = {
       ipcRenderer.invoke(IPC_CHANNELS.desktopSetCloseToTray, enabled) as Promise<void>,
     showMini: () => ipcRenderer.invoke(IPC_CHANNELS.desktopShowMini) as Promise<void>,
     showMain: () => ipcRenderer.invoke(IPC_CHANNELS.desktopShowMain) as Promise<void>,
+    setUiStyle: (style: 'pixel16' | 'classic') =>
+      ipcRenderer.invoke(IPC_CHANNELS.desktopSetUiStyle, style) as Promise<void>,
     openExternal: (url: string) =>
       ipcRenderer.invoke(IPC_CHANNELS.desktopOpenExternal, { url }) as Promise<{
         readonly opened: boolean

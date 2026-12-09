@@ -178,6 +178,15 @@ interface DateHint {
   found: boolean
 }
 
+const DEADLINE_CUE_RE =
+  /(?:之前|前完成|前提交|前填写|前交|前报名|前打卡|前确认|前回复|截止|截稿|截至|ddl|deadline)/i
+const DATE_BEFORE_RE =
+  /(?:\d{1,2}\s*月\s*\d{1,2}\s*[日号]?|\d{1,2}\s*[日号]|(?:本|这|下)?(?:个)?(?:周|星期|礼拜)[一二三四五六日天]|明天|明日|后天|大后天)\s*前/
+
+export function isDeadlineExpression(text: string): boolean {
+  return DEADLINE_CUE_RE.test(text) || DATE_BEFORE_RE.test(text)
+}
+
 function resolveDateHint(text: string, referenceTime: number): DateHint {
   const ref = toDate(referenceTime)
   const todayStart = startOfDay(referenceTime)
@@ -197,6 +206,21 @@ function resolveDateHint(text: string, referenceTime: number): DateHint {
       d.setFullYear(d.getFullYear() + 1)
     }
     return { dayStart: d.getTime(), found: true }
+  }
+
+  const bareDay =
+    /(?<!\d)(\d{1,2})\s*[日号](?=\s*(?:之前|前|截止|截稿|截至|上午|早上|早晨|中午|下午|傍晚|晚上|夜里|晚间|\d{1,2}\s*[:：.．。点时]))/.exec(
+      text
+    )
+  if (bareDay) {
+    const day = Number(bareDay[1])
+    if (day >= 1 && day <= 31) {
+      let d = new Date(ref.getFullYear(), ref.getMonth(), day, 0, 0, 0, 0)
+      if (d.getTime() < todayStart) {
+        d = new Date(ref.getFullYear(), ref.getMonth() + 1, day, 0, 0, 0, 0)
+      }
+      return { dayStart: d.getTime(), found: true }
+    }
   }
 
   if (/大后天/.test(text)) return { dayStart: addDays(todayStart, 3), found: true }
@@ -419,6 +443,43 @@ function resolveExplicitEndTime(text: string): { hour: number; minute: number } 
   return undefined
 }
 
+export function resolveDeadlineDayStart(
+  dayStart: number,
+  referenceTime: number,
+  scheduleDayBefore: boolean
+): number {
+  const dayBeforeAt9 = new Date(addDays(dayStart, -1))
+  dayBeforeAt9.setHours(9, 0, 0, 0)
+  if (scheduleDayBefore && dayBeforeAt9.getTime() > referenceTime) {
+    return truncateToMinute(dayBeforeAt9.getTime())
+  }
+  const dayAt9 = new Date(dayStart)
+  dayAt9.setHours(9, 0, 0, 0)
+  if (dayAt9.getTime() > referenceTime) {
+    return truncateToMinute(dayAt9.getTime())
+  }
+  const dayAt18 = new Date(dayStart)
+  dayAt18.setHours(18, 0, 0, 0)
+  if (dayAt18.getTime() > referenceTime) {
+    return truncateToMinute(dayAt18.getTime())
+  }
+  return truncateToMinute(referenceTime + 30 * MINUTE_MS)
+}
+
+export function resolveDateOnlyFallback(
+  text: string,
+  referenceTime: number,
+  preferDayBefore = false
+): { readonly startAt: number; readonly endAt: number } | undefined {
+  const hint = resolveDateHint(text, referenceTime)
+  if (!hint.found) return undefined
+  const startAt = resolveDeadlineDayStart(hint.dayStart, referenceTime, preferDayBefore || isDeadlineExpression(text))
+  return {
+    startAt,
+    endAt: truncateToMinute(startAt + DEFAULT_DURATION_MS)
+  }
+}
+
 export function normalizeExpression(text: string, referenceTime: number): ParsedTimeExpression {
   const startFragment = extractStartFragment(text)
   const dateHint = resolveDateHint(startFragment, referenceTime)
@@ -426,6 +487,18 @@ export function normalizeExpression(text: string, referenceTime: number): Parsed
   const duration = resolveDurationMs(text)
 
   if (!timeHint.found) {
+    if (dateHint.found && isDeadlineExpression(text)) {
+      const startAt = resolveDeadlineDayStart(dateHint.dayStart, referenceTime, true)
+      const endAt = truncateToMinute(startAt + (duration ?? DEFAULT_DURATION_MS))
+      return {
+        dateFound: true,
+        timeFound: true,
+        durationFound: duration !== undefined,
+        startAt,
+        endAt,
+        explicitEnd: false
+      }
+    }
     return {
       dateFound: dateHint.found,
       timeFound: false,

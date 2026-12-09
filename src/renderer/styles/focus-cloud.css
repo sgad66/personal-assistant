@@ -1,5 +1,8 @@
 .focus-cloud {
   position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
   margin-top: 0;
   padding: 0;
   border: 0;
@@ -8,6 +11,7 @@
 }
 
 .focus-cloud-head {
+  flex: none;
   display: flex;
   align-items: baseline;
   justify-content: space-between;
@@ -44,7 +48,24 @@
 .focus-cloud-canvas {
   position: relative;
   width: 100%;
+  flex: 1 1 0;
+  min-height: 0;
   margin-top: 2px;
+  overflow: hidden;
+}
+
+.focus-cloud-stage {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 0;
+  height: 0;
+  transform-origin: center;
+}
+
+.focus-cloud-stage .focus-word {
+  left: 0;
+  top: 0;
 }
 
 .focus-cloud-canvas::before {

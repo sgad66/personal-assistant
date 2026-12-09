@@ -486,7 +486,7 @@ html[data-ui-theme="pixel16"] .px-home-stage {
 html[data-ui-theme="pixel16"] .px-solar-wrap {
   position: relative;
   width: min(326px, 84vw);
-  height: clamp(118px, 18.5vh, 158px);
+  height: clamp(104px, 18vh, 158px);
   flex: none;
   user-select: none;
 }
@@ -842,7 +842,7 @@ html[data-ui-theme="pixel16"] .px-input-pulse {
    ========================================================================== */
 html[data-ui-theme="pixel16"] .px-cloud-section {
   flex: 1;
-  min-height: 120px;
+  min-height: 0;
   width: 100%;
   display: flex;
   flex-direction: column;
@@ -909,7 +909,7 @@ html[data-ui-theme="pixel16"] #word-cloud-stage.cloud-stage {
   position: relative;
   width: 100%;
   flex: 1;
-  min-height: 110px;
+  min-height: 80px;
   height: auto !important;
   overflow: hidden;
 }

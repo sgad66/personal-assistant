@@ -86,7 +86,7 @@ function extractGoalTitle(text: string): string {
 }
 
 const ACTION_PATTERN =
-  /(开|去|参加|见|到|做|交|送|吃|看|买|写|准备|安排|提醒|复习|考试|面试|会议|周会|评审|拜访|预约|打卡|练|跑步|健身|上课|上班|开会|有个会|碰|聊|讨论|沟通|汇报|对接)/
+  /(开|去|参加|见|到|做|交|送|吃|看|买|写|准备|安排|提醒|复习|考试|面试|会议|周会|评审|拜访|预约|打卡|练|跑步|健身|上课|上班|开会|有个会|碰|聊|讨论|沟通|汇报|对接|填写|完成|提交|问卷|评教|报名|缴费|截止)/
 
 const MEMORY_STATEMENT_PATTERN =
   /(请记住|帮我记住|记住|我(?:更|最)?(?:喜欢|偏好|习惯|讨厌|不喜欢)|我住在|我的生日|我是.{0,10}(?:工程师|设计师|老师|学生|医生|产品经理|程序员))/
@@ -99,6 +99,7 @@ function isSmallTalk(text: string): boolean {
   const trimmed = text.trim()
   if (trimmed.length < 2 || trimmed.length > 30) return false
   if (CLOCK_PATTERN.test(trimmed)) return false
+  if (TIME_WORD_PATTERN.test(trimmed) || /(?<!\d)\d{1,2}\s*[日号]\s*(?:之前|前|截止|截至)/.test(trimmed)) return false
   if (ACTION_PATTERN.test(trimmed)) return false
   return true
 }
@@ -137,10 +138,13 @@ function extractTimeExpression(text: string): string | undefined {
   const clockMatches = Array.from(text.matchAll(clockPattern))
   const dateMatch = TIME_WORD_PATTERN.exec(text)
   if (clockMatches.length === 0) {
-    if (!dateMatch) return undefined
-    const after = text.slice(dateMatch.index + dateMatch[0].length)
-    const period = /^(凌晨|早上|早晨|上午|中午|下午|傍晚|晚上|夜里|晚间)/.exec(after)?.[0]
-    return `${dateMatch[0]}${period ?? ''}`
+    if (dateMatch) {
+      const after = text.slice(dateMatch.index + dateMatch[0].length)
+      const suffix = /^(?:之前|前|截止|截至|凌晨|早上|早晨|上午|中午|下午|傍晚|晚上|夜里|晚间)/.exec(after)?.[0]
+      return `${dateMatch[0]}${suffix ?? ''}`
+    }
+    const bareDayDeadline = /(?<!\d)\d{1,2}\s*[日号]\s*(?:之前|前|截止|截至)/.exec(text)
+    return bareDayDeadline ? bareDayDeadline[0].trim() : undefined
   }
   const firstClock = clockMatches[0]
   if (!firstClock || firstClock.index === undefined) return undefined
@@ -232,7 +236,8 @@ export function localParse(description: string, referenceTime: number): ParseRes
     .map((line) => line.trim())
     .filter((line) => line.length > 0)
 
-  const candidateLines = lines.length > 1 ? lines : [text]
+  const timedLines = lines.filter((line) => extractTimeExpression(line) !== undefined)
+  const candidateLines = lines.length > 1 ? (timedLines.length > 0 ? timedLines : lines) : [text]
   const candidates: ParsedCandidate[] = candidateLines.map((line) => {
     const timeExpr = extractTimeExpression(line)
     const title = extractTitle(line, line)
@@ -250,18 +255,18 @@ export function localParse(description: string, referenceTime: number): ParseRes
     return candidate
   })
 
-  const first = candidates[0]
-  const timeFound = first?.startExpression !== undefined
-  const titleFound = (first?.title ?? '').length > 0
+  const firstTimed = candidates.find((item) => item.startExpression !== undefined) ?? candidates[0]
+  const timeFound = firstTimed?.startExpression !== undefined
+  const titleFound = (firstTimed?.title ?? '').length > 0
   const confidence = timeFound ? (titleFound ? 0.9 : 0.6) : 0.45
 
   let replyText = '我理解到了你的安排。'
   if (!timeFound) {
     replyText = '这件事安排在什么时间？顺便告诉我大概多长时间。'
-  } else if (first?.startExpression) {
-    const normalized = normalizeExpression(first.startExpression, referenceTime)
+  } else if (firstTimed?.startExpression) {
+    const normalized = normalizeExpression(firstTimed.startExpression, referenceTime)
     if (normalized.startAt !== undefined && normalized.endAt !== undefined) {
-      replyText = `我理解的是：${first.title ?? '这件事'}，${formatDateLabel(normalized.startAt)} ${formatTime(
+      replyText = `我理解的是：${firstTimed.title ?? '这件事'}，${formatDateLabel(normalized.startAt)} ${formatTime(
         normalized.startAt
       )}-${formatTime(normalized.endAt)}`
     }

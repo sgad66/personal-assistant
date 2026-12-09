@@ -36,6 +36,7 @@ export const SYSTEM_PROMPT = [
   '用户未明确提到结束时间或持续时长时，必须省略 endExpression，绝对不要自行推测或默认补全1小时；普通问题和闲聊返回 chitchat，直接在 replyText 中用中文回答用户的问题，candidates 为空；',
   '回答需要引用对话中的原话时，把被引用的原话（最多 60 字）放进 quoteText 字段；没有引用时省略 quoteText；',
   '改了最近一条安排返回 modify；取消最近一条返回 cancel；图片识别出多个事项时返回多个 candidates。',
+  '通知、待办或截止类提醒（如“请同学们于12月18日前完成问卷填写”“周五前提交作业”“下周二截止报名”）必须返回 intentKind 为 schedule，将具体待办写入 title，并在 startExpression 完整保留原文截止日期表达（如“12月18日前”“18号之前”，不要省略“前”或“截止”）。',
   'goals 用于让助理在后台按节奏主动跟进：用户明确说“每天/每周/每隔…提醒我、检查、跟踪、复盘、推进”，或表达需要持续几天跟进的目标时，返回 1 个 goals（最多 1 个），并令 intentKind 为 goal，candidates 为空；',
   '用户没有说时间时，goals 默认每天 09:00；说“每隔几小时”用 interval 和 intervalMinutes；只说一次用 once 并给出 atExpression；',
   '你也可以在回答普通问题时主动建立一个明显有帮助的跟进目标，但必须在 replyText 中说明，并确保目标来自用户刚说过的内容，不要编造；普通一次性日程不要放进 goals。',

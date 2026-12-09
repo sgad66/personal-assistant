@@ -101,6 +101,7 @@ export default function App(): React.ReactElement {
       delete document.documentElement.dataset.skyMode
       document.body.classList.remove('crt-on', 'hover-animal', 'mouse-down')
     }
+    void window.pa.desktop?.setUiStyle?.(uiStyle)
   }, [uiStyle])
 
   useEffect(() => {
@@ -263,7 +264,7 @@ export default function App(): React.ReactElement {
 
   return (
     <ErrorBoundary>
-      <div className={`app-shell ${uiStyle === 'pixel16' && page === 'home' ? 'is-home-locked' : ''}`}>
+      <div className={`app-shell ${page === 'home' ? 'is-home-locked' : ''}`}>
         {uiStyle === 'pixel16' && <PixelWorldCanvas currentPage={page} />}
         <div className="app-body" ref={bodyRef}>
           <Sidebar

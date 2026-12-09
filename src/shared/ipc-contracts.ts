@@ -155,6 +155,7 @@ export const IPC_CHANNELS = {
   desktopSetCloseToTray: 'desktop:set-close-to-tray',
   desktopShowMini: 'desktop:show-mini',
   desktopShowMain: 'desktop:show-main',
+  desktopSetUiStyle: 'desktop:set-ui-style',
   reminderPresented: 'event:reminder-presented',
   expiredSummary: 'event:expired-summary',
   scheduleChanged: 'event:schedule-changed',
@@ -718,6 +719,7 @@ export interface PaBridge {
     setCloseToTray(enabled: boolean): Promise<void>
     showMini(): Promise<void>
     showMain(): Promise<void>
+    setUiStyle(style: 'pixel16' | 'classic'): Promise<void>
     openExternal(url: string): Promise<{ readonly opened: boolean; readonly url?: string; readonly error?: string }>
     readClipboard(): Promise<ClipboardSnapshotDto>
     onClipboardUfo(callback: (payload: ClipboardSnapshotDto) => void): () => void

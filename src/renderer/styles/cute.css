@@ -21,15 +21,21 @@ body {
   height: auto;
 }
 
+.app-shell.is-home-locked .app-main {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
 .sidebar.top-dock {
   width: 100%;
-  height: 68px;
+  height: clamp(50px, 7vh, 62px);
   flex-shrink: 0;
   flex-direction: row;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  padding: 12px 28px;
+  padding: 8px 24px;
   background: transparent;
   border-right: 0;
   border-bottom: 0;
@@ -265,39 +271,52 @@ body {
    Zen HomePage · Living Solar Timepiece & Command Stage
    ========================================================= */
 .home-page.zen-home {
+  flex: 1 1 0;
+  min-height: 0;
+  height: 100%;
+  width: 100%;
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
-  padding: 8px 32px 48px;
+  justify-content: flex-start;
+  overflow: hidden !important;
+  padding: clamp(4px, 1vh, 12px) 28px clamp(8px, 1.6vh, 18px);
 }
 
 .zen-stage {
-  width: min(680px, 100%);
+  flex: 1 1 0;
+  min-height: 0;
+  width: min(720px, 100%);
+  max-height: 760px;
   margin: auto;
   display: flex;
   flex-direction: column;
   align-items: center;
+  justify-content: flex-start;
+  gap: clamp(8px, 1.8vh, 18px);
 }
 
 .home-page .home-hero.zen-hero {
+  flex: none;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   text-align: center;
-  gap: 10px;
-  margin-bottom: 28px;
+  gap: clamp(4px, 1vh, 10px);
+  margin-bottom: 0;
   width: 100%;
 }
 
 .day-arc-wrap {
   position: relative;
-  width: min(350px, 100%);
-  height: 146px;
+  height: clamp(104px, 18vh, 146px);
+  width: auto;
+  aspect-ratio: 360 / 154;
+  max-width: 100%;
   display: flex;
   align-items: center;
   justify-content: center;
-  margin-bottom: 4px;
+  margin-bottom: 0;
 }
 
 .day-arc-svg {
@@ -321,18 +340,18 @@ body {
 
 .day-arc-readout {
   position: absolute;
-  bottom: 16px;
+  bottom: 11%;
   left: 50%;
   transform: translateX(-50%);
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 3px;
+  gap: 2px;
   pointer-events: none;
 }
 
 .day-arc-clock {
-  font-size: 40px;
+  font-size: clamp(26px, 4.6vh, 40px);
   font-weight: 500;
   letter-spacing: -0.04em;
   line-height: 1;
@@ -341,7 +360,7 @@ body {
 }
 
 .day-arc-date {
-  font-size: 12px;
+  font-size: clamp(10.5px, 1.5vh, 12px);
   color: var(--muted);
   letter-spacing: 0.02em;
   white-space: nowrap;
@@ -351,12 +370,12 @@ body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 10px;
+  gap: 8px;
 }
 
 .zen-greeting-row h1 {
   margin: 0;
-  font-size: 24px;
+  font-size: clamp(19px, 2.8vh, 24px);
   font-weight: 600;
   letter-spacing: -0.03em;
   color: var(--ink);
@@ -369,14 +388,22 @@ body {
   transition: transform 180ms cubic-bezier(0.22, 0.8, 0.3, 1);
 }
 
+.zen-mascot-btn svg {
+  width: clamp(32px, 5vh, 42px);
+  height: clamp(32px, 5vh, 42px);
+}
+
 .zen-mascot-btn:hover {
   transform: scale(1.08);
 }
 
 .zen-status-line {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   justify-content: center;
-  min-height: 28px;
+  gap: 8px;
+  min-height: 24px;
 }
 
 .zen-quiet-note {
@@ -384,11 +411,12 @@ body {
   color: var(--muted);
 }
 
-.zen-next-pill {
+.zen-next-pill,
+.zen-kickoff-pill {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  padding: 6px 14px;
+  padding: 5px 13px;
   border-radius: 999px;
   background: var(--surface);
   border: 1px solid var(--line);
@@ -398,9 +426,31 @@ body {
   transition: border-color 160ms ease, box-shadow 160ms ease;
 }
 
-.zen-next-pill:hover {
+.zen-kickoff-pill {
+  gap: 6px;
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 28%, var(--line));
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.zen-next-pill:hover,
+.zen-kickoff-pill:hover {
   border-color: var(--line-strong);
   box-shadow: var(--shadow-md);
+}
+
+.zen-kickoff-modal {
+  width: min(560px, 92vw);
+  max-height: 80vh;
+  overflow-y: auto;
+}
+
+.zen-inline-error {
+  flex: none;
+  margin: 0;
+  padding: 6px 12px;
+  width: min(620px, 100%);
 }
 
 .zen-next-pill strong {
@@ -420,8 +470,15 @@ body {
 }
 
 .zen-capture {
+  position: relative;
+  z-index: 15;
+  flex: none;
   width: min(620px, 100%);
-  margin: 0 auto 22px;
+  margin: 0 auto;
+}
+
+.zen-capture .quick-capture-block {
+  margin-bottom: 0;
 }
 
 .zen-capture .quick-capture-field {
@@ -489,6 +546,19 @@ body {
 
 .focus-cloud {
   width: 100%;
+}
+
+.zen-stage .focus-cloud {
+  flex: 1 1 0;
+  min-height: 0;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.zen-stage .zen-starters {
+  margin: auto 0;
 }
 
 /* =========================================================
@@ -821,21 +891,40 @@ body {
   flex-shrink: 0;
 }
 
-.mascot-dango svg {
-  image-rendering: pixelated;
-}
-
 .mascot-dango .dango-body {
-  transform-origin: 12.5px 21px;
-  animation: dango-bounce 1.8s steps(2, end) infinite;
+  transform-origin: 50px 80px;
+  animation: dango-bounce 3.6s ease-in-out infinite;
 }
 
 .mascot-dango .dango-eyes {
+  transform-origin: 50px 51px;
+  animation: dango-blink 4.5s ease-in-out infinite;
+}
+
+.mascot-dango.is-pixel svg {
+  image-rendering: pixelated;
+}
+
+.mascot-dango.is-pixel .dango-body {
+  transform-origin: 12.5px 21px;
+  animation: dango-pixel-bounce 1.8s steps(2, end) infinite;
+}
+
+.mascot-dango.is-pixel .dango-eyes {
   transform-origin: 12.5px 13.5px;
-  animation: dango-blink 4.5s steps(2, end) infinite;
+  animation: dango-pixel-blink 4.5s steps(2, end) infinite;
 }
 
 @keyframes dango-bounce {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-2px);
+  }
+}
+
+@keyframes dango-pixel-bounce {
   0%, 100% {
     transform: translateY(0px);
   }
@@ -849,6 +938,15 @@ body {
     transform: scaleY(1);
   }
   96.5% {
+    transform: scaleY(0.12);
+  }
+}
+
+@keyframes dango-pixel-blink {
+  0%, 93%, 100% {
+    transform: scaleY(1);
+  }
+  96.5% {
     transform: scaleY(0.16);
   }
 }
@@ -858,8 +956,8 @@ body {
    ========================================================= */
 @media (max-width: 780px) {
   .sidebar.top-dock {
-    padding: 10px 14px;
-    height: 60px;
+    padding: 6px 14px;
+    height: clamp(48px, 6.5vh, 56px);
   }
 
   .dock-brand-name {
@@ -877,6 +975,10 @@ body {
 
   .page {
     padding: 8px 18px 36px;
+  }
+
+  .home-page.zen-home {
+    padding: clamp(4px, 1vh, 10px) 16px clamp(8px, 1.5vh, 14px);
   }
 }
 

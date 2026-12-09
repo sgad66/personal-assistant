@@ -202,11 +202,21 @@ export default function HomePage(): React.ReactElement {
                       : '今日留白，随时记下一件想做的事'}
                 </p>
               )}
+              {hasKickoff && (
+                <button
+                  type="button"
+                  className="zen-kickoff-pill"
+                  onClick={() => setKickoffOpen(true)}
+                >
+                  <Icon name="spark" size={13} />
+                  <span>明日启动包</span>
+                </button>
+              )}
             </div>
           </header>
 
           {error && (
-            <div className="banner banner-danger" role="alert">
+            <div className="banner banner-danger zen-inline-error" role="alert">
               <Icon name="alert" size={18} />
               <span>{error}</span>
               <button type="button" className="btn btn-quiet btn-sm" onClick={() => window.location.reload()}>
@@ -217,14 +227,6 @@ export default function HomePage(): React.ReactElement {
 
           <section className="capture-block zen-capture">
             <QuickCapture onMore={() => navigate('agent')} />
-            {hasKickoff && latestKickoff && (
-              <KickoffCard
-                pack={latestKickoff}
-                compact
-                onStartStep={startWith}
-                onAcknowledge={(id) => void acknowledgeKickoff(id)}
-              />
-            )}
           </section>
 
           <FocusCloud
@@ -234,6 +236,24 @@ export default function HomePage(): React.ReactElement {
             onQuickPrompt={startWith}
           />
         </div>
+
+        {kickoffOpen && latestKickoff && (
+          <div className="modal-layer" onClick={() => setKickoffOpen(false)}>
+            <div className="zen-kickoff-modal" onClick={(e) => e.stopPropagation()}>
+              <KickoffCard
+                pack={latestKickoff}
+                onStartStep={(step) => {
+                  setKickoffOpen(false)
+                  startWith(step)
+                }}
+                onAcknowledge={(id) => {
+                  setKickoffOpen(false)
+                  void acknowledgeKickoff(id)
+                }}
+              />
+            </div>
+          </div>
+        )}
       </main>
     )
   }

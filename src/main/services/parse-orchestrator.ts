@@ -17,7 +17,13 @@ import { failureClassOfCategory } from '@shared/ai/failure'
 import { sourceDisplayNameOf } from '@shared/ai/failure-text'
 import type { AiFailureClass } from '@shared/ai/access-config'
 import type { AiChannelKind, PresetId } from '@shared/ai/preset-catalog'
-import { normalizeExpression, parseDurationMs, truncateToMinute } from '@shared/time-kit'
+import {
+  isDeadlineExpression,
+  normalizeExpression,
+  parseDurationMs,
+  resolveDateOnlyFallback,
+  truncateToMinute
+} from '@shared/time-kit'
 import { detectEndTimeNeed, hasExplicitEndClue } from '@shared/conversation/end-time'
 import { CLOCK_ONLY_SOURCE, EXTRACT_TIME_SOURCE } from '@shared/import/time-clues'
 import { stripImportHeader, type ImportHeaderMeta } from '@shared/import/header'
@@ -981,10 +987,36 @@ function buildCandidates(
       }
     }
 
+    if (startAt === undefined && isDeadlineExpression(description)) {
+      if (startExpression && normalized.dateFound) {
+        const retried = normalizeExpression(`${startExpression}前`, context.referenceTime)
+        startAt = retried.startAt
+        endAt = retried.endAt
+      }
+      if (startAt === undefined && descNormalized?.startAt !== undefined) {
+        startAt = descNormalized.startAt
+        endAt = descNormalized.endAt
+      }
+      if (startAt === undefined) {
+        const fallback = resolveDateOnlyFallback(startExpression ?? description, context.referenceTime, true)
+        if (fallback) {
+          startAt = fallback.startAt
+          endAt = fallback.endAt
+        }
+      }
+    }
+
     const title =
       (candidate.title ?? '').trim().length > 0
         ? (candidate.title as string).trim()
         : summarize(description)
+    if (startAt === undefined && isDeadlineExpression(title)) {
+      const fallback = resolveDateOnlyFallback(startExpression ?? title, context.referenceTime, true)
+      if (fallback) {
+        startAt = fallback.startAt
+        endAt = fallback.endAt
+      }
+    }
     const missingFields: string[] = []
     if (startAt === undefined) {
       missingFields.push('startAt')
