@@ -36,34 +36,49 @@
 .ufo-craft {
   position: relative;
   z-index: 3;
-  width: 124px;
-  height: 58px;
-  filter: drop-shadow(0 6px 0 rgba(12, 18, 30, 0.55)) drop-shadow(0 0 18px rgba(34, 243, 232, 0.5));
+  width: 66px;
+  height: 33px;
+  filter: drop-shadow(0 4px 0 rgba(12, 18, 30, 0.55)) drop-shadow(0 0 12px rgba(34, 243, 232, 0.55));
   animation:
-    ufoFlyIn 380ms cubic-bezier(0.22, 1.15, 0.36, 1) forwards,
-    ufoHover 2.2s 380ms ease-in-out infinite;
+    ufoFlyIn 320ms cubic-bezier(0.22, 1.15, 0.36, 1) forwards,
+    ufoHover 2.2s 320ms ease-in-out infinite;
 }
 
 .ufo-stage.is-warping .ufo-craft {
   animation: ufoWarpOut 340ms cubic-bezier(0.55, 0, 1, 0.45) forwards;
 }
 
+.ufo-dissolve-wrap {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.ufo-dissolve-canvas {
+  display: block;
+  width: min(480px, calc(100vw - 24px));
+  height: auto;
+  image-rendering: pixelated;
+}
+
 .ufo-beam-cone {
   position: relative;
-  width: 340px;
-  max-width: 92vw;
-  height: 84px;
-  margin-top: -10px;
-  clip-path: polygon(38% 0%, 62% 0%, 100% 100%, 0% 100%);
+  width: 220px;
+  max-width: 82vw;
+  height: 52px;
+  margin-top: -6px;
+  clip-path: polygon(41% 0%, 59% 0%, 100% 100%, 0% 100%);
   background:
     repeating-linear-gradient(
       0deg,
-      rgba(34, 243, 232, 0.28) 0px,
-      rgba(34, 243, 232, 0.28) 4px,
-      rgba(34, 243, 232, 0.04) 4px,
-      rgba(34, 243, 232, 0.04) 10px
+      rgba(125, 249, 255, 0.24) 0px,
+      rgba(125, 249, 255, 0.24) 2px,
+      rgba(34, 243, 232, 0.03) 2px,
+      rgba(34, 243, 232, 0.03) 8px
     ),
-    linear-gradient(180deg, rgba(34, 243, 232, 0.72), rgba(34, 243, 232, 0.14));
+    linear-gradient(180deg, rgba(125, 249, 255, 0.62), rgba(34, 243, 232, 0.08));
   animation: beamPulse 900ms ease-in-out infinite alternate;
   overflow: hidden;
 }

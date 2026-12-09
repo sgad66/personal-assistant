@@ -74,9 +74,11 @@ describe('豆包视觉与语音识别接入', () => {
     expect(String(url)).toBe('https://ark.cn-beijing.volces.com/api/v3/chat/completions')
     const payload = JSON.parse(String(init?.body)) as {
       model: string
+      thinking?: { type: string }
       messages: Array<{ content: Array<{ type: string; image_url?: { url: string } }> }>
     }
     expect(payload.model).toBe('ep-vision-test-001')
+    expect(payload.thinking).toEqual({ type: 'disabled' })
     expect(payload.messages[0]?.content[1]?.image_url?.url).toMatch(/^data:image\/png;base64,/)
   })
 
@@ -117,9 +119,11 @@ describe('豆包视觉与语音识别接入', () => {
     expect(String(url)).toBe('https://ark.cn-beijing.volces.com/api/v3/chat/completions')
     const payload = JSON.parse(String(init?.body)) as {
       model: string
+      thinking?: { type: string }
       messages: Array<{ content: Array<{ type: string; input_audio?: { format: string; data: string } }> }>
     }
     expect(payload.model).toBe('ep-asr-test-002')
+    expect(payload.thinking).toEqual({ type: 'disabled' })
     expect(payload.messages[0]?.content[0]?.type).toBe('input_audio')
     expect(payload.messages[0]?.content[0]?.input_audio?.format).toBe('wav')
   })

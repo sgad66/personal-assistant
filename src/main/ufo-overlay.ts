@@ -56,20 +56,20 @@ const UFO_OVERLAY_HTML = `<!doctype html>
   // 3) Pixel Layer Peeling & Anti-Gravity Levitation (1380..2020ms)
   // 4) Helical Tractor-Beam Vortex Absorption & Core Flare (1700..2940ms) -> Warp out (2960..3460ms)
   var T = {
-    flyIn: 420,
+    flyIn: 400,
     textIn: 140,
-    beamOn: 320,
-    morphStart: 480,
-    morphEnd: 1380,
-    peelStart: 1400,
-    peelDur: 440,
-    suckDur: 680,
-    beamOut: 2820,
-    flashStart: 2740,
-    flashEnd: 3040,
-    flyOut: 2980,
+    beamOn: 300,
+    morphStart: 460,
+    morphEnd: 1340,
+    peelStart: 1480,
+    peelDur: 460,
+    suckDur: 700,
+    beamOut: 2940,
+    flashStart: 2860,
+    flashEnd: 3140,
+    flyOut: 3080,
     flyOutDur: 480,
-    end: 3500
+    end: 3600
   };
 
   // Miniature refined pixel UFO: 36x18 sprite rendered at 1.5x -> 54x27 px

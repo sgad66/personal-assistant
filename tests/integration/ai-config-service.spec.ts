@@ -445,6 +445,7 @@ describe('超时档位与诊断视图', () => {
     expect(reloaded.view?.channels.vision.hasKey).toBe(true)
     expect(reloaded.view?.channels.asr.presetId).toBe('doubao')
     expect(reloaded.view?.channels.asr.hasKey).toBe(true)
+    expect(reloaded.view?.storedKeys?.doubao).toBe('••••9876')
 
     const freshStore = new VersionedConfigStore({ filePath, vault, clock: () => NOW, catalog })
     const fromDisk = freshStore.read()

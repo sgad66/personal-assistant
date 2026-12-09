@@ -43,4 +43,13 @@ describe('本地规则解析器', () => {
     expect(result.intentKind).toBe('schedule')
     expect(result.candidates.length).toBeGreaterThanOrEqual(2)
   })
+
+  it('支持小数点时刻格式如 下午4.35上课', () => {
+    const ref = new Date(2026, 11, 9, 16, 33, 0, 0).getTime()
+    const result = localParse('下午4.35上课', ref)
+    expect(result.intentKind).toBe('schedule')
+    expect(result.candidates).toHaveLength(1)
+    expect(result.candidates[0]?.title).toBe('上课')
+    expect(result.candidates[0]?.startExpression).toBe('下午4.35')
+  })
 })

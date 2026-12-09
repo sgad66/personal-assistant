@@ -135,4 +135,28 @@ describe('TimeKit 区间判定', () => {
   it('startOfDay 归零本地时刻', () => {
     expect(startOfDay(at(2026, 11, 9, 18, 40))).toBe(at(2026, 11, 9, 0, 0))
   })
+
+  it('支持小数点分隔时刻（如 下午4.35上课）且不误滚到次日 15:00', () => {
+    const ref = at(2026, 12, 9, 16, 33)
+    const result = normalizeExpression('下午4.35上课', ref)
+    expect(result.timeFound).toBe(true)
+    expect(result.startAt).toBe(at(2026, 12, 9, 16, 35))
+    expect(result.endAt).toBe(at(2026, 12, 9, 17, 35))
+
+    const range = normalizeExpression('下午4.35-5.20上课', ref)
+    expect(range.startAt).toBe(at(2026, 12, 9, 16, 35))
+    expect(range.endAt).toBe(at(2026, 12, 9, 17, 20))
+    expect(range.explicitEnd).toBe(true)
+
+    const evening = normalizeExpression('晚上8.15-9.30复盘', ref)
+    expect(evening.startAt).toBe(at(2026, 12, 9, 20, 15))
+    expect(evening.endAt).toBe(at(2026, 12, 9, 21, 30))
+
+    const dotDate = normalizeExpression('2026.12.10上午9.05体检', ref)
+    expect(dotDate.startAt).toBe(at(2026, 12, 10, 9, 5))
+
+    const durOnly = normalizeExpression('明天下午开会1.5小时', ref)
+    expect(durOnly.startAt).toBe(at(2026, 12, 10, 15, 0))
+    expect(durOnly.endAt).toBe(at(2026, 12, 10, 16, 30))
+  })
 })

@@ -9,6 +9,7 @@ import { useMemoryStore } from '../../stores/memory-store'
 import { useAgentStore } from '../../stores/agent-store'
 import { useNavigationStore, type Page } from '../../stores/navigation-store'
 import { validateImage } from '../../input-collector'
+import UfoDissolveCanvas from './UfoDissolveCanvas'
 
 type Phase = 'idle' | 'beaming' | 'card' | 'warping'
 
@@ -141,11 +142,6 @@ export default function ClipboardUfoRadar(): React.ReactElement | null {
       setAdjusting(false)
       setCommitting(false)
       setPhase('beaming')
-
-      beamTimerRef.current = window.setTimeout(() => {
-        setPhase('card')
-        beamTimerRef.current = null
-      }, 380)
     },
     [revokePreview]
   )
@@ -362,14 +358,19 @@ export default function ClipboardUfoRadar(): React.ReactElement | null {
   }, [capture, committing, phase, editKind, editTitle, editLocation, editNote, editTimeStr, resetCapture, navigate, showToast])
 
   useEffect(() => {
-    if (phase !== 'card') return
+    if (phase !== 'card' && phase !== 'beaming') return
     const onKeyDown = (event: KeyboardEvent): void => {
       if (event.key === 'Escape') {
         event.preventDefault()
         resetCapture()
         return
       }
-      if (event.key === 'Enter' && !event.shiftKey) {
+      if (phase === 'beaming' && event.key === 'Enter' && !event.shiftKey) {
+        event.preventDefault()
+        setPhase('card')
+        return
+      }
+      if (phase === 'card' && event.key === 'Enter' && !event.shiftKey) {
         const active = document.activeElement
         if (active instanceof HTMLButtonElement && active.classList.contains('is-adjust')) return
         event.preventDefault()
@@ -396,14 +397,23 @@ export default function ClipboardUfoRadar(): React.ReactElement | null {
         <div className="ufo-radar-backdrop" role="dialog" aria-modal="true" aria-label="UFO 剪贴板捕获">
           <div className="ufo-radar-scrim" onClick={resetCapture} />
           <div className={`ufo-stage ${phase === 'warping' ? 'is-warping' : ''}`}>
-            <PixelUfoSvg />
-            <div className="ufo-beam-cone" aria-hidden="true" />
-
-            {phase === 'beaming' && (
-              <div className="ufo-raw-payload">
-                <span>TRACTOR BEAM LOCKED :: </span>
-                <strong>{capture.draft.rawText.slice(0, 48)}</strong>
+            {phase === 'beaming' ? (
+              <div
+                className="ufo-dissolve-wrap"
+                onClick={() => setPhase('card')}
+                title="点击可立即展开整理卡片"
+              >
+                <UfoDissolveCanvas
+                  rawText={capture.draft.rawText}
+                  imageUrl={capture.imagePreviewUrl}
+                  onComplete={() => setPhase('card')}
+                />
               </div>
+            ) : (
+              <>
+                <PixelUfoSvg />
+                <div className="ufo-beam-cone" aria-hidden="true" />
+              </>
             )}
 
             {(phase === 'card' || phase === 'warping') && (

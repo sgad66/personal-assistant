@@ -1114,44 +1114,43 @@ export default function PixelWorldCanvas({ currentPage }: PixelWorldCanvasProps)
 
       if (u.beamAlpha > 0.05) {
         fxCtx.save()
-        fxCtx.globalAlpha = u.beamAlpha * 0.45
+        fxCtx.globalAlpha = u.beamAlpha * 0.38
         fxCtx.fillStyle = '#22D3EE'
-        for (let row = 0; row < 36; row += 2) {
-          const halfW = 4 + Math.floor(row * 0.45)
-          fxCtx.fillRect(ux - halfW, uy + 4 + row, halfW * 2, 2)
+        for (let row = 0; row < 28; row += 2) {
+          const halfW = 3 + Math.floor(row * 0.38)
+          fxCtx.fillRect(ux - halfW, uy + 3 + row, halfW * 2, 2)
         }
-        fxCtx.globalAlpha = u.beamAlpha
+        fxCtx.globalAlpha = u.beamAlpha * 0.85
         u.abductY -= 0.45
-        if (u.abductY < 6) u.abductY = 34
+        if (u.abductY < 4) u.abductY = 26
         const ay = Math.round(uy + u.abductY)
         fxCtx.fillStyle = '#FFFFFF'
-        fxCtx.fillRect(ux - 2, ay, 4, 2)
-        fxCtx.fillRect(ux - 1, ay - 1, 2, 4)
+        fxCtx.fillRect(ux - 1, ay, 2, 2)
         fxCtx.restore()
       }
 
+      // Sleek miniature 16x7 pixel UFO
       fxCtx.fillStyle = '#7DD3FC'
-      fxCtx.fillRect(ux - 5, uy - 7, 10, 5)
-      fxCtx.fillRect(ux - 3, uy - 9, 6, 2)
-      fxCtx.fillStyle = '#4ADE80'
-      fxCtx.fillRect(ux - 2, uy - 6, 4, 3)
-      const waveY = Math.floor(time / 200) % 2
-      fxCtx.fillRect(ux + 2, uy - 5 - waveY, 2, 1)
-      fxCtx.fillStyle = '#0F172A'
-      fxCtx.fillRect(ux - 1, uy - 5, 1, 1)
-      fxCtx.fillRect(ux + 1, uy - 5, 1, 1)
-
-      fxCtx.fillStyle = '#1E293B'
-      fxCtx.fillRect(ux - 11, uy - 2, 22, 5)
-      fxCtx.fillStyle = '#CBD5E1'
-      fxCtx.fillRect(ux - 10, uy - 2, 20, 3)
+      fxCtx.fillRect(ux - 4, uy - 5, 8, 3)
+      fxCtx.fillRect(ux - 2, uy - 6, 4, 1)
       fxCtx.fillStyle = '#FFFFFF'
-      fxCtx.fillRect(ux - 7, uy - 2, 14, 1)
+      fxCtx.fillRect(ux - 2, uy - 5, 2, 1)
+      fxCtx.fillStyle = '#4ADE80'
+      fxCtx.fillRect(ux - 1, uy - 4, 2, 2)
 
-      const lit = Math.floor(time / 120) % 5
-      for (let i = 0; i < 5; i += 1) {
-        fxCtx.fillStyle = i === lit ? '#FACC15' : '#F43F5E'
-        fxCtx.fillRect(ux - 8 + i * 4, uy, 2, 1)
+      fxCtx.fillStyle = '#0F172A'
+      fxCtx.fillRect(ux - 8, uy - 2, 16, 4)
+      fxCtx.fillStyle = '#CBD5E1'
+      fxCtx.fillRect(ux - 7, uy - 2, 14, 2)
+      fxCtx.fillStyle = '#FFFFFF'
+      fxCtx.fillRect(ux - 5, uy - 2, 10, 1)
+      fxCtx.fillStyle = '#334155'
+      fxCtx.fillRect(ux - 5, uy + 1, 10, 1)
+
+      const lit = Math.floor(time / 120) % 4
+      for (let i = 0; i < 4; i += 1) {
+        fxCtx.fillStyle = i === lit ? '#FACC15' : '#22F3E8'
+        fxCtx.fillRect(ux - 5 + i * 3, uy, 2, 1)
       }
     }
 
