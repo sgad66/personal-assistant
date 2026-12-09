@@ -27,17 +27,6 @@ jobs:
         working-directory: mobile-konbini-ios
         run: xcodegen generate
 
-      - name: Run iOS unit tests on Simulator
-        working-directory: mobile-konbini-ios
-        run: |
-          DEST=$(xcrun simctl list devices available iPhone | grep -oE '[0-9A-F-]{36}' | head -n 1)
-          echo "Using Simulator UDID: $DEST"
-          xcodebuild test \
-            -project KonbiniReceipt.xcodeproj \
-            -scheme KonbiniReceipt \
-            -destination "platform=iOS Simulator,id=$DEST" \
-            CODE_SIGNING_ALLOWED=NO
-
       - name: Build arm64 iOS Release App & Package IPA
         working-directory: mobile-konbini-ios
         run: |
@@ -64,6 +53,31 @@ jobs:
           path: mobile-konbini-ios/build/KonbiniReceipt.ipa
           if-no-files-found: error
 
+  test-ios:
+    name: Test iOS Unit Suite (macOS Simulator)
+    runs-on: macos-15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        working-directory: mobile-konbini-ios
+        run: xcodegen generate
+
+      - name: Run iOS unit tests on Simulator
+        working-directory: mobile-konbini-ios
+        run: |
+          DEST=$(xcrun simctl list devices available iPhone | grep -oE '[0-9A-F-]{36}' | head -n 1)
+          echo "Using Simulator UDID: $DEST"
+          xcodebuild test \
+            -project KonbiniReceipt.xcodeproj \
+            -scheme KonbiniReceipt \
+            -destination "platform=iOS Simulator,id=$DEST" \
+            CODE_SIGNING_ALLOWED=NO
+
   build-android-apk:
     name: Build Android APK
     runs-on: ubuntu-latest
@@ -89,3 +103,44 @@ jobs:
           name: KonbiniReceipt-Android-APK
           path: mobile-konbini/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+
+  publish-release:
+    name: Publish Konbini Release (IPA + APK)
+    needs: [build-ios-ipa, build-android-apk]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download iOS IPA
+        uses: actions/download-artifact@v4
+        with:
+          name: KonbiniReceipt-iOS-IPA
+          path: release-assets
+
+      - name: Download Android APK
+        uses: actions/download-artifact@v4
+        with:
+          name: KonbiniReceipt-Android-APK
+          path: release-assets
+
+      - name: Rename Android APK
+        run: |
+          mv release-assets/app-debug.apk release-assets/KonbiniReceipt-android-debug.apk
+          ls -lh release-assets
+
+      - name: Create or update konbini-latest GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh release view konbini-latest --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload konbini-latest \
+              release-assets/KonbiniReceipt.ipa \
+              release-assets/KonbiniReceipt-android-debug.apk \
+              --repo "${{ github.repository }}" \
+              --clobber
+          else
+            gh release create konbini-latest \
+              release-assets/KonbiniReceipt.ipa \
+              release-assets/KonbiniReceipt-android-debug.apk \
+              --repo "${{ github.repository }}" \
+              --title "深夜小票机 (iOS IPA + Android APK)" \
+              --notes "24H 雨夜便利店像素风热敏小票机：立体 3D 弯曲撕纸 + 震动音效反馈 + 电脑端局域网联动。iOS IPA 为未签名 arm64 安装包，可通过 AltStore / SideStore / Sideloadly / TrollStore / Xcode 签名安装。"
+          fi
