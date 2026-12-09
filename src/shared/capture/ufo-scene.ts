@@ -71,7 +71,7 @@ export function computeUfoScene(
   const isImage = payload.kind === 'image'
   const previewLines = isImage
     ? ['[截图捕获]', '正在像素剥离…']
-    : wrapPreviewLines(payload.text ?? '')
+    : wrapPreviewLines(payload.text ?? '', 18, 3)
 
   return {
     width,
