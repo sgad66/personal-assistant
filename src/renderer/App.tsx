@@ -97,6 +97,7 @@ export default function App(): React.ReactElement {
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme
+    void window.pa.desktop?.setTheme?.(theme)
   }, [theme])
 
   useEffect(() => {

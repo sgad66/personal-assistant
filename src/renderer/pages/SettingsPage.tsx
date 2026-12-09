@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react'
 import type { MemoryKind } from '@shared/domain/types'
 import type {
+  AutoLaunchPatch,
+  AutoLaunchSettings,
   CareSettingsView,
   DesktopMonitorSettings,
   MonitorViewDto,
@@ -110,6 +112,9 @@ export default function SettingsPage({ onOpenAiSettings }: SettingsPageProps): R
   const [shotBusy, setShotBusy] = useState(false)
   const [shotTip, setShotTip] = useState<string | undefined>(undefined)
   const [shotLightbox, setShotLightbox] = useState<{ readonly url: string; readonly id: string; readonly title: string } | undefined>(undefined)
+  const [autoLaunch, setAutoLaunch] = useState<AutoLaunchSettings>({ enabled: false, silent: true, supported: true })
+  const [autoLaunchBusy, setAutoLaunchBusy] = useState(false)
+  const [autoLaunchTip, setAutoLaunchTip] = useState<string | undefined>(undefined)
 
   const refreshShots = async (): Promise<void> => {
     try {
@@ -192,6 +197,33 @@ export default function SettingsPage({ onOpenAiSettings }: SettingsPageProps): R
       active = false
     }
   }, [])
+
+  useEffect(() => {
+    let active = true
+    void window.pa.desktop
+      ?.getAutoLaunch?.()
+      .then((settings) => {
+        if (active && settings) setAutoLaunch(settings)
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [])
+
+  const updateAutoLaunch = async (patch: AutoLaunchPatch): Promise<void> => {
+    if (autoLaunchBusy) return
+    setAutoLaunchBusy(true)
+    setAutoLaunchTip(undefined)
+    try {
+      const next = await window.pa.desktop?.setAutoLaunch?.(patch)
+      if (next) setAutoLaunch(next)
+    } catch (error) {
+      setAutoLaunchTip(error instanceof Error ? error.message : '更新开机自启动设置失败')
+    } finally {
+      setAutoLaunchBusy(false)
+    }
+  }
 
   const toggleWebEnabled = async () => {
     const next = !webEnabled
@@ -462,6 +494,39 @@ export default function SettingsPage({ onOpenAiSettings }: SettingsPageProps): R
             </div>
             <Toggle on={closeToTray} label="切换关闭到托盘" onClick={() => setCloseToTray(!closeToTray)} />
           </div>
+          <div className="settings-row">
+            <div className="settings-row-copy">
+              <strong>开机自启动</strong>
+              <p>
+                {autoLaunch.supported
+                  ? '开机登录系统后自动启动 AI 日程助手，避免错过日程提醒与桌面跟进。'
+                  : '当前运行环境不支持配置系统开机自启动。'}
+              </p>
+            </div>
+            <Toggle
+              on={autoLaunch.enabled}
+              label="切换开机自启动"
+              disabled={!autoLaunch.supported || autoLaunchBusy}
+              onClick={() => void updateAutoLaunch({ enabled: !autoLaunch.enabled })}
+            />
+          </div>
+          <div className="settings-row">
+            <div className="settings-row-copy">
+              <strong>开机静默启动</strong>
+              <p>
+                {autoLaunch.silent
+                  ? '默认开启：开机自启动时静默驻留系统托盘，不弹出加载页和主窗口，点击托盘图标即可随时打开。'
+                  : '已关闭：开机自启动时将显示加载进度界面并直接打开主窗口。'}
+              </p>
+            </div>
+            <Toggle
+              on={autoLaunch.silent}
+              label="切换开机静默启动"
+              disabled={!autoLaunch.supported || autoLaunchBusy}
+              onClick={() => void updateAutoLaunch({ silent: !autoLaunch.silent })}
+            />
+          </div>
+          {autoLaunchTip && <p className="settings-note">{autoLaunchTip}</p>}
           <div className="settings-row">
             <div className="settings-row-copy">
               <strong>实时联网搜索与网页读取</strong>
@@ -1272,10 +1337,12 @@ function ScreenshotGalleryItem({
 function Toggle({
   on,
   label,
+  disabled,
   onClick
 }: {
   readonly on: boolean
   readonly label: string
+  readonly disabled?: boolean
   readonly onClick: () => void
 }): React.ReactElement {
   return (
@@ -1284,6 +1351,7 @@ function Toggle({
       className={`switch ${on ? 'is-on' : ''}`}
       aria-pressed={on}
       aria-label={label}
+      disabled={disabled}
       onClick={onClick}
     >
       <span />
