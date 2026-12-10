@@ -185,7 +185,7 @@ npm run test:watch
 
 ## 手机端（Android）
 
-原生 Android 应用位于 `mobile-android/`（Kotlin + Jetpack Compose，参考 Muse 式卡片与对话交互 + 奶油马卡龙配色），与桌面端在局域网内双端互通：
+原生 Android 应用位于 `mobile/android-assistant/`（Kotlin + Jetpack Compose，参考 Muse 式卡片与对话交互 + 奶油马卡龙配色），与桌面端在局域网内双端互通：
 
 - **开启互通**：在电脑端「设置 → 📱 手机互通」打开开关，点击「添加手机」生成二维码和 6 位配对码（默认监听端口 `38517`，支持 `EADDRINUSE` 自动回退）
 - **扫码配对**：在手机端打开「AI 日程助手」，点击「扫描电脑上的二维码」或手动输入电脑局域网 IP、端口和配对码完成连接
@@ -196,7 +196,7 @@ npm run test:watch
 构建与单元测试：
 
 ```powershell
-cd mobile-android
+cd mobile/android-assistant
 .\gradlew.bat assembleDebug testDebugUnitTest
 ```
 
@@ -278,7 +278,7 @@ src/
     stores/             Zustand 状态
     styles/             主题与布局（含奶油马卡龙 cute.css）
   shared/               共享类型、IPC 契约、时间解析、记忆提取、回顾调度、马卡龙色板
-mobile-android/         原生 Android 应用（Kotlin + Jetpack Compose）
+mobile/android-assistant/ 原生 Android 应用（Kotlin + Jetpack Compose）
 tests/
   unit/                 单元测试
   integration/          集成测试
