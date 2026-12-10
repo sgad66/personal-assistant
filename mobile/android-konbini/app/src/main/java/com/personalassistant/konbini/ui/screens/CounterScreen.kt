@@ -27,6 +27,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import com.personalassistant.konbini.data.ReceiptCategory
 import com.personalassistant.konbini.tactile.LocalKonbiniFeedback
 import com.personalassistant.konbini.ui.KonbiniUiState
@@ -76,7 +77,8 @@ fun CounterScreen(
             nextSerial = state.prefs.nextSerial,
             pendingCount = state.outboxCount,
             onCycleWeather = onCycleWeather,
-            onOpenSync = onOpenSync
+            onOpenSync = onOpenSync,
+            modifier = Modifier.zIndex(2f)
         )
 
         // 2. Thermal paper tray emerging right beneath the slot
@@ -163,6 +165,7 @@ fun CounterScreen(
                             receipt = receipt,
                             animatePrint = receipt.receiptId == state.animatingReceiptId,
                             tearable = true,
+                            canScrollList = listState.canScrollForward || listState.canScrollBackward,
                             onTearArchive = { onTearArchive(receipt.receiptId) },
                             onTagClick = onTagClick
                         )

@@ -13,7 +13,9 @@ import com.personalassistant.konbini.tactile.PaperTearGeom2D
 import com.personalassistant.konbini.tactile.PaperTearPhysics
 import com.personalassistant.konbini.tactile.PolyPt
 import com.personalassistant.konbini.tactile.TearPerforationTracker
+import com.personalassistant.konbini.tactile.TopSeamPaperTearEngine
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -348,5 +350,188 @@ class KonbiniCoreTest {
         val frameB = engB.buildRenderFrame()
         assertTrue(frameB.hasActiveTear)
         assertTrue(frameB.paperTris.any { !it.isFront || it.avgZ > 12f })
+    }
+
+    private fun assertUntornTopEdgePinned(engine: TopSeamPaperTearEngine, w: Float) {
+        val frame = engine.buildRenderFrame()
+        assertTrue(frame.hasActiveRender)
+        val leftX = frame.attachLeft * w - 0.05f
+        val rightX = frame.attachRight * w + 0.05f
+        var checked = 0
+        for (tri in frame.paperTris) {
+            if (tri.v0 < 0.01f && tri.u0 in leftX..rightX) {
+                assertEquals(tri.u0, tri.x0, 0.01f)
+                assertEquals(0f, tri.y0, 0.01f)
+                checked++
+            }
+            if (tri.v1 < 0.01f && tri.u1 in leftX..rightX) {
+                assertEquals(tri.u1, tri.x1, 0.01f)
+                assertEquals(0f, tri.y1, 0.01f)
+                checked++
+            }
+            if (tri.v2 < 0.01f && tri.u2 in leftX..rightX) {
+                assertEquals(tri.u2, tri.x2, 0.01f)
+                assertEquals(0f, tri.y2, 0.01f)
+                checked++
+            }
+        }
+        assertTrue("Expected untorn top vertices to be checked", checked > 0)
+    }
+
+    @Test
+    fun topSeamEngine_keepsUntornTopEdgePinnedAcrossAllGrabAndPullModes() {
+        val w = 360f
+        val h = 520f
+
+        // 1. Top-left cross-pull
+        val e1 = TopSeamPaperTearEngine(w, h)
+        e1.beginTear(20f, 36f)
+        for (s in 1..5) e1.updateTear(20f + s * 26f, 44f + s * 4f, 0.016f)
+        assertUntornTopEdgePinned(e1, w)
+
+        // 2. Top-right cross-pull
+        val e2 = TopSeamPaperTearEngine(w, h)
+        e2.beginTear(340f, 36f)
+        for (s in 1..5) e2.updateTear(340f - s * 26f, 44f + s * 4f, 0.016f)
+        assertUntornTopEdgePinned(e2, w)
+
+        // 3. Bottom-left upward curl
+        val e3 = TopSeamPaperTearEngine(w, h)
+        e3.beginTear(36f, 440f)
+        for (s in 1..5) e3.updateTear(36f + s * 8f, 440f - s * 24f, 0.016f)
+        assertUntornTopEdgePinned(e3, w)
+
+        // 4. Bottom-left outward-down yank
+        val e4 = TopSeamPaperTearEngine(w, h)
+        e4.beginTear(32f, 420f)
+        for (s in 1..5) e4.updateTear(32f - s * 16f, 420f + s * 24f, 0.016f)
+        assertUntornTopEdgePinned(e4, w)
+
+        // 5. Center straight-down pull
+        val e5 = TopSeamPaperTearEngine(w, h)
+        e5.beginTear(180f, 260f)
+        for (s in 1..5) e5.updateTear(180f, 260f + s * 24f, 0.016f)
+        assertUntornTopEdgePinned(e5, w)
+    }
+
+    @Test
+    fun topSeamEngine_differsByGrabPositionAndPullDirection() {
+        val w = 360f
+        val h = 520f
+
+        // 1. Top-left pull right -> tears left-to-right and curls back-facing underside
+        val topLeftCross = TopSeamPaperTearEngine(w, h)
+        topLeftCross.beginTear(24f, 40f)
+        for (s in 1..5) topLeftCross.updateTear(24f + s * 29f, 48f, 0.016f)
+        assertEquals(TopSeamPaperTearEngine.TearSide.LEFT, topLeftCross.activeSide)
+        assertTrue(topLeftCross.attachLeft > 0.25f)
+        assertEquals(1f, topLeftCross.attachRight, 0.001f)
+        val crossFrame = topLeftCross.buildRenderFrame()
+        assertTrue("Cross peel should fold backside into view", crossFrame.paperTris.any { !it.isFront })
+
+        // 2. Top-right pull left -> tears right-to-left
+        val topRightCross = TopSeamPaperTearEngine(w, h)
+        topRightCross.beginTear(336f, 40f)
+        for (s in 1..5) topRightCross.updateTear(336f - s * 29f, 48f, 0.016f)
+        assertEquals(TopSeamPaperTearEngine.TearSide.RIGHT, topRightCross.activeSide)
+        assertTrue(topRightCross.attachRight < 0.75f)
+        assertEquals(0f, topRightCross.attachLeft, 0.001f)
+
+        // 3. Left outward-down yank -> conical downward swing without cylindrical back-flip
+        val leftOutDown = TopSeamPaperTearEngine(w, h)
+        leftOutDown.beginTear(24f, 40f)
+        for (s in 1..6) leftOutDown.updateTear(24f - s * 14f, 40f + s * 22f, 0.016f)
+        assertEquals(TopSeamPaperTearEngine.TearSide.LEFT, leftOutDown.activeSide)
+        assertTrue(leftOutDown.attachLeft > 0.1f)
+        val outDownFrame = leftOutDown.buildRenderFrame()
+        assertFalse("Outward-down yank should swing cleanly without folding backward", outDownFrame.paperTris.any { !it.isFront })
+        val tornTopLeftDrop = outDownFrame.paperTris
+            .filter { it.v0 < 0.01f && it.u0 < w * 0.06f }
+            .maxOfOrNull { it.y0 } ?: 0f
+        assertTrue("Expected torn left top edge to droop downward", tornTopLeftDrop > 4f)
+
+        // 4. Bottom-left grab vs top-left grab with identical drag -> lower grab rips less & bends bottom more
+        val bottomLeftSameDrag = TopSeamPaperTearEngine(w, h)
+        bottomLeftSameDrag.beginTear(24f, h * 0.85f)
+        for (s in 1..5) bottomLeftSameDrag.updateTear(24f + s * 22f, h * 0.85f + s * 4f, 0.016f)
+        val topLeftSameDrag = TopSeamPaperTearEngine(w, h)
+        topLeftSameDrag.beginTear(24f, h * 0.12f)
+        for (s in 1..5) topLeftSameDrag.updateTear(24f + s * 22f, h * 0.12f + s * 4f, 0.016f)
+        assertTrue(bottomLeftSameDrag.attachLeft < topLeftSameDrag.attachLeft)
+
+        // 5. Bottom-center upward pull -> curls bottom upward + forward while keeping top intact
+        val bottomUp = TopSeamPaperTearEngine(w, h)
+        bottomUp.beginTear(180f, h * 0.85f)
+        for (s in 1..5) bottomUp.updateTear(180f, h * 0.85f - s * 22f, 0.016f)
+        assertEquals(0f, bottomUp.attachLeft, 0.001f)
+        assertEquals(1f, bottomUp.attachRight, 0.001f)
+        val bottomUpFrame = bottomUp.buildRenderFrame()
+        val maxBottomLiftZ = bottomUpFrame.paperTris.filter { it.v2 > h * 0.85f }.maxOfOrNull { it.avgZ } ?: 0f
+        val minBottomY = bottomUpFrame.paperTris.filter { it.v2 > h * 0.90f }.minOfOrNull { it.y2 } ?: h
+        assertTrue("Expected bottom upward pull to lift forward (+Z)", maxBottomLiftZ > 15f)
+        assertTrue("Expected bottom upward pull to raise bottom edge", minBottomY < h - 8f)
+    }
+
+    @Test
+    fun topSeamEngine_retainsPartialTopTearOnReleaseAndCompletesFromOppositeSide() {
+        val w = 360f
+        val h = 520f
+        val engine = TopSeamPaperTearEngine(w, h)
+
+        // Tear ~40% from left side, then release mid-tear
+        engine.beginTear(20f, 36f)
+        for (s in 1..5) {
+            val fb = engine.updateTear(20f + s * 16f, 44f, 0.016f)
+            assertFalse(fb.detachedNow)
+        }
+        val retained = engine.releaseTear()
+        assertTrue(retained)
+        assertTrue(engine.isPartiallyTorn)
+        val savedAttachLeft = engine.attachLeft
+        assertTrue(savedAttachLeft in 0.25f..0.60f)
+
+        // Step spring pendulum until relaxed equilibrium settles
+        for (f in 0 until 80) {
+            engine.stepAnimation(0.016f)
+        }
+        val settledFrame = engine.buildRenderFrame()
+        assertTrue(settledFrame.hasActiveRender)
+        assertFalse(settledFrame.needsAnimation)
+
+        // Now grab right edge and pull left until completely detached from top cutter bar
+        engine.beginTear(342f, 36f)
+        var detached = false
+        for (s in 1..14) {
+            val fb = engine.updateTear(342f - s * 22f, 48f + s * 4f, 0.016f)
+            if (fb.detachedNow) {
+                detached = true
+                break
+            }
+        }
+        assertTrue("Expected detachment when meeting partial tear from opposite side", detached)
+        assertTrue(engine.isDetachedFalling)
+
+        for (f in 0 until 50) {
+            engine.stepAnimation(0.016f)
+            if (engine.isFinished) break
+        }
+        assertTrue(engine.isFinished)
+    }
+
+    @Test
+    fun topSeamEngine_generatesTopStubPulpRimAndNeverSplitsReceiptBody() {
+        val w = 360f
+        val h = 520f
+        val engine = TopSeamPaperTearEngine(w, h)
+        engine.beginTear(24f, 36f)
+        for (s in 1..5) engine.updateTear(24f + s * 22f, 52f, 0.016f)
+
+        val frame = engine.buildRenderFrame()
+        assertEquals(TopSeamPaperTearEngine.COLS * TopSeamPaperTearEngine.ROWS * 2, frame.paperTris.size)
+        assertTrue("Expected torn top pulp rim triangles", frame.pulpTris.isNotEmpty())
+        assertTrue("Expected leftover torn paper stub in top cutter slot", frame.stubTris.isNotEmpty())
+        for (tri in frame.paperTris) {
+            assertTrue(tri.x0.isFinite() && tri.y0.isFinite() && tri.x1.isFinite() && tri.y1.isFinite() && tri.x2.isFinite() && tri.y2.isFinite())
+        }
     }
 }
