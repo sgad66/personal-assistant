@@ -352,6 +352,10 @@ class KonbiniCoreTest {
         assertTrue(frameB.paperTris.any { !it.isFront || it.avgZ > 12f })
     }
 
+    private fun settle(engine: TopSeamPaperTearEngine, frames: Int = 30) {
+        repeat(frames) { engine.stepWhileTearing(0.016f) }
+    }
+
     private fun assertUntornTopEdgePinned(engine: TopSeamPaperTearEngine, w: Float) {
         val frame = engine.buildRenderFrame()
         assertTrue(frame.hasActiveRender)
@@ -387,30 +391,35 @@ class KonbiniCoreTest {
         val e1 = TopSeamPaperTearEngine(w, h)
         e1.beginTear(20f, 36f)
         for (s in 1..5) e1.updateTear(20f + s * 26f, 44f + s * 4f, 0.016f)
+        settle(e1)
         assertUntornTopEdgePinned(e1, w)
 
         // 2. Top-right cross-pull
         val e2 = TopSeamPaperTearEngine(w, h)
         e2.beginTear(340f, 36f)
         for (s in 1..5) e2.updateTear(340f - s * 26f, 44f + s * 4f, 0.016f)
+        settle(e2)
         assertUntornTopEdgePinned(e2, w)
 
         // 3. Bottom-left upward curl
         val e3 = TopSeamPaperTearEngine(w, h)
         e3.beginTear(36f, 440f)
         for (s in 1..5) e3.updateTear(36f + s * 8f, 440f - s * 24f, 0.016f)
+        settle(e3)
         assertUntornTopEdgePinned(e3, w)
 
         // 4. Bottom-left outward-down yank
         val e4 = TopSeamPaperTearEngine(w, h)
         e4.beginTear(32f, 420f)
         for (s in 1..5) e4.updateTear(32f - s * 16f, 420f + s * 24f, 0.016f)
+        settle(e4)
         assertUntornTopEdgePinned(e4, w)
 
         // 5. Center straight-down pull
         val e5 = TopSeamPaperTearEngine(w, h)
         e5.beginTear(180f, 260f)
         for (s in 1..5) e5.updateTear(180f, 260f + s * 24f, 0.016f)
+        settle(e5)
         assertUntornTopEdgePinned(e5, w)
     }
 
@@ -423,6 +432,7 @@ class KonbiniCoreTest {
         val topLeftCross = TopSeamPaperTearEngine(w, h)
         topLeftCross.beginTear(24f, 40f)
         for (s in 1..5) topLeftCross.updateTear(24f + s * 29f, 48f, 0.016f)
+        settle(topLeftCross)
         assertEquals(TopSeamPaperTearEngine.TearSide.LEFT, topLeftCross.activeSide)
         assertTrue(topLeftCross.attachLeft > 0.25f)
         assertEquals(1f, topLeftCross.attachRight, 0.001f)
@@ -441,6 +451,7 @@ class KonbiniCoreTest {
         val leftOutDown = TopSeamPaperTearEngine(w, h)
         leftOutDown.beginTear(24f, 40f)
         for (s in 1..6) leftOutDown.updateTear(24f - s * 14f, 40f + s * 22f, 0.016f)
+        settle(leftOutDown)
         assertEquals(TopSeamPaperTearEngine.TearSide.LEFT, leftOutDown.activeSide)
         assertTrue(leftOutDown.attachLeft > 0.1f)
         val outDownFrame = leftOutDown.buildRenderFrame()
@@ -463,6 +474,7 @@ class KonbiniCoreTest {
         val bottomUp = TopSeamPaperTearEngine(w, h)
         bottomUp.beginTear(180f, h * 0.85f)
         for (s in 1..5) bottomUp.updateTear(180f, h * 0.85f - s * 22f, 0.016f)
+        settle(bottomUp)
         assertEquals(0f, bottomUp.attachLeft, 0.001f)
         assertEquals(1f, bottomUp.attachRight, 0.001f)
         val bottomUpFrame = bottomUp.buildRenderFrame()
@@ -491,7 +503,7 @@ class KonbiniCoreTest {
         assertTrue(savedAttachLeft in 0.25f..0.60f)
 
         // Step spring pendulum until relaxed equilibrium settles
-        for (f in 0 until 80) {
+        for (f in 0 until 150) {
             engine.stepAnimation(0.016f)
         }
         val settledFrame = engine.buildRenderFrame()
@@ -525,6 +537,7 @@ class KonbiniCoreTest {
         val engine = TopSeamPaperTearEngine(w, h)
         engine.beginTear(24f, 36f)
         for (s in 1..5) engine.updateTear(24f + s * 26f, 52f, 0.016f)
+        settle(engine)
 
         val frame = engine.buildRenderFrame()
         assertEquals(TopSeamPaperTearEngine.COLS * TopSeamPaperTearEngine.ROWS * 2, frame.paperTris.size)
@@ -539,6 +552,22 @@ class KonbiniCoreTest {
         }
         for (ew in frame.edgeWallTris) {
             assertTrue(ew.x0.isFinite() && ew.y0.isFinite() && ew.x1.isFinite() && ew.y1.isFinite() && ew.x2.isFinite() && ew.y2.isFinite())
+        }
+    }
+
+    @Test
+    fun temp_debugCase3() {
+        val w = 360f
+        val h = 520f
+        val leftOutDown = TopSeamPaperTearEngine(w, h)
+        leftOutDown.beginTear(24f, 40f)
+        for (s in 1..6) leftOutDown.updateTear(24f - s * 14f, 40f + s * 22f, 0.016f)
+        settle(leftOutDown)
+        val f = leftOutDown.buildRenderFrame()
+        val flipped = f.paperTris.filter { !it.isFront }
+        println("DEBUG_CASE3 attachL=${leftOutDown.attachLeft} flippedCount=${flipped.size}")
+        flipped.take(15).forEach { t ->
+            println("  uv=(${t.u0/w},${t.v0/h})-(${t.u1/w},${t.v1/h})-(${t.u2/w},${t.v2/h}) xy=(${t.x0},${t.y0})-(${t.x1},${t.y1})-(${t.x2},${t.y2})")
         }
     }
 

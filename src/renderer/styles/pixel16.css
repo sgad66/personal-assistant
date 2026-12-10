@@ -1525,6 +1525,12 @@ html[data-ui-theme="pixel16"] .btn-danger:active {
   color: #FFFFFF !important;
 }
 
+html[data-ui-theme="pixel16"] .settings-danger-confirm {
+  border-radius: 0 !important;
+  border: 2px solid var(--danger) !important;
+  box-shadow: 2px 2px 0 rgba(0, 0, 0, 0.3) !important;
+}
+
 html[data-ui-theme="pixel16"] .view-switch,
 html[data-ui-theme="pixel16"] .segmented {
   border-radius: 0 !important;

@@ -49,3 +49,22 @@ export function invalidateMediaPreview(mediaId: string): void {
     }
   })
 }
+
+export function clearAllMediaPreviews(): void {
+  for (const url of localPreviewByTempPath.values()) {
+    if (url.startsWith('blob:')) {
+      URL.revokeObjectURL(url)
+    }
+  }
+  localPreviewByTempPath.clear()
+
+  const pending = Array.from(remoteMediaPromiseById.values())
+  remoteMediaPromiseById.clear()
+  for (const promise of pending) {
+    void promise.then((url) => {
+      if (url && url.startsWith('blob:')) {
+        URL.revokeObjectURL(url)
+      }
+    })
+  }
+}

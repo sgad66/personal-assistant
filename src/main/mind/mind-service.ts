@@ -143,6 +143,13 @@ export class MindService {
     return this.view()
   }
 
+  clearRecords(): { readonly fragments: number } {
+    const fragments = this.state.fragments.length
+    this.state = createInitialMindState(this.state.settings)
+    this.persist()
+    return { fragments }
+  }
+
   async dropFragment(input: MindDropInput): Promise<{
     readonly view: MindView
     readonly fragment: MindFragment

@@ -143,4 +143,9 @@ export class RecommendationService {
     this.offers.delete(id)
     return { eventId: result.data.eventId }
   }
+
+  clearCache(): void {
+    this.offers.clear()
+    this.pending = undefined
+  }
 }

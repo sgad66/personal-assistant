@@ -91,4 +91,23 @@ export class ChatMediaStore {
       rmSync(entries[i]!.full, { force: true })
     }
   }
+
+  clearAll(): number {
+    if (!existsSync(this.dir)) return 0
+    let removed = 0
+    try {
+      for (const name of readdirSync(this.dir)) {
+        if (!SAFE_MEDIA_ID_RE.test(name)) continue
+        try {
+          rmSync(join(this.dir, name), { force: true })
+          removed += 1
+        } catch {
+          // Ignore individual file removal error
+        }
+      }
+    } catch {
+      // Ignore directory read error
+    }
+    return removed
+  }
 }

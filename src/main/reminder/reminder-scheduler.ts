@@ -122,4 +122,8 @@ export class ReminderScheduler {
     const pending = this.deps.reminders.allPending()
     return pending.ok ? pending.data.length : 0
   }
+
+  clearQueue(): void {
+    this.queue = []
+  }
 }

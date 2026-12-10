@@ -28,6 +28,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -36,6 +37,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -50,6 +52,7 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -71,6 +74,7 @@ import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.hypot
+import kotlin.math.roundToInt
 import kotlin.random.Random
 
 /**
@@ -94,10 +98,10 @@ fun ThermalReceiptCard(
     val scope = rememberCoroutineScope()
     val captureLayer = rememberGraphicsLayer()
 
-    val totalSteps = receipt.lines.size + 2
-    var revealedSteps by remember(receipt.receiptId, animatePrint) {
-        mutableIntStateOf(if (animatePrint) 0 else totalSteps)
+    var feedFraction by remember(receipt.receiptId, animatePrint) {
+        mutableFloatStateOf(if (animatePrint) 0f else 1f)
     }
+    val isFeeding = feedFraction < 1f
 
     var cardSize by remember { mutableStateOf(IntSize(900, 900)) }
     var frontBitmap by remember(receipt.receiptId) { mutableStateOf<Bitmap?>(null) }
@@ -177,26 +181,27 @@ fun ThermalReceiptCard(
         archiveTriggered = false
         engine.resetToFreshPaper()
         if (!animatePrint) {
-            revealedSteps = totalSteps
+            feedFraction = 1f
             delay(40L)
             refreshSnapshots()
             return@LaunchedEffect
         }
-        revealedSteps = 1
-        feedback.printerStep()
-        for (step in 2..totalSteps) {
-            delay(105L)
-            revealedSteps = step
-            feedback.printerStep()
+        val feedSteps = (receipt.lines.size + 2) * 3
+        feedFraction = 0f
+        for (s in 1..feedSteps) {
+            delay(35L)
+            feedFraction = s.toFloat() / feedSteps
+            if (s % 3 == 0) feedback.printerStep()
         }
+        feedFraction = 1f
         delay(60L)
         feedback.haptic(KonbiniHaptic.PRINT_COMPLETE)
         delay(40L)
         refreshSnapshots()
     }
 
-    LaunchedEffect(cardSize, revealedSteps) {
-        if (revealedSteps >= totalSteps && cardSize.width > 0 && cardSize.height > 0) {
+    LaunchedEffect(cardSize, isFeeding) {
+        if (!isFeeding && cardSize.width > 0 && cardSize.height > 0) {
             delay(32L)
             refreshSnapshots()
         }
@@ -290,11 +295,26 @@ fun ThermalReceiptCard(
     Box(
         modifier = modifier
             .fillMaxWidth()
+            .then(
+                if (isFeeding) {
+                    Modifier
+                        .clipToBounds()
+                        .layout { measurable, constraints ->
+                            val placeable = measurable.measure(constraints)
+                            val vis = (placeable.height * feedFraction).roundToInt().coerceIn(0, placeable.height)
+                            layout(placeable.width, vis) {
+                                placeable.place(0, vis - placeable.height)
+                            }
+                        }
+                } else {
+                    Modifier
+                }
+            )
             .graphicsLayer { clip = false }
             .zIndex(if (isUsingMeshCanvas) 12f else 0f)
             .onSizeChanged { if (it.width > 0 && it.height > 0) cardSize = it }
             .then(
-                if (tearable && onTearArchive != null && !archiveTriggered) {
+                if (tearable && onTearArchive != null && !archiveTriggered && !isFeeding) {
                     Modifier.pointerInput(receipt.receiptId, cardSize, canScrollList) {
                         val slop = viewConfiguration.touchSlop
                         awaitEachGesture {
@@ -420,87 +440,83 @@ fun ThermalReceiptCard(
                     .border(width = 1.dp, color = KonbiniColors.PaperEdge, shape = RectangleShape)
                     .padding(horizontal = 16.dp, vertical = 12.dp)
             ) {
-                if (revealedSteps >= 1) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "★ 深夜便利店 · 24H ★",
-                            color = KonbiniColors.InkCharcoal,
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.ExtraBold,
-                            fontSize = 13.sp
-                        )
-                        Text(
-                            text = serialStr,
-                            color = KonbiniColors.StampCoral,
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 11.sp
-                        )
-                    }
-
-                    Spacer(Modifier.height(3.dp))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            text = timeStamp,
-                            color = KonbiniColors.InkSub,
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 10.5.sp
-                        )
-                        Text(
-                            text = receipt.weatherStamp,
-                            color = KonbiniColors.InkSub,
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 10.5.sp
-                        )
-                    }
-
-                    Spacer(Modifier.height(6.dp))
-                    ReceiptDashedRule()
-                    Spacer(Modifier.height(6.dp))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.Top
-                    ) {
-                        Text(
-                            text = "[${receipt.category.label}] ${receipt.inputText}",
-                            color = KonbiniColors.InkCharcoal,
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 12.sp,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = when {
-                                receipt.syncedToPc -> "PC同步"
-                                receipt.pendingSync -> "待同步"
-                                else -> "本机"
-                            },
-                            color = if (receipt.syncedToPc) Color(0xFF1F7A4C) else KonbiniColors.InkSub,
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 10.sp
-                        )
-                    }
-
-                    Spacer(Modifier.height(7.dp))
-                    ReceiptDashedRule()
-                    Spacer(Modifier.height(7.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "★ 深夜便利店 · 24H ★",
+                        color = KonbiniColors.InkCharcoal,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 13.sp
+                    )
+                    Text(
+                        text = serialStr,
+                        color = KonbiniColors.StampCoral,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 11.sp
+                    )
                 }
 
-                val visibleLineCount = (revealedSteps - 1).coerceIn(0, receipt.lines.size)
-                for (i in 0 until visibleLineCount) {
-                    val item = receipt.lines[i]
+                Spacer(Modifier.height(3.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = timeStamp,
+                        color = KonbiniColors.InkSub,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 10.5.sp
+                    )
+                    Text(
+                        text = receipt.weatherStamp,
+                        color = KonbiniColors.InkSub,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 10.5.sp
+                    )
+                }
+
+                Spacer(Modifier.height(6.dp))
+                ReceiptDashedRule()
+                Spacer(Modifier.height(6.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.Top
+                ) {
+                    Text(
+                        text = "[${receipt.category.label}] ${receipt.inputText}",
+                        color = KonbiniColors.InkCharcoal,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = when {
+                            receipt.syncedToPc -> "PC同步"
+                            receipt.pendingSync -> "待同步"
+                            else -> "本机"
+                        },
+                        color = if (receipt.syncedToPc) Color(0xFF1F7A4C) else KonbiniColors.InkSub,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 10.sp
+                    )
+                }
+
+                Spacer(Modifier.height(7.dp))
+                ReceiptDashedRule()
+                Spacer(Modifier.height(7.dp))
+
+                for (item in receipt.lines) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -539,160 +555,147 @@ fun ThermalReceiptCard(
                     }
                 }
 
-                if (revealedSteps < totalSteps) {
-                    Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(8.dp))
+                ReceiptDashedRule()
+                Spacer(Modifier.height(8.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Text(
-                        text = "▪ 正在热敏出纸...",
-                        color = KonbiniColors.StampCoral,
+                        text = "来源: ${receipt.sourceLabel}",
+                        color = KonbiniColors.InkSub,
                         fontFamily = FontFamily.Monospace,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 11.sp
+                        fontSize = 10.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (receipt.relatedEventId != null) {
+                        Text(
+                            text = "【已写入日程】",
+                            color = KonbiniColors.StampCoral,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 10.5.sp
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(8.dp))
+
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    receipt.tags.forEach { tag ->
+                        Text(
+                            text = "#$tag",
+                            color = KonbiniColors.InkCharcoal,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 10.5.sp,
+                            modifier = Modifier
+                                .background(KonbiniColors.PaperEdge, RectangleShape)
+                                .border(1.dp, KonbiniColors.PaperRule, RectangleShape)
+                                .clickable(enabled = !isUsingMeshCanvas) {
+                                    feedback.keyClick()
+                                    onTagClick(tag)
+                                }
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(10.dp))
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(enabled = !isUsingMeshCanvas) {
+                            feedback.keyClick()
+                            onTagClick(receipt.tags.firstOrNull() ?: receipt.barcodeCode)
+                        },
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    PixelBarcodeCanvas(
+                        modules = barcodeBars,
+                        modifier = Modifier
+                            .fillMaxWidth(0.84f)
+                            .height(34.dp)
+                    )
+                    Spacer(Modifier.height(3.dp))
+                    Text(
+                        text = receipt.barcodeCode,
+                        color = KonbiniColors.InkSub,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 10.sp,
+                        letterSpacing = 1.6.sp
                     )
                 }
 
-                if (revealedSteps >= totalSteps) {
+                if (tearable && onTearArchive != null) {
                     Spacer(Modifier.height(8.dp))
-                    ReceiptDashedRule()
-                    Spacer(Modifier.height(8.dp))
-
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "来源: ${receipt.sourceLabel}",
+                            text = "◀ 按住小票沿顶部齿孔撕下 ▶",
                             color = KonbiniColors.InkSub,
                             fontFamily = FontFamily.Monospace,
-                            fontSize = 10.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
+                            fontSize = 10.sp
                         )
-                        if (receipt.relatedEventId != null) {
-                            Text(
-                                text = "【已写入日程】",
-                                color = KonbiniColors.StampCoral,
-                                fontFamily = FontFamily.Monospace,
-                                fontWeight = FontWeight.ExtraBold,
-                                fontSize = 10.5.sp
-                            )
-                        }
-                    }
-
-                    Spacer(Modifier.height(8.dp))
-
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        receipt.tags.forEach { tag ->
-                            Text(
-                                text = "#$tag",
-                                color = KonbiniColors.InkCharcoal,
-                                fontFamily = FontFamily.Monospace,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 10.5.sp,
-                                modifier = Modifier
-                                    .background(KonbiniColors.PaperEdge, RectangleShape)
-                                    .border(1.dp, KonbiniColors.PaperRule, RectangleShape)
-                                    .clickable(enabled = !isUsingMeshCanvas) {
-                                        feedback.keyClick()
-                                        onTagClick(tag)
-                                    }
-                                    .padding(horizontal = 6.dp, vertical = 2.dp)
-                            )
-                        }
-                    }
-
-                    Spacer(Modifier.height(10.dp))
-
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable(enabled = !isUsingMeshCanvas) {
-                                feedback.keyClick()
-                                onTagClick(receipt.tags.firstOrNull() ?: receipt.barcodeCode)
-                            },
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        PixelBarcodeCanvas(
-                            modules = barcodeBars,
-                            modifier = Modifier
-                                .fillMaxWidth(0.84f)
-                                .height(34.dp)
-                        )
-                        Spacer(Modifier.height(3.dp))
                         Text(
-                            text = receipt.barcodeCode,
-                            color = KonbiniColors.InkSub,
+                            text = "✂ 撕下",
+                            color = KonbiniColors.StampCoral,
                             fontFamily = FontFamily.Monospace,
-                            fontSize = 10.sp,
-                            letterSpacing = 1.6.sp
-                        )
-                    }
-
-                    if (tearable && onTearArchive != null) {
-                        Spacer(Modifier.height(8.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "◀ 按住小票沿顶部齿孔撕下 ▶",
-                                color = KonbiniColors.InkSub,
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 10.sp
-                            )
-                            Text(
-                                text = "✂ 撕下",
-                                color = KonbiniColors.StampCoral,
-                                fontFamily = FontFamily.Monospace,
-                                fontWeight = FontWeight.ExtraBold,
-                                fontSize = 11.sp,
-                                modifier = Modifier
-                                    .border(1.dp, KonbiniColors.StampCoral, RectangleShape)
-                                    .clickable(enabled = !archiveTriggered) {
-                                        scope.launch {
-                                            if (frontBitmap == null) refreshSnapshots()
-                                            engine.resetToFreshPaper()
-                                            engine.beginTear(8f, cardH * 0.08f)
-                                            feedback.paperFlex(0.6f)
-                                            animateLoopActive = true
-                                            val steps = 18
-                                            for (s in 1..steps) {
-                                                val t = s.toFloat() / steps
-                                                val fb = engine.updateTear(
-                                                    localX = cardW * (0.04f + 1.24f * t),
-                                                    localY = cardH * (0.08f + 0.16f * t),
-                                                    dtSec = 0.016f
-                                                )
-                                                renderTick++
-                                                if (fb.snapIntensity > 0.05f) {
-                                                    feedback.tearFiberAudio(fb.snapIntensity)
-                                                }
-                                                if (fb.toothTicks > 0 || s % 4 == 0) feedback.tearFiber()
-                                                if (fb.detachedNow) {
-                                                    feedback.tearSnap()
-                                                    break
-                                                }
-                                                delay(16L)
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 11.sp,
+                            modifier = Modifier
+                                .border(1.dp, KonbiniColors.StampCoral, RectangleShape)
+                                .clickable(enabled = !archiveTriggered && !isFeeding) {
+                                    scope.launch {
+                                        if (frontBitmap == null) refreshSnapshots()
+                                        engine.resetToFreshPaper()
+                                        engine.beginTear(8f, cardH * 0.08f)
+                                        feedback.paperFlex(0.6f)
+                                        animateLoopActive = true
+                                        val steps = 18
+                                        for (s in 1..steps) {
+                                            val t = s.toFloat() / steps
+                                            val fb = engine.updateTear(
+                                                localX = cardW * (0.04f + 1.24f * t),
+                                                localY = cardH * (0.08f + 0.16f * t),
+                                                dtSec = 0.016f
+                                            )
+                                            renderTick++
+                                            if (fb.snapIntensity > 0.05f) {
+                                                feedback.tearFiberAudio(fb.snapIntensity)
                                             }
-                                            if (!engine.isDetachedFalling && !engine.isFinished && !archiveTriggered) {
-                                                engine.releaseTear()
-                                                if (engine.isDetachedFalling) {
-                                                    feedback.tearSnap()
-                                                } else {
-                                                    archiveTriggered = true
-                                                    onTearArchive()
-                                                }
+                                            if (fb.toothTicks > 0 || s % 4 == 0) feedback.tearFiber()
+                                            if (fb.detachedNow) {
+                                                feedback.tearSnap()
+                                                break
+                                            }
+                                            delay(16L)
+                                        }
+                                        if (!engine.isDetachedFalling && !engine.isFinished && !archiveTriggered) {
+                                            engine.releaseTear()
+                                            if (engine.isDetachedFalling) {
+                                                feedback.tearSnap()
+                                            } else {
+                                                archiveTriggered = true
+                                                onTearArchive()
                                             }
                                         }
                                     }
-                                    .padding(horizontal = 8.dp, vertical = 3.dp)
-                            )
-                        }
+                                }
+                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
                     }
                 }
             }
@@ -903,7 +906,7 @@ fun ThermalReceiptCard(
                     drawRect(
                         color = Color(0xFFFFFDF7).copy(alpha = alpha),
                         topLeft = Offset(dx, dy),
-                        size = Size(4.2f, 4.2f)
+                        size = Size(3f, 3f)
                     )
                 }
             }

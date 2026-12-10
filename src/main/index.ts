@@ -1562,6 +1562,14 @@ function bootstrapApp(): void {
     }
   })
 
+  ctx.events.on('local-records-reset', () => {
+    if (miniWindow && !miniWindow.isDestroyed()) {
+      void miniWindow.webContents
+        .executeJavaScript('window.__reloadMiniSchedule && window.__reloadMiniSchedule()')
+        .catch(() => undefined)
+    }
+  })
+
   ctx.events.on('mind-event', (notice: { kind: 'serendipity' | 'crystal' | 'kickoff' | 'rescue'; title: string; body: string }) => {
     if (notice.kind === 'rescue') {
       if (mainWindow && !mainWindow.isDestroyed()) {

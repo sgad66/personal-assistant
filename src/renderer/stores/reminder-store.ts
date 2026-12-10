@@ -11,6 +11,7 @@ interface ReminderState {
   respond: (action: 'acknowledge' | 'snooze' | 'ignore') => Promise<void>
   dismiss: () => void
   clearError: () => void
+  clearAll: () => void
 }
 
 export const useReminderStore = create<ReminderState>((set, get) => ({
@@ -54,5 +55,6 @@ export const useReminderStore = create<ReminderState>((set, get) => ({
     }
   },
   dismiss: () => set((state) => ({ queue: state.queue.slice(1) })),
-  clearError: () => set({ error: undefined })
+  clearError: () => set({ error: undefined }),
+  clearAll: () => set({ queue: [], error: undefined, responding: false })
 }))

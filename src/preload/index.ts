@@ -57,6 +57,7 @@ import {
   type ReminderOutcome,
   type ReminderPayload,
   type ReminderResponse,
+  type ResetLocalRecordsResult,
   type ResolutionCommand,
   type ScheduleCancelInput,
   type ScheduleChangeNotice,
@@ -86,6 +87,8 @@ const api: PaBridge = {
   app: {
     bootstrap: (request: BootstrapRequest) =>
       ipcRenderer.invoke(IPC_CHANNELS.bootstrap, request) as Promise<HomeState>,
+    resetLocalRecords: () =>
+      ipcRenderer.invoke(IPC_CHANNELS.resetLocalRecords) as Promise<ResetLocalRecordsResult>,
     onExpiredSummary: (callback: (payload: ExpiredSummary) => void) =>
       subscribe<ExpiredSummary>(IPC_CHANNELS.expiredSummary, callback),
     getAiConfig: () =>

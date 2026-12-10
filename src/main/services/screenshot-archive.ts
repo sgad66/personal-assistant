@@ -479,6 +479,29 @@ export class ScreenshotArchiveService {
     return true
   }
 
+  clearAll(): number {
+    const removed = new Set<string>()
+    for (const record of this.records) {
+      this.deleteFile(record.screenshotId)
+      removed.add(record.screenshotId)
+    }
+    if (existsSync(this.options.dir)) {
+      try {
+        for (const name of readdirSync(this.options.dir)) {
+          if (!SAFE_SHOT_ID_RE.test(name)) continue
+          this.deleteFile(name)
+          removed.add(name)
+        }
+      } catch {
+        // Ignore scan failures during clear
+      }
+    }
+    this.records = []
+    this.lastPrunedAt = undefined
+    this.persist()
+    return removed.size
+  }
+
   list(events: readonly ScheduleEvent[], now = this.options.clock()): ScreenshotArchiveView {
     this.prune(events, now)
     const sorted = [...this.records].sort((a, b) => b.updatedAt - a.updatedAt)

@@ -45,6 +45,7 @@ import {
 import { errorText } from '@shared/message-catalog'
 import { getWeekStart } from '@shared/time-kit'
 import type { AppContext } from '../app-context'
+import { resetLocalRecords } from '../services/reset-local-records'
 
 function throwWith(message: string): never {
   throw new Error(message)
@@ -548,6 +549,12 @@ export function registerIpcHandlers(ctx: AppContext): void {
   ipcMain.handle(IPC_CHANNELS.localAiUnload, () => ctx.localAi.unloadNow())
 
   ipcMain.handle(IPC_CHANNELS.localAiOpenModelsDir, () => ctx.localAi.openModelsDir())
+
+  ipcMain.handle(IPC_CHANNELS.resetLocalRecords, () => {
+    const result = resetLocalRecords(ctx)
+    if (!result.ok) throwWith(errorText(result.error.code))
+    return result.data
+  })
 
   void presence
 }

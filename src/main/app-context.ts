@@ -74,6 +74,7 @@ export interface AppContext {
   readonly aiRegistry: ProviderRegistry
   readonly localAi: LocalAiManager
   readonly aiFailureTracker: FailureTracker
+  readonly aiDiagnostics: AiDiagnosticsStore
   readonly aiCatalog: PresetCatalog
   readonly events: EventEmitter
   readonly timeZone: string
@@ -338,6 +339,7 @@ export function createAppContext(options: AppContextOptions): AppContext {
     aiRegistry: registry,
     localAi,
     aiFailureTracker: failureTracker,
+    aiDiagnostics: diagnostics,
     aiCatalog,
     events,
     timeZone,

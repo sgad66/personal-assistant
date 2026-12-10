@@ -153,6 +153,22 @@ export class TempFileManager {
     }
   }
 
+  clearAll(): void {
+    this.releaseAll()
+    if (!existsSync(this.dir)) return
+    try {
+      for (const name of readdirSync(this.dir)) {
+        try {
+          rmSync(join(this.dir, name), { force: true, recursive: true })
+        } catch {
+          // 清理失败不阻断业务
+        }
+      }
+    } catch {
+      // 清理失败不阻断业务
+    }
+  }
+
   isEmpty(): boolean {
     try {
       return readdirSync(this.dir).length === 0

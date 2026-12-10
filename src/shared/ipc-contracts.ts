@@ -156,6 +156,7 @@ export const CONTRACT_VERSION = 2
 
 export const IPC_CHANNELS = {
   bootstrap: 'app:bootstrap',
+  resetLocalRecords: 'app:reset-local-records',
   agentSubmit: 'agent:submit',
   agentResolve: 'agent:resolve',
   agentHistory: 'agent:history',
@@ -715,9 +716,22 @@ export interface AiConfigChangedNotice {
   readonly channelStates?: Readonly<Record<AiChannelKind, ChannelAvailability>>
 }
 
+export interface ResetLocalRecordsResult {
+  readonly clearedEvents: number
+  readonly clearedMessages: number
+  readonly clearedReminders: number
+  readonly clearedGoals: number
+  readonly clearedMemories: number
+  readonly clearedMindFragments: number
+  readonly clearedScreenshots: number
+  readonly clearedChatMedia: number
+  readonly clearedMonitorLogs: number
+}
+
 export interface PaBridge {
   app: {
     bootstrap(request: BootstrapRequest): Promise<HomeState>
+    resetLocalRecords(): Promise<ResetLocalRecordsResult>
     onExpiredSummary(callback: (payload: ExpiredSummary) => void): () => void
     getAiConfig(): Promise<AiConfigLoadOutcome>
     setAiConfig(input: AiAccessConfigInput | AiConfigInput): Promise<AiConfigSaveOutcome>

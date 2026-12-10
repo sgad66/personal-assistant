@@ -109,6 +109,11 @@ export class ProactiveService {
     return this.view()
   }
 
+  clearRecords(): void {
+    this.state = createProactiveState()
+    this.persist()
+  }
+
   isQuietHours(now = this.options.clock()): boolean {
     return isInProactiveQuietHours(this.currentSettings, now)
   }

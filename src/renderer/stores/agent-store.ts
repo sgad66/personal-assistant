@@ -69,6 +69,7 @@ interface AgentState {
   quoteMessage: (message: ConversationMessageDto, excerpt?: string) => void
   removeQuote: (messageId: string) => void
   clearQuotes: () => void
+  resetLocalState: () => void
 }
 
 function errorMessage(error: unknown): string {
@@ -435,6 +436,28 @@ export const useAgentStore = create<AgentState>((set, get) => {
       }),
     removeQuote: (messageId) =>
       set((state) => ({ quoted: state.quoted.filter((quote) => quote.messageId !== messageId) })),
-    clearQuotes: () => set({ quoted: [] })
+    clearQuotes: () => set({ quoted: [] }),
+    resetLocalState: () => {
+      streamedMessageIds.clear()
+      set({
+        messages: [],
+        conversationState: 'idle',
+        parsePreview: undefined,
+        candidates: undefined,
+        conflicts: undefined,
+        busy: false,
+        pending: [],
+        quoted: [],
+        error: undefined,
+        lastEnvelope: undefined,
+        lastTurn: undefined,
+        failure: undefined,
+        retry: undefined,
+        retryState: 'idle',
+        retryStartedAt: undefined,
+        lastFailedModality: undefined,
+        seedPrompt: undefined
+      })
+    }
   }
 })

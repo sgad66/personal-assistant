@@ -174,6 +174,13 @@ export class DesktopMonitorService {
     return this.view()
   }
 
+  clearRecords(): { readonly logs: number } {
+    const logs = this.state.recentLogs.length
+    this.state = createMonitorState()
+    this.persist()
+    return { logs }
+  }
+
   private appendLog(entry: MonitorActivityItem): void {
     this.state = {
       ...this.state,

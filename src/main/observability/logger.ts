@@ -45,6 +45,7 @@ export type ObservabilityEventType =
   | 'summary.failed'
   | 'care.ran'
   | 'care.failed'
+  | 'app.local_records_reset'
 
 export type ResolutionOutcome = 'success' | 'failed' | 'capability_gap' | 'not_configured'
 
