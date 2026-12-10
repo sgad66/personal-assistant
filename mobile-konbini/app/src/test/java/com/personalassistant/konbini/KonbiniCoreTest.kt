@@ -7,6 +7,7 @@ import com.personalassistant.konbini.data.ReceiptLineItem
 import com.personalassistant.konbini.data.ThermalReceipt
 import com.personalassistant.konbini.tactile.KonbiniHaptic
 import com.personalassistant.konbini.tactile.KonbiniHapticCatalog
+import com.personalassistant.konbini.tactile.PaperMeshSolver
 import com.personalassistant.konbini.tactile.PaperTearPhysics
 import com.personalassistant.konbini.tactile.TearPerforationTracker
 import org.junit.Assert.assertEquals
@@ -188,5 +189,51 @@ class KonbiniCoreTest {
         val detached = PaperTearPhysics.computePose(420f, 300f, detached = true)
         assertTrue(detached.rotationY > rightPull.rotationY)
         assertTrue(detached.translationY > rightPull.translationY)
+    }
+
+    @Test
+    fun paperMeshSolver_clampsUntornTopEdgeAndVariesWithGrabPositionAndAngle() {
+        val w = 400f
+        val h = 560f
+        // Pull from top-left corner right & down -> tears left-to-right; right half stays clamped at y = 0!
+        val topGrab = PaperMeshSolver.solveMesh(
+            widthPx = w, heightPx = h,
+            grabU = 0.15f, grabV = 0.15f,
+            dragX = 140f, dragY = 40f,
+            tearFromLeft = true, detached = false
+        )
+        assertTrue(topGrab.ripFraction in 0.2f..0.95f)
+        val countX = topGrab.cols + 1
+        // Top-right corner vertex (i = cols, j = 0) must stay welded to cutter bar (x = w, y = 0)
+        val topRightIdx = topGrab.cols * 2
+        assertEquals(w, topGrab.verts[topRightIdx], 0.5f)
+        assertEquals(0f, topGrab.verts[topRightIdx + 1], 0.5f)
+        // Top-left torn vertex (i = 0, j = 0) must peel downward and rightward away from cutter
+        assertTrue(topGrab.verts[1] > 10f)
+
+        // Compare top-grab vs bottom-grab with identical drag -> lower grab rips less & bends bottom more
+        val bottomGrab = PaperMeshSolver.solveMesh(
+            widthPx = w, heightPx = h,
+            grabU = 0.15f, grabV = 0.85f,
+            dragX = 140f, dragY = 40f,
+            tearFromLeft = true, detached = false
+        )
+        assertTrue(bottomGrab.ripFraction < topGrab.ripFraction)
+
+        // Compare upward pull vs downward pull from bottom -> bottom edge moves distinctly higher when pulling up
+        val upwardPull = PaperMeshSolver.solveMesh(
+            widthPx = w, heightPx = h,
+            grabU = 0.25f, grabV = 0.85f,
+            dragX = 110f, dragY = -120f,
+            tearFromLeft = true, detached = false
+        )
+        val downwardPull = PaperMeshSolver.solveMesh(
+            widthPx = w, heightPx = h,
+            grabU = 0.25f, grabV = 0.85f,
+            dragX = 110f, dragY = 120f,
+            tearFromLeft = true, detached = false
+        )
+        val bottomLeftIdx = (upwardPull.rows * countX) * 2
+        assertTrue(upwardPull.verts[bottomLeftIdx + 1] < downwardPull.verts[bottomLeftIdx + 1] - 40f)
     }
 }

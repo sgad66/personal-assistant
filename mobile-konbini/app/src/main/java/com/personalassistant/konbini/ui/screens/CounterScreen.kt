@@ -123,7 +123,7 @@ fun CounterScreen(
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(top = 6.dp, bottom = 14.dp, start = 6.dp, end = 6.dp),
+                    contentPadding = PaddingValues(top = 0.dp, bottom = 14.dp, start = 6.dp, end = 6.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     if (state.busy) {
