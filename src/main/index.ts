@@ -132,7 +132,7 @@ function buildMiniHtml(initialStyle: 'pixel16' | 'classic'): string {
   }
   .orb-panel {
     position: absolute; left: 6px; top: 6px; right: 78px; height: 184px;
-    padding: 11px 12px; flex-direction: column; gap: 5px;
+    display: none; padding: 11px 12px; flex-direction: column; gap: 5px;
     border: 1px solid rgba(244, 239, 228, 0.18); border-radius: 14px;
     background: #1b1915; color: #f4efe4;
     box-shadow: 0 16px 42px rgba(0, 0, 0, 0.34);
