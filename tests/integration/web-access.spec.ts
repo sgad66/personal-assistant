@@ -73,6 +73,7 @@ describe('Desktop WebAccessService and Conversation integration', () => {
     const ctx = createAppContext({
       userDataDir: dir,
       clock: () => at(2026, 4, 10, 11, 0),
+      modelsDir: join(dir, 'models'),
       webFetcher: fakeFetch
     })
 
@@ -99,6 +100,36 @@ describe('Desktop WebAccessService and Conversation integration', () => {
     expect(readRes.data.assistantMessage.sourceLabel).toBe('网页读取')
   })
 
+  it('paginates, removes tracking duplicates and replaces unreadable pages in desktop chat', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'pa-web-depth-'))
+    dirs.push(dir)
+    const opened: string[] = []
+    const ctx = createAppContext({
+      userDataDir: dir, modelsDir: join(dir, 'models'),
+      webFetcher: async input => {
+        const url = new URL(String(input))
+        if (url.hostname === 'cn.bing.com') {
+          const start = url.searchParams.has('first') ? 8 : 0
+          const html = Array.from({ length: 10 }, (_, i) => {
+            const idx = i + start
+            return `<li class="b_algo"><h2><a href="https://site${idx}.example/guide?utm_source=${start}">海洋研究报告 ${idx}</a></h2></li>`
+          }).join('')
+          return new Response(html)
+        }
+        if (!url.hostname.endsWith('.example')) return new Response('', { status: 503 })
+        opened.push(url.hostname)
+        if (url.hostname === 'site0.example') return new Response('', { status: 404 })
+        return new Response(`<main>研究资料来自 ${url.hostname}</main>`)
+      }
+    })
+    const turn = await ctx.conversation.submit({
+      clientMessageId: 'web-depth', modality: 'text', parts: [{ kind: 'text', text: '搜索海洋研究报告' }]
+    })
+    expect(turn.ok && turn.data.assistantMessage.content).toContain('16. 海洋研究报告 15')
+    expect(turn.ok && turn.data.assistantMessage.content).toContain('研究资料来自 site8.example')
+    expect(opened).toHaveLength(9)
+  })
+
   it('persists WebSettings toggle and blocks SSRF fetches against private networks', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'pa-web-settings-'))
     dirs.push(dir)
@@ -116,5 +147,34 @@ describe('Desktop WebAccessService and Conversation integration', () => {
     const reenabled = ctx.web.setSettings({ enabled: true })
     expect(reenabled.enabled).toBe(true)
     expect(await ctx.web.fetchPage('http://127.0.0.1:38517/health')).toBeUndefined()
+  })
+
+  it('resolves tomorrow in Beijing and ignores a same-name town outside the requested city', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'pa-web-weather-'))
+    dirs.push(dir)
+    let forecastUrl: URL | undefined
+    const ctx = createAppContext({
+      userDataDir: dir,
+      modelsDir: join(dir, 'models'),
+      clock: () => Date.parse('2026-12-10T16:15:00Z'),
+      webFetcher: async input => {
+        const url = new URL(String(input))
+        if (url.hostname === 'geocoding-api.open-meteo.com') {
+          expect(url.searchParams.get('name')).toBe('沙河')
+          const place = { name: '沙河', latitude: 40.12, longitude: 116.26, timezone: 'Asia/Shanghai' }
+          return Response.json({ results: [{ ...place, admin1: '河北省', latitude: 36 }, { ...place, admin1: '北京市' }] })
+        }
+        forecastUrl = url
+        return Response.json({ daily: { time: ['2026-12-12'], weather_code: [2], temperature_2m_min: [-7], temperature_2m_max: [1] } })
+      }
+    })
+    const response = await ctx.conversation.submit({
+      clientMessageId: 'weather-beijing', modality: 'text',
+      parts: [{ kind: 'text', text: '你能告诉我明天北京沙河区的天气吗' }]
+    })
+    expect(response.ok && response.data.state).toBe('idle')
+    expect(response.ok && response.data.assistantMessage.content).toContain('局部多云，最低 -7°C，最高 1°C')
+    expect(forecastUrl?.searchParams.get('latitude')).toBe('40.12')
+    expect(forecastUrl?.searchParams.get('start_date')).toBe('2026-12-12')
   })
 })

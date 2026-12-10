@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
+import { lookupWeather } from './weather'
 import {
   DEFAULT_WEB_SETTINGS,
   extractReadableHtmlText,
@@ -7,14 +8,19 @@ import {
   isSafeHttpUrl,
   parseBingHtml,
   parseDuckDuckGoHtml,
+  parseSoHtml,
+  parseToutiaoHtml,
+  rankSearchResults,
   type WebPageSnapshot,
   type WebSearchResult,
   type WebSettings
 } from '@shared/web/rules'
 
 const SEARCH_TIMEOUT_MS = 3_000
+const DEFAULT_RESULT_LIMIT = 16
+const TARGET_PAGE_COUNT = 8
 const PAGE_TIMEOUT_MS = 3_500
-const MAX_HTML_CHARS = 260_000
+const MAX_HTML_CHARS = 1_000_000
 
 const BROWSER_HEADERS = {
   'User-Agent':
@@ -96,45 +102,64 @@ export class WebAccessService {
     }
   }
 
-  async search(query: string, limit = 5): Promise<readonly WebSearchResult[]> {
+  async search(query: string, limit = DEFAULT_RESULT_LIMIT): Promise<readonly WebSearchResult[]> {
     const cleanQuery = query.trim()
-    if (!cleanQuery || !this.settings.enabled) return []
+    if (!cleanQuery || !this.settings.enabled || limit <= 0) return []
 
     const encoded = encodeURIComponent(cleanQuery)
-    const engines: ReadonlyArray<{ url: string; parse: (html: string) => WebSearchResult[] }> = [
+    const focused = /s\d{1,2}\s+(.+)/i.exec(cleanQuery)?.[1]
+    const chineseQueries = /[\u3400-\u9fff]/.test(cleanQuery) ? [cleanQuery] : []
+    if (focused && focused.length >= 4) chineseQueries.push(focused.replace(/(羁绊|阵容|出装|攻略)/g, ' $1 ').replace(/\s+/g, ' ').trim())
+    const engines = [
+      ...chineseQueries.flatMap(q => [
+        { url: `https://m.so.com/s?q=${encodeURIComponent(q)}`, next: '&pn=2', parse: parseSoHtml },
+        { url: `https://so.toutiao.com/search?keyword=${encodeURIComponent(q)}`, next: '&offset=10', parse: parseToutiaoHtml }
+      ]),
       {
         url: `https://cn.bing.com/search?q=${encoded}&ensearch=0`,
-        parse: (html) => parseBingHtml(html, limit)
+        next: '&first=11', parse: parseBingHtml
       },
       {
         url: `https://www.bing.com/search?q=${encoded}`,
-        parse: (html) => parseBingHtml(html, limit)
+        next: '&first=11', parse: parseBingHtml
       },
       {
         url: `https://html.duckduckgo.com/html/?q=${encoded}`,
-        parse: (html) => parseDuckDuckGoHtml(html, limit)
+        next: '', parse: parseDuckDuckGoHtml
       }
     ]
 
-    const controllers = engines.map(() => new AbortController())
-    try {
-      const winner = await Promise.any(
-        engines.map(async (engine, idx) => {
-          const controller = controllers[idx]!
-          const html = await this.fetchHtml(engine.url, SEARCH_TIMEOUT_MS, controller.signal)
-          if (!html) throw new Error('empty')
-          const items = engine.parse(html)
-          if (items.length === 0) throw new Error('no_results')
-          for (let j = 0; j < controllers.length; j += 1) {
-            if (j !== idx) controllers[j]?.abort()
-          }
-          return items
-        })
-      )
-      return winner
-    } catch {
-      return []
+    const batches = await Promise.all(engines.map(async engine => {
+      const html = await this.fetchHtml(engine.url, SEARCH_TIMEOUT_MS)
+      return html ? engine.parse(html, limit * 2) : []
+    }))
+    const first = rankSearchResults(cleanQuery, batches.flat(), limit)
+    if (first.length >= limit) return first
+    // Only paginate engines that actually returned relevant material on page one.
+    const more = await Promise.all(engines.map(async (engine, index) => {
+      if (!engine.next || !rankSearchResults(cleanQuery, batches[index]!, 1).length) return []
+      const html = await this.fetchHtml(engine.url + engine.next, SEARCH_TIMEOUT_MS)
+      return html ? engine.parse(html, limit * 2) : []
+    }))
+    return rankSearchResults(cleanQuery, [...batches.flat(), ...more.flat()], limit)
+  }
+
+  async readSearchPages(results: readonly WebSearchResult[]): Promise<WebPageSnapshot[]> {
+    const pages: WebPageSnapshot[] = []
+    let offset = 0
+    while (offset < results.length && pages.length < TARGET_PAGE_COUNT) {
+      const count = Math.min(4, TARGET_PAGE_COUNT - pages.length)
+      const batch = results.slice(offset, offset + count)
+      const fetched = await Promise.all(batch.map(result => this.fetchPage(result.url, 2400)))
+      pages.push(...fetched.filter((page): page is WebPageSnapshot => Boolean(page?.text)))
+      offset += batch.length
     }
+    return pages
+  }
+
+  async weather(query: string, now: number): Promise<string | undefined> {
+    if (!this.settings.enabled) return undefined
+    return lookupWeather(query, now, this.fetcher)
   }
 
   async fetchPage(rawUrl: string, maxChars = 2800): Promise<WebPageSnapshot | undefined> {
@@ -148,13 +173,9 @@ export class WebAccessService {
 
   private async fetchHtml(
     url: string,
-    timeoutMs: number,
-    externalSignal?: AbortSignal
+    timeoutMs: number
   ): Promise<string | undefined> {
-    if (externalSignal?.aborted) return undefined
     const controller = new AbortController()
-    const onExternalAbort = (): void => controller.abort()
-    externalSignal?.addEventListener('abort', onExternalAbort, { once: true })
     const timer = setTimeout(() => controller.abort(), timeoutMs)
     try {
       const response = await this.fetcher(url, {
@@ -170,12 +191,12 @@ export class WebAccessService {
         return undefined
       }
       const text = await response.text()
-      return text.length > MAX_HTML_CHARS ? text.slice(0, MAX_HTML_CHARS) : text
+      const maxChars = new URL(url).hostname === 'so.toutiao.com' ? 2_500_000 : MAX_HTML_CHARS
+      return text.slice(0, maxChars)
     } catch {
       return undefined
     } finally {
       clearTimeout(timer)
-      externalSignal?.removeEventListener('abort', onExternalAbort)
     }
   }
 }

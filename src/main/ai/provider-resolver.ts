@@ -75,7 +75,7 @@ export interface ResolvedAccess {
 const LOCAL_TEXT_PROMPT = [
   SYSTEM_PROMPT,
   '当前运行在本机离线轻量模型上，请严格只输出一段合法 JSON，不要输出任何额外说明或 Markdown 围栏。',
-  '普通问答、闲聊返回 intentKind: "chitchat"；只有明确提到待办或日程时间才返回 "schedule"。'
+  '普通问答和“主题+教学/教程”等简短提问返回 chitchat，直接回答。拿不准游戏简称时，请询问游戏名称或模式。只有明确要求安排事项时才创建日程。'
 ].join('\n')
 
 const LOCAL_IMAGE_PROMPT = [
@@ -89,9 +89,25 @@ const localImageUnderstandSchema = parseResultSchema.extend({
 })
 
 function fallbackLocalParse(request: ParseRequest): ParseResult {
-  return request.attachment
+  const result = request.attachment
     ? parseLocalAttachment(request)
     : localParse(request.description, request.referenceTime, request.conversationContext)
+  return { ...result, usedLocalRules: true }
+}
+
+// llama.cpp constrains generation to these fields. json_object alone also accepts
+// a lone replyText, which the scheduling validator must reject.
+const localResponseSchema = {
+  type: 'object',
+  properties: {
+    replyText: { type: 'string' },
+    intentKind: { enum: parseResultSchema.shape.intentKind.options },
+    candidates: { type: 'array', items: { type: 'object', additionalProperties: { type: 'string' } } },
+    confidence: { type: 'number' },
+    goals: { type: 'array', items: { type: 'object', additionalProperties: true } }
+  },
+  required: ['replyText', 'intentKind', 'candidates', 'confidence'],
+  additionalProperties: false
 }
 
 export class LocalTextProvider implements ITextUnderstandingProvider {
@@ -105,7 +121,37 @@ export class LocalTextProvider implements ITextUnderstandingProvider {
       return ok(fallbackLocalParse(request))
     }
     try {
-      const userInput = buildParseInput(request)
+      const tutorial = !request.attachment && !request.contextHints?.some(s => s.startsWith('【实时')) &&
+        /^[^，。！？\n]{1,35}(?:教学|教程)[？?]?$/.test(request.description) &&
+        !/(?:提醒|安排|预约|取消|删除|修改|每[天周]|[今明后]天|下周|上午|下午|晚上|周[一二三四五六日天]|[点时]|\d[:：]\d)/.test(request.description)
+      if (tutorial) {
+        const gameHint = /普坝/.test(request.description)
+          ? '游戏术语参考：“普坝”常指《三角洲行动》的普通零号大坝，“跑刀”是低成本进图搜物资并撤离的玩法。不确定的刷新点和撤离条件以本局地图为准。'
+          : ''
+        const recent = request.conversationContext?.recent.slice(-2).map(m => ({
+          role: m.role, content: m.content.slice(0, 300)
+        })) ?? []
+        const answer = await this.localAi.withEngine('lite', port => localChatCompletion(port, {
+          temperature: 0,
+          max_tokens: 450,
+          messages: [
+            { role: 'system', content: '你是中文教程助手。用中文直接回答。术语含义不明确时先问一个具体问题。' + gameHint },
+            ...recent,
+            { role: 'user', content: request.description }
+          ]
+        }))
+        if (answer.ok && answer.content.trim()) {
+          const replyText = answer.content.trim().slice(0, 2000)
+          options?.onReplyDelta?.(replyText)
+          return ok({ replyText, intentKind: 'chitchat', candidates: [], confidence: 0.9 })
+        }
+        return ok(fallbackLocalParse(request))
+      }
+      const webHints = request.contextHints?.filter(s => s.startsWith('【实时'))
+      const userInput = webHints?.length
+        ? buildParseInput({ ...request, conversationContext: undefined,
+            contextHints: webHints.map(s => s.slice(0, Math.min(650, Math.floor(2400 / webHints.length)))) })
+        : buildParseInput(request)
       const instructions = request.attachment
         ? LOCAL_TEXT_PROMPT +
           '\n优先回答用户明确提出的问题；没有提问时，若附件列出待办行程返回 schedule，否则返回 chitchat 并概括内容。'
@@ -116,7 +162,7 @@ export class LocalTextProvider implements ITextUnderstandingProvider {
           {
             temperature: 0.1,
             max_tokens: 1024,
-            response_format: { type: 'json_object' },
+            response_format: { type: 'json_schema', json_schema: { name: 'local_reply', schema: localResponseSchema } },
             messages: [
               { role: 'system', content: instructions },
               { role: 'user', content: userInput }

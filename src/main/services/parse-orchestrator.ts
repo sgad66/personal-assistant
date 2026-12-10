@@ -52,6 +52,7 @@ export interface ParsedCandidateResolved {
 }
 
 export interface ParseOutcome {
+  readonly usedLocalRules?: boolean
   readonly description: string
   readonly intentKind: 'schedule' | 'modify' | 'cancel' | 'goal' | 'chitchat' | 'unknown'
   readonly replyText: string
@@ -707,7 +708,8 @@ export class ParseOrchestrator {
         })
       }
 
-      trace.push(traceOf('text', access.text, 'success'))
+      const textTrace = traceOf('text', access.text, 'success')
+      trace.push(parsed.data.usedLocalRules ? { ...textTrace, actualName: '本地解析' } : textTrace)
       this.lastTrace = trace
       const outcome = this.buildSuccessOutcome(
         parsed.data,
@@ -726,7 +728,7 @@ export class ParseOrchestrator {
         resolution: 'success'
       })
       this.logImportOutcome(importMeta, elapsed, 'success', outcome.candidates.length)
-      return ok(outcome)
+      return ok({ ...outcome, usedLocalRules: parsed.data.usedLocalRules })
     } catch (error) {
       const elapsed = Math.max(0, this.monotonic() - parseStartedAt)
       this.logger.failure('parse.failed', 'E_AI_UNAVAILABLE', elapsed, 'serviceError')

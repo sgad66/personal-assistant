@@ -278,7 +278,7 @@ describe('streaming extraction, fast web search, and single-hop multimodal', () 
     expect(chatCalls).toBe(1)
   })
 
-  it('tightens web search triggers and races search engines concurrently', async () => {
+  it('filters unrelated early hits and bounds the wait for a stalled engine', async () => {
     expect(shouldTriggerWebSearch('明天上午的会议怎么安排？').shouldSearch).toBe(false)
     expect(shouldTriggerWebSearch('我为什么最近老是忘记带钥匙？').shouldSearch).toBe(false)
     expect(shouldTriggerWebSearch('为什么不能这样写？').shouldSearch).toBe(false)
@@ -292,7 +292,7 @@ describe('streaming extraction, fast web search, and single-hop multimodal', () 
     const fetcher = (async (input: string | URL, init?: RequestInit) => {
       const url = String(input)
       if (url.includes('cn.bing.com')) {
-        // Slow engine hangs until aborted by faster winner
+        // This engine never replies. Its own deadline must still abort it.
         return new Promise<Response>((_resolve, reject) => {
           init?.signal?.addEventListener('abort', () => {
             slowSignalAborted.push(true)
@@ -301,8 +301,11 @@ describe('streaming extraction, fast web search, and single-hop multimodal', () 
         })
       }
       if (url.includes('www.bing.com')) {
+        return new Response('<li class="b_algo"><h2><a href="https://example.com/gold">金（化学元素）</a></h2></li>')
+      }
+      if (url.includes('duckduckgo.com')) {
         return new Response(
-          `<ol id="b_results"><li class="b_algo"><h2><a href="https://example.com/fast">快速命中结果</a></h2><div class="b_caption"><p>并发竞速返回的摘要内容。</p></div></li></ol>`,
+          '<a class="result__a" href="https://example.com/guide">金铲铲 S19 高能流行羁绊弈子一览</a>',
           { status: 200, headers: { 'content-type': 'text/html' } }
         )
       }
@@ -310,9 +313,9 @@ describe('streaming extraction, fast web search, and single-hop multimodal', () 
     }) as typeof fetch
 
     const service = new WebAccessService({ userDataDir: dir, fetcher })
-    const results = await service.search('快速测试', 3)
+    const results = await service.search('金铲铲 S19 高能流行 羁绊 弈子', 3)
     expect(results).toHaveLength(1)
-    expect(results[0]?.title).toBe('快速命中结果')
+    expect(results[0]?.url).toBe('https://example.com/guide')
     expect(slowSignalAborted.length).toBeGreaterThan(0)
   })
 })

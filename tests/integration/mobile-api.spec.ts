@@ -14,7 +14,7 @@ import { SyncRepository } from '../../src/main/sync/sync-repository'
 describe('MobileApi 与局域网鉴权集成测试', () => {
   it('完成配对、Bearer 鉴权拦截、创建日程、文本对话并提升 revision', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'pa-mobile-api-'))
-    const ctx = createAppContext({ userDataDir: dir })
+    const ctx = createAppContext({ userDataDir: dir, modelsDir: join(dir, 'models') })
     const repo = new SyncRepository(ctx.store, ctx.clock)
     const vault = new FileDeviceSecretVault(join(dir, 'sync-secrets.json'), ctx.clock)
     const pairing = new PairingService({

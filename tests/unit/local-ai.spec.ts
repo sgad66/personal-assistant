@@ -257,7 +257,14 @@ describe('LocalTextProvider 本地大模型调用与安全降级', () => {
       if (resFallback.ok) {
         expect(resFallback.data.intentKind).toBe('schedule')
         expect(resFallback.data.candidates[0]?.title).toBe('上课')
+        expect(resFallback.data.usedLocalRules).toBe(true)
       }
+
+      nextPayload = '进入普通零号大坝前，先在游戏地图上确认本局撤离点。'
+      const tutorial = await provider.parse({
+        description: '普坝跑刀教学', referenceTime: Date.now(), timeZone: 'Asia/Shanghai'
+      })
+      expect(tutorial.ok && tutorial.data).toMatchObject({ intentKind: 'chitchat', replyText: nextPayload, candidates: [] })
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()))
     }

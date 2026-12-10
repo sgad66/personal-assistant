@@ -460,6 +460,10 @@ export function localParse(
   }
 
   const hasSingleClause = splitIntoClauses(text).length <= 1
+  if (hasSingleClause && /天气(?:预报)?(?:怎么样|如何|吗|呢)?[？?。！!]*$/.test(text) &&
+      !/(?:提醒|安排|记录|开会|上课|每天|每周|待办|日程)/.test(text)) {
+    return { intentKind: 'chitchat', candidates: [], replyText: '查询天气预报需要联网，请开启联网检索后再试。', confidence: 0.9 }
+  }
   if (hasSingleClause) {
     const directAnswer = answerNonScheduleClause(text, referenceTime, conversationContext)
     if (directAnswer) {
@@ -504,6 +508,14 @@ export function localParse(
   }
 
   if (isSmallTalk(text)) {
+    if (/(?:教程|教学)[？?。！!]*$/.test(text)) {
+      return {
+        intentKind: 'chitchat',
+        candidates: [],
+        replyText: `当前使用本地规则解析。要查看「${text}」的具体步骤，可以发送“联网搜索 ${text}”。`,
+        confidence: 0.55
+      }
+    }
     return {
       intentKind: 'chitchat',
       candidates: [],

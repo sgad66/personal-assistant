@@ -8,6 +8,8 @@ import {
   isSafeHttpUrl,
   parseBingHtml,
   parseDuckDuckGoHtml,
+  parseToutiaoHtml,
+  rankSearchResults,
   shouldTriggerWebSearch
 } from '../../src/shared/web/rules'
 
@@ -35,6 +37,9 @@ describe('web rules', () => {
       'https://github.com/electron/electron',
       'https://jcc.qq.com/'
     ])
+    expect(extractHttpUrls('预报 https://example.org/forecast?lat=40&lon=116。')).toEqual([
+      'https://example.org/forecast?lat=40&lon=116'
+    ])
   })
 
   it('detects direct open-website and search-in-browser commands', () => {
@@ -49,6 +54,17 @@ describe('web rules', () => {
     expect(searchOpen?.url).toContain('cn.bing.com/search?q=')
 
     expect(detectOpenWebIntent('帮我总结这个网页 https://example.com/post')).toBeUndefined()
+  })
+
+  it('reads original publisher URLs from Toutiao and gives other relevant sites room', () => {
+    const wrapper = 'https://article.zlink.toutiao.com/J4dQM?h5_url=' + encodeURIComponent('https://publisher.example/guide')
+    const href = '/search/jump?url=' + encodeURIComponent(wrapper)
+    const card = `<a class="h3 l-card-title" href="${href}">海洋研究</a><a href="${href}">实地调查资料</a>`
+    const parsed = parseToutiaoHtml(card, 3)
+    expect(parsed[0]).toMatchObject({ url: 'https://publisher.example/guide', snippet: '实地调查资料' })
+    const sameSite = ['a','b','c'].map(id => ({ ...parsed[0]!, url: 'https://same.example/' + id }))
+    const ranked = rankSearchResults('海洋研究', [...sameSite, ...parsed], 3)
+    expect(ranked.map(r => r.url)).toEqual([sameSite[0]!.url, sameSite[1]!.url, parsed[0]!.url])
   })
 
   it('triggers web search for live/game/external knowledge and skips pure schedules', () => {

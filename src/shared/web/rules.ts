@@ -109,7 +109,7 @@ export function isSafeFetchUrl(raw: string): string | undefined {
 }
 
 export function extractHttpUrls(text: string): string[] {
-  const matches = text.match(/https?:\/\/[^\s<>"'`\])）}，。、；；！？!?\u4e00-\u9fff\u3000-\u303f\uff00-\uffef]+/gi) ?? []
+  const matches = text.match(/https?:\/\/[^\s<>"'`\])）}，。、；！？\u4e00-\u9fff\u3000-\u303f\uff00-\uffef]+/gi) ?? []
   const urls: string[] = []
   const seen = new Set<string>()
   for (const raw of matches) {
@@ -193,10 +193,10 @@ export function shouldTriggerWebSearch(text: string): { readonly shouldSearch: b
   if (extractHttpUrls(trimmed).length > 0) return { shouldSearch: false, query: '' }
 
   // Pure scheduling requests should stay fast and local unless clearly asking external knowledge
-  if (SCHEDULE_ONLY_PATTERN.test(trimmed) && !WEB_SEARCH_CUE.test(trimmed)) {
+  if (SCHEDULE_ONLY_PATTERN.test(trimmed) && !/(?:联网|上网|搜一下|搜索)/.test(trimmed)) {
     return { shouldSearch: false, query: '' }
   }
-  if (SCHEDULE_TIME_ANCHOR.test(trimmed) && SCHEDULE_ACTION.test(trimmed) && !WEB_SEARCH_CUE.test(trimmed)) {
+  if (SCHEDULE_TIME_ANCHOR.test(trimmed) && SCHEDULE_ACTION.test(trimmed) && !/(?:联网|上网|搜一下|搜索)/.test(trimmed)) {
     return { shouldSearch: false, query: '' }
   }
 
@@ -205,8 +205,12 @@ export function shouldTriggerWebSearch(text: string): { readonly shouldSearch: b
   }
 
   const query = trimmed
-    .replace(/^(?:请|麻烦)?(?:帮我)?(?:上网|联网|在线)?(?:查一下|查询一下|查询|搜一下|搜索一下|搜索|看看|查查|告诉我)\s*/i, '')
+    .replace(/^(?:请问|麻烦|请)?(?:你)?(?:能不能|能否|可以|能)?(?:帮我)?(?:上网|联网|在线)?(?:查一下|查询一下|查询|搜一下|搜索一下|搜索|看看|查查|告诉我)\s*/i, '')
     .replace(/[？?。！!]+$/g, '')
+    .replace(/(?:里面|之中|中)?(?:都)?(?:有哪些|有什么|包括哪些)/g, ' ')
+    .replace(/(?:是什么|怎么样|吗|呢)$/g, '')
+    .replace(/([sS]\d{1,2})(?:赛季)?/g, ' $1 ')
+    .replace(/\s+/g, ' ')
     .trim()
 
   return {
@@ -336,16 +340,116 @@ export function parseDuckDuckGoHtml(html: string, limit = 5): WebSearchResult[] 
   return results
 }
 
+export function parseSoHtml(html: string, limit = 8): WebSearchResult[] {
+  const results: WebSearchResult[] = []
+  for (const card of html.split(/<div\b(?=[^>]*class=["'][^"']*\bg-card\b)/i).slice(1)) {
+    const href = /\bdata-pcurl="([^"]+)"/i.exec(card.split('>', 1)[0]!)?.[1]
+    const url = href && isSafeFetchUrl(decodeHtmlEntities(href))
+    const heading = /<h3\b[^>]*>([\s\S]*?)<\/h3>/i.exec(card)?.[1]
+    if (!url || !heading) continue
+    const title = stripTags(heading.replace(/<\/?em>/gi, ''))
+    const summary = /<p\b[^>]*class="[^"]*\bsummary\b[^"]*"[^>]*>([\s\S]*?)<\/p>/i.exec(card)?.[1] ?? ''
+    if (!title || !summary) continue
+    results.push({ title, url, snippet: stripTags(summary.replace(/<\/?b>/gi, '')).slice(0, 320), source: '360搜索' })
+    if (results.length >= limit) return results
+  }
+  for (const match of html.matchAll(/<li\b[^>]*class="res-list\b[^"]*"[^>]*>([\s\S]*?)<\/li>/gi)) {
+    const block = match[1]!
+    const link = /<h3\b[^>]*>\s*<a\b([^>]*)>([\s\S]*?)<\/a>/i.exec(block)
+    if (!link) continue
+    const href = /\bdata-mdurl="([^"]+)"/i.exec(link[1]!)?.[1]
+    const url = href && isSafeFetchUrl(decodeHtmlEntities(href))
+    const title = stripTags(link[2]!.replace(/<\/?em>/gi, ''))
+    if (!url || !title) continue
+    if (new URL(url).searchParams.has('q') && /视频大全|搜索结果/.test(title)) continue
+    const desc = /<p\b[^>]*class="res-desc[^"]*"[^>]*>([\s\S]*?)<\/p>/i.exec(block)?.[1] ?? ''
+    results.push({ title, url, snippet: stripTags(desc.replace(/<\/?em>/gi, '')).slice(0, 320), source: '360搜索' })
+    if (results.length >= limit) break
+  }
+  return results
+}
+
+export function parseToutiaoHtml(html: string, limit: number): WebSearchResult[] {
+  const results: WebSearchResult[] = []
+  const anchors = /<a\b([^>]*\bl-card-title\b[^>]*)>([\s\S]*?)<\/a>/gi
+  for (const match of html.matchAll(anchors)) {
+    const href = /\bhref="([^"]+)"/i.exec(match[1]!)?.[1]
+    if (!href) continue
+    try {
+      const link = new URL(decodeHtmlEntities(href), 'https://so.toutiao.com')
+      if (link.pathname !== '/search/jump') continue
+      const target = new URL(link.searchParams.get('url') ?? '')
+      const url = isSafeFetchUrl(target.hostname === 'article.zlink.toutiao.com'
+        ? target.searchParams.get('h5_url') ?? '' : target.href)
+      const title = stripTags(match[2]!)
+      if (!url || !title) continue
+      // The summary immediately follows the title and points to the same destination.
+      const nextAnchor = /^\s*<a\b[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/i.exec(
+        html.slice(match.index! + match[0].length, match.index! + match[0].length + 12000)
+      )
+      const snippet = nextAnchor?.[1] === href ? stripTags(nextAnchor[2]!).slice(0, 320) : ''
+      results.push({ url, title: title.slice(0, 160), snippet, source: '头条搜索' })
+      if (results.length >= limit) break
+    } catch {
+      continue
+    }
+  }
+  return results
+}
+
+// Adjacent character pairs keep Chinese names meaningful even without word boundaries.
+function searchTerms(text: string): string[] {
+  const terms = new Set<string>()
+  for (const word of text.toLowerCase().match(/[\u3400-\u9fff]+|[a-z0-9]+/g) ?? []) {
+    if (/^[a-z0-9]/.test(word) || word.length === 1) terms.add(word)
+    else for (let i = 1; i < word.length; i++) terms.add(word.slice(i - 1, i + 1))
+  }
+  return [...terms]
+}
+
+export function rankSearchResults(query: string, results: WebSearchResult[], limit: number): WebSearchResult[] {
+  const terms = searchTerms(query)
+  const season = /s\d{1,2}\b/i.exec(query)?.[0].toLowerCase()
+  const ranked = results.map(item => {
+    const title = item.title.toLowerCase().replace(/\s/g, '')
+    const text = title + ' ' + item.snippet.toLowerCase().replace(/\s/g, '')
+    const matches = terms.filter(term => text.includes(term))
+    const otherSeason = season && /s\d{1,2}/.test(title) && !title.match(/s\d{1,2}/g)?.includes(season)
+    const score = matches.length + matches.filter(term => title.includes(term)).length
+    return { item, score: !otherSeason && matches.length >= Math.ceil(terms.length * 0.4) ? score : 0 }
+  })
+  const seenUrls = new Set<string>()
+  const hosts = new Map<string, number>()
+  const preferred: WebSearchResult[] = []
+  const remaining: WebSearchResult[] = []
+  for (const { item, score } of ranked.sort((a, b) => b.score - a.score)) {
+    if (score <= 0 || !isSafeFetchUrl(item.url)) continue
+    const key = new URL(item.url)
+    key.hash = ''
+    for (const name of [...key.searchParams.keys()]) {
+      if (/^utm_|^(fbclid|gclid)$/i.test(name)) key.searchParams.delete(name)
+    }
+    if (seenUrls.has(key.href)) continue
+    seenUrls.add(key.href)
+    const host = key.hostname.replace(/^www\./, '')
+    const count = hosts.get(host) ?? 0
+    hosts.set(host, count + 1)
+    if (count < 2) preferred.push(item)
+    else remaining.push(item)
+  }
+  return [...preferred, ...remaining].slice(0, limit)
+}
+
 export function extractReadableHtmlText(html: string, url: string, maxChars = 3200): WebPageSnapshot {
   const titleMatch = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(html)
   const title = stripTags(titleMatch?.[1] ?? '') || url
-  const bodyHtml = html
+  const bodyHtml = (/<(?:article|main)\b[^>]*>([\s\S]+?)<\/(?:article|main)>/i.exec(html)?.[1] ?? html)
     .replace(/<(script|style|noscript|svg|template|nav|footer|header)[^>]*>[\s\S]*?<\/\1>/gi, ' ')
     .replace(/<br\s*\/?>/gi, '\n')
     .replace(/<\/(p|div|li|h[1-6]|tr|section|article)>/gi, '\n')
   const cleaned = decodeHtmlEntities(bodyHtml.replace(/<[^>]+>/g, ' '))
     .replace(/[ \t]+/g, ' ')
-    .replace(/\n{3,}/g, '\n\n')
+    .replace(/\s*\n\s*/g, '\n')
     .trim()
     .slice(0, maxChars)
 

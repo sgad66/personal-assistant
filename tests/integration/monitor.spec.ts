@@ -23,7 +23,7 @@ describe('DesktopMonitorService integration', () => {
     dirs.push(dir)
 
     let now = at(2026, 4, 15, 11, 0)
-    const ctx = createAppContext({ userDataDir: dir, clock: () => now })
+    const ctx = createAppContext({ userDataDir: dir, modelsDir: join(dir, 'models'), clock: () => now })
 
     let screenText = '明天下午三点在3号会议室开项目评审会'
     let stagedPath = ''
@@ -112,7 +112,7 @@ describe('DesktopMonitorService integration', () => {
     dirs.push(dir)
 
     let now = at(2026, 4, 15, 9, 55)
-    const ctx = createAppContext({ userDataDir: dir, clock: () => now })
+    const ctx = createAppContext({ userDataDir: dir, modelsDir: join(dir, 'models'), clock: () => now })
 
     // Seed an upcoming event and an active goal to verify summary content.
     ctx.scheduleService.createEvent(
@@ -174,7 +174,7 @@ describe('DesktopMonitorService integration', () => {
     dirs.push(dir)
 
     const now = at(2026, 12, 9, 21, 47)
-    const ctx = createAppContext({ userDataDir: dir, clock: () => now })
+    const ctx = createAppContext({ userDataDir: dir, modelsDir: join(dir, 'models'), clock: () => now })
 
     // 1. OCR -> Parser 路径：即使群消息只有“12月18日前完成问卷填写”，也能排进 12 月 17 日 09:00
     const baseAccess = ctx.aiRegistry.current()
@@ -216,7 +216,7 @@ describe('DesktopMonitorService integration', () => {
     // 2. 单跳 understandImage 路径 + 对话触发“扫描这个页面”
     const dir2 = mkdtempSync(join(tmpdir(), 'pa-monitor-singlehop-'))
     dirs.push(dir2)
-    const ctx2 = createAppContext({ userDataDir: dir2, clock: () => now })
+    const ctx2 = createAppContext({ userDataDir: dir2, modelsDir: join(dir2, 'models'), clock: () => now })
     const base2 = ctx2.aiRegistry.current()
     ctx2.aiRegistry.publish({
       ...base2,
@@ -277,7 +277,7 @@ describe('DesktopMonitorService integration', () => {
     dirs.push(dir)
 
     let now = at(2026, 4, 15, 10, 0)
-    const ctx = createAppContext({ userDataDir: dir, clock: () => now })
+    const ctx = createAppContext({ userDataDir: dir, modelsDir: join(dir, 'models'), clock: () => now })
     const monitor = new DesktopMonitorService({
       ctx,
       userDataDir: dir,

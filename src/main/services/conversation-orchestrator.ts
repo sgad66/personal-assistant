@@ -249,14 +249,16 @@ export class ConversationOrchestrator {
           const check = shouldTriggerWebSearch(plainText)
           if (check.shouldSearch) {
             hooks?.onProgress?.('正在联网检索最新资料…')
-            const results = await this.deps.web.search(check.query, 5)
-            const pages: WebPageSnapshot[] = []
+            const forecast = await this.deps.web.weather(check.query, now)
+            if (forecast) {
+              this.setSession({ state: 'idle', pendingIntent: undefined }, now)
+              const assistant = this.appendAssistant(forecast, 'parsed', now, undefined, '天气查询')
+              return ok(this.turn('idle', userMessage, assistant))
+            }
+            const results = await this.deps.web.search(check.query)
             if (results.length > 0) {
-              const first = results[0]!
-              if (first.snippet.length < 70) {
-                const topPage = await this.deps.web.fetchPage(first.url, 1500)
-                if (topPage) pages.push(topPage)
-              }
+              hooks?.onProgress?.(`找到 ${results.length} 条相关结果，正在读取网页正文…`)
+              const pages = await this.deps.web.readSearchPages(results)
               const formatted = results
                 .map(
                   (item, index) =>
@@ -264,10 +266,14 @@ export class ConversationOrchestrator {
                 )
                 .join('\n')
               webHints.push(`【实时联网检索结果（关键词：${check.query}）】\n${formatted}`)
-              if (pages[0]) {
-                webHints.push(`【首选参考网页正文】标题：${pages[0].title}\n链接：${pages[0].url}\n内容：${pages[0].text}`)
+              for (const page of pages) {
+                webHints.push(`【实时网页正文】标题：${page.title}\n链接：${page.url}\n内容：${page.text}`)
               }
               this.activeWebBundle = { results, pages }
+            } else {
+              this.setSession({ state: 'idle', pendingIntent: undefined }, now)
+              const assistant = this.appendAssistant(`未检索到与「${check.query}」相关的有效网页。`, 'parsed', now, undefined, '联网检索')
+              return ok(this.turn('idle', userMessage, assistant))
             }
           }
         }
@@ -678,7 +684,7 @@ export class ConversationOrchestrator {
     const goalNote = this.createGoalsOf(outcome, now)
     const aiTextUsed =
       outcome.sourceTrace?.some(
-        (item) => item.channel === 'text' && item.result === 'success' && item.actualPresetId !== 'local'
+        (item) => item.channel === 'text' && item.result === 'success' && !outcome.usedLocalRules
       ) ?? false
     const webBundle = this.activeWebBundle
     const localWebFallback =
@@ -1205,7 +1211,7 @@ export class ConversationOrchestrator {
     const message: ConversationMessage = {
       messageId: `msg_${now.toString(36)}_${Math.random().toString(36).slice(2, 8)}`,
       role: 'assistant',
-      content: content.slice(0, 1000),
+      content: this.activeWebBundle ? content : content.slice(0, 1000),
       modality: media && media.length > 0 ? 'image' : 'text',
       createdAt: now,
       status,
@@ -1500,14 +1506,15 @@ function formatLocalWebReply(
   pages: readonly WebPageSnapshot[]
 ): string {
   const sections: string[] = []
-  if (pages.length > 0) {
+  if (results.length === 0) {
     for (const page of pages) {
       sections.push(`已为你读取网页「${page.title}」：\n${page.text.slice(0, 600)}\n链接：${page.url}`)
     }
   }
   if (results.length > 0) {
-    const lines = results.slice(0, 4).map((item, idx) => {
-      const snip = item.snippet ? `\n   ${item.snippet}` : ''
+    const lines = results.map((item, idx) => {
+      const excerpt = item.snippet || pages.find(page => page.url === item.url)?.text.slice(0, 260)
+      const snip = excerpt ? `\n   ${excerpt}` : ''
       return `${idx + 1}. ${item.title}${snip}\n   ${item.url}`
     })
     sections.push(`为你实时检索到以下参考结果（点击链接可直接打开网页）：\n${lines.join('\n\n')}`)

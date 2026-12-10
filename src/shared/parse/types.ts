@@ -47,6 +47,7 @@ export interface ParsedGoal {
 }
 
 export interface ParseResult {
+  readonly usedLocalRules?: boolean
   readonly intentKind: IntentKind
   readonly candidates: readonly ParsedCandidate[]
   readonly goals?: readonly ParsedGoal[]

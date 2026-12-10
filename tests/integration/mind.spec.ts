@@ -21,7 +21,7 @@ describe('MindService end-to-end cognitive flows', () => {
     dirs.push(dir)
 
     let now = at(2026, 3, 1, 15, 0)
-    const ctx = createAppContext({ userDataDir: dir, clock: () => now })
+    const ctx = createAppContext({ userDataDir: dir, modelsDir: join(dir, 'models'), clock: () => now })
     const events: MindEventNotice[] = []
     ctx.events.on('mind-event', (notice: MindEventNotice) => events.push(notice))
 
@@ -54,7 +54,7 @@ describe('MindService end-to-end cognitive flows', () => {
     dirs.push(dir)
 
     let now = at(2026, 3, 20, 20, 0)
-    const ctx = createAppContext({ userDataDir: dir, clock: () => now })
+    const ctx = createAppContext({ userDataDir: dir, modelsDir: join(dir, 'models'), clock: () => now })
     const events: MindEventNotice[] = []
     ctx.events.on('mind-event', (notice: MindEventNotice) => events.push(notice))
 
@@ -87,7 +87,7 @@ describe('MindService end-to-end cognitive flows', () => {
     dirs.push(dir)
 
     let now = at(2026, 4, 15, 20, 10)
-    const ctx = createAppContext({ userDataDir: dir, clock: () => now })
+    const ctx = createAppContext({ userDataDir: dir, modelsDir: join(dir, 'models'), clock: () => now })
 
     await ctx.mind.dropFragment({ text: '今天搞定了音频流切片合并' })
     await ctx.mind.dropFragment({ text: 'WebSocket 心跳超时的报错明天还要继续查' })
