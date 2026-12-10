@@ -25,6 +25,52 @@ for ($i = 0; $i -lt $ForwardArgs.Count; $i++) {
     }
 }
 
+function Add-DirToPath {
+    param([string]$Dir)
+    if ([string]::IsNullOrWhiteSpace($Dir)) { return }
+    $trimmedDir = $Dir.Trim()
+    $norm = $trimmedDir.TrimEnd('\', '/').ToLowerInvariant()
+    if (-not $norm) { return }
+    $parts = @($trimmedDir)
+    if ($env:PATH) {
+        foreach ($entry in ($env:PATH -split ';')) {
+            $trimmed = $entry.Trim()
+            if (-not $trimmed) { continue }
+            if ($trimmed.TrimEnd('\', '/').ToLowerInvariant() -eq $norm) { continue }
+            $parts += $trimmed
+        }
+    }
+    $env:PATH = ($parts -join ';')
+}
+
+function Test-NodeWithNpm {
+    param([string]$NodePath)
+    $sysNodeDir = Split-Path -Parent $NodePath
+    $npmDir = $null
+    $siblingNpm = Join-Path $sysNodeDir 'npm.cmd'
+    if (Test-Path -LiteralPath $siblingNpm) {
+        $npmDir = $sysNodeDir
+    } else {
+        $sysNpm = Get-Command 'npm.cmd' -ErrorAction SilentlyContinue
+        if ($sysNpm) {
+            $npmDir = Split-Path -Parent $sysNpm.Source
+        }
+    }
+    if (-not $npmDir) { return $false }
+
+    $prevPath = $env:PATH
+    try {
+        Add-DirToPath $npmDir
+        Add-DirToPath $sysNodeDir
+        & $NodePath -e "const cp=require('child_process');try{const v=cp.execFileSync('cmd.exe',['/d','/c','npm.cmd -v'],{encoding:'utf8',timeout:6000,windowsHide:true}).trim();process.exit(parseInt(v,10)>=9?0:1)}catch{process.exit(1)}" 2>$null
+        return ($LASTEXITCODE -eq 0)
+    } catch {
+        return $false
+    } finally {
+        $env:PATH = $prevPath
+    }
+}
+
 function Find-UsableNode {
     $portableNode = Join-Path $Root '.launcher\runtime\node\node.exe'
     $portableNpm = Join-Path $Root '.launcher\runtime\node\npm.cmd'
@@ -38,7 +84,7 @@ function Find-UsableNode {
     if ($sysNode) {
         try {
             & $sysNode.Source -e "process.exit(parseInt(process.versions.node,10)>=18?0:1)" 2>$null
-            if ($LASTEXITCODE -eq 0) { return $sysNode.Source }
+            if ($LASTEXITCODE -eq 0 -and (Test-NodeWithNpm $sysNode.Source)) { return $sysNode.Source }
         } catch {}
     }
     return $null
@@ -128,6 +174,7 @@ if ($IsSilent) {
         $NodeExe = Find-UsableNode
         if (-not $NodeExe) { exit 2 }
     }
+    Add-DirToPath (Split-Path -Parent $NodeExe)
     $silentArgs = $BaseLaunchArgs + @('--silent')
     $code = Start-HiddenProcess -FilePath $NodeExe -Arguments $silentArgs -Wait
     exit $code
@@ -135,6 +182,7 @@ if ($IsSilent) {
 
 # 常规快速路径：Node 与 Electron 均已就绪时，直接由 launch.cjs 拉起 Chromium 主题加载界面
 if ($NodeExe -and $ElectronReady) {
+    Add-DirToPath (Split-Path -Parent $NodeExe)
     $guiArgs = $BaseLaunchArgs + @('--gui')
     $code = Start-HiddenProcess -FilePath $NodeExe -Arguments $guiArgs -Wait
     exit $code
@@ -176,6 +224,50 @@ function Set-Prog([int]`$pct, [string]`$stage, [string]`$detail, [int]`$step, [s
     [System.IO.File]::Copy(`$tmp, `$ProgFile, `$true)
     Remove-Item -LiteralPath `$tmp -Force -ErrorAction SilentlyContinue
 }
+function Add-DirToPath {
+    param([string]`$Dir)
+    if ([string]::IsNullOrWhiteSpace(`$Dir)) { return }
+    `$trimmedDir = `$Dir.Trim()
+    `$norm = `$trimmedDir.TrimEnd('\', '/').ToLowerInvariant()
+    if (-not `$norm) { return }
+    `$parts = @(`$trimmedDir)
+    if (`$env:PATH) {
+        foreach (`$entry in (`$env:PATH -split ';')) {
+            `$trimmed = `$entry.Trim()
+            if (-not `$trimmed) { continue }
+            if (`$trimmed.TrimEnd('\', '/').ToLowerInvariant() -eq `$norm) { continue }
+            `$parts += `$trimmed
+        }
+    }
+    `$env:PATH = (`$parts -join ';')
+}
+function Test-NodeWithNpmLocal {
+    param([string]`$NodePath)
+    `$sysNodeDir = Split-Path -Parent `$NodePath
+    `$npmDir = `$null
+    `$siblingNpm = Join-Path `$sysNodeDir 'npm.cmd'
+    if (Test-Path -LiteralPath `$siblingNpm) {
+        `$npmDir = `$sysNodeDir
+    } else {
+        `$sysNpm = Get-Command 'npm.cmd' -ErrorAction SilentlyContinue
+        if (`$sysNpm) {
+            `$npmDir = Split-Path -Parent `$sysNpm.Source
+        }
+    }
+    if (-not `$npmDir) { return `$false }
+
+    `$prevPath = `$env:PATH
+    try {
+        Add-DirToPath `$npmDir
+        Add-DirToPath `$sysNodeDir
+        & `$NodePath -e "const cp=require('child_process');try{const v=cp.execFileSync('cmd.exe',['/d','/c','npm.cmd -v'],{encoding:'utf8',timeout:6000,windowsHide:true}).trim();process.exit(parseInt(v,10)>=9?0:1)}catch{process.exit(1)}" 2>`$null
+        return (`$LASTEXITCODE -eq 0)
+    } catch {
+        return `$false
+    } finally {
+        `$env:PATH = `$prevPath
+    }
+}
 function Find-NodeLocal {
     `$pNode = Join-Path `$RootDir '.launcher\runtime\node\node.exe'
     `$pNpm = Join-Path `$RootDir '.launcher\runtime\node\npm.cmd'
@@ -184,7 +276,10 @@ function Find-NodeLocal {
     }
     `$sNode = Get-Command 'node.exe' -ErrorAction SilentlyContinue
     if (`$sNode) {
-        try { & `$sNode.Source -e "process.exit(parseInt(process.versions.node,10)>=18?0:1)" 2>`$null; if (`$LASTEXITCODE -eq 0) { return `$sNode.Source } } catch {}
+        try {
+            & `$sNode.Source -e "process.exit(parseInt(process.versions.node,10)>=18?0:1)" 2>`$null
+            if (`$LASTEXITCODE -eq 0 -and (Test-NodeWithNpmLocal `$sNode.Source)) { return `$sNode.Source }
+        } catch {}
     }
     return `$null
 }
@@ -195,7 +290,7 @@ try {
         `$boot = Join-Path `$RootDir 'scripts\launcher\bootstrap-node.ps1'
         `$psi = New-Object System.Diagnostics.ProcessStartInfo
         `$psi.FileName = 'powershell.exe'
-        `$psi.Arguments = "-NoProfile -ExecutionPolicy Bypass -File `"`$boot`" -Root `"`$RootDir`""
+        `$psi.Arguments = ('-NoProfile -ExecutionPolicy Bypass -File "{0}" -Root "{1}"' -f `$boot, `$RootDir)
         `$psi.WorkingDirectory = `$RootDir
         `$psi.UseShellExecute = `$false
         `$psi.CreateNoWindow = `$true
@@ -216,9 +311,10 @@ try {
             exit 2
         }
     }
+    Add-DirToPath (Split-Path -Parent `$nodePath)
     Set-Prog 24 '检查应用依赖与组件' '正在后台进行环境与依赖检查…' 1
     `$launchJs = Join-Path `$RootDir 'scripts\launcher\launch.cjs'
-    `$argStr = "`"`$launchJs`" --mode `$ModeArg --gui --external-splash --progress-file `"`$ProgFile`" --no-pause"
+    `$argStr = ('"{0}" --mode {1} --gui --external-splash --progress-file "{2}" --no-pause' -f `$launchJs, `$ModeArg, `$ProgFile)
     if (`$SkipMediaFlag -eq '1') { `$argStr += ' --skip-media' }
     `$psi2 = New-Object System.Diagnostics.ProcessStartInfo
     `$psi2.FileName = `$nodePath

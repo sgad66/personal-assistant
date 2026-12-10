@@ -8,6 +8,7 @@ const { describe } = require('./messages.cjs')
 const { probeDeps, probeBinary, probeArtifacts } = require('./env-probe.cjs')
 const { countdown } = require('./ui.cjs')
 const { log } = require('./logger.cjs')
+const { ensureRuntimePath } = require('./child-env.cjs')
 
 const INSTALL_TIMEOUT_MS = 30 * 60 * 1000
 const BINARY_TIMEOUT_MS = 10 * 60 * 1000
@@ -181,6 +182,7 @@ async function repairDeps(root, options) {
   const projectMirror = readNpmrcValue(root, 'electron_mirror')
   const mirror = projectMirror || FALLBACK_MIRROR
   const baseEnv = { ...process.env, ELECTRON_MIRROR: mirror, npm_config_electron_mirror: mirror }
+  ensureRuntimePath(root, { env: baseEnv })
   let result = await runCommandAsync('cmd.exe', ['/d', '/c', 'npm.cmd install --no-audit --no-fund'], {
     cwd: root,
     timeoutMs: INSTALL_TIMEOUT_MS,

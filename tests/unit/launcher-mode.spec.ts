@@ -1,3 +1,5 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 
@@ -97,5 +99,73 @@ describe('检测器行为', () => {
   it('npm 主版本 8 判为过低', () => {
     expect(probe.probeNpm({ version: '8.19.4' }).code).toBe('E_LAUNCH_NPM_VERSION_LOW')
     expect(probe.probeNpm({ version: '10.9.8' }).result).toBe('pass')
+  })
+
+  it('findNpmCommand 依次查找同级目录、便携版目录与 PATH', () => {
+    const root = mkdtempSync(path.join(tmpdir(), 'launcher-find-npm-'))
+    try {
+      const siblingDir = path.join(root, 'sys-node')
+      const portableDir = path.join(root, '.launcher', 'runtime', 'node')
+      mkdirSync(siblingDir, { recursive: true })
+      mkdirSync(portableDir, { recursive: true })
+
+      const siblingNpm = path.join(siblingDir, 'npm.cmd')
+      const portableNpm = path.join(portableDir, 'npm.cmd')
+      writeFileSync(siblingNpm, '@echo off\r\n', 'utf-8')
+      writeFileSync(portableNpm, '@echo off\r\n', 'utf-8')
+
+      const fromSibling = probe.findNpmCommand({
+        root,
+        execPath: path.join(siblingDir, 'node.exe')
+      })
+      expect(fromSibling).toEqual({ command: siblingNpm, dir: siblingDir })
+
+      const fromPortable = probe.findNpmCommand({
+        root,
+        execPath: path.join(root, 'other', 'node.exe')
+      })
+      expect(fromPortable).toEqual({ command: portableNpm, dir: portableDir })
+
+      const fromWhere = probe.findNpmCommand({
+        root: path.join(root, 'missing-root'),
+        execPath: path.join(root, 'missing', 'node.exe'),
+        where: (name: string) =>
+          name === 'npm.cmd' ? 'C:\\First Path\\npm.cmd\r\nC:\\Second\\npm.cmd\r\n' : ''
+      })
+      expect(fromWhere).toEqual({ command: 'C:\\First Path\\npm.cmd', dir: 'C:\\First Path' })
+
+      const missing = probe.findNpmCommand({
+        root: path.join(root, 'missing-root'),
+        execPath: path.join(root, 'missing', 'node.exe'),
+        where: () => ''
+      })
+      expect(missing).toBeNull()
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it('probeNpm 在 PATH 为空且路径含空格时仍可识别便携版 npm.cmd', () => {
+    const base = mkdtempSync(path.join(tmpdir(), 'launcher npm space test '))
+    try {
+      const portableDir = path.join(base, '.launcher', 'runtime', 'node')
+      mkdirSync(portableDir, { recursive: true })
+      writeFileSync(path.join(portableDir, 'npm.cmd'), '@echo off\r\necho 10.9.2\r\n', 'utf-8')
+
+      const systemRoot = process.env.SystemRoot || 'C:\\Windows'
+      const cleanEnv = {
+        SystemRoot: systemRoot,
+        ComSpec: process.env.ComSpec || path.join(systemRoot, 'System32', 'cmd.exe'),
+        PATH: ''
+      }
+      const res = probe.probeNpm({
+        root: base,
+        execPath: path.join(base, 'unrelated', 'node.exe'),
+        env: cleanEnv
+      })
+      expect(res).toEqual({ result: 'pass', detail: 'npm 10.9.2' })
+    } finally {
+      rmSync(base, { recursive: true, force: true })
+    }
   })
 })

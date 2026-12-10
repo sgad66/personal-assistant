@@ -8,6 +8,7 @@ const { probeAll, summarize, deriveMode } = require('./lib/env-probe.cjs')
 const { status: shortcutStatus } = require('./lib/shell-link.cjs')
 const { probeMediaEnv } = require('./lib/repair.cjs')
 const { log, logPath } = require('./lib/logger.cjs')
+const { ensureRuntimePath } = require('./lib/child-env.cjs')
 const { section, item, line, waitAnyKey } = require('./lib/ui.cjs')
 
 const ROOT = path.resolve(__dirname, '..', '..')
@@ -39,6 +40,7 @@ function shortcutText(state) {
  * @returns {Promise<number>}
  */
 async function main() {
+  ensureRuntimePath(ROOT)
   const argv = process.argv.slice(2)
   const json = argv.includes('--json')
   const waitIfTty = argv.includes('--wait-if-tty')

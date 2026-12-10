@@ -6,6 +6,7 @@ const path = require('node:path')
 const os = require('node:os')
 const { execFileSync } = require('node:child_process')
 const { findFreePort } = require('./port-probe.cjs')
+const { prependToPath } = require('./child-env.cjs')
 
 const REQUIRED_DEPS = ['electron', 'electron-vite', 'vite', 'react', 'react-dom']
 
@@ -47,11 +48,18 @@ const REQUIRED_DEPS = ['electron', 'electron-vite', 'vite', 'react', 'react-dom'
  * @param {string} command
  * @param {string[]} args
  * @param {number} timeoutMs
+ * @param {{ cwd?: string, env?: NodeJS.ProcessEnv }} [options]
  * @returns {string}
  */
-function runSafe(command, args, timeoutMs) {
+function runSafe(command, args, timeoutMs, options) {
   try {
-    return execFileSync(command, args, { timeout: timeoutMs, encoding: 'utf-8', windowsHide: true }).trim()
+    return execFileSync(command, args, {
+      timeout: timeoutMs,
+      encoding: 'utf-8',
+      windowsHide: true,
+      ...(options && options.cwd ? { cwd: options.cwd } : {}),
+      ...(options && options.env ? { env: options.env } : {})
+    }).trim()
   } catch {
     return ''
   }
@@ -121,7 +129,59 @@ function probeNode(input) {
 }
 
 /**
- * @param {{ version?: string, found?: boolean }} [input]
+ * @param {{ root?: string, execPath?: string, env?: NodeJS.ProcessEnv, existsSync?: (p: string) => boolean, where?: (name: string) => string }} [options]
+ * @returns {{ command: string, dir: string } | null}
+ */
+function findNpmCommand(options) {
+  const opts = options || {}
+  const exists = opts.existsSync || fs.existsSync
+  const env = opts.env || process.env
+  const execPath = opts.execPath !== undefined ? opts.execPath : process.execPath
+  /** @type {string[]} */
+  const candidates = []
+
+  if (execPath) {
+    const execDir = path.dirname(execPath)
+    candidates.push(path.join(execDir, 'npm.cmd'), path.join(execDir, 'npm.exe'))
+  }
+  if (opts.root) {
+    const portableDir = path.join(opts.root, '.launcher', 'runtime', 'node')
+    candidates.push(path.join(portableDir, 'npm.cmd'), path.join(portableDir, 'npm.exe'))
+  }
+
+  for (const candidate of candidates) {
+    if (exists(candidate)) {
+      return { command: candidate, dir: path.dirname(candidate) }
+    }
+  }
+
+  const whereFn = opts.where || ((name) => runSafe('where', [name], 2000, { env }))
+  for (const binName of ['npm.cmd', 'npm.exe']) {
+    const out = whereFn(binName)
+    const firstLine = out
+      ? out
+          .split(/\r?\n/)
+          .map((line) => line.trim())
+          .find(Boolean)
+      : ''
+    if (firstLine) {
+      return { command: firstLine, dir: path.dirname(firstLine) }
+    }
+  }
+  return null
+}
+
+/**
+ * @param {{
+ *   version?: string,
+ *   found?: boolean,
+ *   root?: string,
+ *   execPath?: string,
+ *   env?: NodeJS.ProcessEnv,
+ *   existsSync?: (p: string) => boolean,
+ *   where?: (name: string) => string,
+ *   readVersion?: (found: { command: string, dir: string }, env: NodeJS.ProcessEnv) => string
+ * }} [input]
  * @returns {{ result: ProbeResult, code?: string, detail?: string }}
  */
 function probeNpm(input) {
@@ -132,12 +192,30 @@ function probeNpm(input) {
       ? { result: 'pass', detail: `npm ${input.version}` }
       : { result: 'blocked', code: 'E_LAUNCH_NPM_VERSION_LOW', detail: `npm ${input.version}` }
   }
-  const whereCmd = runSafe('where', ['npm.cmd'], 2000)
-  const whereExe = whereCmd ? '' : runSafe('where', ['npm.exe'], 2000)
-  if (!whereCmd && !whereExe) {
+  const found = findNpmCommand(input)
+  if (!found) {
     return { result: 'blocked', code: 'E_LAUNCH_NPM_MISSING', detail: '未找到 npm.cmd' }
   }
-  const version = runSafe('cmd.exe', ['/d', '/c', 'npm.cmd -v'], 4000)
+  const probeEnv = { ...((input && input.env) || process.env) }
+  prependToPath(probeEnv, [found.dir])
+
+  let version = ''
+  if (input && typeof input.readVersion === 'function') {
+    version = String(input.readVersion(found, probeEnv) || '').trim()
+  } else if (found.command.toLowerCase().endsWith('.exe')) {
+    version = runSafe(found.command, ['-v'], 8000, { cwd: found.dir, env: probeEnv })
+  } else {
+    const sysRoot = probeEnv.SystemRoot || process.env.SystemRoot
+    const cmdExe =
+      probeEnv.ComSpec ||
+      probeEnv.COMSPEC ||
+      process.env.ComSpec ||
+      (sysRoot ? path.join(sysRoot, 'System32', 'cmd.exe') : 'cmd.exe')
+    version = runSafe(cmdExe, ['/d', '/c', `${path.basename(found.command)} -v`], 8000, {
+      cwd: found.dir,
+      env: probeEnv
+    })
+  }
   if (!version) {
     return { result: 'blocked', code: 'E_LAUNCH_NPM_MISSING', detail: 'npm 版本读取失败' }
   }
@@ -316,7 +394,7 @@ async function probeAll(options) {
   const specs = [
     { order: 1, name: '操作系统', run: () => (probes.os ? probes.os() : probeOs()) },
     { order: 2, name: 'Node.js', run: () => (probes.node ? probes.node() : probeNode()) },
-    { order: 3, name: 'npm', run: () => (probes.npm ? probes.npm() : probeNpm()) },
+    { order: 3, name: 'npm', run: () => (probes.npm ? probes.npm() : probeNpm({ root })) },
     { order: 4, name: '项目依赖', run: () => (probes.deps ? probes.deps() : probeDeps(root)) },
     { order: 5, name: 'Electron 运行文件', run: () => (probes.binary ? probes.binary() : probeBinary(root)) },
     { order: 6, name: '构建产物', run: () => (probes.artifacts ? probes.artifacts() : probeArtifacts(root)) },
@@ -389,6 +467,7 @@ module.exports = {
   probeOs,
   probeNode,
   probeNpm,
+  findNpmCommand,
   probeDeps,
   probeBinary,
   probeArtifacts,

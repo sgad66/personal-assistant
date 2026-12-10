@@ -21,7 +21,7 @@ const {
   waitForWake
 } = require('./lib/process-observe.cjs')
 const { log, logPath, rotate } = require('./lib/logger.cjs')
-const { electronEnv } = require('./lib/child-env.cjs')
+const { electronEnv, ensureRuntimePath } = require('./lib/child-env.cjs')
 const { readProgressFile, writeProgressAtomic } = require('./lib/splash-template.cjs')
 const { section, item, line, waitAnyKey, sleep } = require('./lib/ui.cjs')
 
@@ -229,6 +229,7 @@ async function main() {
   }
 
   const root = ROOT
+  ensureRuntimePath(root)
   const { config, warnings } = load(root, { defaultMode: args.mode, debugWindow: args.debugWindow })
   rotate(root, { retentionDays: config.logRetentionDays, maxFiles: config.logMaxFiles })
 
