@@ -688,7 +688,7 @@ class TopSeamPaperTearEngine(
         val fallScale = w * 0.22f
         val droopAmp = w * 0.02f
         val curlAmp = w * 0.07f
-        val domeS = w * 0.24f
+        val domeS = w * 0.30f
         val domeDenom = 2f * domeS * domeS
 
         for (idx in 0 until totalVerts) {
@@ -730,7 +730,7 @@ class TopSeamPaperTearEngine(
                     val dyg = ry - grabY
                     val d2 = dxg * dxg + dyg * dyg
                     val g = exp(-d2 / domeDenom)
-                    kMem = memKBase * (1f - 0.8f * g)
+                    kMem = memKBase * (1f - 0.9f * g)
                     tz = max(tz, grabTz * g * 0.85f)
                 }
 
