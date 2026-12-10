@@ -560,22 +560,26 @@ class TopSeamPaperTearEngine(
         val midX = (grabX + smoothCurX) * 0.5f
         val midY = (grabY + smoothCurY) * 0.5f
 
+        val xL = attachLeft * w
+        val xR = attachRight * w
+        val tipX = if (activeSide == TearSide.LEFT) xL else xR
+
+        val tornFollow = (crossRatio * smoothstep(0.03f, 0.25f, tornFraction)).coerceIn(0f, 1f)
+        val foldX = midX + (tipX - midX) * (0.52f * tornFollow)
+        val foldY = midY * (1f - 0.35f * tornFollow)
+
         // Exact clamp over attached top segment [attachLeft*W, attachRight*W] at y = 0
-        val barX0 = attachLeft * w
-        val barX1 = attachRight * w
-        val sA = (barX0 - midX) * hnX + (0f - midY) * hnY
-        val sB = (barX1 - midX) * hnX + (0f - midY) * hnY
+        val barX0 = xL
+        val barX1 = xR
+        val sA = (barX0 - foldX) * hnX + (0f - foldY) * hnY
+        val sB = (barX1 - foldX) * hnX + (0f - foldY) * hnY
         val sShift = max(0f, max(sA, sB))
 
         // Corner/edge grab -> tighter thermal curl radius; center grab -> broader arch
         val edgeProx = max(abs(grabU - 0.5f) * 2f, abs(grabV - 0.5f) * 2f).coerceIn(0f, 1f)
-        val rollR = max(w * 0.12f, w * (0.24f - 0.11f * foldInfluence - 0.04f * edgeProx))
-        val maxTheta = min(PI.toFloat() * 0.92f, 0.35f + foldInfluence * 2.55f)
+        val rollR = max(w * 0.095f, w * (0.19f - 0.095f * foldInfluence - 0.03f * edgeProx))
+        val maxTheta = min(PI.toFloat() * 0.92f, 0.45f + foldInfluence * 2.55f)
         val arcMax = rollR * maxTheta
-
-        val xL = attachLeft * w
-        val xR = attachRight * w
-        val tipX = if (activeSide == TearSide.LEFT) xL else xR
 
         // Evaluate 3D deformed positions across all 23 x 31 grid vertices
         for (j in 0..ROWS) {
@@ -655,10 +659,8 @@ class TopSeamPaperTearEngine(
                 }
 
                 // Layer 2: Exact Inextensible Midpoint-Fold Cylindrical Curl
-                var sSafeForShadow = -1f
-                if (foldInfluence > 0.01f && mob > 0f) {
-                    val sRaw = ((vx - midX) * hnX + (vy - midY) * hnY) - sShift
-                    sSafeForShadow = sRaw
+                if (foldInfluence > 0.01f) {
+                    val sRaw = ((vx - foldX) * hnX + (vy - foldY) * hnY) - sShift
                     if (sRaw > 0.01f) {
                         val uRoll: Float
                         val hRoll: Float
@@ -671,10 +673,10 @@ class TopSeamPaperTearEngine(
                             uRoll = rollR * sin(maxTheta) + rem * cos(maxTheta)
                             hRoll = rollR * (1f - cos(maxTheta)) + rem * sin(maxTheta)
                         }
-                        val deltaN = (uRoll - sRaw) * mob
+                        val deltaN = uRoll - sRaw
                         vx += hnX * deltaN
                         vy += hnY * deltaN
-                        vz += hRoll * mob
+                        vz += hRoll
                     }
                 }
 
@@ -777,7 +779,7 @@ class TopSeamPaperTearEngine(
             val spec = dotNH.pow(14f) * 0.22f * max(foldInfluence, swingLeftAngle + swingRightAngle)
 
             // Under-curl contact shadow on flat front paper right beneath the rolled flap
-            val sFold = ((px[i] - midX) * hnX + (py[i] - midY) * hnY) - sShift
+            val sFold = ((px[i] - foldX) * hnX + (py[i] - foldY) * hnY) - sShift
             val underShadow = if (foldInfluence > 0.08f && sFold in (-w * 0.22f)..0f) {
                 (1f + sFold / (w * 0.22f)).coerceIn(0f, 1f) * 0.16f * foldInfluence
             } else {
