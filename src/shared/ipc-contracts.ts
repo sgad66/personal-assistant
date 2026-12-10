@@ -168,6 +168,8 @@ export const IPC_CHANNELS = {
   desktopHideToTray: 'desktop:hide-to-tray',
   desktopSetCloseToTray: 'desktop:set-close-to-tray',
   desktopShowMini: 'desktop:show-mini',
+  desktopShowOrb: 'desktop:show-orb',
+  desktopSetMiniOrbHover: 'desktop:set-mini-orb-hover',
   desktopShowMain: 'desktop:show-main',
   desktopSetUiStyle: 'desktop:set-ui-style',
   desktopSetTheme: 'desktop:set-theme',
@@ -761,6 +763,8 @@ export interface PaBridge {
     hideToTray(): Promise<void>
     setCloseToTray(enabled: boolean): Promise<void>
     showMini(): Promise<void>
+    showOrb(): Promise<void>
+    setMiniOrbHover(hovered: boolean): Promise<void>
     showMain(): Promise<void>
     setUiStyle(style: 'pixel16' | 'classic'): Promise<void>
     setTheme(theme: 'light' | 'dark'): Promise<void>

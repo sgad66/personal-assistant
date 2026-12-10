@@ -179,6 +179,9 @@ const api: PaBridge = {
     setCloseToTray: (enabled: boolean) =>
       ipcRenderer.invoke(IPC_CHANNELS.desktopSetCloseToTray, enabled) as Promise<void>,
     showMini: () => ipcRenderer.invoke(IPC_CHANNELS.desktopShowMini) as Promise<void>,
+    showOrb: () => ipcRenderer.invoke(IPC_CHANNELS.desktopShowOrb) as Promise<void>,
+    setMiniOrbHover: (hovered: boolean) =>
+      ipcRenderer.invoke(IPC_CHANNELS.desktopSetMiniOrbHover, hovered) as Promise<void>,
     showMain: () => ipcRenderer.invoke(IPC_CHANNELS.desktopShowMain) as Promise<void>,
     setUiStyle: (style: 'pixel16' | 'classic') =>
       ipcRenderer.invoke(IPC_CHANNELS.desktopSetUiStyle, style) as Promise<void>,

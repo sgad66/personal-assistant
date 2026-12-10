@@ -34,6 +34,10 @@ describe('主题化加载进度界面与启动参数解析', () => {
     expect(pixelHtml).toContain('冒险者日历准备中')
     expect(pixelHtml).toContain('16-BIT')
     expect(pixelHtml).toContain('45%')
+    expect(pixelHtml).toContain('class="px-fill"')
+    expect(pixelHtml).toContain('class="px-calendar"')
+    expect(pixelHtml).toContain('height: 10px')
+    expect(pixelHtml).not.toContain('px-seg')
 
     expect(classicLightHtml).toContain('data-ui-theme="classic"')
     expect(classicLightHtml).toContain('data-theme="light"')

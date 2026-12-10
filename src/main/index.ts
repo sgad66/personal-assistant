@@ -24,6 +24,15 @@ import { setHttpFetchImpl } from './providers/http-client'
 let mainWindow: BrowserWindow | null = null
 let splashWindow: BrowserWindow | null = null
 let miniWindow: BrowserWindow | null = null
+type MiniMode = 'widget' | 'orb'
+const MINI_WIDGET_WIDTH = 320
+const MINI_WIDGET_HEIGHT = 180
+const MINI_ORB_SIZE = 72
+const MINI_ORB_HOVER_WIDTH = 340
+const MINI_ORB_HOVER_HEIGHT = 208
+let miniMode: MiniMode = 'widget'
+let miniOrbHovered = false
+let miniOrbBounds: ReturnType<BrowserWindow['getBounds']> | null = null
 let currentUiStyle: 'pixel16' | 'classic' = 'pixel16'
 let currentTheme: 'light' | 'dark' = 'light'
 let tray: Tray | null = null
@@ -92,6 +101,61 @@ function buildMiniHtml(initialStyle: 'pixel16' | 'classic'): string {
     cursor: pointer; -webkit-app-region: no-drag;
   }
   .open:hover { background: #d96a45; }
+  .collapse {
+    position: relative; width: 24px; height: 24px; flex-shrink: 0;
+    border: 1px solid rgba(244, 239, 228, 0.2); border-radius: 7px;
+    background: rgba(255, 255, 255, 0.05); color: #d9d2c2;
+    font-size: 13px; line-height: 1; cursor: pointer; -webkit-app-region: no-drag;
+  }
+  .collapse:hover { background: rgba(217, 106, 69, 0.25); color: #fffaf3; }
+  .orb-ui { display: none; }
+  body.is-orb { padding: 0; }
+  body.is-orb .card { display: none; }
+  body.is-orb .orb-ui { display: block; width: 100%; height: 100%; }
+  .orb-stage { position: relative; width: 100%; height: 100%; }
+  .orb-ball {
+    position: absolute; top: 6px; right: 6px; z-index: 2;
+    width: 60px; height: 60px; padding: 0; display: grid; place-items: center;
+    border: 2px solid #b64a2a; border-radius: 50%;
+    background: #1b1915; color: #f2d6c4;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.34), inset 0 0 0 3px rgba(255, 255, 255, 0.06);
+    cursor: pointer; -webkit-app-region: no-drag;
+    transition: transform 120ms ease;
+  }
+  .orb-ball:hover { transform: translateY(-2px); }
+  .orb-ball svg { width: 34px; height: 34px; }
+  .orb-notice {
+    position: absolute; right: -2px; bottom: -1px; min-width: 20px; height: 18px;
+    padding: 0 4px; display: grid; place-items: center;
+    border: 2px solid #1b1915; border-radius: 999px;
+    background: #8fd3b4; color: #1b1915; font-size: 9px; font-weight: 700;
+  }
+  .orb-panel {
+    position: absolute; left: 6px; top: 6px; right: 78px; height: 184px;
+    padding: 11px 12px; flex-direction: column; gap: 5px;
+    border: 1px solid rgba(244, 239, 228, 0.18); border-radius: 14px;
+    background: #1b1915; color: #f4efe4;
+    box-shadow: 0 16px 42px rgba(0, 0, 0, 0.34);
+  }
+  body.is-orb-hover .orb-panel { display: flex; }
+  .orb-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  .orb-title { font-size: 11px; font-weight: 700; }
+  .orb-live { color: #8fd3b4; font-size: 8px; white-space: nowrap; }
+  .orb-clock { font-family: Georgia, "Times New Roman", serif; font-size: 23px; line-height: 1; }
+  .orb-row { display: grid; grid-template-columns: 34px minmax(0, 1fr); align-items: center; gap: 6px; font-size: 10px; }
+  .orb-row > span { color: #a89f8f; }
+  .orb-row > strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+  .orb-goal-track { height: 3px; overflow: hidden; background: rgba(255, 255, 255, 0.1); }
+  .orb-goal-fill { display: block; width: 0; height: 100%; background: #d96a45; transition: width 180ms ease; }
+  .orb-actions { display: flex; gap: 6px; margin-top: auto; }
+  .orb-actions button {
+    flex: 1; height: 24px; border: 1px solid rgba(244, 239, 228, 0.16); border-radius: 7px;
+    background: rgba(255, 255, 255, 0.07); color: #f4efe4;
+    font-size: 9px; cursor: pointer; -webkit-app-region: no-drag;
+  }
+  .orb-actions button:last-child { border-color: #b64a2a; background: #b64a2a; }
+  .orb-actions button:hover { filter: brightness(1.12); }
+  .orb-tip { color: #8f8678; font-size: 8px; text-align: center; }
 
   /* ==================== 16-Bit Pixel RPG Mini Widget ==================== */
   html[data-ui-theme="pixel16"] {
@@ -289,6 +353,38 @@ function buildMiniHtml(initialStyle: 'pixel16' | 'classic'): string {
     transform: translate(2px, 2px);
     box-shadow: none;
   }
+  html[data-ui-theme="pixel16"] .collapse {
+    width: 24px; height: 24px; border-radius: 0;
+    border: 2px solid var(--px-border); background: var(--px-bg-alt); color: var(--px-accent);
+    box-shadow: 2px 2px 0 rgba(0, 0, 0, 0.32); font-family: inherit; font-weight: 700;
+  }
+  html[data-ui-theme="pixel16"] .collapse:hover { background: var(--px-accent); color: var(--px-accent-text); }
+  html[data-ui-theme="pixel16"] body.is-orb { padding: 0; }
+  html[data-ui-theme="pixel16"] .orb-ball {
+    border: 3px solid var(--px-border); background: var(--px-bg); color: var(--px-accent);
+    box-shadow: inset 3px 3px 0 var(--px-hi), inset -3px -3px 0 var(--px-sh), 4px 4px 0 rgba(0, 0, 0, 0.42);
+  }
+  html[data-ui-theme="pixel16"] .orb-notice {
+    border: 2px solid var(--px-border); border-radius: 0; background: var(--px-dot); color: var(--px-accent-text);
+  }
+  html[data-ui-theme="pixel16"] .orb-panel {
+    border-radius: 0; border: 3px solid var(--px-border); background: var(--px-bg); color: var(--px-text);
+    box-shadow: inset 2px 2px 0 var(--px-hi), inset -2px -2px 0 var(--px-sh), 4px 4px 0 rgba(0, 0, 0, 0.42);
+  }
+  html[data-ui-theme="pixel16"] .orb-live { color: var(--px-dot); }
+  html[data-ui-theme="pixel16"] .orb-clock {
+    font-family: "Press Start 2P", "Silkscreen", "Cascadia Mono", "Consolas", monospace;
+    font-size: 20px; font-weight: 800; letter-spacing: 0.05em; text-shadow: 2px 2px 0 var(--px-sh);
+  }
+  html[data-ui-theme="pixel16"] .orb-row > span { color: var(--px-sub); }
+  html[data-ui-theme="pixel16"] .orb-goal-track { background: var(--px-bg-alt); border: 1px solid var(--px-border); }
+  html[data-ui-theme="pixel16"] .orb-goal-fill { background: var(--px-accent); }
+  html[data-ui-theme="pixel16"] .orb-actions button {
+    border: 2px solid var(--px-border); border-radius: 0; background: var(--px-bg-alt); color: var(--px-text);
+    font-family: inherit; font-weight: 700; box-shadow: 2px 2px 0 rgba(0, 0, 0, 0.3);
+  }
+  html[data-ui-theme="pixel16"] .orb-actions button:last-child { background: var(--px-accent); color: var(--px-accent-text); }
+  html[data-ui-theme="pixel16"] .orb-tip { color: var(--px-sub); }
   @keyframes pxTwinkle {
     0%, 100% { opacity: 0.9; }
     50% { opacity: 0.35; }
@@ -344,14 +440,50 @@ function buildMiniHtml(initialStyle: 'pixel16' | 'classic'): string {
         <div class="meta">常驻右下角</div>
       </div>
       <div class="status"><span class="dot"></span><span id="count">今天</span></div>
+      <button class="collapse" id="collapse" type="button" title="缩成侧边悬浮球" aria-label="缩成侧边悬浮球">»</button>
     </div>
     <div class="clock" id="clock">--:--</div>
     <div class="meta" id="date"></div>
     <div class="next" id="next">正在读取日程…</div>
     <button class="open" id="open">打开主窗口</button>
   </div>
+  <div class="orb-ui" id="orbStage">
+    <div class="orb-panel" aria-label="今日概览">
+      <div class="orb-head"><span class="orb-title">AI 日程助手</span><span class="orb-live">● 在线</span></div>
+      <div class="orb-clock" id="orbClock">--:--</div>
+      <div class="orb-row"><span>待办</span><strong id="orbTodo">正在读取…</strong></div>
+      <div class="orb-row"><span>下一项</span><strong id="orbNext">正在读取…</strong></div>
+      <div class="orb-row"><span>目标</span><strong id="orbGoal">正在读取…</strong></div>
+      <div class="orb-goal-track" aria-hidden="true"><i class="orb-goal-fill" id="orbGoalFill"></i></div>
+      <div class="orb-actions">
+        <button type="button" id="orbExpand">展开小窗</button>
+        <button type="button" id="orbOpen">打开主窗口</button>
+      </div>
+      <div class="orb-tip">移开鼠标自动收起 · 点击小球展开</div>
+    </div>
+    <button class="orb-ball" id="orbBall" type="button" title="展开小窗" aria-label="展开小窗">
+      <svg viewBox="0 0 16 16" shape-rendering="crispEdges" aria-hidden="true">
+        <rect x="2" y="2" width="3" height="3" fill="#ffe2b5"/>
+        <rect x="11" y="2" width="3" height="3" fill="#ffe2b5"/>
+        <rect x="3" y="3" width="1" height="1" fill="#ff947d"/>
+        <rect x="12" y="3" width="1" height="1" fill="#ff947d"/>
+        <rect x="2" y="4" width="12" height="9" fill="#fff7e2"/>
+        <rect x="3" y="13" width="10" height="1" fill="#f3ddaa"/>
+        <rect x="5" y="7" width="2" height="2" fill="#1b1c36"/>
+        <rect x="9" y="7" width="2" height="2" fill="#1b1c36"/>
+        <rect x="3" y="9" width="2" height="1" fill="#ff8f8f"/>
+        <rect x="11" y="9" width="2" height="1" fill="#ff8f8f"/>
+        <rect x="7" y="10" width="2" height="1" fill="#1b1c36"/>
+      </svg>
+      <span class="orb-notice" id="orbCount">0</span>
+    </button>
+  </div>
   <script>
     (function () {
+      var currentMode = 'widget';
+      var hoverTimer = null;
+      var loadVersion = 0;
+      function byId(id) { return document.getElementById(id); }
       function two(value) { return String(value).padStart(2, '0'); }
       function skyModeOfHour(hour) {
         if (hour >= 7.2 && hour < 15.6) return 'day';
@@ -367,37 +499,111 @@ function buildMiniHtml(initialStyle: 'pixel16' | 'classic'): string {
         document.documentElement.dataset.uiTheme = style === 'classic' ? 'classic' : 'pixel16';
         applySky();
       };
+      window.__setMiniMode = function (mode, hovered) {
+        currentMode = mode === 'orb' ? 'orb' : 'widget';
+        document.body.classList.toggle('is-orb', currentMode === 'orb');
+        document.body.classList.toggle('is-orb-hover', currentMode === 'orb' && hovered === true);
+        if (currentMode === 'orb') load();
+      };
       function tick() {
         var now = new Date();
-        document.getElementById('clock').textContent = two(now.getHours()) + ':' + two(now.getMinutes());
+        var timeText = two(now.getHours()) + ':' + two(now.getMinutes());
+        byId('clock').textContent = timeText;
+        byId('orbClock').textContent = timeText;
         var weekday = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][now.getDay()];
-        document.getElementById('date').textContent = (now.getMonth() + 1) + '月' + now.getDate() + '日 · ' + weekday;
+        byId('date').textContent = (now.getMonth() + 1) + '月' + now.getDate() + '日 · ' + weekday;
         applySky();
       }
+      function requestOrbHover(hovered) {
+        if (currentMode !== 'orb') return;
+        if (hoverTimer) {
+          clearTimeout(hoverTimer);
+          hoverTimer = null;
+        }
+        if (hovered) {
+          window.pa.desktop.setMiniOrbHover(true);
+        } else {
+          hoverTimer = setTimeout(function () {
+            window.pa.desktop.setMiniOrbHover(false);
+          }, 100);
+        }
+      }
+
       tick();
       setInterval(tick, 30000);
 
-      document.getElementById('open').addEventListener('click', function () {
+      byId('open').addEventListener('click', function () {
         window.pa.desktop.showMain();
       });
+      byId('orbOpen').addEventListener('click', function () {
+        window.pa.desktop.showMain();
+      });
+      byId('collapse').addEventListener('click', function () {
+        window.pa.desktop.showOrb();
+      });
+      byId('orbBall').addEventListener('click', function () {
+        window.pa.desktop.showMini();
+      });
+      byId('orbExpand').addEventListener('click', function () {
+        window.pa.desktop.showMini();
+      });
+      byId('orbStage').addEventListener('mouseenter', function () { requestOrbHover(true); });
+      byId('orbStage').addEventListener('mouseleave', function () { requestOrbHover(false); });
 
       async function load() {
+        var version = ++loadVersion;
         try {
           var home = await window.pa.app.bootstrap({ contractVersion: window.paContractVersion });
-          var week = await window.pa.schedule.week({ weekStart: home.currentWeekStart });
+          var results = await Promise.all([
+            window.pa.schedule.week({ weekStart: home.currentWeekStart }),
+            window.pa.goal.list().catch(function () { return []; })
+          ]);
+          if (version !== loadVersion) return;
+          var week = results[0];
+          var goals = results[1];
           var today = week.days.filter(function (day) { return day.isToday; })[0];
           var items = today ? today.items : [];
-          document.getElementById('count').textContent = '今天 ' + items.length + ' 项';
           var now = Date.now();
-          var next = items.filter(function (item) { return item.timeLabel === 'timed' && item.startAt > now; }).sort(function (a, b) { return a.startAt - b.startAt; })[0];
+          var remaining = items.filter(function (item) {
+            return item.timeLabel === 'all_day_pending' || item.endAt > now;
+          });
+          var current = items.filter(function (item) {
+            return item.timeLabel === 'timed' && item.startAt <= now && item.endAt > now;
+          }).sort(function (a, b) { return a.startAt - b.startAt; })[0];
+          var next = current || items.filter(function (item) {
+            return item.timeLabel === 'timed' && item.startAt > now;
+          }).sort(function (a, b) { return a.startAt - b.startAt; })[0];
+          var nextText = items.length > 0 ? '今天的安排已经结束' : '今天还没有安排';
           if (next) {
             var start = new Date(next.startAt);
-            document.getElementById('next').textContent = two(start.getHours()) + ':' + two(start.getMinutes()) + ' ' + next.title;
-          } else {
-            document.getElementById('next').textContent = items.length > 0 ? '今天的安排已经结束' : '今天还没有安排';
+            nextText = current ? '进行中 · ' + next.title : two(start.getHours()) + ':' + two(start.getMinutes()) + ' ' + next.title;
           }
+          var todoText = remaining.length > 0
+            ? '今天还有 ' + remaining.length + ' 项'
+            : items.length > 0 ? '今日安排已完成' : '今天暂无待办';
+          var activeGoal = goals.filter(function (goal) { return goal.status === 'active'; })
+            .sort(function (a, b) { return a.nextRunAt - b.nextRunAt; })[0];
+          var goalText = activeGoal
+            ? activeGoal.title + ' · ' + activeGoal.progress + '%'
+            : goals.length > 0 ? '暂无进行中的目标' : '还没有设置目标';
+          var goalProgress = activeGoal ? Math.max(0, Math.min(100, activeGoal.progress)) : 0;
+
+          byId('count').textContent = '今天 ' + items.length + ' 项';
+          byId('next').textContent = nextText;
+          byId('orbCount').textContent = String(remaining.length);
+          byId('orbTodo').textContent = todoText;
+          byId('orbNext').textContent = nextText;
+          byId('orbNext').title = nextText;
+          byId('orbGoal').textContent = goalText;
+          byId('orbGoal').title = goalText;
+          byId('orbGoalFill').style.width = goalProgress + '%';
         } catch (error) {
-          document.getElementById('next').textContent = '打开主窗口查看日程';
+          if (version !== loadVersion) return;
+          byId('next').textContent = '打开主窗口查看日程';
+          byId('orbTodo').textContent = '暂时无法读取';
+          byId('orbNext').textContent = '打开主窗口查看';
+          byId('orbGoal').textContent = '暂时无法读取';
+          byId('orbGoalFill').style.width = '0%';
         }
       }
       window.__reloadMiniSchedule = load;
@@ -592,10 +798,68 @@ function createWindow(options?: { readonly silent?: boolean }): BrowserWindow {
   return window
 }
 
+function syncMiniMode(target: BrowserWindow | null = miniWindow): void {
+  if (!target || target.isDestroyed()) return
+  void target.webContents
+    .executeJavaScript(
+      `window.__setMiniMode && window.__setMiniMode(${JSON.stringify(miniMode)}, ${JSON.stringify(miniOrbHovered)})`
+    )
+    .catch(() => undefined)
+}
+
+function applyMiniMode(mode: MiniMode, hovered = false): void {
+  const win = miniWindow
+  if (!win || win.isDestroyed()) return
+  miniMode = mode
+  miniOrbHovered = mode === 'orb' && hovered
+  const area = screen.getDisplayMatching(win.getBounds()).workArea
+
+  if (mode === 'widget') {
+    miniOrbBounds = null
+    const width = Math.min(MINI_WIDGET_WIDTH, Math.max(240, area.width - 16))
+    const height = Math.min(MINI_WIDGET_HEIGHT, Math.max(160, area.height - 16))
+    win.setBounds({
+      width,
+      height,
+      x: area.x + area.width - width - 16,
+      y: area.y + area.height - height - 16
+    })
+  } else {
+    if (!miniOrbBounds) {
+      const preferredY = area.y + Math.round((area.height - MINI_ORB_SIZE) * 0.4)
+      const maxY = area.y + area.height - MINI_ORB_HOVER_HEIGHT - 8
+      miniOrbBounds = {
+        width: MINI_ORB_SIZE,
+        height: MINI_ORB_SIZE,
+        x: area.x + area.width - MINI_ORB_SIZE - 6,
+        y: Math.max(area.y + 8, Math.min(preferredY, maxY))
+      }
+    }
+    if (miniOrbHovered) {
+      const base = miniOrbBounds
+      const width = Math.min(MINI_ORB_HOVER_WIDTH, Math.max(240, area.width - 8))
+      const height = Math.min(MINI_ORB_HOVER_HEIGHT, Math.max(184, area.height - 8))
+      const right = Math.min(base.x + base.width, area.x + area.width - 4)
+      win.setBounds({
+        width,
+        height,
+        x: Math.max(area.x + 4, right - width),
+        y: Math.max(area.y + 4, Math.min(base.y, area.y + area.height - height - 4))
+      })
+    } else {
+      win.setBounds(miniOrbBounds)
+    }
+  }
+  syncMiniMode(win)
+}
+
 function createMiniWindow(): BrowserWindow {
+  miniMode = 'widget'
+  miniOrbHovered = false
+  miniOrbBounds = null
   const win = new BrowserWindow({
-    width: 320,
-    height: 180,
+    width: MINI_WIDGET_WIDTH,
+    height: MINI_WIDGET_HEIGHT,
     frame: false,
     transparent: true,
     resizable: false,
@@ -615,13 +879,29 @@ function createMiniWindow(): BrowserWindow {
     }
   })
   const area = screen.getPrimaryDisplay().workArea
-  win.setPosition(area.x + area.width - 336, area.y + area.height - 196)
+  win.setPosition(
+    area.x + area.width - MINI_WIDGET_WIDTH - 16,
+    area.y + area.height - MINI_WIDGET_HEIGHT - 16
+  )
   win.setAlwaysOnTop(true, 'floating')
   win.once('ready-to-show', () => {
     if (!win.isDestroyed()) win.show()
   })
+  win.webContents.on('did-finish-load', () => {
+    syncMiniMode(win)
+    void win.webContents
+      .executeJavaScript('window.__reloadMiniSchedule && window.__reloadMiniSchedule()')
+      .catch(() => undefined)
+  })
+  win.on('blur', () => {
+    if (miniWindow === win && miniMode === 'orb' && miniOrbHovered) applyMiniMode('orb', false)
+  })
   win.on('closed', () => {
-    if (miniWindow === win) miniWindow = null
+    if (miniWindow === win) {
+      miniWindow = null
+      miniOrbBounds = null
+      miniOrbHovered = false
+    }
   })
   void win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(buildMiniHtml(currentUiStyle)))
   return win
@@ -645,6 +925,7 @@ function buildTrayMenu(): Menu {
       }
     },
     { label: '小窗模式', click: () => showMiniWindow() },
+    { label: '侧边悬浮球', click: () => showOrbWindow() },
     { type: 'separator' },
     {
       label: '立即扫描桌面',
@@ -696,14 +977,31 @@ function showMiniWindow(): void {
   if (!miniWindow || miniWindow.isDestroyed()) {
     miniWindow = createMiniWindow()
   } else {
-    const area = screen.getPrimaryDisplay().workArea
-    miniWindow.setPosition(area.x + area.width - 336, area.y + area.height - 196)
+    applyMiniMode('widget')
     syncMiniTheme()
     void miniWindow.webContents
       .executeJavaScript('window.__reloadMiniSchedule && window.__reloadMiniSchedule()')
       .catch(() => undefined)
     miniWindow.show()
     miniWindow.focus()
+  }
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.hide()
+}
+
+function showOrbWindow(): void {
+  createTray()
+  const exists = Boolean(miniWindow && !miniWindow.isDestroyed())
+  if (!exists) miniWindow = createMiniWindow()
+  applyMiniMode('orb')
+  syncMiniTheme()
+  if (miniWindow && !miniWindow.isDestroyed()) {
+    void miniWindow.webContents
+      .executeJavaScript('window.__reloadMiniSchedule && window.__reloadMiniSchedule()')
+      .catch(() => undefined)
+    if (exists) {
+      miniWindow.show()
+      miniWindow.focus()
+    }
   }
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.hide()
 }
@@ -930,6 +1228,16 @@ function bootstrapApp(): void {
 
   ipcMain.handle(IPC_CHANNELS.desktopShowMini, () => {
     showMiniWindow()
+    return undefined
+  })
+
+  ipcMain.handle(IPC_CHANNELS.desktopShowOrb, () => {
+    showOrbWindow()
+    return undefined
+  })
+
+  ipcMain.handle(IPC_CHANNELS.desktopSetMiniOrbHover, (_event, hovered: unknown) => {
+    if (miniMode === 'orb') applyMiniMode('orb', hovered === true)
     return undefined
   })
 

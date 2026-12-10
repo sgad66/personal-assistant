@@ -740,6 +740,20 @@ function buildSplashHtml(options) {
         </div>
         <div class="sub">PERSONAL ASSISTANT</div>
       </div>
+      <svg class="px-calendar" viewBox="0 0 24 24" shape-rendering="crispEdges" aria-hidden="true">
+        <rect x="4" y="5" width="18" height="18" fill="#080d20"/>
+        <rect x="3" y="3" width="18" height="18" fill="#dbe7ed"/>
+        <rect x="3" y="3" width="18" height="5" fill="#df5b6b"/>
+        <rect x="6" y="1" width="2" height="5" fill="#a8bad3"/>
+        <rect x="16" y="1" width="2" height="5" fill="#a8bad3"/>
+        <rect x="5" y="10" width="4" height="3" fill="#789aba"/>
+        <rect x="10" y="10" width="4" height="3" fill="#789aba"/>
+        <rect x="15" y="10" width="4" height="3" fill="#df5b6b"/>
+        <rect x="5" y="14" width="4" height="3" fill="#789aba"/>
+        <rect x="10" y="14" width="4" height="3" fill="#789aba"/>
+        <rect x="15" y="14" width="4" height="3" fill="#789aba"/>
+        <rect x="18" y="18" width="3" height="3" fill="#9fb2c9"/>
+      </svg>
     </div>
 
     <div class="mid mid-normal">
@@ -751,8 +765,8 @@ function buildSplashHtml(options) {
       <div class="bar-classic" aria-hidden="true">
         <div class="bar-classic-fill" id="classicFill"></div>
       </div>
-      <div class="bar-pixel" id="pixelBar" aria-hidden="true">
-        ${pixelSegments}
+      <div class="bar-pixel" id="pixelBar" role="progressbar" aria-label="启动进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${percent}">
+        <div class="px-fill" id="pixelFill"></div>
       </div>
       <div class="detail-text" id="detailText">${detail}</div>
       <div class="steps" id="stepsBar">${stepItemsHtml}</div>
@@ -769,7 +783,7 @@ function buildSplashHtml(options) {
 
     <div class="foot">
       <span id="footLeft">本机存储 · 智能跟进</span>
-      <span id="footRight">${uiStyle === 'pixel16' ? 'LOADING...' : '正在启动'}</span>
+      <span id="footRight">${uiStyle === 'pixel16' ? '[ LOADING... ]' : '正在启动'}</span>
     </div>
   </div>
 
@@ -780,7 +794,8 @@ function buildSplashHtml(options) {
       var pctEl = document.getElementById('pctText');
       var detailEl = document.getElementById('detailText');
       var classicFillEl = document.getElementById('classicFill');
-      var pixelSegs = document.querySelectorAll('#pixelBar .px-seg');
+      var pixelFillEl = document.getElementById('pixelFill');
+      var pixelBarEl = document.getElementById('pixelBar');
       var stepPills = document.querySelectorAll('#stepsBar .step-pill');
       var footRightEl = document.getElementById('footRight');
       var errTitleEl = document.getElementById('errorTitle');
@@ -814,13 +829,8 @@ function buildSplashHtml(options) {
           var pct = Math.max(0, Math.min(100, Math.round(payload.percent)));
           if (pctEl) pctEl.textContent = pct + '%';
           if (classicFillEl) classicFillEl.style.width = pct + '%';
-          for (var i = 0; i < pixelSegs.length; i++) {
-            if (pct >= (i + 1) * 5) {
-              pixelSegs[i].classList.add('is-on');
-            } else {
-              pixelSegs[i].classList.remove('is-on');
-            }
-          }
+          if (pixelFillEl) pixelFillEl.style.width = pct + '%';
+          if (pixelBarEl) pixelBarEl.setAttribute('aria-valuenow', String(pct));
         }
         if (typeof payload.stage === 'string' && payload.stage && stageEl) {
           stageEl.textContent = payload.stage;
@@ -840,7 +850,7 @@ function buildSplashHtml(options) {
           }
         }
         if (payload.status === 'done' && footRightEl) {
-          footRightEl.textContent = '就绪';
+          footRightEl.textContent = document.documentElement.dataset.uiTheme === 'pixel16' ? '[ 就绪 ]' : '就绪';
         }
       }
 
