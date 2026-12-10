@@ -1,32 +1,53 @@
 import React from 'react'
 import { useAppStore } from '../stores/app-store'
 import { useNavigationStore, type Page } from '../stores/navigation-store'
+import { useOnboardingStore } from '../stores/onboarding-store'
 import { aiStatusLabel } from '../ui-text'
 import Icon, { type IconName } from '../components/Icon'
 
-const ENTRIES: readonly { page: Page; title: string; hint: string; icon: IconName }[] = [
+interface Entry {
+  readonly key: string
+  readonly title: string
+  readonly hint: string
+  readonly icon: IconName
+  readonly page?: Page
+  readonly action?: 'tour'
+}
+
+const ENTRIES: readonly Entry[] = [
   {
-    page: 'darkroom',
+    key: 'tour',
+    title: '新手教程',
+    hint: '再看一遍：录入、目标、暗房、托盘分别怎么用',
+    icon: 'spark',
+    action: 'tour'
+  },
+  {
+    key: 'darkroom',
     title: '思维暗房',
     hint: '随手接住半句话、链接和截图，碎片聚拢后显影成卡',
-    icon: 'darkroom'
+    icon: 'darkroom',
+    page: 'darkroom'
   },
   {
-    page: 'board',
+    key: 'board',
     title: '自定义看板',
     hint: '今日节奏、打卡、专注计时等组件，可增删与排序',
-    icon: 'calendar'
+    icon: 'calendar',
+    page: 'board'
   },
   {
-    page: 'settings',
+    key: 'settings',
     title: '设置',
     hint: '偏好、长期记忆、连接与密钥、数据与隐私',
-    icon: 'settings'
+    icon: 'settings',
+    page: 'settings'
   }
 ]
 
 export default function MorePage(): React.ReactElement {
   const navigate = useNavigationStore((state) => state.navigate)
+  const openTour = useOnboardingStore((state) => state.openTour)
   const aiStatus = useAppStore((state) => state.home?.aiStatus ?? 'local')
 
   return (
@@ -40,8 +61,18 @@ export default function MorePage(): React.ReactElement {
 
       <ul className="more-list">
         {ENTRIES.map((entry) => (
-          <li key={entry.page}>
-            <button type="button" className="more-row" onClick={() => navigate(entry.page)}>
+          <li key={entry.key}>
+            <button
+              type="button"
+              className="more-row"
+              onClick={() => {
+                if (entry.action === 'tour') {
+                  openTour()
+                  return
+                }
+                if (entry.page) navigate(entry.page)
+              }}
+            >
               <span className="more-row-icon" aria-hidden="true">
                 <Icon name={entry.icon} size={18} />
               </span>

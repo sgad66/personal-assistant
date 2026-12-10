@@ -1,0 +1,327 @@
+/* =========================================================
+   新手引导 · Onboarding Tour
+   ========================================================= */
+
+.ob-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  --ob-veil: rgba(22, 20, 18, 0.52);
+}
+
+[data-theme='dark'] .ob-layer {
+  --ob-veil: rgba(0, 0, 0, 0.68);
+}
+
+/* 无高亮目标时整屏压暗 */
+.ob-layer.is-dim {
+  background: var(--ob-veil);
+  backdrop-filter: blur(2px);
+}
+
+.ob-layer.is-waiting {
+  background: var(--ob-veil);
+}
+
+/* 高亮区域的镂空：靠超大阴影把四周压暗 */
+.ob-spotlight {
+  position: fixed;
+  border-radius: 14px;
+  box-shadow:
+    0 0 0 100vmax var(--ob-veil),
+    0 0 0 1px color-mix(in srgb, var(--accent) 60%, transparent);
+  pointer-events: none;
+  transition:
+    left 180ms cubic-bezier(0.22, 0.8, 0.3, 1),
+    top 180ms cubic-bezier(0.22, 0.8, 0.3, 1),
+    width 180ms cubic-bezier(0.22, 0.8, 0.3, 1),
+    height 180ms cubic-bezier(0.22, 0.8, 0.3, 1);
+}
+
+.ob-spotlight::after {
+  content: '';
+  position: absolute;
+  inset: -5px;
+  border-radius: inherit;
+  border: 2px solid var(--accent);
+  animation: ob-ring 2.4s ease-in-out infinite;
+}
+
+@keyframes ob-ring {
+  0%,
+  100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 0.95;
+  }
+}
+
+/* ---------- 卡片 ---------- */
+
+.ob-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: calc(100vh - 48px);
+  overflow-y: auto;
+  padding: 18px 20px 16px;
+  border-radius: var(--r-xl);
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--shadow-lg);
+  animation: ob-card-in 220ms cubic-bezier(0.22, 0.8, 0.3, 1);
+}
+
+.ob-card.is-anchored {
+  position: fixed;
+  animation-duration: 180ms;
+}
+
+.ob-card.is-pending {
+  opacity: 0;
+  pointer-events: none;
+}
+
+@keyframes ob-card-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.ob-progress {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  border-radius: var(--r-xl) var(--r-xl) 0 0;
+  background: var(--line);
+  overflow: hidden;
+}
+
+.ob-progress span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transition: width 260ms cubic-bezier(0.22, 0.8, 0.3, 1);
+}
+
+.ob-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.ob-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px 3px 7px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+
+.ob-count {
+  margin-left: auto;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted-2);
+  letter-spacing: 0.02em;
+}
+
+.ob-close {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  margin-left: 2px;
+  border-radius: 50%;
+  color: var(--muted);
+  transition: background 150ms ease, color 150ms ease;
+}
+
+.ob-close:hover {
+  background: var(--surface-2);
+  color: var(--ink);
+}
+
+.ob-title {
+  font-size: 17px;
+  font-weight: 650;
+  line-height: 1.38;
+  letter-spacing: -0.01em;
+}
+
+.ob-body {
+  font-size: 13.5px;
+  line-height: 1.68;
+  color: var(--ink-2);
+}
+
+.ob-bullets {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 11px 13px;
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+}
+
+.ob-bullets li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--ink-2);
+}
+
+.ob-dot {
+  flex-shrink: 0;
+  width: 5px;
+  height: 5px;
+  margin-top: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  opacity: 0.75;
+}
+
+.ob-tip {
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--muted);
+  padding-left: 2px;
+}
+
+.ob-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 4px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.ob-skip {
+  font-size: 12px;
+  color: var(--muted);
+  padding: 6px 4px;
+  border-radius: var(--r-sm);
+  transition: color 150ms ease;
+}
+
+.ob-skip:hover {
+  color: var(--ink);
+}
+
+.ob-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ob-btn {
+  padding: 8px 16px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+  transition: transform 140ms ease, background 150ms ease, opacity 150ms ease;
+}
+
+.ob-btn:active {
+  transform: scale(0.97);
+}
+
+.ob-btn-primary {
+  background: var(--accent);
+  color: var(--accent-text);
+  box-shadow: 0 3px 10px color-mix(in srgb, var(--accent) 32%, transparent);
+}
+
+.ob-btn-primary:hover {
+  filter: brightness(1.06);
+}
+
+.ob-btn-ghost {
+  color: var(--ink-2);
+  background: var(--surface-2);
+  border: 1px solid var(--line-strong);
+}
+
+.ob-btn-ghost:hover {
+  color: var(--ink);
+}
+
+/* ---------- 像素风适配 ---------- */
+
+html[data-ui-theme='pixel16'] .ob-layer {
+  font-family: "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif;
+}
+
+html[data-ui-theme='pixel16'] .ob-card {
+  border-radius: 0;
+  border: 2px solid var(--ink);
+  box-shadow: 0 0 0 4px var(--accent-soft);
+}
+
+html[data-ui-theme='pixel16'] .ob-card.is-anchored {
+  box-shadow: 0 0 0 4px var(--accent-soft);
+}
+
+html[data-ui-theme='pixel16'] .ob-spotlight,
+html[data-ui-theme='pixel16'] .ob-spotlight::after {
+  border-radius: 0;
+}
+
+html[data-ui-theme='pixel16'] .ob-badge,
+html[data-ui-theme='pixel16'] .ob-bullets,
+html[data-ui-theme='pixel16'] .ob-btn,
+html[data-ui-theme='pixel16'] .ob-close {
+  border-radius: 0;
+}
+
+html[data-ui-theme='pixel16'] .ob-progress {
+  border-radius: 0;
+}
+
+html[data-ui-theme='pixel16'] .ob-tip {
+  letter-spacing: 0;
+}
+
+/* ---------- 窄屏 ---------- */
+
+@media (max-width: 560px) {
+  .ob-layer {
+    padding: 12px;
+    align-items: flex-end;
+  }
+
+  .ob-card,
+  .ob-card.is-anchored {
+    position: relative;
+    left: auto !important;
+    top: auto !important;
+    width: 100% !important;
+    max-height: 72vh;
+  }
+}

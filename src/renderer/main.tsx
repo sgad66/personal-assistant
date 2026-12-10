@@ -13,6 +13,7 @@ import './styles/more.css'
 import './styles/pixel16.css'
 import './styles/pixel-radar.css'
 import './styles/classic-adapt.css'
+import './styles/onboarding.css'
 
 const savedTheme = localStorage.getItem('pa-theme-v2')
 document.documentElement.dataset.theme = savedTheme === 'dark' ? 'dark' : 'light'

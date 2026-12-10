@@ -12,6 +12,7 @@ import EventDetail from './components/EventDetail'
 import ReminderCenter from './components/ReminderCenter'
 import AiSettings from './components/AiSettings'
 import Mascot from './components/Mascot'
+import OnboardingTour from './components/onboarding/OnboardingTour'
 import RescueNoteOverlay from './components/mind/RescueNoteOverlay'
 import ClipboardUfoRadar from './components/radar/ClipboardUfoRadar'
 import PixelWorldCanvas from './pixel/PixelWorldCanvas'
@@ -24,6 +25,7 @@ import { useAgentStore } from './stores/agent-store'
 import { useGoalStore } from './stores/goal-store'
 import { useMemoryStore } from './stores/memory-store'
 import { useMindStore } from './stores/mind-store'
+import { useOnboardingStore } from './stores/onboarding-store'
 
 import { careKindLabel } from '@shared/care/schedule'
 
@@ -88,10 +90,12 @@ export default function App(): React.ReactElement {
   const [proactiveNotice, setProactiveNotice] = useState<ProactiveToast | null>(null)
   const activeRescue = useMindStore((state) => state.view?.activeRescue)
   const dismissRescue = useMindStore((state) => state.dismissRescue)
+  const tourOpen = useOnboardingStore((state) => state.open)
+  const finishTour = useOnboardingStore((state) => state.finishTour)
 
   useLayoutEffect(() => {
-    if (bodyRef.current) bodyRef.current.inert = settingsOpen || detailOpen
-  }, [settingsOpen, detailOpen])
+    if (bodyRef.current) bodyRef.current.inert = settingsOpen || detailOpen || tourOpen
+  }, [settingsOpen, detailOpen, tourOpen])
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme
@@ -305,6 +309,8 @@ export default function App(): React.ReactElement {
         {settingsOpen && (
           <AiSettings onClose={() => setSettingsOpen(false)} />
         )}
+
+        {tourOpen && <OnboardingTour onClose={finishTour} />}
 
         {activeRescue && (
           <RescueNoteOverlay

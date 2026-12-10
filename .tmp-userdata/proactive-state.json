@@ -1,0 +1,18 @@
+{
+  "settings": {
+    "pace": "gentle",
+    "minIntervalMinutes": 60,
+    "maxDailyMessages": 4,
+    "quietStart": "22:00",
+    "quietEnd": "08:30",
+    "silentBackgroundNotify": true,
+    "deadlineReminderIntervalHours": 24,
+    "deadlineReminderTime": "09:30"
+  },
+  "state": {
+    "sentDate": "2026-12-10",
+    "sentToday": 1,
+    "lastSentAt": 1796905637599,
+    "lastChannel": "monitor_checkin"
+  }
+}
