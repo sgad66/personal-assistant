@@ -493,7 +493,7 @@ class KonbiniCoreTest {
         // Tear ~40% from left side, then release mid-tear
         engine.beginTear(20f, 36f)
         for (s in 1..5) {
-            val fb = engine.updateTear(20f + s * 16f, 44f, 0.016f)
+            val fb = engine.updateTear(20f + s * 28f, 44f, 0.016f)
             assertFalse(fb.detachedNow)
         }
         val retained = engine.releaseTear()
@@ -590,5 +590,36 @@ class KonbiniCoreTest {
             )
         }
         assertTrue("Expected zero trembling when finger holds steady, got maxDelta=$maxDelta", maxDelta < 0.05f)
+    }
+
+    @Test
+    fun topSeamEngine_halfwayDragTearsRoughlyHalfwayNotFull() {
+        val w = 360f
+        val h = 520f
+        val engine = TopSeamPaperTearEngine(w, h)
+        engine.beginTear(18f, 36f)
+
+        // Drag halfway across receipt (dx = 0.50 * w)
+        for (s in 1..6) {
+            val fb = engine.updateTear(18f + s * 30f, 44f, 0.016f)
+            assertFalse("Halfway drag must not detach early at step $s", fb.detachedNow)
+        }
+        assertFalse(engine.isDetachedFalling)
+        assertTrue(
+            "Expected ~50% tear for 0.50*w drag, got ${engine.tornFraction}",
+            engine.tornFraction in 0.40f..0.62f
+        )
+
+        // Continue dragging toward full width (dx = 0.933 * w)
+        var detached = false
+        for (s in 1..6) {
+            val fb = engine.updateTear(198f + s * 26f, 44f + s * 1.3f, 0.016f)
+            if (fb.detachedNow) {
+                detached = true
+                break
+            }
+        }
+        assertTrue("Expected detachment when dragging across full width", detached)
+        assertTrue(engine.isDetachedFalling)
     }
 }

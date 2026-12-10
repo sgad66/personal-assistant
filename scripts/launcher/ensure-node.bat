@@ -1,45 +1,45 @@
 @echo off
 where node >nul 2>nul
-if not errorlevel 1 (
-  node -e "process.exit(parseInt(process.versions.node,10)>=18?0:1)" >nul 2>nul
-  if not errorlevel 1 (
-    where npm.cmd >nul 2>nul
-    if not errorlevel 1 (
-      node -e "const cp=require('child_process');try{const v=cp.execFileSync('cmd.exe',['/d','/c','npm.cmd -v'],{encoding:'utf8'}).trim();process.exit(parseInt(v,10)>=9?0:1)}catch{process.exit(1)}" >nul 2>nul
-      if not errorlevel 1 exit /b 0
-    )
-  )
-)
+if errorlevel 1 goto :check_portable
+node -e "process.exit(parseInt(process.versions.node,10)>=18?0:1)" >nul 2>nul
+if errorlevel 1 goto :check_portable
+where npm.cmd >nul 2>nul
+if errorlevel 1 goto :check_portable
+node -e "const cp=require('child_process');try{const v=cp.execFileSync('cmd.exe',['/d','/c','npm.cmd -v'],{encoding:'utf8'}).trim();process.exit(parseInt(v,10)>=9?0:1)}catch{process.exit(1)}" >nul 2>nul
+if not errorlevel 1 exit /b 0
 
-if exist "%CD%\.launcher\runtime\node\node.exe" (
-  if exist "%CD%\.launcher\runtime\node\npm.cmd" (
-    "%CD%\.launcher\runtime\node\node.exe" -e "process.exit(parseInt(process.versions.node,10)>=18?0:1)" >nul 2>nul
-    if not errorlevel 1 (
-      set "PATH=%CD%\.launcher\runtime\node;%PATH%"
-      exit /b 0
-    )
-  )
-)
+:check_portable
+if not exist "%CD%\.launcher\runtime\node\node.exe" goto :bootstrap_node
+if not exist "%CD%\.launcher\runtime\node\npm.cmd" goto :bootstrap_node
+"%CD%\.launcher\runtime\node\node.exe" -e "process.exit(parseInt(process.versions.node,10)>=18?0:1)" >nul 2>nul
+if not errorlevel 1 goto :use_portable
 
-echo [环境准备] 当前电脑未检测到可用的 Node.js 18+，正在自动下载便携版 Node.js 22（仅首次需要，无需管理员权限）…
-where powershell.exe >nul 2>nul
-if errorlevel 1 (
-  echo [环境准备] 未找到 powershell.exe，无法自动安装 Node.js，请手动安装 Node.js 22+ 后重试。
+:bootstrap_node
+echo [Setup] Node.js 18+ not found. Downloading portable Node.js 22 - first run only, no admin needed...
+set "PS_EXE="
+for /f "delims=" %%I in ('where powershell.exe 2^>nul') do if not defined PS_EXE set "PS_EXE=%%I"
+if not defined PS_EXE if exist "%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" set "PS_EXE=%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe"
+if not defined PS_EXE (
+  echo [Setup] powershell.exe not found. Please install Node.js 22+ manually and retry.
   exit /b 2
 )
 
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0bootstrap-node.ps1" -Root "%CD%"
+"%PS_EXE%" -NoProfile -ExecutionPolicy Bypass -File "%~dp0bootstrap-node.ps1" -Root "%CD%"
 if errorlevel 1 (
-  echo [环境准备] Node.js 自动配置失败，请检查网络连接后重试。
+  echo [Setup] Portable Node.js setup failed. Please check network connection and retry.
   exit /b 2
 )
 
-if exist "%CD%\.launcher\runtime\node\node.exe" (
-  if exist "%CD%\.launcher\runtime\node\npm.cmd" (
-    set "PATH=%CD%\.launcher\runtime\node;%PATH%"
-    exit /b 0
-  )
-)
+if not exist "%CD%\.launcher\runtime\node\node.exe" goto :verify_failed
+if not exist "%CD%\.launcher\runtime\node\npm.cmd" goto :verify_failed
+"%CD%\.launcher\runtime\node\node.exe" -e "process.exit(parseInt(process.versions.node,10)>=18?0:1)" >nul 2>nul
+if errorlevel 1 goto :verify_failed
+goto :use_portable
 
-echo [环境准备] 便携版 Node.js 校验失败，请删除 .launcher\runtime\node 后重试。
+:use_portable
+set "PATH=%CD%\.launcher\runtime\node;%PATH%"
+exit /b 0
+
+:verify_failed
+echo [Setup] Portable Node.js verification failed. Delete .launcher\runtime\node and retry.
 exit /b 2

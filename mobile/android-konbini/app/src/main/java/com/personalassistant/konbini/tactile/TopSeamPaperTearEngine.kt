@@ -70,11 +70,12 @@ class TopSeamPaperTearEngine(
 
         private const val SUBSTEP_H = 1f / 120f
         private const val MAX_SUBSTEPS_PER_CALL = 6
-        private const val PBD_ITERATIONS = 10
+        private const val PBD_ITERATIONS = 14
         private const val K_STRUCT = 1.0f
-        private const val K_SHEAR = 0.9f
-        private const val K_BEND = 0.18f
-        private const val K_MEM = 190f
+        private const val K_SHEAR = 0.95f
+        private const val K_BEND = 0.55f
+        private const val K_BEND_LONG = 0.35f
+        private const val K_MEM = 380f
     }
 
     var widthPx: Float = widthPx.coerceAtLeast(160f)
@@ -184,7 +185,10 @@ class TopSeamPaperTearEngine(
                 (COLS + 1) * ROWS + // vertical structural
                 COLS * ROWS * 2 + // shear diagonals
                 (COLS - 1) * (ROWS + 1) + // horizontal bend (skip 1)
-                (COLS + 1) * (ROWS - 1) // vertical bend (skip 1)
+                (COLS + 1) * (ROWS - 1) + // vertical bend (skip 1)
+                (COLS - 2) * (ROWS + 1) + // horizontal bend (skip 2)
+                (COLS + 1) * (ROWS - 2) + // vertical bend (skip 2)
+                (COLS - 1) * (ROWS - 1) * 2 // diagonal bend (skip 2)
 
         cIdxA = IntArray(maxConstraints)
         cIdxB = IntArray(maxConstraints)
@@ -236,6 +240,31 @@ class TopSeamPaperTearEngine(
             for (i in 0..COLS) {
                 val a = j * countX + i
                 addConstraint(a, a + countX * 2, K_BEND)
+            }
+        }
+        // Long-range horizontal bend (i, j) - (i + 3, j)
+        for (j in 0..ROWS) {
+            for (i in 0 until COLS - 2) {
+                val a = j * countX + i
+                addConstraint(a, a + 3, K_BEND_LONG)
+            }
+        }
+        // Long-range vertical bend (i, j) - (i, j + 3)
+        for (j in 0 until ROWS - 2) {
+            for (i in 0..COLS) {
+                val a = j * countX + i
+                addConstraint(a, a + countX * 3, K_BEND_LONG)
+            }
+        }
+        // Diagonal skip-2 bend
+        for (j in 0 until ROWS - 1) {
+            for (i in 0 until COLS - 1) {
+                val a = j * countX + i
+                val b = a + 2
+                val c = (j + 2) * countX + i
+                val d = c + 2
+                addConstraint(a, d, K_BEND_LONG)
+                addConstraint(b, c, K_BEND_LONG)
             }
         }
 
@@ -387,17 +416,17 @@ class TopSeamPaperTearEngine(
         val uRel = ((grabU - gestureStartAttachLeft) / spanAtStart).coerceIn(0f, 1f)
         val centerExtra = 1f - abs(uRel - 0.5f) * 2f
 
-        val slackPx = widthPx * (0.042f + 0.125f * grabV + 0.045f * centerExtra.coerceIn(0f, 1f))
-        val tearSpanPx = widthPx * (0.43f + 0.14f * grabV)
+        val slackPx = widthPx * (0.04f + 0.11f * grabV + 0.04f * centerExtra.coerceIn(0f, 1f))
+        val tearSpanPx = widthPx * (0.86f + 0.14f * grabV)
 
-        val lateralPull = max(max(0f, crossPull), outwardPull * 0.88f)
-        val verticalPull = downPull * 0.82f + upPull * 0.34f
+        val lateralPull = max(max(0f, crossPull), outwardPull * 0.82f)
+        val verticalPull = downPull * 0.65f + upPull * 0.22f
         val effectivePull = hypot(lateralPull, verticalPull)
 
         val baseTorn = if (activeSide == TearSide.LEFT) gestureStartAttachLeft else (1f - gestureStartAttachRight)
         val rawTarget = ((effectivePull - slackPx) / tearSpanPx).coerceIn(0f, 1f)
         val effectiveTorn = if (baseTorn > 0.02f) {
-            (baseTorn + rawTarget * (1f - baseTorn * 0.35f)).coerceIn(0f, 1f)
+            (baseTorn + rawTarget * (1f - baseTorn * 0.15f)).coerceIn(0f, 1f)
         } else {
             rawTarget
         }
@@ -585,7 +614,7 @@ class TopSeamPaperTearEngine(
         var grabTz = 0f
         var grabCosT = 1f
         var grabSinT = 0f
-        val gripR = w * 0.075f
+        val gripR = w * 0.11f
         val gripRSq = gripR * gripR
 
         if (hasGrab) {
@@ -597,7 +626,7 @@ class TopSeamPaperTearEngine(
             val outwardPull = max(0f, -crossPull)
             val upPull = max(0f, -gdy)
             val curlDrive = max(0f, crossPull) + upPull + outwardPull * 0.15f
-            val zLift = min(w * 0.22f, max(dragDist * 0.18f, curlDrive * 0.50f))
+            val zLift = min(w * 0.26f, max(dragDist * 0.20f, curlDrive * 0.55f))
 
             val pinX = grabX.coerceIn(attachLeft * w, attachRight * w)
             val pivotDist = hypot(grabX - pinX, grabY)
@@ -678,17 +707,17 @@ class TopSeamPaperTearEngine(
         // 2. Verlet integrate free vertices
         val damp = when {
             isDetachedFalling -> 1.2f
-            isTearing -> 28f
-            else -> 10f
+            isTearing -> 36f
+            else -> 15f
         }
         val velDecay = exp(-damp * h)
         val h2 = h * h
         val gravY = if (isDetachedFalling) height * 2.2f else 0f
         val memKBase = if (isDetachedFalling) 0f else K_MEM
         val fallScale = w * 0.22f
-        val droopAmp = w * 0.02f
-        val curlAmp = w * 0.07f
-        val domeS = w * 0.30f
+        val droopAmp = w * 0.015f
+        val curlAmp = w * 0.055f
+        val domeS = w * 0.22f
         val domeDenom = 2f * domeS * domeS
 
         for (idx in 0 until totalVerts) {
@@ -730,7 +759,7 @@ class TopSeamPaperTearEngine(
                     val dyg = ry - grabY
                     val d2 = dxg * dxg + dyg * dyg
                     val g = exp(-d2 / domeDenom)
-                    kMem = memKBase * (1f - 0.9f * g)
+                    kMem = memKBase * (1f - 0.55f * g)
                     tz = max(tz, grabTz * g * 0.85f)
                 }
 
@@ -764,43 +793,47 @@ class TopSeamPaperTearEngine(
         // 3. Place kinematic grip before constraint iterations
         applyKinematicGrip()
 
-        // 4. PBD constraint iterations
+        // 4. PBD constraint iterations (symmetric Gauss-Seidel sweep)
         for (iter in 0 until PBD_ITERATIONS) {
             applyKinematicGrip()
 
-            for (c in 0 until constraintCount) {
+            val forward = (iter and 1) == 0
+            var c = if (forward) 0 else (constraintCount - 1)
+            val step = if (forward) 1 else -1
+            for (k in 0 until constraintCount) {
                 val a = cIdxA[c]
                 val b = cIdxB[c]
                 val fixA = fixedMask[a]
                 val fixB = fixedMask[b]
-                if (fixA && fixB) continue
+                if (!fixA || !fixB) {
+                    val dx = x[b] - x[a]
+                    val dy = y[b] - y[a]
+                    val dz = z[b] - z[a]
+                    val dist = sqrt(dx * dx + dy * dy + dz * dz)
+                    if (dist >= 1e-5f) {
+                        val diff = (dist - cRest[c]) / dist
+                        val corr = diff * cStiff[c]
 
-                val dx = x[b] - x[a]
-                val dy = y[b] - y[a]
-                val dz = z[b] - z[a]
-                val dist = sqrt(dx * dx + dy * dy + dz * dz)
-                if (dist < 1e-5f) continue
-
-                val diff = (dist - cRest[c]) / dist
-                val corr = diff * cStiff[c]
-
-                if (fixA) {
-                    x[b] -= dx * corr
-                    y[b] -= dy * corr
-                    z[b] -= dz * corr
-                } else if (fixB) {
-                    x[a] += dx * corr
-                    y[a] += dy * corr
-                    z[a] += dz * corr
-                } else {
-                    val half = corr * 0.5f
-                    x[a] += dx * half
-                    y[a] += dy * half
-                    z[a] += dz * half
-                    x[b] -= dx * half
-                    y[b] -= dy * half
-                    z[b] -= dz * half
+                        if (fixA) {
+                            x[b] -= dx * corr
+                            y[b] -= dy * corr
+                            z[b] -= dz * corr
+                        } else if (fixB) {
+                            x[a] += dx * corr
+                            y[a] += dy * corr
+                            z[a] += dz * corr
+                        } else {
+                            val half = corr * 0.5f
+                            x[a] += dx * half
+                            y[a] += dy * half
+                            z[a] += dz * half
+                            x[b] -= dx * half
+                            y[b] -= dy * half
+                            z[b] -= dz * half
+                        }
+                    }
                 }
+                c += step
             }
 
             // Printer plane constraint: paper cannot penetrate behind z = 0

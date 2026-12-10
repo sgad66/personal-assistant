@@ -2,9 +2,11 @@
 'use strict'
 
 const path = require('node:path')
+const readline = require('node:readline')
 const { load } = require('./lib/config.cjs')
 const { create, remove, status, lnkPathOf, cleanupTemp } = require('./lib/shell-link.cjs')
 const { log } = require('./lib/logger.cjs')
+const { ensureRuntimePath } = require('./lib/child-env.cjs')
 const { waitAnyKey } = require('./lib/ui.cjs')
 
 const ROOT = path.resolve(__dirname, '..', '..')
@@ -15,24 +17,73 @@ const ICON = path.join(ROOT, 'node_modules', 'electron', 'dist', 'electron.exe')
 
 /**
  * @param {string[]} argv
- * @returns {{ subcommand: string, name?: string, waitIfTty: boolean }}
+ * @returns {{ subcommand: string, hasPositional: boolean, name?: string, waitIfTty: boolean, menu: boolean }}
  */
 function parseArgs(argv) {
-  /** @type {{ subcommand: string, name?: string, waitIfTty: boolean }} */
-  const args = { subcommand: 'status', waitIfTty: false }
+  /** @type {{ subcommand: string, hasPositional: boolean, name?: string, waitIfTty: boolean, menu: boolean }} */
+  const args = { subcommand: 'status', hasPositional: false, waitIfTty: false, menu: false }
   const positional = argv.filter((value) => !value.startsWith('--'))
-  if (positional.length > 0) args.subcommand = positional[0]
+  if (positional.length > 0) {
+    args.subcommand = positional[0]
+    args.hasPositional = true
+  }
   const nameIndex = argv.indexOf('--name')
   if (nameIndex >= 0 && argv[nameIndex + 1]) args.name = argv[nameIndex + 1]
   args.waitIfTty = argv.includes('--wait-if-tty')
+  args.menu = argv.includes('--menu')
   return args
+}
+
+/**
+ * @param {string} choice
+ * @returns {'create' | 'delete' | 'status' | ''}
+ */
+function resolveMenuChoice(choice) {
+  const trimmed = String(choice || '').trim()
+  if (trimmed === '1') return 'create'
+  if (trimmed === '2') return 'delete'
+  if (trimmed === '3') return 'status'
+  return ''
+}
+
+/**
+ * @returns {Promise<'create' | 'delete' | 'status' | ''>}
+ */
+function promptMenu() {
+  console.log('1. 创建桌面快捷方式')
+  console.log('2. 删除桌面快捷方式')
+  console.log('3. 查看快捷方式状态')
+  const rl = readline.createInterface({ input: process.stdin, output: process.stdout })
+  return new Promise((resolve) => {
+    let settled = false
+    rl.question('请输入 1、2 或 3 后回车：', (answer) => {
+      settled = true
+      rl.close()
+      resolve(resolveMenuChoice(answer))
+    })
+    rl.on('close', () => {
+      if (!settled) {
+        settled = true
+        resolve('')
+      }
+    })
+  })
 }
 
 /**
  * @returns {Promise<number>}
  */
 async function main() {
+  ensureRuntimePath(ROOT)
   const args = parseArgs(process.argv.slice(2))
+  if (args.menu && !args.hasPositional) {
+    const chosen = await promptMenu()
+    if (!chosen) {
+      console.log('输入无效，已取消操作。')
+      return 2
+    }
+    args.subcommand = chosen
+  }
   const { config } = load(ROOT)
   const spec = {
     root: ROOT,
@@ -92,11 +143,15 @@ async function main() {
   return 2
 }
 
-main()
-  .then((code) => {
-    process.exitCode = code
-  })
-  .catch(() => {
-    console.log('快捷方式操作失败，可手动右键启动入口发送到桌面')
-    process.exitCode = 2
-  })
+module.exports = { parseArgs, resolveMenuChoice }
+
+if (require.main === module) {
+  main()
+    .then((code) => {
+      process.exitCode = code
+    })
+    .catch(() => {
+      console.log('快捷方式操作失败，可手动右键启动入口发送到桌面')
+      process.exitCode = 2
+    })
+}

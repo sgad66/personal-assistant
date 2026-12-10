@@ -664,12 +664,12 @@ fun ThermalReceiptCard(
                                         engine.beginTear(8f, cardH * 0.08f)
                                         feedback.paperFlex(0.6f)
                                         animateLoopActive = true
-                                        val steps = 18
+                                        val steps = 22
                                         for (s in 1..steps) {
                                             val t = s.toFloat() / steps
                                             val fb = engine.updateTear(
-                                                localX = cardW * (0.04f + 1.24f * t),
-                                                localY = cardH * (0.08f + 0.16f * t),
+                                                localX = cardW * (0.04f + 1.04f * t),
+                                                localY = cardH * (0.08f + 0.14f * t),
                                                 dtSec = 0.016f
                                             )
                                             renderTick++
