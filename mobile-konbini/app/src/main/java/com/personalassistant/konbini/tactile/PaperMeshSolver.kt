@@ -175,7 +175,7 @@ object PaperMeshSolver {
 
                 // ---- OUT-OF-PLANE 3D CURL (Z > 0 lifts toward viewer) ----
                 // 1) Conical tear-lobe arch: torn section curls smoothly out from the diagonal crease
-                val coneArch = sin(coneAngle * PI.toFloat()).pow(1.1f) *
+                val coneArch = sin(coneAngle * PI.toFloat()).coerceAtLeast(0f).pow(1.1f) *
                     (0.32f + 0.68f * tornMask) * sidewaysNorm * w * 0.24f
 
                 // 2) Finger-grab localized cup/curl (tighter near corners, softer near center)
@@ -211,13 +211,13 @@ object PaperMeshSolver {
                 val dx = dragX * mob * (swingWeight * 0.68f + grabGauss * 0.28f) + foreshortenX
 
                 // Natural V-shaped tear peel gap along the ripped top seam + diagonal gravity swing + 2D dragY
-                val peelCrackDrop = tornDepth.pow(1.32f) * w * (0.28f + 0.24f * downwardNorm) * (1f - 0.32f * v)
-                val swingArcDrop = sidewaysNorm * (1f - s).pow(1.25f) * h * (0.06f + 0.08f * gV) * mob
+                val peelCrackDrop = tornDepth.pow(1.22f) * w * (0.44f + 0.28f * downwardNorm) * (1f - 0.28f * v)
+                val swingArcDrop = sidewaysNorm * (1f - s).pow(1.22f) * h * (0.08f + 0.09f * gV) * mob
                 val dragYOffset = if (dragY >= 0f) {
-                    dragY * mob * (0.38f + 0.42f * grabGauss + 0.20f * (1f - s))
+                    dragY * mob * (0.40f + 0.42f * grabGauss + 0.18f * (1f - s))
                 } else {
                     // Pulling upward lifts the bottom/grabbed region smoothly while curving it forward
-                    dragY * mob * (0.24f + 0.58f * v * (0.4f + 0.6f * grabGauss))
+                    dragY * mob * (0.18f + 0.68f * v * (0.35f + 0.65f * grabGauss))
                 }
                 val detachFall = if (detached) {
                     dProg * dProg * h * 0.34f + dProg * dir * (1f - s) * h * 0.08f
@@ -246,14 +246,14 @@ object PaperMeshSolver {
         val shadowVerts = FloatArray(totalVerts * 2)
         val colors = IntArray(totalVerts)
 
-        val focal = w * 2.55f
+        val focal = w * 2.45f
         val cx = w * 0.5f
-        val cy = h * 0.45f
+        val cy = h * 0.12f
 
-        // Warm convenience-store overhead lamp vector (slightly above & forward)
-        val lx = -0.18f * dir
-        val ly = -0.46f
-        val lz = 0.87f
+        // Warm convenience-store overhead lamp vector (angled so curved bends show rich 3D shading)
+        val lx = -0.34f * dir
+        val ly = -0.52f
+        val lz = 0.78f
         val lLen = sqrt(lx * lx + ly * ly + lz * lz)
         val nLx = lx / lLen
         val nLy = ly / lLen
@@ -283,7 +283,11 @@ object PaperMeshSolver {
                 // Perspective projection
                 val scale = focal / max(focal * 0.38f, focal - z)
                 val sx = cx + (x - cx) * scale
-                val sy = cy + (y - cy) * scale
+                var sy = cy + (y - cy) * scale
+                // Keep torn top edge from clipping upward into the solid metal cutter bar during normal pull
+                if (!detached && j == 0 && dragY >= 0f && sy < 0f) {
+                    sy = 0f
+                }
                 verts[idx * 2] = sx
                 verts[idx * 2 + 1] = sy
 
@@ -318,23 +322,22 @@ object PaperMeshSolver {
 
                 val dotNL = (nx * nLx + ny * nLy + nz * nLz).coerceIn(0f, 1f)
                 val dotNH = (nx * nHx + ny * nHy + nz * nHz).coerceIn(0f, 1f)
-                val spec = dotNH.pow(12f) * 0.14f * bendEnergy
+                val spec = dotNH.pow(10f) * 0.20f * bendEnergy
 
                 // Subtle darkening right inside the high-tension concave bend valley near tear tip
                 val u = i.toFloat() / cols
                 val v = j.toFloat() / rows
                 val s = if (tearFromLeft) u else (1f - u)
                 val tipDist = hypot((s - rip) * aspect, v)
-                val creaseShadow = exp(-(tipDist * tipDist) / 0.045f) * 0.11f * bendEnergy
+                val creaseShadow = exp(-(tipDist * tipDist) / 0.055f) * 0.16f * bendEnergy
 
-                // Warm-neutral paper shading tint multiplied onto bitmap texture by drawBitmapMesh
-                // At rest (bendEnergy == 0), brightness is cleanly 1.0 (0xFFFFFFFF -> zero color shift!)
-                val shaded = (0.72f + 0.30f * dotNL - creaseShadow + spec).coerceIn(0.56f, 1.06f)
+                // Sculptural warm paper shading multiplied onto bitmap texture by drawBitmapMesh
+                val shaded = (0.56f + 0.48f * dotNL - creaseShadow + spec).coerceIn(0.48f, 1.08f)
                 val finalFactor = 1f * (1f - bendEnergy) + shaded * bendEnergy
 
-                val rCh = (finalFactor * 255f).toInt().coerceIn(135, 255)
-                val gCh = ((finalFactor * 0.992f) * 255f).toInt().coerceIn(132, 255)
-                val bCh = ((finalFactor * 0.975f) * 255f).toInt().coerceIn(128, 255)
+                val rCh = (finalFactor * 255f).toInt().coerceIn(118, 255)
+                val gCh = ((finalFactor * 0.990f) * 255f).toInt().coerceIn(115, 255)
+                val bCh = ((finalFactor * 0.970f) * 255f).toInt().coerceIn(110, 255)
                 colors[idx] = (0xFF shl 24) or (rCh shl 16) or (gCh shl 8) or bCh
             }
         }

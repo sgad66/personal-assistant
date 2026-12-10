@@ -93,6 +93,15 @@ public extension View {
             borderWidth: borderWidth
         ))
     }
+
+    @ViewBuilder
+    func konbiniScrollClipDisabled() -> some View {
+        if #available(iOS 17.0, *) {
+            self.scrollClipDisabled()
+        } else {
+            self
+        }
+    }
 }
 
 public struct KonbiniFlowLayout: Layout {

@@ -73,4 +73,48 @@ final class KonbiniCoreTests: XCTestCase {
         XCTAssertEqual(tracker.onDrag(absOffsetPt: 75), .snapReady)
         XCTAssertEqual(tracker.onDrag(absOffsetPt: 95), .none)
     }
+
+    func testPaperMeshSolverClampsUntornEdgeAndRespondsToGrabAndAngle() {
+        let w = 340.0
+        let h = 460.0
+        let topGrab = PaperMeshSolver.solveMesh(
+            widthPt: w, heightPt: h,
+            grabU: 0.15, grabV: 0.15,
+            dragX: 120, dragY: 32,
+            tearFromLeft: true, detached: false
+        )
+        XCTAssertGreaterThan(topGrab.ripFraction, 0.2)
+        XCTAssertLessThan(topGrab.ripFraction, 0.96)
+        // Top-right corner must stay strictly welded to cutter bar (x = w, y = 0)
+        let topRight = topGrab.vertices[topGrab.cols]
+        XCTAssertEqual(Double(topRight.sx), w, accuracy: 0.5)
+        XCTAssertEqual(Double(topRight.sy), 0.0, accuracy: 0.5)
+        // Top-left torn corner must peel smoothly downward away from cutter bar
+        XCTAssertGreaterThan(Double(topGrab.vertices[0].sy), 8.0)
+
+        // Grabbing low bends paper more before ripping as far along the top cutter
+        let bottomGrab = PaperMeshSolver.solveMesh(
+            widthPt: w, heightPt: h,
+            grabU: 0.15, grabV: 0.85,
+            dragX: 120, dragY: 32,
+            tearFromLeft: true, detached: false
+        )
+        XCTAssertLessThan(bottomGrab.ripFraction, topGrab.ripFraction)
+
+        // Upward vs downward pull from bottom produces distinctly different vertical curl
+        let upPull = PaperMeshSolver.solveMesh(
+            widthPt: w, heightPt: h,
+            grabU: 0.25, grabV: 0.85,
+            dragX: 90, dragY: -100,
+            tearFromLeft: true, detached: false
+        )
+        let downPull = PaperMeshSolver.solveMesh(
+            widthPt: w, heightPt: h,
+            grabU: 0.25, grabV: 0.85,
+            dragX: 90, dragY: 100,
+            tearFromLeft: true, detached: false
+        )
+        let bottomLeftIdx = upPull.rows * (upPull.cols + 1)
+        XCTAssertLessThan(Double(upPull.vertices[bottomLeftIdx].sy), Double(downPull.vertices[bottomLeftIdx].sy) - 30.0)
+    }
 }

@@ -110,6 +110,7 @@ private struct CounterScreenView: View {
                 onCycleWeather: { vm.cycleWeatherMood() },
                 onOpenSync: { vm.tab = .sync }
             )
+            .padding(.horizontal, 10)
 
             if vm.activeReceipts.isEmpty && !vm.busy {
                 Spacer()
@@ -125,7 +126,7 @@ private struct CounterScreenView: View {
                 .padding(18)
                 .frame(maxWidth: .infinity)
                 .pixelBevel(background: KonbiniColors.registerDark.opacity(0.86))
-                .padding(.horizontal, 12)
+                .padding(.horizontal, 22)
                 Spacer()
             } else {
                 ScrollView {
@@ -157,10 +158,11 @@ private struct CounterScreenView: View {
                             )
                         }
                     }
-                    .padding(.horizontal, 6)
-                    .padding(.top, 6)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 0)
                     .padding(.bottom, 14)
                 }
+                .konbiniScrollClipDisabled()
             }
 
             if vm.lastTornReceiptId != nil {
@@ -185,6 +187,7 @@ private struct CounterScreenView: View {
                 .padding(.vertical, 7)
                 .background(KonbiniColors.lcdBg)
                 .overlay(Rectangle().stroke(KonbiniColors.shelfWarmGlow, lineWidth: 2))
+                .padding(.horizontal, 10)
                 .padding(.bottom, 6)
             }
 
@@ -202,8 +205,8 @@ private struct CounterScreenView: View {
                 onToggleVoice: { vm.toggleVoiceInput() },
                 onSubmit: { vm.submitInput() }
             )
+            .padding(.horizontal, 10)
         }
-        .padding(.horizontal, 10)
     }
 }
 

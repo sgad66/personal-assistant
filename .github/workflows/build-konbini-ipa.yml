@@ -9,12 +9,16 @@ on:
       - '.github/workflows/build-konbini-ipa.yml'
   workflow_dispatch:
 
+concurrency:
+  group: build-konbini-release
+  cancel-in-progress: true
+
 permissions:
   contents: write
 
 jobs:
   build-ios-ipa:
-    name: Build iOS IPA (macOS Xcode)
+    name: Build & Test iOS IPA (macOS Xcode)
     runs-on: macos-15
     steps:
       - name: Checkout repository
@@ -46,27 +50,6 @@ jobs:
           zip -qry ../KonbiniReceipt.ipa Payload
           ls -lh ../KonbiniReceipt.ipa
 
-      - name: Upload iOS IPA artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: KonbiniReceipt-iOS-IPA
-          path: mobile-konbini-ios/build/KonbiniReceipt.ipa
-          if-no-files-found: error
-
-  test-ios:
-    name: Test iOS Unit Suite (macOS Simulator)
-    runs-on: macos-15
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Install XcodeGen
-        run: brew install xcodegen
-
-      - name: Generate Xcode project
-        working-directory: mobile-konbini-ios
-        run: xcodegen generate
-
       - name: Run iOS unit tests on Simulator
         working-directory: mobile-konbini-ios
         run: |
@@ -77,6 +60,13 @@ jobs:
             -scheme KonbiniReceipt \
             -destination "platform=iOS Simulator,id=$DEST" \
             CODE_SIGNING_ALLOWED=NO
+
+      - name: Upload iOS IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: KonbiniReceipt-iOS-IPA
+          path: mobile-konbini-ios/build/KonbiniReceipt.ipa
+          if-no-files-found: error
 
   build-android-apk:
     name: Build Android APK
@@ -142,5 +132,5 @@ jobs:
               release-assets/KonbiniReceipt-android-debug.apk \
               --repo "${{ github.repository }}" \
               --title "深夜小票机 (iOS IPA + Android APK)" \
-              --notes "24H 雨夜便利店像素风热敏小票机：立体 3D 弯曲撕纸 + 震动音效反馈 + 电脑端局域网联动。iOS IPA 为未签名 arm64 安装包，可通过 AltStore / SideStore / Sideloadly / TrollStore / Xcode 签名安装。"
+              --notes "24H 雨夜便利店像素风热敏小票机：真实物理 3D 曲面弯曲撕纸（按抓取点与手势角度自然弯折）+ 震动音效反馈 + 电脑端局域网联动。iOS IPA 可通过 AltStore / SideStore / Sideloadly / TrollStore / Xcode 安装。"
           fi
