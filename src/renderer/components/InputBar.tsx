@@ -17,7 +17,9 @@ import { formatDuration, validateImage, validateText, validateVoice } from '../i
 import { transcodeAudioBlobToWav } from '../audio-wav'
 import { getLocalMediaPreview, registerLocalMediaPreview } from '../media-preview-cache'
 import { compressImageFile } from '../chat-attachment'
+import { usePreferencesStore } from '../stores/preferences-store'
 import Icon from './Icon'
+import VoicePlayer from './VoicePlayer'
 
 interface InputBarProps {
   readonly disabled: boolean
@@ -66,6 +68,7 @@ export default function InputBar({
   const [dropConfirm, setDropConfirm] = useState(false)
   const [endpointConfirm, setEndpointConfirm] = useState(false)
   const [pendingParts, setPendingParts] = useState<readonly InputPart[] | null>(null)
+  const sendKeyMode = usePreferencesStore((state) => state.sendKeyMode)
 
   const recorderRef = useRef<MediaRecorder | null>(null)
   const streamRef = useRef<MediaStream | null>(null)
@@ -472,16 +475,18 @@ export default function InputBar({
             {attachments.map((part, index) => {
               const previewUrl = 'tempFilePath' in part ? getLocalMediaPreview(part.tempFilePath) : undefined
               return (
-                <span key={`${part.kind}-${index}`} className="attachment-chip">
+                <span key={`${part.kind}-${index}`} className={`attachment-chip ${part.kind === 'voice' ? 'is-voice' : ''}`}>
                   {part.kind === 'image' && previewUrl ? (
                     <img className="px-attach-thumb" src={previewUrl} alt="已选图片预览" />
+                  ) : part.kind === 'voice' && previewUrl ? (
+                    <VoicePlayer url={previewUrl} durationMs={part.durationMs} compact tone="attachment" />
                   ) : (
-                    <Icon name={part.kind === 'voice' ? 'mic' : 'image'} size={14} />
+                    <>
+                      <Icon name={part.kind === 'voice' ? 'mic' : 'image'} size={14} />
+                      <span>{part.kind === 'voice' ? `语音 ${formatDuration(part.durationMs)}` : '图片'}</span>
+                    </>
                   )}
-                  <span>{part.kind === 'voice' ? `语音 ${formatDuration(part.durationMs)}` : '图片'}</span>
-                  {part.kind === 'voice' && previewUrl && (
-                    <audio className="px-attach-audio" controls preload="metadata" src={previewUrl} />
-                  )}
+                  {part.kind === 'image' && <span>图片</span>}
                   <button
                     type="button"
                     aria-label="移除附件"
@@ -515,10 +520,22 @@ export default function InputBar({
             </button>
           </div>
         ) : (
-          <textarea
+            <textarea
             ref={textareaRef}
             value={text}
             onChange={(event) => setText(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.nativeEvent.isComposing) return
+              if (event.ctrlKey || event.metaKey || event.altKey) return
+              if (event.key !== 'Enter') return
+              const shouldSend =
+                (sendKeyMode === 'enter' && !event.shiftKey) ||
+                (sendKeyMode === 'shift_enter' && event.shiftKey)
+              if (shouldSend) {
+                event.preventDefault()
+                void send()
+              }
+            }}
             onPaste={(event) => {
               const file = Array.from(event.clipboardData.files).find((item) => item.type.startsWith('image/'))
               if (file) {
@@ -607,7 +624,8 @@ export default function InputBar({
       </div>
 
       <p className="composer-hint">
-        可连续输入，回答会依次输出；选中消息文字后点「引用」可带上下文提问 · Enter 换行，点击发送箭头输出
+        可连续输入，回答会依次输出；选中消息文字后点「引用」可带上下文提问 ·{' '}
+        {sendKeyMode === 'enter' ? 'Enter 发送，Shift+Enter 换行' : 'Shift+Enter 发送，Enter 换行'}
       </p>
     </footer>
   )

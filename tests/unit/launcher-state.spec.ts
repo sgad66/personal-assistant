@@ -68,4 +68,20 @@ describe('启动状态与陈旧判定', () => {
     expect(idle.state).toBe('idle')
     expect(idle.port).toBe(0)
   })
+
+  it('parseTasklistCsv 与 electron 进程匹配及 wake ack 握手', async () => {
+    const { writeFileSync } = await import('node:fs')
+    const observe = require(path.resolve(__dirname, '../../scripts/launcher/lib/process-observe.cjs'))
+    const csv = ['"node.exe","1234","Console","1","10,000 K"', '"electron.exe","5678","Console","1","80,000 K"'].join('\n')
+    expect(observe.parseTasklistCsv(csv, 'electron.exe')).toEqual([5678])
+    expect(state.evaluate(mark({ state: 'running', pid: 1234 }), NOW + 1000, () => false)).toBe('stale')
+
+    const root = mkdtempSync(path.join(tmpdir(), 'launcher-wake-'))
+    const ackFile = path.join(root, 'wake.json')
+    writeFileSync(ackFile, JSON.stringify({ ok: true, mainPid: 5678 }), 'utf-8')
+    const wake = await observe.waitForWake(root, 'AI 日程助手', 1000, ackFile)
+    expect(wake.ok).toBe(true)
+    expect(wake.mainPid).toBe(5678)
+    expect(existsSync(ackFile)).toBe(false)
+  })
 })

@@ -227,9 +227,35 @@ function resolveDateHint(text: string, referenceTime: number): DateHint {
 
   if (/大后天/.test(text)) return { dayStart: addDays(todayStart, 3), found: true }
   if (/后天/.test(text)) return { dayStart: addDays(todayStart, 2), found: true }
-  if (/明天|明日/.test(text)) return { dayStart: addDays(todayStart, 1), found: true }
+  if (/明天|明日|明早|明晚/.test(text)) return { dayStart: addDays(todayStart, 1), found: true }
   if (/今天|今日|今晚|今早/.test(text)) return { dayStart: todayStart, found: true }
   if (/昨天|昨日/.test(text)) return { dayStart: addDays(todayStart, -1), found: true }
+  if (/本?月底/.test(text)) {
+    const endOfMonth = new Date(ref.getFullYear(), ref.getMonth() + 1, 0, 0, 0, 0, 0)
+    return { dayStart: endOfMonth.getTime(), found: true }
+  }
+
+  const slashDate = /(?<!\d)(\d{1,2})\/(\d{1,2})(?!\d)/.exec(text)
+  if (slashDate) {
+    const m = Number(slashDate[1])
+    const day = Number(slashDate[2])
+    if (m >= 1 && m <= 12 && day >= 1 && day <= 31) {
+      const d = new Date(ref.getFullYear(), m - 1, day, 0, 0, 0, 0)
+      if (d.getTime() < todayStart) d.setFullYear(d.getFullYear() + 1)
+      return { dayStart: d.getTime(), found: true }
+    }
+  }
+
+  const dashDate = /(?<![\d:.：])(\d{1,2})-(\d{1,2})(?![\d:.：])/.exec(text)
+  if (dashDate) {
+    const m = Number(dashDate[1])
+    const day = Number(dashDate[2])
+    if (m >= 1 && m <= 12 && day >= 1 && day <= 31) {
+      const d = new Date(ref.getFullYear(), m - 1, day, 0, 0, 0, 0)
+      if (d.getTime() < todayStart) d.setFullYear(d.getFullYear() + 1)
+      return { dayStart: d.getTime(), found: true }
+    }
+  }
 
   const nextWeek = /下(?:个)?(?:周|星期|礼拜)([一二三四五六日天])/.exec(text)
   if (nextWeek) {
@@ -323,7 +349,7 @@ function resolveTimeHint(text: string): TimeHint {
   }
 
   const cnTime =
-    /(凌晨|早上|早晨|上午|中午|下午|傍晚|晚上|夜里|晚间)?\s*([零一二两三四五六七八九十\d]{1,3})\s*[点時时]\s*(?:(半)|([零一二两三四五六七八九十\d]{1,2})\s*分?)?/.exec(
+    /(凌晨|早上|早晨|上午|中午|下午|傍晚|晚上|夜里|晚间)?\s*([零一二两三四五六七八九十\d]{1,3})\s*[点時时]\s*(?:(半)|(一刻)|(三刻)|(整)|零?([零一二两三四五六七八九十\d]{1,2})\s*分?)?/.exec(
       text
     )
   if (cnTime) {
@@ -331,21 +357,37 @@ function resolveTimeHint(text: string): TimeHint {
     const rawHour = parseChineseNumber(cnTime[2])
     if (rawHour !== undefined) {
       const half = cnTime[3] !== undefined
-      const rawMinute = half ? 0 : parseChineseNumber(cnTime[4] ?? '0')
+      const quarter = cnTime[4] !== undefined
+      const threeQuarter = cnTime[5] !== undefined
+      const exact = cnTime[6] !== undefined
+      const rawMinute = half
+        ? 30
+        : quarter
+          ? 15
+          : threeQuarter
+            ? 45
+            : exact
+              ? 0
+              : parseChineseNumber(cnTime[7] ?? '0')
       let hour = applyPeriod(rawHour, period)
       if (period === undefined && rawHour >= 1 && rawHour <= 6) hour = rawHour + 12
       return {
         hour,
-        minute: half ? 30 : (rawMinute ?? 0),
+        minute: rawMinute ?? 0,
         found: true,
         explicit: true
       }
     }
   }
 
-  const periodOnly = /(凌晨|早上|早晨|上午|中午|下午|傍晚|晚上|夜里|晚间)/.exec(text)
+  const periodOnly = /(凌晨|早上|早晨|上午|中午|下午|傍晚|晚上|夜里|晚间|明早|明晚|今早|今晚)/.exec(text)
   if (periodOnly) {
-    const hour = PERIOD_DEFAULTS[periodOnly[1]]
+    const key = periodOnly[1] === '明早' || periodOnly[1] === '今早'
+      ? '早上'
+      : periodOnly[1] === '明晚' || periodOnly[1] === '今晚'
+        ? '晚上'
+        : periodOnly[1]
+    const hour = PERIOD_DEFAULTS[key]
     if (hour !== undefined) {
       return { hour, minute: 0, found: true, explicit: true }
     }
@@ -506,7 +548,61 @@ export function resolveDeadlineAt(text: string, referenceTime: number): number |
   return undefined
 }
 
+export function resolveRelativeOffsetMs(text: string): number | undefined {
+  const afterCompound =
+    /(\d+|[一二两三四五六七八九十]{1,2})\s*(?:个)?(?:小时|钟头)\s*(\d+|[一二两三四五六七八九十]{1,2})\s*分钟?后/.exec(
+      text
+    )
+  if (afterCompound) {
+    const hours = parseChineseNumber(afterCompound[1] ?? '')
+    const mins = parseChineseNumber(afterCompound[2] ?? '')
+    if (hours !== undefined && mins !== undefined) {
+      return hours * HOUR_MS + mins * MINUTE_MS
+    }
+  }
+
+  const afterHalfHour = /(\d+|[一二两三四五六七八九十]{1,2})\s*个?半\s*(?:小时|钟头)后/.exec(text)
+  if (afterHalfHour) {
+    const hours = parseChineseNumber(afterHalfHour[1] ?? '')
+    if (hours !== undefined) return Math.round((hours + 0.5) * HOUR_MS)
+  }
+
+  const afterPattern =
+    /(?:(\d+(?:\.\d+)?|半|[一二两三四五六七八九十]{1,3})\s*(?:个)?\s*(小时|钟头|分钟)后|过\s*(\d+(?:\.\d+)?|半|[一二两三四五六七八九十]{1,3})\s*(?:个)?\s*(小时|钟头|分钟))/.exec(
+      text
+    )
+  if (afterPattern) {
+    const rawNum = afterPattern[1] ?? afterPattern[3] ?? ''
+    const unit = afterPattern[2] ?? afterPattern[4] ?? ''
+    const amount = rawNum === '半' ? 0.5 : /^\d+(?:\.\d+)?$/.test(rawNum) ? Number(rawNum) : parseChineseNumber(rawNum)
+    if (amount !== undefined && amount > 0) {
+      return Math.round(amount * (unit === '分钟' ? MINUTE_MS : HOUR_MS))
+    }
+  }
+  return undefined
+}
+
 export function normalizeExpression(text: string, referenceTime: number): ParsedTimeExpression {
+  const relativeOffset = resolveRelativeOffsetMs(text)
+  if (relativeOffset !== undefined) {
+    const startAt = truncateToMinute(referenceTime + relativeOffset)
+    const duration = resolveDurationMs(
+      text.replace(
+        /(?:(\d+(?:\.\d+)?|半|[一二两三四五六七八九十]{1,3})\s*(?:个)?\s*(?:小时|钟头|分钟)后|过\s*(\d+(?:\.\d+)?|半|[一二两三四五六七八九十]{1,3})\s*(?:个)?\s*(?:小时|钟头|分钟))/g,
+        ' '
+      )
+    )
+    const endAt = truncateToMinute(startAt + (duration ?? DEFAULT_DURATION_MS))
+    return {
+      dateFound: true,
+      timeFound: true,
+      durationFound: duration !== undefined,
+      startAt,
+      endAt,
+      explicitEnd: false
+    }
+  }
+
   const startFragment = extractStartFragment(text)
   const dateHint = resolveDateHint(startFragment, referenceTime)
   const timeHint = resolveTimeHint(startFragment)

@@ -775,8 +775,9 @@ export class ConversationOrchestrator {
         const need = detectEndTimeNeed(candidate.title, candidate.originalText)
         const endLabel = need.endLabel || '结束时间'
         this.setSession({ state: 'clarifying', pendingIntent: candidate }, now)
+        const question = buildEndTimeQuestion(candidate.title, candidate.startAt, endLabel)
         const assistant = this.appendAssistant(
-          buildEndTimeQuestion(candidate.title, candidate.startAt, endLabel),
+          outcome.companionReply ? `${outcome.companionReply}\n\n${question}` : question,
           'clarifying',
           now
         )
@@ -787,8 +788,9 @@ export class ConversationOrchestrator {
         )
       }
       this.setSession({ state: 'clarifying', pendingIntent: candidate }, now)
+      const askMsg = '还差一点信息，请补充：\n1. 具体几点开始？\n2. 大概多长时间？'
       const assistant = this.appendAssistant(
-        '还差一点信息，请补充：\n1. 具体几点开始？\n2. 大概多长时间？',
+        outcome.companionReply ? `${outcome.companionReply}\n\n${askMsg}` : askMsg,
         'clarifying',
         now
       )
@@ -882,7 +884,7 @@ export class ConversationOrchestrator {
       )
     }
 
-    return ok(this.writeCandidateTurn(candidate, userMessage, false, now))
+    return ok(this.writeCandidateTurn(candidate, userMessage, false, now, outcome.companionReply))
   }
 
   private createGoalsOf(outcome: ParseOutcome, now: number): { text?: string; goalId?: string } {
@@ -1079,7 +1081,8 @@ export class ConversationOrchestrator {
     candidate: PendingIntent,
     userMessage: ConversationMessage,
     allowConflict: boolean,
-    now: number
+    now: number,
+    companionReply?: string
   ): ConversationTurn {
     this.setSession({ state: 'writing' }, now)
     const result = this.writeCandidate(candidate, allowConflict, now)
@@ -1100,7 +1103,7 @@ export class ConversationOrchestrator {
     }
     const event = result.data.event
     this.setSession({ state: 'idle', lastEventId: event.eventId, pendingIntent: undefined, pendingCandidates: undefined }, now)
-    const replyBody = event.isDeadlineOnly
+    const baseReply = event.isDeadlineOnly
       ? (() => {
           const dl = event.deadlineAt ?? event.endAt
           const cadenceLabel = formatDeadlineIntervalLabel(event.deadlineReminderIntervalHours)
@@ -1111,6 +1114,7 @@ export class ConversationOrchestrator {
       : `已安排：${event.title}，${formatDateLabel(event.startAt)} ${formatRange(event.startAt, event.endAt)}${
           event.location ? `，地点：${event.location}` : ''
         }`
+    const replyBody = companionReply ? `${companionReply}\n\n${baseReply}` : baseReply
     const assistant = this.appendAssistant(
       replyBody,
       'parsed',

@@ -14,7 +14,6 @@ interface SidebarProps {
   readonly onNavigate: (page: Page) => void
   readonly onToggleTheme: () => void
   readonly onShowMini: () => void
-  readonly onOpenWalkie: () => void
 }
 
 const NAV_ITEMS: readonly { page: Page; label: string; glyph: string; icon: IconName }[] = [
@@ -33,8 +32,7 @@ export default function Sidebar({
   theme,
   onNavigate,
   onToggleTheme,
-  onShowMini,
-  onOpenWalkie
+  onShowMini
 }: SidebarProps): React.ReactElement {
   const uiStyle = usePreferencesStore((state) => state.uiStyle)
   const minutesOfDay = usePixelStore((state) => state.minutesOfDay)
@@ -91,16 +89,6 @@ export default function Sidebar({
               <span>更多</span>
             </button>
           )}
-
-          <button
-            type="button"
-            className="dock-tool"
-            onClick={onOpenWalkie}
-            aria-label="打开长按空格对讲机"
-            title="语音对讲机（按住空格）· Ctrl+V / Alt+V 素笺摘录剪贴板"
-          >
-            <Icon name="mic" size={16} />
-          </button>
 
           <button
             type="button"
@@ -191,17 +179,6 @@ export default function Sidebar({
             <span>更多</span>
           </button>
         )}
-
-        <button
-          type="button"
-          className="pixel-btn px-tool-pill"
-          onClick={() => onOpenWalkie()}
-          aria-label="打开长按空格对讲机"
-          title="长按空格对讲机 · 切回本页 Ctrl+V / 微信等外部软件按 Ctrl+Shift+V 或 Alt+V 召唤 UFO"
-        >
-          <span>🎙</span>
-          <span className="px-hide-sm">对讲机</span>
-        </button>
 
         <button
           type="button"

@@ -55,6 +55,7 @@ export interface ParseOutcome {
   readonly description: string
   readonly intentKind: 'schedule' | 'modify' | 'cancel' | 'goal' | 'chitchat' | 'unknown'
   readonly replyText: string
+  readonly companionReply?: string
   readonly quoteText?: string
   readonly confidence: number
   readonly candidates: readonly PendingIntent[]
@@ -855,6 +856,7 @@ export class ParseOrchestrator {
         description,
         intentKind: result.intentKind,
         replyText: result.replyText,
+        ...(result.companionReply ? { companionReply: result.companionReply } : {}),
         ...(result.quoteText ? { quoteText: result.quoteText } : {}),
         confidence: result.confidence,
         candidates: [],
@@ -876,6 +878,7 @@ export class ParseOrchestrator {
       description,
       intentKind: result.intentKind,
       replyText: result.replyText,
+      ...(result.companionReply ? { companionReply: result.companionReply } : {}),
       ...(result.quoteText ? { quoteText: result.quoteText } : {}),
       confidence: result.confidence,
       candidates,
@@ -1069,10 +1072,19 @@ function buildCandidates(
   }
 
   if (ocrText && items.length === 1) {
-    const lines = ocrText
-      .split(/\n+/)
-      .map((line) => line.trim())
-      .filter((line) => line.length > 0 && /(\d{1,2}[:：]\d{1,2}|[一二三四五六日天]|上午|下午|点)/.test(line))
+    const isStructuredCard = /^(?:主题|标题|活动|会议|课程|内容|时间|日期|地点|地址|教室)\s*[:：]/m.test(ocrText)
+    const lines = isStructuredCard
+      ? []
+      : ocrText
+          .split(/\n+/)
+          .map((line) => line.trim())
+          .filter(
+            (line) =>
+              line.length > 0 &&
+              /(?:\d{1,2}\s*[:：.．]\s*[0-5]\d|[零一二两三四五六七八九十\d]{1,3}\s*[点時时]|(?:今天|今日|明天|明日|后天|大后天|\d{1,2}月\d{1,2}[日号]?|(?:本|这|下)?(?:周|星期|礼拜)[一二三四五六日天]).*(?:上午|早上|早晨|中午|下午|傍晚|晚上|夜里|晚间|\d{1,2}\s*[点时:：]))/.test(
+                line
+              )
+          )
     if (lines.length > 1) {
       return lines.map((line) => {
         const normalized = normalizeExpression(line, context.referenceTime)
@@ -1080,14 +1092,20 @@ function buildCandidates(
         if (normalized.startAt === undefined) {
           missingFields.push('startAt', 'duration')
         }
+        const cleanedTitle = line
+          .replace(/(?:\d{4}[-/年]\d{1,2}[-/月]\d{1,2}[日号]?|\d{1,2}月\d{1,2}[日号]?|今天|今日|明天|明日|后天|(?:本|这|下)?(?:周|星期|礼拜)[一二三四五六日天])/g, ' ')
+          .replace(/(?:凌晨|早上|早晨|上午|中午|下午|傍晚|晚上|夜里|晚间)?\s*(?:\d{1,2}\s*[:：.．]\s*[0-5]\d|[零一二两三四五六七八九十\d]{1,3}\s*[点時时]\s*(?:半|一刻|三刻|整|[零一二两三四五六七八九十\d]{1,2}\s*分?)?)/g, ' ')
+          .replace(/[~—\-到至]+/g, ' ')
+          .replace(/\s+/g, ' ')
+          .trim()
         return {
-          title: summarize(line),
+          title: (cleanedTitle.length >= 2 ? cleanedTitle : summarize(line)).slice(0, 50),
           ...(normalized.startAt !== undefined ? { startAt: truncateToMinute(normalized.startAt) } : {}),
           ...(normalized.endAt !== undefined ? { endAt: truncateToMinute(normalized.endAt) } : {}),
           sourceModality: modality,
           originalText: line,
           missingFields,
-          confidence: 0.8
+          confidence: 0.85
         }
       })
     }

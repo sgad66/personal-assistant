@@ -66,7 +66,12 @@ export interface ResolvedAccess {
 
 class LocalTextProvider implements ITextUnderstandingProvider {
   async parse(request: Parameters<ITextUnderstandingProvider['parse']>[0]) {
-    return { ok: true as const, data: request.attachment ? parseLocalAttachment(request) : localParse(request.description, request.referenceTime) }
+    return {
+      ok: true as const,
+      data: request.attachment
+        ? parseLocalAttachment(request)
+        : localParse(request.description, request.referenceTime, request.conversationContext)
+    }
   }
 }
 

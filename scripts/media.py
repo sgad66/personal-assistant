@@ -5,32 +5,254 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 
+_TIME_OCR_ZERO_RE = re.compile(r"(?<=\d)[Oo](?=\d|:|：|点|时|分|月|日|号|-)|(?<=[:：年-])([Oo])(?=\d)")
+_TIME_OCR_ONE_RE = re.compile(r"(?<=\d)[lI](?=[:：]\d)|(?<=[:：])[lI](?=\d)")
+
+
+def _clean_ocr_line(text: str) -> str:
+    text = text.strip()
+    if not text:
+        return ""
+    text = _TIME_OCR_ZERO_RE.sub("0", text)
+    text = _TIME_OCR_ONE_RE.sub("1", text)
+    return re.sub(r"\s{2,}", " ", text)
+
+
+def _ocr_score(items) -> float:
+    if not items:
+        return 0.0
+    total = 0.0
+    for box, text, conf in items:
+        clean = str(text or "").strip()
+        if not clean:
+            continue
+        score = float(conf) if conf is not None else 0.7
+        if score < 0.45 and len(clean) > 1:
+            continue
+        total += len(clean) * score
+    return total
+
+
+def _reconstruct_ocr_lines(items) -> str:
+    entries = []
+    for box, text, conf in items or []:
+        clean = _clean_ocr_line(str(text or ""))
+        if not clean:
+            continue
+        score = float(conf) if conf is not None else 0.7
+        if score < 0.45 and len(clean) > 1:
+            continue
+        xs = [float(pt[0]) for pt in box]
+        ys = [float(pt[1]) for pt in box]
+        x1, x2 = min(xs), max(xs)
+        y1, y2 = min(ys), max(ys)
+        entries.append((x1, x2, (y1 + y2) * 0.5, max(8.0, y2 - y1), clean))
+
+    if not entries:
+        return ""
+
+    entries.sort(key=lambda item: (item[2], item[0]))
+    rows = []
+    for item in entries:
+        x1, x2, cy, height, clean = item
+        placed = False
+        for row in rows:
+            avg_cy = sum(it[2] for it in row) / len(row)
+            avg_h = sum(it[3] for it in row) / len(row)
+            if abs(cy - avg_cy) <= max(height, avg_h) * 0.55:
+                row.append(item)
+                placed = True
+                break
+        if not placed:
+            rows.append([item])
+
+    lines = []
+    for row in rows:
+        row.sort(key=lambda it: it[0])
+        lines.append(" ".join(it[4] for it in row))
+    return "\n".join(lines)
+
+
+def _prepare_ocr_variants(path: str):
+    import cv2
+    import numpy as np
+    from PIL import Image, ImageOps
+
+    with Image.open(path) as img:
+        img = ImageOps.exif_transpose(img).convert("RGB")
+        rgb = np.array(img)
+
+    h, w = rgb.shape[:2]
+    short_edge = min(h, w)
+    long_edge = max(h, w)
+    if short_edge > 0 and short_edge < 900:
+        scale = min(1200.0 / short_edge, 2200.0 / long_edge)
+        if scale > 1.05:
+            rgb = cv2.resize(rgb, (int(round(w * scale)), int(round(h * scale))), interpolation=cv2.INTER_CUBIC)
+    elif long_edge > 2200:
+        scale = 2200.0 / long_edge
+        rgb = cv2.resize(rgb, (int(round(w * scale)), int(round(h * scale))), interpolation=cv2.INTER_AREA)
+
+    bgr = cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
+    gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
+    mean_luma = float(np.mean(gray))
+
+    variants = [bgr]
+    if mean_luma < 95.0:
+        inv_gray = cv2.bitwise_not(gray)
+        clahe = cv2.createCLAHE(clipLimit=2.2, tileGridSize=(8, 8))
+        enhanced = clahe.apply(inv_gray)
+        variants.append(cv2.cvtColor(enhanced, cv2.COLOR_GRAY2BGR))
+    elif float(np.std(gray)) < 42.0:
+        clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
+        enhanced = clahe.apply(gray)
+        variants.append(cv2.cvtColor(enhanced, cv2.COLOR_GRAY2BGR))
+    return variants
+
 
 def recognize_image(path):
     from rapidocr_onnxruntime import RapidOCR
-    lines, _ = RapidOCR(intra_op_num_threads=2, inter_op_num_threads=2)(path)
-    return "\n".join(line[1] for line in lines or [])
+
+    ocr = RapidOCR(intra_op_num_threads=2, inter_op_num_threads=2)
+    try:
+        variants = _prepare_ocr_variants(path)
+    except Exception:
+        variants = [path]
+
+    best_items = None
+    best_score = -1.0
+    for idx, img in enumerate(variants):
+        items, _ = ocr(img)
+        score = _ocr_score(items)
+        if score > best_score:
+            best_score = score
+            best_items = items
+        if idx == 0 and len(variants) == 1:
+            break
+
+    return _reconstruct_ocr_lines(best_items)
+
+
+def _decode_audio_pcm(path: str):
+    import numpy as np
+    from imageio_ffmpeg import get_ffmpeg_exe
+
+    ffmpeg = get_ffmpeg_exe()
+    filtered_cmd = [
+        ffmpeg, "-nostdin", "-v", "error", "-protocol_whitelist", "file,pipe",
+        "-i", path, "-t", "300",
+        "-af", "highpass=f=80,lowpass=f=7600,dynaudnorm=f=150:g=15:p=0.9",
+        "-ac", "1", "-ar", "16000", "-f", "f32le", "pipe:1",
+    ]
+    try:
+        audio = subprocess.run(filtered_cmd, stdout=subprocess.PIPE, check=True, timeout=30)
+        return np.frombuffer(audio.stdout, dtype="<f4").copy()
+    except Exception:
+        raw_cmd = [
+            ffmpeg, "-nostdin", "-v", "error", "-protocol_whitelist", "file,pipe",
+            "-i", path, "-t", "300", "-ac", "1", "-ar", "16000", "-f", "f32le", "pipe:1",
+        ]
+        audio = subprocess.run(raw_cmd, stdout=subprocess.PIPE, check=True, timeout=30)
+        return np.frombuffer(audio.stdout, dtype="<f4").copy()
+
+
+def _trim_and_normalize(samples, sr: int = 16000):
+    import numpy as np
+
+    if samples.size == 0:
+        return samples
+    peak = float(np.max(np.abs(samples)))
+    if peak < 1e-4:
+        return np.zeros(0, dtype=np.float32)
+
+    if peak < 0.25:
+        gain = min(12.0, 0.7 / peak)
+        samples = samples * gain
+        peak = float(np.max(np.abs(samples)))
+
+    threshold = max(0.008, peak * 0.03)
+    active = np.where(np.abs(samples) >= threshold)[0]
+    if active.size == 0:
+        return np.zeros(0, dtype=np.float32)
+
+    pad = int(0.25 * sr)
+    start = max(0, int(active[0]) - pad)
+    end = min(samples.size, int(active[-1]) + pad)
+    return samples[start:end]
+
+
+def _split_long_audio(samples, sr: int = 16000):
+    import numpy as np
+
+    max_chunk = 25 * sr
+    min_chunk = 16 * sr
+    overlap = int(0.25 * sr)
+    if samples.size <= max_chunk:
+        return [samples]
+
+    chunks = []
+    pos = 0
+    total = samples.size
+    win = int(0.1 * sr)
+    while pos < total:
+        if total - pos <= max_chunk:
+            chunks.append(samples[pos:])
+            break
+        search_start = pos + min_chunk
+        search_end = min(total, pos + max_chunk)
+        best_cut = search_end
+        best_energy = float("inf")
+        for cur in range(search_start, search_end - win, win):
+            energy = float(np.mean(np.abs(samples[cur:cur + win])))
+            if energy < best_energy:
+                best_energy = energy
+                best_cut = cur + win // 2
+        chunks.append(samples[pos:best_cut])
+        pos = max(pos + min_chunk, best_cut - overlap)
+    return chunks
+
+
+def _clean_asr_text(raw: str) -> str:
+    text = re.sub(r"<\|[^|]+\|>", "", raw).strip()
+    text = re.sub(r"(?<=[\u4e00-\u9fff])\s+(?=[\u4e00-\u9fff])", "", text)
+    return re.sub(r"\s{2,}", " ", text).strip()
+
+
+def _decode_chunks(sherpa_onnx, model_dir: Path, chunks, language: str) -> str:
+    recognizer = sherpa_onnx.OfflineRecognizer.from_sense_voice(
+        model=str(model_dir / "model.int8.onnx"),
+        tokens=str(model_dir / "tokens.txt"),
+        language=language,
+        use_itn=True,
+        num_threads=2,
+    )
+    parts = []
+    for chunk in chunks:
+        stream = recognizer.create_stream()
+        stream.accept_waveform(16000, chunk)
+        recognizer.decode_stream(stream)
+        cleaned = _clean_asr_text(stream.result.text)
+        if cleaned:
+            parts.append(cleaned)
+    return " ".join(parts).strip()
 
 
 def recognize_voice(path):
-    import numpy as np
     import sherpa_onnx
-    from imageio_ffmpeg import get_ffmpeg_exe
 
-    audio = subprocess.run(
-        [get_ffmpeg_exe(), "-nostdin", "-v", "error", "-protocol_whitelist", "file,pipe",
-         "-i", path, "-t", "300", "-ac", "1", "-ar", "16000", "-f", "f32le", "pipe:1"],
-        stdout=subprocess.PIPE, check=True, timeout=30
-    )
+    samples = _decode_audio_pcm(path)
+    samples = _trim_and_normalize(samples, 16000)
+    if samples.size == 0:
+        return ""
+
+    chunks = _split_long_audio(samples, 16000)
     model = ROOT / "models"
-    recognizer = sherpa_onnx.OfflineRecognizer.from_sense_voice(
-        model=str(model / "model.int8.onnx"), tokens=str(model / "tokens.txt"),
-        language="auto", use_itn=True, num_threads=2
-    )
-    stream = recognizer.create_stream()
-    stream.accept_waveform(16000, np.frombuffer(audio.stdout, dtype="<f4"))
-    recognizer.decode_stream(stream)
-    return re.sub(r"<\|[^|]+\|>", "", stream.result.text).strip()
+    text = _decode_chunks(sherpa_onnx, model, chunks, "auto")
+    if not text or (len(samples) <= 12 * 16000 and not re.search(r"[\u4e00-\u9fffA-Za-z0-9]", text)):
+        zh_text = _decode_chunks(sherpa_onnx, model, chunks, "zh")
+        if zh_text:
+            text = zh_text
+    return text
 
 
 def document_text(kind):

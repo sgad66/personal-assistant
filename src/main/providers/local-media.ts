@@ -25,7 +25,11 @@ async function recognize(channel: 'vision' | 'asr', path: string) {
     const result = await run(join(root, '.media-env', 'python.exe'),
       ['-I', '-X', 'utf8', join(root, 'scripts', 'media.py'), channel, path],
       { cwd: root, windowsHide: true, timeout: 90000, maxBuffer: 1024 * 1024 })
-    return ok({ text: result.stdout.trim() })
+    const text = result.stdout.trim()
+    if (channel === 'asr' && text.length === 0) {
+      return fail('E_ASR_FAIL', messageKeyOf('E_ASR_FAIL'), true)
+    }
+    return ok({ text })
   } catch {
     const code = channel === 'vision' ? 'E_OCR_NO_TEXT' : 'E_ASR_FAIL'
     return fail(code, messageKeyOf(code), false)

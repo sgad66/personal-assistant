@@ -182,6 +182,8 @@ const api: PaBridge = {
     showOrb: () => ipcRenderer.invoke(IPC_CHANNELS.desktopShowOrb) as Promise<void>,
     setMiniOrbHover: (hovered: boolean) =>
       ipcRenderer.invoke(IPC_CHANNELS.desktopSetMiniOrbHover, hovered) as Promise<void>,
+    miniDrag: (phase: 'start' | 'move' | 'end') =>
+      ipcRenderer.invoke(IPC_CHANNELS.desktopMiniDrag, phase) as Promise<void>,
     showMain: () => ipcRenderer.invoke(IPC_CHANNELS.desktopShowMain) as Promise<void>,
     setUiStyle: (style: 'pixel16' | 'classic') =>
       ipcRenderer.invoke(IPC_CHANNELS.desktopSetUiStyle, style) as Promise<void>,

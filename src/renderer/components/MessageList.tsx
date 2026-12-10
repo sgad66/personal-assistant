@@ -14,6 +14,7 @@ import { resolveMediaPreviewUrl } from '../media-preview-cache'
 import { wasMessageStreamed, type PendingAsk } from '../stores/agent-store'
 import Icon from './Icon'
 import Mascot from './Mascot'
+import VoicePlayer from './VoicePlayer'
 
 export type RetryState = 'idle' | 'auto_retrying' | 'auto_retry_failed' | 'manual_retrying'
 
@@ -144,15 +145,25 @@ export default function MessageList({
                 {message.media && message.media.length > 0 && (
                   <MessageMediaStrip
                     media={message.media}
+                    tone={message.role}
                     onPreviewImage={(url, mediaId) => setLightbox({ url, mediaId })}
                   />
                 )}
                 {(() => {
                   const hasImg = message.media?.some((m) => m.kind === 'image') ?? false
-                  const displayText = hasImg
-                    ? message.content.replace(/\s*【图片】/g, '').trim()
-                    : message.content
+                  const hasVoice = message.media?.some((m) => m.kind === 'voice') ?? false
+                  let displayText = message.content
+                  if (hasImg) displayText = displayText.replace(/\s*【图片】/g, '')
+                  if (hasVoice) displayText = displayText.replace(/\s*【语音(?:\s*\d+\s*秒)?】/g, '')
+                  displayText = displayText.trim()
                   if (!displayText) return null
+                  if (hasVoice && message.role === 'user') {
+                    return (
+                      <div className="msg-voice-transcript">
+                        <RichMessageText text={displayText} />
+                      </div>
+                    )
+                  }
                   return animate ? <RevealText text={displayText} /> : <RichMessageText text={displayText} />
                 })()}
                 <WebLinkChips text={message.content} />
@@ -325,15 +336,17 @@ export default function MessageList({
 
 function MessageMediaStrip({
   media,
+  tone,
   onPreviewImage
 }: {
   readonly media: readonly MessageMediaAttachment[]
+  readonly tone: 'user' | 'assistant'
   readonly onPreviewImage: (url: string, mediaId: string) => void
 }): React.ReactElement {
   return (
     <div className="msg-media-strip">
       {media.map((item) => (
-        <MessageMediaItem key={item.mediaId} item={item} onPreviewImage={onPreviewImage} />
+        <MessageMediaItem key={item.mediaId} item={item} tone={tone} onPreviewImage={onPreviewImage} />
       ))}
     </div>
   )
@@ -341,9 +354,11 @@ function MessageMediaStrip({
 
 function MessageMediaItem({
   item,
+  tone,
   onPreviewImage
 }: {
   readonly item: MessageMediaAttachment
+  readonly tone: 'user' | 'assistant'
   readonly onPreviewImage: (url: string, mediaId: string) => void
 }): React.ReactElement {
   const [url, setUrl] = useState<string | null>(null)
@@ -383,14 +398,8 @@ function MessageMediaItem({
     )
   }
 
-  const sec = item.durationMs ? Math.max(1, Math.round(item.durationMs / 1000)) : undefined
   if (url) {
-    return (
-      <div className="msg-voice-player">
-        <span className="msg-voice-label">{sec ? `🎙 语音 ${sec}s` : '🎙 语音'}</span>
-        <audio className="msg-voice-audio" controls preload="metadata" src={url} />
-      </div>
-    )
+    return <VoicePlayer url={url} durationMs={item.durationMs} tone={tone} />
   }
   return <span className="msg-media-fallback">{loading ? '语音加载中…' : '语音不可用'}</span>
 }

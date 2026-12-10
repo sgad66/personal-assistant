@@ -38,6 +38,7 @@ export default function QuickCapture({
   const navigate = useNavigationStore((state) => state.navigate)
   const sendParts = useAgentStore((state) => state.sendParts)
   const uiStyle = usePreferencesStore((state) => state.uiStyle)
+  const sendKeyMode = usePreferencesStore((state) => state.sendKeyMode)
 
   const [text, setText] = useState('')
   const [feedback, setFeedback] = useState<Feedback | undefined>(undefined)
@@ -327,10 +328,12 @@ export default function QuickCapture({
             value={text}
             onChange={(event) => setText(event.target.value)}
             onKeyDown={(event) => {
-              if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
-                event.preventDefault()
-                void submit()
-              }
+              if (event.key !== 'Enter' || event.nativeEvent.isComposing) return
+              event.preventDefault()
+              const shouldSend =
+                (sendKeyMode === 'enter' && !event.shiftKey) ||
+                (sendKeyMode === 'shift_enter' && event.shiftKey)
+              if (shouldSend) void submit()
             }}
             maxLength={LIMITS.textChars}
             placeholder={
@@ -476,10 +479,12 @@ export default function QuickCapture({
             pulseInput()
           }}
           onKeyDown={(event) => {
-            if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
-              event.preventDefault()
-              void submit()
-            }
+            if (event.key !== 'Enter' || event.nativeEvent.isComposing) return
+            event.preventDefault()
+            const shouldSend =
+              (sendKeyMode === 'enter' && !event.shiftKey) ||
+              (sendKeyMode === 'shift_enter' && event.shiftKey)
+            if (shouldSend) void submit()
           }}
           maxLength={LIMITS.textChars}
           placeholder={recording ? '正在聆听语音，再次点击停止发送…' : attachment ? '可附上问题，或直接发送附件…' : '记一件事，或向助理提问...'}

@@ -76,6 +76,8 @@ export default function SettingsPage({ onOpenAiSettings }: SettingsPageProps): R
   const toggleTheme = usePreferencesStore((state) => state.toggleTheme)
   const uiStyle = usePreferencesStore((state) => state.uiStyle)
   const setUiStyle = usePreferencesStore((state) => state.setUiStyle)
+  const sendKeyMode = usePreferencesStore((state) => state.sendKeyMode)
+  const setSendKeyMode = usePreferencesStore((state) => state.setSendKeyMode)
   const closeToTray = usePreferencesStore((state) => state.closeToTray)
   const setCloseToTray = usePreferencesStore((state) => state.setCloseToTray)
   const memories = useMemoryStore((state) => state.items)
@@ -486,6 +488,36 @@ export default function SettingsPage({ onOpenAiSettings }: SettingsPageProps): R
               </p>
             </div>
             <Toggle on={theme === 'dark'} label="切换深色模式" onClick={toggleTheme} />
+          </div>
+          <div className="settings-row">
+            <div className="settings-row-copy">
+              <strong>发送消息快捷键</strong>
+              <p>
+                {sendKeyMode === 'enter'
+                  ? '按 Enter 直接发送，Shift + Enter 换行。'
+                  : '按 Shift + Enter 发送，Enter 换行。'}
+              </p>
+            </div>
+            <div className="segmented" role="radiogroup" aria-label="发送消息快捷键">
+              <button
+                type="button"
+                role="radio"
+                aria-checked={sendKeyMode === 'enter'}
+                className={sendKeyMode === 'enter' ? 'is-active' : ''}
+                onClick={() => setSendKeyMode('enter')}
+              >
+                Enter 发送
+              </button>
+              <button
+                type="button"
+                role="radio"
+                aria-checked={sendKeyMode === 'shift_enter'}
+                className={sendKeyMode === 'shift_enter' ? 'is-active' : ''}
+                onClick={() => setSendKeyMode('shift_enter')}
+              >
+                Shift+Enter 发送
+              </button>
+            </div>
           </div>
           <div className="settings-row">
             <div className="settings-row-copy">

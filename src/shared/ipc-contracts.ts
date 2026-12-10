@@ -170,6 +170,7 @@ export const IPC_CHANNELS = {
   desktopShowMini: 'desktop:show-mini',
   desktopShowOrb: 'desktop:show-orb',
   desktopSetMiniOrbHover: 'desktop:set-mini-orb-hover',
+  desktopMiniDrag: 'desktop:mini-drag',
   desktopShowMain: 'desktop:show-main',
   desktopSetUiStyle: 'desktop:set-ui-style',
   desktopSetTheme: 'desktop:set-theme',
@@ -765,6 +766,7 @@ export interface PaBridge {
     showMini(): Promise<void>
     showOrb(): Promise<void>
     setMiniOrbHover(hovered: boolean): Promise<void>
+    miniDrag(phase: 'start' | 'move' | 'end'): Promise<void>
     showMain(): Promise<void>
     setUiStyle(style: 'pixel16' | 'classic'): Promise<void>
     setTheme(theme: 'light' | 'dark'): Promise<void>

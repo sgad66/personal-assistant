@@ -2,9 +2,11 @@ import { create } from 'zustand'
 
 export type Theme = 'light' | 'dark'
 export type UiStyle = 'pixel16' | 'classic'
+export type SendKeyMode = 'enter' | 'shift_enter'
 
 const THEME_KEY = 'pa-theme-v2'
 const UI_STYLE_KEY = 'pa-ui-style-v1'
+const SEND_KEY_MODE_KEY = 'pa-send-key-mode-v1'
 const CLOSE_TO_TRAY_KEY = 'pa-close-to-tray'
 const MEMORY_KEY = 'pa-memories-v1'
 
@@ -14,11 +16,13 @@ const MEMORY_CHARS = 200
 interface PreferencesState {
   theme: Theme
   uiStyle: UiStyle
+  sendKeyMode: SendKeyMode
   closeToTray: boolean
   memories: readonly string[]
   setTheme: (theme: Theme) => void
   toggleTheme: () => void
   setUiStyle: (style: UiStyle) => void
+  setSendKeyMode: (mode: SendKeyMode) => void
   setCloseToTray: (enabled: boolean) => void
   addMemory: (text: string) => boolean
   removeMemory: (text: string) => void
@@ -53,9 +57,18 @@ function readUiStyle(): UiStyle {
   }
 }
 
+function readSendKeyMode(): SendKeyMode {
+  try {
+    return localStorage.getItem(SEND_KEY_MODE_KEY) === 'shift_enter' ? 'shift_enter' : 'enter'
+  } catch {
+    return 'enter'
+  }
+}
+
 export const usePreferencesStore = create<PreferencesState>((set, get) => ({
   theme: localStorage.getItem(THEME_KEY) === 'dark' ? 'dark' : 'light',
   uiStyle: readUiStyle(),
+  sendKeyMode: readSendKeyMode(),
   closeToTray: localStorage.getItem(CLOSE_TO_TRAY_KEY) !== 'false',
   memories: readMemories(),
 
@@ -69,6 +82,11 @@ export const usePreferencesStore = create<PreferencesState>((set, get) => ({
   setUiStyle: (uiStyle) => {
     localStorage.setItem(UI_STYLE_KEY, uiStyle)
     set({ uiStyle })
+  },
+
+  setSendKeyMode: (sendKeyMode) => {
+    localStorage.setItem(SEND_KEY_MODE_KEY, sendKeyMode)
+    set({ sendKeyMode })
   },
 
   setCloseToTray: (enabled) => {

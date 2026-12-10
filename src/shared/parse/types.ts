@@ -51,6 +51,7 @@ export interface ParseResult {
   readonly candidates: readonly ParsedCandidate[]
   readonly goals?: readonly ParsedGoal[]
   readonly replyText: string
+  readonly companionReply?: string
   readonly quoteText?: string
   readonly confidence: number
 }

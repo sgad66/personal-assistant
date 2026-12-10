@@ -1,5 +1,5 @@
 import { app, BrowserWindow, clipboard, globalShortcut, ipcMain, Menu, nativeImage, net, screen, shell, Tray } from 'electron'
-import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { basename, dirname, extname, join } from 'node:path'
 import { createAppContext } from './app-context'
 import { registerIpcHandlers } from './ipc/handlers'
@@ -33,6 +33,16 @@ const MINI_ORB_HOVER_HEIGHT = 208
 let miniMode: MiniMode = 'widget'
 let miniOrbHovered = false
 let miniOrbBounds: ReturnType<BrowserWindow['getBounds']> | null = null
+let miniWidgetPos: { x: number; y: number } | null = null
+let miniOrbSide: 'left' | 'right' = 'right'
+let miniDragState: {
+  startCursorX: number
+  startCursorY: number
+  startX: number
+  startY: number
+  width: number
+  height: number
+} | null = null
 let currentUiStyle: 'pixel16' | 'classic' = 'pixel16'
 let currentTheme: 'light' | 'dark' = 'light'
 let tray: Tray | null = null
@@ -78,8 +88,11 @@ function buildMiniHtml(initialStyle: 'pixel16' | 'classic'): string {
     height: 100%; padding: 15px 17px 14px; border-radius: 18px;
     background: #1b1915; border: 1px solid rgba(244, 239, 228, 0.14);
     box-shadow: 0 22px 55px rgba(0, 0, 0, 0.32);
-    -webkit-app-region: drag; overflow: hidden;
+    cursor: grab; overflow: hidden;
   }
+  body.is-dragging .card,
+  body.is-dragging .orb-ball,
+  body.is-dragging .orb-head { cursor: grabbing !important; }
   .halo { position: absolute; right: -40px; top: -60px; width: 160px; height: 160px; border-radius: 50%; background: radial-gradient(circle, rgba(182, 74, 42, 0.35), transparent 68%); }
   .px-deco { display: none; }
   .px-cat { display: none; }
@@ -119,16 +132,17 @@ function buildMiniHtml(initialStyle: 'pixel16' | 'classic'): string {
     border: 2px solid #b64a2a; border-radius: 50%;
     background: #1b1915; color: #f2d6c4;
     box-shadow: 0 8px 24px rgba(0, 0, 0, 0.34), inset 0 0 0 3px rgba(255, 255, 255, 0.06);
-    cursor: pointer; -webkit-app-region: no-drag;
+    cursor: grab;
     transition: transform 120ms ease;
   }
   .orb-ball:hover { transform: translateY(-2px); }
-  .orb-ball svg { width: 34px; height: 34px; }
+  .orb-ball svg { width: 34px; height: 34px; pointer-events: none; }
   .orb-notice {
     position: absolute; right: -2px; bottom: -1px; min-width: 20px; height: 18px;
     padding: 0 4px; display: grid; place-items: center;
     border: 2px solid #1b1915; border-radius: 999px;
     background: #8fd3b4; color: #1b1915; font-size: 9px; font-weight: 700;
+    pointer-events: none;
   }
   .orb-panel {
     position: absolute; left: 6px; top: 6px; right: 78px; height: 184px;
@@ -137,8 +151,10 @@ function buildMiniHtml(initialStyle: 'pixel16' | 'classic'): string {
     background: #1b1915; color: #f4efe4;
     box-shadow: 0 16px 42px rgba(0, 0, 0, 0.34);
   }
+  body.is-orb-left .orb-ball { left: 6px; right: auto; }
+  body.is-orb-left .orb-panel { left: 78px; right: 6px; }
   body.is-orb-hover .orb-panel { display: flex; }
-  .orb-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  .orb-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; cursor: grab; }
   .orb-title { font-size: 11px; font-weight: 700; }
   .orb-live { color: #8fd3b4; font-size: 8px; white-space: nowrap; }
   .orb-clock { font-family: Georgia, "Times New Roman", serif; font-size: 23px; line-height: 1; }
@@ -437,7 +453,7 @@ function buildMiniHtml(initialStyle: 'pixel16' | 'classic'): string {
       </div>
       <div>
         <div class="brand-row"><div class="brand">AI 日程助手</div><span class="px-badge">16-BIT</span></div>
-        <div class="meta">常驻右下角</div>
+        <div class="meta">桌面悬浮 · 可拖动</div>
       </div>
       <div class="status"><span class="dot"></span><span id="count">今天</span></div>
       <button class="collapse" id="collapse" type="button" title="缩成侧边悬浮球" aria-label="缩成侧边悬浮球">»</button>
@@ -459,9 +475,9 @@ function buildMiniHtml(initialStyle: 'pixel16' | 'classic'): string {
         <button type="button" id="orbExpand">展开小窗</button>
         <button type="button" id="orbOpen">打开主窗口</button>
       </div>
-      <div class="orb-tip">移开鼠标自动收起 · 点击小球展开</div>
+      <div class="orb-tip">按住拖动 · 点击小球展开小窗</div>
     </div>
-    <button class="orb-ball" id="orbBall" type="button" title="展开小窗" aria-label="展开小窗">
+    <button class="orb-ball" id="orbBall" type="button" title="拖动或点击展开小窗" aria-label="展开小窗">
       <svg viewBox="0 0 16 16" shape-rendering="crispEdges" aria-hidden="true">
         <rect x="2" y="2" width="3" height="3" fill="#ffe2b5"/>
         <rect x="11" y="2" width="3" height="3" fill="#ffe2b5"/>
@@ -483,6 +499,8 @@ function buildMiniHtml(initialStyle: 'pixel16' | 'classic'): string {
       var currentMode = 'widget';
       var hoverTimer = null;
       var loadVersion = 0;
+      var dragging = false;
+      var suppressOrbClickUntil = 0;
       function byId(id) { return document.getElementById(id); }
       function two(value) { return String(value).padStart(2, '0'); }
       function skyModeOfHour(hour) {
@@ -499,10 +517,11 @@ function buildMiniHtml(initialStyle: 'pixel16' | 'classic'): string {
         document.documentElement.dataset.uiTheme = style === 'classic' ? 'classic' : 'pixel16';
         applySky();
       };
-      window.__setMiniMode = function (mode, hovered) {
+      window.__setMiniMode = function (mode, hovered, side) {
         currentMode = mode === 'orb' ? 'orb' : 'widget';
         document.body.classList.toggle('is-orb', currentMode === 'orb');
         document.body.classList.toggle('is-orb-hover', currentMode === 'orb' && hovered === true);
+        document.body.classList.toggle('is-orb-left', currentMode === 'orb' && side === 'left');
         if (currentMode === 'orb') load();
       };
       function tick() {
@@ -515,7 +534,7 @@ function buildMiniHtml(initialStyle: 'pixel16' | 'classic'): string {
         applySky();
       }
       function requestOrbHover(hovered) {
-        if (currentMode !== 'orb') return;
+        if (currentMode !== 'orb' || dragging) return;
         if (hoverTimer) {
           clearTimeout(hoverTimer);
           hoverTimer = null;
@@ -524,13 +543,63 @@ function buildMiniHtml(initialStyle: 'pixel16' | 'classic'): string {
           window.pa.desktop.setMiniOrbHover(true);
         } else {
           hoverTimer = setTimeout(function () {
-            window.pa.desktop.setMiniOrbHover(false);
+            if (!dragging) window.pa.desktop.setMiniOrbHover(false);
           }, 100);
         }
       }
 
+      function attachDrag(el, thresholdPx) {
+        if (!el) return;
+        el.addEventListener('pointerdown', function (ev) {
+          if (ev.button !== 0) return;
+          if (ev.target && ev.target.closest && ev.target.closest('button:not(#orbBall), a, input')) return;
+          var startX = ev.screenX;
+          var startY = ev.screenY;
+          var moved = thresholdPx === 0;
+          var pointerId = ev.pointerId;
+          try { el.setPointerCapture(pointerId); } catch (e) {}
+          if (moved) {
+            dragging = true;
+            document.body.classList.add('is-dragging');
+            void window.pa.desktop.miniDrag('start');
+          }
+          function onMove(moveEv) {
+            if (!moved) {
+              var dx = moveEv.screenX - startX;
+              var dy = moveEv.screenY - startY;
+              if (dx * dx + dy * dy < thresholdPx * thresholdPx) return;
+              moved = true;
+              dragging = true;
+              document.body.classList.add('is-dragging');
+              if (hoverTimer) { clearTimeout(hoverTimer); hoverTimer = null; }
+              void window.pa.desktop.miniDrag('start');
+            }
+            void window.pa.desktop.miniDrag('move');
+          }
+          function onUp() {
+            el.removeEventListener('pointermove', onMove);
+            el.removeEventListener('pointerup', onUp);
+            el.removeEventListener('pointercancel', onUp);
+            try { el.releasePointerCapture(pointerId); } catch (e) {}
+            if (moved) {
+              suppressOrbClickUntil = Date.now() + 250;
+              dragging = false;
+              document.body.classList.remove('is-dragging');
+              void window.pa.desktop.miniDrag('end');
+            }
+          }
+          el.addEventListener('pointermove', onMove);
+          el.addEventListener('pointerup', onUp);
+          el.addEventListener('pointercancel', onUp);
+        });
+      }
+
       tick();
       setInterval(tick, 30000);
+
+      attachDrag(document.querySelector('.card'), 4);
+      attachDrag(byId('orbBall'), 5);
+      attachDrag(document.querySelector('.orb-head'), 4);
 
       byId('open').addEventListener('click', function () {
         window.pa.desktop.showMain();
@@ -542,6 +611,7 @@ function buildMiniHtml(initialStyle: 'pixel16' | 'classic'): string {
         window.pa.desktop.showOrb();
       });
       byId('orbBall').addEventListener('click', function () {
+        if (Date.now() < suppressOrbClickUntil) return;
         window.pa.desktop.showMini();
       });
       byId('orbExpand').addEventListener('click', function () {
@@ -695,11 +765,38 @@ function reportStartupProgress(
   }
 }
 
+function extractWakeAckPath(argv: readonly string[]): string | undefined {
+  for (const arg of argv) {
+    if (arg.startsWith('--wake-ack=')) {
+      const target = arg.slice('--wake-ack='.length).trim()
+      if (target.length > 0) return target
+    }
+  }
+  return undefined
+}
+
+function writeWakeAck(argv: readonly string[]): void {
+  const ackPath = extractWakeAckPath(argv)
+  if (!ackPath) return
+  writeJsonAtomic(ackPath, { ok: true, mainPid: process.pid, wokenAt: Date.now() })
+}
+
 loadInitialUiPrefs()
 
 const gotLock = app.requestSingleInstanceLock()
 if (!gotLock) {
   app.quit()
+} else {
+  app.on('second-instance', (_event, argv) => {
+    if (!argv.includes('--silent')) {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        showMainWindow()
+      } else if (app.isReady()) {
+        mainWindow = createWindow()
+      }
+    }
+    writeWakeAck(argv)
+  })
 }
 
 function createSplashWindow(): void {
@@ -736,6 +833,7 @@ function createSplashWindow(): void {
 
 function revealWindow(window: BrowserWindow): void {
   reportStartupProgress(100, '启动完成', '正在进入 AI 日程助手…', 'done')
+  writeWakeAck(process.argv)
   const override = Number.parseInt(process.env.PA_SPLASH_MS ?? '', 10)
   const minimum = externalSplash ? 0 : Number.isFinite(override) && override > 0 ? override : 700
   const wait = Math.max(0, minimum - (Date.now() - splashStartedAt))
@@ -798,11 +896,29 @@ function createWindow(options?: { readonly silent?: boolean }): BrowserWindow {
   return window
 }
 
+function clampToWorkArea(
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  refPoint?: { x: number; y: number }
+): { x: number; y: number } {
+  const area = refPoint
+    ? screen.getDisplayNearestPoint(refPoint).workArea
+    : screen.getDisplayMatching({ x, y, width, height }).workArea
+  const maxX = Math.max(area.x, area.x + area.width - width)
+  const maxY = Math.max(area.y, area.y + area.height - height)
+  return {
+    x: Math.max(area.x, Math.min(x, maxX)),
+    y: Math.max(area.y, Math.min(y, maxY))
+  }
+}
+
 function syncMiniMode(target: BrowserWindow | null = miniWindow): void {
   if (!target || target.isDestroyed()) return
   void target.webContents
     .executeJavaScript(
-      `window.__setMiniMode && window.__setMiniMode(${JSON.stringify(miniMode)}, ${JSON.stringify(miniOrbHovered)})`
+      `window.__setMiniMode && window.__setMiniMode(${JSON.stringify(miniMode)}, ${JSON.stringify(miniOrbHovered)}, ${JSON.stringify(miniOrbSide)})`
     )
     .catch(() => undefined)
 }
@@ -815,14 +931,19 @@ function applyMiniMode(mode: MiniMode, hovered = false): void {
   const area = screen.getDisplayMatching(win.getBounds()).workArea
 
   if (mode === 'widget') {
-    miniOrbBounds = null
     const width = Math.min(MINI_WIDGET_WIDTH, Math.max(240, area.width - 16))
     const height = Math.min(MINI_WIDGET_HEIGHT, Math.max(160, area.height - 16))
+    const rawPos = miniWidgetPos ?? {
+      x: area.x + area.width - width - 16,
+      y: area.y + area.height - height - 16
+    }
+    const clamped = clampToWorkArea(rawPos.x, rawPos.y, width, height)
+    miniWidgetPos = clamped
     win.setBounds({
       width,
       height,
-      x: area.x + area.width - width - 16,
-      y: area.y + area.height - height - 16
+      x: clamped.x,
+      y: clamped.y
     })
   } else {
     if (!miniOrbBounds) {
@@ -834,17 +955,22 @@ function applyMiniMode(mode: MiniMode, hovered = false): void {
         x: area.x + area.width - MINI_ORB_SIZE - 6,
         y: Math.max(area.y + 8, Math.min(preferredY, maxY))
       }
+      miniOrbSide = 'right'
     }
     if (miniOrbHovered) {
       const base = miniOrbBounds
-      const width = Math.min(MINI_ORB_HOVER_WIDTH, Math.max(240, area.width - 8))
-      const height = Math.min(MINI_ORB_HOVER_HEIGHT, Math.max(184, area.height - 8))
-      const right = Math.min(base.x + base.width, area.x + area.width - 4)
+      const baseArea = screen.getDisplayMatching(base).workArea
+      const width = Math.min(MINI_ORB_HOVER_WIDTH, Math.max(240, baseArea.width - 8))
+      const height = Math.min(MINI_ORB_HOVER_HEIGHT, Math.max(184, baseArea.height - 8))
+      const expandX =
+        miniOrbSide === 'left'
+          ? Math.min(base.x, baseArea.x + baseArea.width - width - 4)
+          : Math.max(baseArea.x + 4, Math.min(base.x + base.width, baseArea.x + baseArea.width - 4) - width)
       win.setBounds({
         width,
         height,
-        x: Math.max(area.x + 4, right - width),
-        y: Math.max(area.y + 4, Math.min(base.y, area.y + area.height - height - 4))
+        x: Math.max(baseArea.x + 4, expandX),
+        y: Math.max(baseArea.y + 4, Math.min(base.y, baseArea.y + baseArea.height - height - 4))
       })
     } else {
       win.setBounds(miniOrbBounds)
@@ -856,7 +982,14 @@ function applyMiniMode(mode: MiniMode, hovered = false): void {
 function createMiniWindow(): BrowserWindow {
   miniMode = 'widget'
   miniOrbHovered = false
-  miniOrbBounds = null
+  const area = screen.getPrimaryDisplay().workArea
+  const initialPos = clampToWorkArea(
+    miniWidgetPos?.x ?? area.x + area.width - MINI_WIDGET_WIDTH - 16,
+    miniWidgetPos?.y ?? area.y + area.height - MINI_WIDGET_HEIGHT - 16,
+    MINI_WIDGET_WIDTH,
+    MINI_WIDGET_HEIGHT
+  )
+  miniWidgetPos = initialPos
   const win = new BrowserWindow({
     width: MINI_WIDGET_WIDTH,
     height: MINI_WIDGET_HEIGHT,
@@ -878,11 +1011,7 @@ function createMiniWindow(): BrowserWindow {
       sandbox: true
     }
   })
-  const area = screen.getPrimaryDisplay().workArea
-  win.setPosition(
-    area.x + area.width - MINI_WIDGET_WIDTH - 16,
-    area.y + area.height - MINI_WIDGET_HEIGHT - 16
-  )
+  win.setPosition(initialPos.x, initialPos.y)
   win.setAlwaysOnTop(true, 'floating')
   win.once('ready-to-show', () => {
     if (!win.isDestroyed()) win.show()
@@ -894,12 +1023,12 @@ function createMiniWindow(): BrowserWindow {
       .catch(() => undefined)
   })
   win.on('blur', () => {
-    if (miniWindow === win && miniMode === 'orb' && miniOrbHovered) applyMiniMode('orb', false)
+    if (miniWindow === win && miniMode === 'orb' && miniOrbHovered && !miniDragState) applyMiniMode('orb', false)
   })
   win.on('closed', () => {
     if (miniWindow === win) {
       miniWindow = null
-      miniOrbBounds = null
+      miniDragState = null
       miniOrbHovered = false
     }
   })
@@ -1011,6 +1140,7 @@ function showMainWindow(): void {
   if (!mainWindow || mainWindow.isDestroyed()) return
   if (mainWindow.isMinimized()) mainWindow.restore()
   mainWindow.show()
+  mainWindow.moveTop()
   mainWindow.focus()
 }
 
@@ -1237,7 +1367,57 @@ function bootstrapApp(): void {
   })
 
   ipcMain.handle(IPC_CHANNELS.desktopSetMiniOrbHover, (_event, hovered: unknown) => {
-    if (miniMode === 'orb') applyMiniMode('orb', hovered === true)
+    if (miniMode === 'orb' && !miniDragState) applyMiniMode('orb', hovered === true)
+    return undefined
+  })
+
+  ipcMain.handle(IPC_CHANNELS.desktopMiniDrag, (_event, phase: unknown) => {
+    const win = miniWindow
+    if (!win || win.isDestroyed()) return undefined
+    if (phase === 'start') {
+      if (miniMode === 'orb' && miniOrbHovered) {
+        applyMiniMode('orb', false)
+      }
+      const cursor = screen.getCursorScreenPoint()
+      const bounds = win.getBounds()
+      miniDragState = {
+        startCursorX: cursor.x,
+        startCursorY: cursor.y,
+        startX: bounds.x,
+        startY: bounds.y,
+        width: bounds.width,
+        height: bounds.height
+      }
+      return undefined
+    }
+    if (phase === 'move') {
+      if (!miniDragState) return undefined
+      const cursor = screen.getCursorScreenPoint()
+      const nextX = miniDragState.startX + (cursor.x - miniDragState.startCursorX)
+      const nextY = miniDragState.startY + (cursor.y - miniDragState.startCursorY)
+      const clamped = clampToWorkArea(nextX, nextY, miniDragState.width, miniDragState.height, cursor)
+      win.setBounds({
+        x: clamped.x,
+        y: clamped.y,
+        width: miniDragState.width,
+        height: miniDragState.height
+      })
+      return undefined
+    }
+    if (phase === 'end') {
+      miniDragState = null
+      const bounds = win.getBounds()
+      if (miniMode === 'widget') {
+        miniWidgetPos = { x: bounds.x, y: bounds.y }
+      } else {
+        miniOrbBounds = bounds
+        const area = screen.getDisplayMatching(bounds).workArea
+        const centerX = bounds.x + bounds.width / 2
+        miniOrbSide = centerX < area.x + area.width / 2 ? 'left' : 'right'
+        syncMiniMode(win)
+      }
+      return undefined
+    }
     return undefined
   })
 
@@ -1455,12 +1635,6 @@ function bootstrapApp(): void {
     monitorScheduler.start(30_000)
     ctx.mindScheduler.start(60_000)
   })
-
-  app.on('second-instance', (_event, argv) => {
-    if (!argv.includes('--silent')) {
-      showMainWindow()
-    }
-  })
 }
 
 app.whenReady()
@@ -1493,6 +1667,17 @@ app.on('before-quit', () => {
   destroyUfoOverlays()
   if (miniWindow && !miniWindow.isDestroyed()) miniWindow.close()
   if (tray && !tray.isDestroyed()) tray.destroy()
+  if (!app.isPackaged) {
+    try {
+      const stateFile = join(projectRoot, '.launcher', 'state', 'launch-state.json')
+      if (existsSync(stateFile)) {
+        const parsed = JSON.parse(readFileSync(stateFile, 'utf-8')) as { pid?: number }
+        if (parsed.pid === process.pid) unlinkSync(stateFile)
+      }
+    } catch {
+      // 忽略状态文件清理异常
+    }
+  }
   if (context) {
     void context.sync?.close()
     context.monitorScheduler?.stop()

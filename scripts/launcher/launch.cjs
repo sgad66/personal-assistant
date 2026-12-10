@@ -13,11 +13,12 @@ const { repairDeps, repairBinary, buildArtifacts, probeMediaEnv, repairMedia } =
 const { read, writeAtomic, clear, evaluate, describeSuppression, idleMark } = require('./lib/state-mark.cjs')
 const {
   isPidAlive,
+  isElectronPidAlive,
   snapshotElectronPids,
   findNewMainPid,
   hasWindowTitle,
   wakeExisting,
-  waitForWindow
+  waitForWake
 } = require('./lib/process-observe.cjs')
 const { log, logPath, rotate } = require('./lib/logger.cjs')
 const { electronEnv } = require('./lib/child-env.cjs')
@@ -273,7 +274,7 @@ async function main() {
   emitProgress(12, '检查运行实例', '确认是否已有 AI 日程助手在运行…', 0)
   const now = Date.now()
   const mark = read(root)
-  const status = evaluate(mark, now, isPidAlive)
+  const status = evaluate(mark, now, mark.state === 'running' ? isElectronPidAlive : isPidAlive)
 
   if (status === 'starting') {
     const suppression = describeSuppression(mark, now)
@@ -285,25 +286,43 @@ async function main() {
     }
     return 1
   }
-  if (status === 'running') {
+  let resolvedStatus = status
+  if (resolvedStatus === 'running') {
     if (args.silent) {
       line('应用已经在运行，静默启动无需重复打开')
       return 0
     }
     line('应用已经在运行，正在尝试唤起已有窗口…')
     emitProgress(78, '应用已在运行', '正在唤起已有窗口…', 3)
-    wakeExisting(root)
-    const woken = await waitForWindow(root, WINDOW_TITLE, 8000)
-    log(root, { phase: '启动', item: '重复双击', result: woken ? '通过' : '失败', code: woken ? '' : 'E_LAUNCH_ALREADY_RUNNING' })
+    const ackFile = path.join(root, TMP_DIR, `wake-${process.pid}-${Date.now()}.json`)
+    wakeExisting(root, { ackFile, progressFile })
+    const wakeRes = await waitForWake(root, WINDOW_TITLE, 6000, ackFile)
+    try {
+      if (fs.existsSync(ackFile)) fs.unlinkSync(ackFile)
+    } catch {
+      // 清理临时握手文件失败不阻断流程
+    }
+    const progAfter = progressFile ? readProgressFile(progressFile) : null
+    const woken = wakeRes.ok || Boolean(progAfter && progAfter.status === 'done')
     if (woken) {
+      log(root, { phase: '启动', item: '重复双击', result: '通过', code: '' })
+      if (wakeRes.mainPid && wakeRes.mainPid !== mark.pid) {
+        writeRunning(root, wakeRes.mainPid, wakeRes.mainPid, Date.now(), mark.mode === 'dev' ? 'dev' : 'prod', mark.port || config.portRange, mark.fallbackUsed)
+      }
       line('已唤起应用窗口')
       emitProgress(100, '已唤起窗口', 'AI 日程助手已在运行', 3, { status: 'done' })
       return 0
     }
-    await fail('E_LAUNCH_ALREADY_RUNNING', root, noPause, progressFile, currentPercent)
-    return 1
+    if (!isElectronPidAlive(mark.pid)) {
+      log(root, { phase: '启动', item: '重复双击', result: '已清理', code: '', detail: '原实例已退出，继续启动新实例' })
+      resolvedStatus = 'stale'
+    } else {
+      log(root, { phase: '启动', item: '重复双击', result: '失败', code: 'E_LAUNCH_ALREADY_RUNNING' })
+      await fail('E_LAUNCH_ALREADY_RUNNING', root, noPause, progressFile, currentPercent)
+      return 1
+    }
   }
-  if (status === 'stale') {
+  if (resolvedStatus === 'stale') {
     clear(root)
   }
 
