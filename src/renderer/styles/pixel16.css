@@ -2050,3 +2050,39 @@ html[data-ui-theme="pixel16"] ::-webkit-scrollbar-thumb {
     min-height: 170px;
   }
 }
+
+html[data-ui-theme="pixel16"] .local-ai-status-bar,
+html[data-ui-theme="pixel16"] .local-ai-tier-card {
+  border-radius: 0 !important;
+  border: 2px solid var(--px-border) !important;
+  background-color: var(--px-bg-alt) !important;
+  color: var(--px-text) !important;
+  box-shadow: 2px 2px 0 0 rgba(0, 0, 0, 0.28);
+}
+
+html[data-ui-theme="pixel16"] .local-ai-tier-card.is-installed {
+  border-color: var(--px-accent) !important;
+}
+
+html[data-ui-theme="pixel16"] .local-ai-tier-tag {
+  border-radius: 0;
+  border: 1px solid var(--px-border);
+  background: var(--px-accent);
+  color: var(--accent-text);
+  font-weight: 700;
+}
+
+html[data-ui-theme="pixel16"] .local-ai-dot {
+  border-radius: 0;
+  border: 1px solid var(--px-border);
+}
+
+html[data-ui-theme="pixel16"] .local-ai-progress-bar {
+  border-radius: 0;
+  border: 1px solid var(--px-border);
+  background: var(--px-bg);
+}
+
+html[data-ui-theme="pixel16"] .local-ai-progress-bar > i {
+  background: var(--px-accent);
+}

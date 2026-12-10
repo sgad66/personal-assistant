@@ -526,5 +526,28 @@ export function registerIpcHandlers(ctx: AppContext): void {
     return { opened: true }
   })
 
+  ipcMain.handle(IPC_CHANNELS.localAiGetStatus, () => ctx.localAi.getStatusView())
+
+  ipcMain.handle(IPC_CHANNELS.localAiUpdateSettings, (_event, patch: unknown) => {
+    const raw = (patch && typeof patch === 'object' ? patch : {}) as Record<string, unknown>
+    return ctx.localAi.updateSettings(raw)
+  })
+
+  ipcMain.handle(IPC_CHANNELS.localAiDownloadModel, (_event, tier: unknown) => {
+    return ctx.localAi.downloadModel(tier === 'vl' ? 'vl' : 'lite')
+  })
+
+  ipcMain.handle(IPC_CHANNELS.localAiCancelDownload, (_event, tier: unknown) => {
+    return ctx.localAi.cancelDownload(tier === 'vl' ? 'vl' : 'lite')
+  })
+
+  ipcMain.handle(IPC_CHANNELS.localAiRemoveModel, (_event, tier: unknown) => {
+    return ctx.localAi.removeModel(tier === 'vl' ? 'vl' : 'lite')
+  })
+
+  ipcMain.handle(IPC_CHANNELS.localAiUnload, () => ctx.localAi.unloadNow())
+
+  ipcMain.handle(IPC_CHANNELS.localAiOpenModelsDir, () => ctx.localAi.openModelsDir())
+
   void presence
 }

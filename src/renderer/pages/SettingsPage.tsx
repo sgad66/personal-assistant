@@ -30,6 +30,7 @@ import { useMindStore } from '../stores/mind-store'
 import { aiStatusLabel } from '../ui-text'
 import Icon from '../components/Icon'
 import Mascot from '../components/Mascot'
+import LocalAiSection from '../components/LocalAiSection'
 
 const KIND_LABELS: Readonly<Record<MemoryKind, string>> = {
   profile: '个人信息',
@@ -1204,6 +1205,8 @@ export default function SettingsPage({ onOpenAiSettings }: SettingsPageProps): R
             需与手机连同一 Wi-Fi；首次开启 Windows 可能弹出防火墙提示，请允许『专用网络』。
           </p>
         </section>
+
+        <LocalAiSection />
 
         <section className="settings-card">
           <header className="settings-head">

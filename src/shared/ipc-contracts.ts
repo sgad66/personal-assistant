@@ -67,6 +67,7 @@ import type { SolutionId } from './ai/solution'
 import type { TimeoutPreferences } from './ai/timeout-policy'
 import type { AiErrorDto, UiAction } from './ai/failure'
 import type { AiChannelKind, PresetId, PresetSummary } from './ai/preset-catalog'
+import type { LocalAiSettings, LocalAiStatusView, LocalAiTier, LocalVisionMode } from './ai/local-ai'
 
 export type {
   DesktopMonitorSettings,
@@ -120,7 +121,11 @@ export type {
   TimeoutPreferences,
   AiErrorDto,
   UiAction,
-  MessageQuote
+  MessageQuote,
+  LocalAiTier,
+  LocalVisionMode,
+  LocalAiSettings,
+  LocalAiStatusView
 }
 
 export interface ChannelSourceTrace {
@@ -237,7 +242,15 @@ export const IPC_CHANNELS = {
   screenshotsList: 'screenshots:list',
   screenshotsPrune: 'screenshots:prune',
   screenshotsDelete: 'screenshots:delete',
-  screenshotsOpenFolder: 'screenshots:open-folder'
+  screenshotsOpenFolder: 'screenshots:open-folder',
+  localAiGetStatus: 'local-ai:get-status',
+  localAiUpdateSettings: 'local-ai:update-settings',
+  localAiDownloadModel: 'local-ai:download-model',
+  localAiCancelDownload: 'local-ai:cancel-download',
+  localAiRemoveModel: 'local-ai:remove-model',
+  localAiUnload: 'local-ai:unload',
+  localAiOpenModelsDir: 'local-ai:open-models-dir',
+  localAiChanged: 'event:local-ai-changed'
 } as const
 
 export interface ClipboardSnapshotDto {
@@ -826,6 +839,16 @@ export interface PaBridge {
     setEnabled(enabled: boolean): Promise<SyncStateView>
     beginPairing(): Promise<SyncPairingChallengeView>
     revokeDevice(deviceId: string): Promise<SyncStateView>
+  }
+  localAi: {
+    getStatus(): Promise<LocalAiStatusView>
+    updateSettings(patch: Partial<LocalAiSettings>): Promise<LocalAiStatusView>
+    downloadModel(tier: LocalAiTier): Promise<LocalAiStatusView>
+    cancelDownload(tier: LocalAiTier): Promise<LocalAiStatusView>
+    removeModel(tier: LocalAiTier): Promise<LocalAiStatusView>
+    unload(): Promise<LocalAiStatusView>
+    openModelsDir(): Promise<{ readonly opened: boolean }>
+    onChanged(callback: (view: LocalAiStatusView) => void): () => void
   }
 }
 

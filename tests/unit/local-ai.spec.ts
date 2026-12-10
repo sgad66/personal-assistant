@@ -1,0 +1,265 @@
+import { EventEmitter } from 'node:events'
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:http'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import type { ChildProcess } from 'node:child_process'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import {
+  computeImageResizeTarget,
+  LOCAL_AI_CATALOG,
+  normalizeLocalAiSettings,
+  recommendedCpuThreads
+} from '@shared/ai/local-ai'
+import { LocalAiManager } from '@main/ai/local-ai-manager'
+import { LocalTextProvider } from '@main/ai/provider-resolver'
+import { Logger } from '@main/observability/logger'
+
+function createFakeChild(onKill?: () => void): ChildProcess {
+  const emitter = new EventEmitter() as EventEmitter & {
+    pid: number
+    killed: boolean
+    stderr: EventEmitter
+    kill: () => boolean
+  }
+  emitter.pid = 43210
+  emitter.killed = false
+  emitter.stderr = new EventEmitter()
+  emitter.kill = () => {
+    emitter.killed = true
+    onKill?.()
+    emitter.emit('exit', 0)
+    return true
+  }
+  return emitter as unknown as ChildProcess
+}
+
+function writeFakeInstall(modelsDir: string, tiers: readonly ('lite' | 'vl')[]): void {
+  const runtimeDir = join(modelsDir, 'runtime', 'llama')
+  mkdirSync(runtimeDir, { recursive: true })
+  writeFileSync(join(runtimeDir, 'llama-server.exe'), 'fake-exe')
+
+  for (const tier of tiers) {
+    const entry = LOCAL_AI_CATALOG[tier]
+    const dir = join(modelsDir, entry.subDir)
+    mkdirSync(dir, { recursive: true })
+    for (const file of entry.files) {
+      // Truncate sparse file to exact minBytes without allocating multi-GB RAM
+      const fd = require('node:fs').openSync(join(dir, file.fileName), 'w') as number
+      require('node:fs').ftruncateSync(fd, file.minBytes)
+      require('node:fs').closeSync(fd)
+    }
+  }
+}
+
+const tempRoots: string[] = []
+
+afterEach(() => {
+  vi.useRealTimers()
+  while (tempRoots.length > 0) {
+    const dir = tempRoots.pop()!
+    try {
+      rmSync(dir, { recursive: true, force: true })
+    } catch {
+      // ignore cleanup errors
+    }
+  }
+})
+
+describe('内置本地 AI 纯函数工具', () => {
+  it('规范化设置并裁剪闲置时长与图片尺寸范围', () => {
+    const defaults = normalizeLocalAiSettings(undefined)
+    expect(defaults.enabled).toBe(true)
+    expect(defaults.visionMode).toBe('ocr_then_lite')
+    expect(defaults.idleUnloadMinutes).toBe(4)
+    expect(defaults.maxImageEdgePx).toBe(896)
+    expect(defaults.lowPriority).toBe(true)
+
+    const clamped = normalizeLocalAiSettings({
+      enabled: false,
+      visionMode: 'auto_vl',
+      idleUnloadMinutes: 1,
+      maxImageEdgePx: 2048,
+      cpuThreadLimit: 6,
+      lowPriority: false
+    })
+    expect(clamped.enabled).toBe(false)
+    expect(clamped.visionMode).toBe('auto_vl')
+    expect(clamped.idleUnloadMinutes).toBe(3)
+    expect(clamped.maxImageEdgePx).toBe(1024)
+    expect(clamped.cpuThreadLimit).toBe(6)
+    expect(clamped.lowPriority).toBe(false)
+  })
+
+  it('推荐 CPU 线程数取核心数一半且至少 2 核', () => {
+    expect(recommendedCpuThreads(2)).toBe(2)
+    expect(recommendedCpuThreads(4)).toBe(2)
+    expect(recommendedCpuThreads(8)).toBe(4)
+    expect(recommendedCpuThreads(16)).toBe(8)
+  })
+
+  it('图片等比压缩仅在超过长边上限时触发', () => {
+    expect(computeImageResizeTarget(600, 400, 896)).toEqual({ resized: false, width: 600, height: 400 })
+    expect(computeImageResizeTarget(1920, 1080, 960)).toEqual({ resized: true, width: 960, height: 540 })
+    expect(computeImageResizeTarget(1000, 2000, 1000)).toEqual({ resized: true, width: 500, height: 1000 })
+  })
+})
+
+describe('LocalAiManager 生命周期与按需调度', () => {
+  it('默认常驻 0 占用，仅在模型就绪且满足视觉策略时按需唤醒与卸载', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'local-ai-mgr-'))
+    tempRoots.push(root)
+    const userDataDir = join(root, 'user')
+    const modelsDir = join(root, 'models')
+    mkdirSync(userDataDir, { recursive: true })
+    writeFakeInstall(modelsDir, ['lite', 'vl'])
+
+    const spawnedArgs: string[][] = []
+    let killCount = 0
+
+    const manager = new LocalAiManager({
+      userDataDir,
+      modelsDir,
+      logger: new Logger(join(userDataDir, 'app.log')),
+      spawnFn: (_cmd, args) => {
+        spawnedArgs.push([...args])
+        return createFakeChild(() => {
+          killCount += 1
+        })
+      },
+      healthCheckFn: async () => true
+    })
+
+    expect(manager.getStatusView().engine.status).toBe('stopped')
+    expect(manager.isReadyFor('lite')).toBe(true)
+    expect(manager.isReadyFor('vl')).toBe(true)
+
+    // 默认策略 ocr_then_lite 不唤醒 VL
+    expect(manager.shouldUseVlForImage('', '看看图里是什么')).toBe(false)
+
+    // 切换为 auto_vl 后，有字截图走 OCR，无字或问画面走 VL
+    await manager.updateSettings({ visionMode: 'auto_vl' })
+    expect(manager.shouldUseVlForImage('明天下午三点在302会议室开项目评审会', '')).toBe(false)
+    expect(manager.shouldUseVlForImage('123', '')).toBe(true)
+    expect(manager.shouldUseVlForImage('这里有超过十二个字的普通文本描述', '图片里有什么东西')).toBe(true)
+
+    // always_vl 始终使用 VL
+    await manager.updateSettings({ visionMode: 'always_vl' })
+    expect(manager.shouldUseVlForImage('足够长的文字也会使用VL模型', '')).toBe(true)
+
+    // 按需唤醒 lite
+    const port1 = await manager.withEngine('lite', async (port) => port)
+    expect(port1).toBeGreaterThan(0)
+    expect(manager.getStatusView().engine.status).toBe('running')
+    expect(manager.getStatusView().engine.activeTier).toBe('lite')
+
+    // 切换到 vl 前必须先卸载 lite，保证不同时占内存
+    await manager.withEngine('vl', async (port) => port)
+    expect(killCount).toBe(1)
+    expect(manager.getStatusView().engine.activeTier).toBe('vl')
+    expect(spawnedArgs[1]).toContain('--mmproj')
+
+    await manager.unloadNow()
+    expect(killCount).toBe(2)
+    expect(manager.getStatusView().engine.status).toBe('stopped')
+  })
+
+  it('闲置达到设定分钟数后自动卸载释放内存', async () => {
+    vi.useFakeTimers()
+    const root = mkdtempSync(join(tmpdir(), 'local-ai-idle-'))
+    tempRoots.push(root)
+    const userDataDir = join(root, 'user')
+    const modelsDir = join(root, 'models')
+    mkdirSync(userDataDir, { recursive: true })
+    writeFakeInstall(modelsDir, ['lite'])
+
+    const manager = new LocalAiManager({
+      userDataDir,
+      modelsDir,
+      logger: new Logger(join(userDataDir, 'app.log')),
+      spawnFn: () => createFakeChild(),
+      healthCheckFn: async () => true
+    })
+    await manager.updateSettings({ idleUnloadMinutes: 3 })
+
+    await manager.withEngine('lite', async () => 'ok')
+    expect(manager.getStatusView().engine.status).toBe('running')
+
+    await vi.advanceTimersByTimeAsync(3 * 60_000 + 20)
+    expect(manager.getStatusView().engine.status).toBe('stopped')
+  })
+})
+
+describe('LocalTextProvider 本地大模型调用与安全降级', () => {
+  it('本地模型返回合法 JSON 时优先采用，失败或畸形输出时无缝回退 localParse', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'local-ai-provider-'))
+    tempRoots.push(root)
+    const userDataDir = join(root, 'user')
+    const modelsDir = join(root, 'models')
+    mkdirSync(userDataDir, { recursive: true })
+    writeFakeInstall(modelsDir, ['lite'])
+
+    let nextPayload = JSON.stringify({
+      replyText: '好的，帮你记下明天下午三点的组会。',
+      intentKind: 'schedule',
+      candidates: [{ title: '项目组会', startExpression: '明天下午三点' }],
+      confidence: 0.95
+    })
+
+    const server = createServer((req, res) => {
+      if (req.url === '/health') {
+        res.writeHead(200, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ status: 'ok' }))
+        return
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end(
+        JSON.stringify({
+          choices: [{ message: { content: nextPayload } }]
+        })
+      )
+    })
+
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    const addr = server.address()
+    const port = typeof addr === 'object' && addr ? addr.port : 0
+
+    try {
+      const manager = new LocalAiManager({
+        userDataDir,
+        modelsDir,
+        logger: new Logger(join(userDataDir, 'app.log')),
+        spawnFn: () => createFakeChild(),
+        healthCheckFn: async () => true
+      })
+      vi.spyOn(manager, 'withEngine').mockImplementation(async (_tier, fn) => fn(port))
+
+      const provider = new LocalTextProvider(manager, new Logger(join(userDataDir, 'app.log')))
+      const resOk = await provider.parse({
+        description: '明天下午三点开组会',
+        referenceTime: new Date(2026, 11, 10, 10, 0).getTime(),
+        timeZone: 'Asia/Shanghai'
+      })
+      expect(resOk.ok).toBe(true)
+      if (resOk.ok) {
+        expect(resOk.data.intentKind).toBe('schedule')
+        expect(resOk.data.candidates[0]?.title).toBe('项目组会')
+      }
+
+      // 模拟返回非 JSON 乱码时无缝回退 localParse
+      nextPayload = 'sorry i cannot format json'
+      const resFallback = await provider.parse({
+        description: '你能干什么？ 下午三点上课',
+        referenceTime: new Date(2026, 11, 10, 10, 0).getTime(),
+        timeZone: 'Asia/Shanghai'
+      })
+      expect(resFallback.ok).toBe(true)
+      if (resFallback.ok) {
+        expect(resFallback.data.intentKind).toBe('schedule')
+        expect(resFallback.data.candidates[0]?.title).toBe('上课')
+      }
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()))
+    }
+  })
+})

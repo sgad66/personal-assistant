@@ -1,4 +1,5 @@
 import { EventEmitter } from 'node:events'
+import { resolve } from 'node:path'
 import type {
   AiAccessConfigView,
   AiConfigChangedNotice,
@@ -38,6 +39,8 @@ import { PlainFileVault, type ICredentialVault } from './ai/credential-vault'
 import { ProviderRegistry } from './ai/provider-registry'
 import { FailureTracker } from './ai/failure-tracker'
 import { resolveAccess, type ResolvedAccess } from './ai/provider-resolver'
+import { LocalAiManager } from './ai/local-ai-manager'
+import type { LocalImageResizeFn } from './ai/local-ai-client'
 import type { SyncRuntime } from './sync/types'
 import type { DesktopMonitorService } from './monitor/monitor-service'
 import type { MonitorScheduler } from './monitor/monitor-scheduler'
@@ -69,6 +72,7 @@ export interface AppContext {
   readonly openFileInFolder?: (filePath: string) => void
   readonly aiConfig: AiConfigService
   readonly aiRegistry: ProviderRegistry
+  readonly localAi: LocalAiManager
   readonly aiFailureTracker: FailureTracker
   readonly aiCatalog: PresetCatalog
   readonly events: EventEmitter
@@ -91,6 +95,7 @@ export interface AppContext {
 
 export interface AppContextOptions {
   readonly userDataDir: string
+  readonly modelsDir?: string
   readonly clock?: () => number
   readonly timeZone?: string
   readonly vault?: ICredentialVault
@@ -98,6 +103,7 @@ export interface AppContextOptions {
   readonly webFetcher?: typeof fetch
   readonly openExternalUrl?: (url: string) => Promise<void> | void
   readonly openFileInFolder?: (filePath: string) => void
+  readonly resizeImage?: LocalImageResizeFn
 }
 
 export function createAppContext(options: AppContextOptions): AppContext {
@@ -145,6 +151,21 @@ export function createAppContext(options: AppContextOptions): AppContext {
     getDeadlineConfig
   )
 
+  const modelsDir = options.modelsDir ?? resolve(__dirname, '../../models')
+  let aiServiceRef: AiConfigService | undefined
+  const localAi = new LocalAiManager({
+    userDataDir: options.userDataDir,
+    modelsDir,
+    logger,
+    clock,
+    ...(options.openFileInFolder ? { openFolder: options.openFileInFolder } : {}),
+    ...(options.resizeImage ? { resizeImage: options.resizeImage } : {}),
+    onChanged: (view) => {
+      aiServiceRef?.refreshResolvedAccess()
+      events.emit('local-ai-changed', view)
+    }
+  })
+
   const configStore = new VersionedConfigStore({
     filePath: `${options.userDataDir}/ai-config.json`,
     vault,
@@ -154,7 +175,8 @@ export function createAppContext(options: AppContextOptions): AppContext {
   const registry = new ProviderRegistry(resolveAccess(configStore.read().config, 1, {
     catalog: aiCatalog,
     vault,
-    logger
+    logger,
+    localAi
   }))
   const failureTracker = new FailureTracker(clock)
   const aiService = new AiConfigService({
@@ -165,9 +187,11 @@ export function createAppContext(options: AppContextOptions): AppContext {
     clock,
     logger,
     registry,
+    localAi,
     diagnostics,
     emit: (notice: AiConfigChangedNotice) => events.emit('ai-config-changed', notice)
   })
+  aiServiceRef = aiService
   aiService.initialize()
 
   const parser = new ParseOrchestrator(() => registry.current(), tempFiles, logger, {
@@ -312,6 +336,7 @@ export function createAppContext(options: AppContextOptions): AppContext {
     ...(options.openFileInFolder ? { openFileInFolder: options.openFileInFolder } : {}),
     aiConfig: aiService,
     aiRegistry: registry,
+    localAi,
     aiFailureTracker: failureTracker,
     aiCatalog,
     events,

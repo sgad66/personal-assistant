@@ -6174,3 +6174,152 @@
 .delete-error {
   color: var(--danger);
 }
+
+.local-ai-status-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  margin-bottom: 6px;
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+}
+
+.local-ai-status-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.local-ai-status-copy > span {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.local-ai-status-line {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+}
+
+.local-ai-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--muted);
+  flex-shrink: 0;
+}
+
+.local-ai-dot.is-running {
+  background: var(--sage);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--sage) 24%, transparent);
+}
+
+.local-ai-dot.is-starting {
+  background: var(--accent);
+}
+
+.local-ai-dot.is-error {
+  background: var(--danger);
+}
+
+.local-ai-status-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.local-ai-tier-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+  gap: 12px;
+  padding: 10px 0 4px;
+}
+
+.local-ai-tier-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+}
+
+.local-ai-tier-card.is-installed {
+  border-color: color-mix(in srgb, var(--sage) 45%, var(--line));
+}
+
+.local-ai-tier-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.local-ai-tier-head strong {
+  display: block;
+  font-size: 13px;
+}
+
+.local-ai-tier-tag {
+  display: inline-block;
+  margin-top: 3px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.local-ai-tier-size {
+  font-size: 11px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.local-ai-tier-desc {
+  font-size: 11.5px;
+  line-height: 1.55;
+  color: var(--muted);
+}
+
+.local-ai-tier-warn {
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--accent);
+}
+
+.local-ai-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.local-ai-progress > span {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.local-ai-progress-bar {
+  height: 6px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--line);
+}
+
+.local-ai-progress-bar > i {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transition: width 200ms ease;
+}
+
+.local-ai-tier-actions {
+  margin-top: auto;
+  display: flex;
+  justify-content: flex-end;
+}

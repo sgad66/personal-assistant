@@ -34,6 +34,7 @@ import type { AiFailureDiagnosticsSink } from '../observability/ai-diagnostics'
 import type { VersionedConfigStore } from './config-store'
 import type { ICredentialVault } from './credential-vault'
 import type { ProviderRegistry } from './provider-registry'
+import type { LocalAiManager } from './local-ai-manager'
 import { resolveAccess } from './provider-resolver'
 
 export interface AiConfigServiceDeps {
@@ -44,6 +45,7 @@ export interface AiConfigServiceDeps {
   readonly clock: () => number
   readonly logger: Logger
   readonly registry: ProviderRegistry
+  readonly localAi?: LocalAiManager
   readonly emit: (notice: AiConfigChangedNotice) => void
   readonly diagnostics?: AiFailureDiagnosticsSink
 }
@@ -59,7 +61,8 @@ export class AiConfigService {
     const access = resolveAccess(outcome.view ? this.deps.store.current() : this.deps.store.current(), 1, {
       catalog: this.deps.catalog,
       vault: this.deps.vault,
-      logger: this.deps.logger
+      logger: this.deps.logger,
+      ...(this.deps.localAi ? { localAi: this.deps.localAi } : {})
     })
     this.deps.registry.publish(access)
     return outcome
@@ -192,7 +195,8 @@ export class AiConfigService {
     const access = resolveAccess(next, this.deps.registry.current().revision + 1, {
       catalog: this.deps.catalog,
       vault: this.deps.vault,
-      logger: this.deps.logger
+      logger: this.deps.logger,
+      ...(this.deps.localAi ? { localAi: this.deps.localAi } : {})
     })
     this.deps.registry.publish(access)
     this.deps.emit({
@@ -262,6 +266,16 @@ export class AiConfigService {
       }
     }
     return { channel, resultStatus: 'success', durationMs: this.deps.clock() - started }
+  }
+
+  refreshResolvedAccess(): void {
+    const access = resolveAccess(this.deps.store.current(), this.deps.registry.current().revision + 1, {
+      catalog: this.deps.catalog,
+      vault: this.deps.vault,
+      logger: this.deps.logger,
+      ...(this.deps.localAi ? { localAi: this.deps.localAi } : {})
+    })
+    this.deps.registry.publish(access)
   }
 
   current(): AiAccessConfig {

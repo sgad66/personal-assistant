@@ -37,6 +37,9 @@ import {
   type MemoryUpdateInput,
   type MemoryView,
   type KickoffPack,
+  type LocalAiSettings,
+  type LocalAiStatusView,
+  type LocalAiTier,
   type MindDropInput,
   type MindEventNotice,
   type MindFragment,
@@ -288,6 +291,22 @@ const api: PaBridge = {
       ipcRenderer.invoke(IPC_CHANNELS.screenshotsDelete, screenshotId) as Promise<ScreenshotArchiveView>,
     openInFolder: (screenshotId: string) =>
       ipcRenderer.invoke(IPC_CHANNELS.screenshotsOpenFolder, screenshotId) as Promise<{ readonly opened: boolean }>
+  },
+  localAi: {
+    getStatus: () => ipcRenderer.invoke(IPC_CHANNELS.localAiGetStatus) as Promise<LocalAiStatusView>,
+    updateSettings: (patch: Partial<LocalAiSettings>) =>
+      ipcRenderer.invoke(IPC_CHANNELS.localAiUpdateSettings, patch) as Promise<LocalAiStatusView>,
+    downloadModel: (tier: LocalAiTier) =>
+      ipcRenderer.invoke(IPC_CHANNELS.localAiDownloadModel, tier) as Promise<LocalAiStatusView>,
+    cancelDownload: (tier: LocalAiTier) =>
+      ipcRenderer.invoke(IPC_CHANNELS.localAiCancelDownload, tier) as Promise<LocalAiStatusView>,
+    removeModel: (tier: LocalAiTier) =>
+      ipcRenderer.invoke(IPC_CHANNELS.localAiRemoveModel, tier) as Promise<LocalAiStatusView>,
+    unload: () => ipcRenderer.invoke(IPC_CHANNELS.localAiUnload) as Promise<LocalAiStatusView>,
+    openModelsDir: () =>
+      ipcRenderer.invoke(IPC_CHANNELS.localAiOpenModelsDir) as Promise<{ readonly opened: boolean }>,
+    onChanged: (callback: (view: LocalAiStatusView) => void) =>
+      subscribe<LocalAiStatusView>(IPC_CHANNELS.localAiChanged, callback)
   }
 }
 

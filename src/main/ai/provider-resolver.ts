@@ -1,3 +1,6 @@
+import { z } from 'zod'
+import { ok, type Result } from '@shared/result'
+import { parseResultSchema } from '@shared/schemas'
 import type { AiChannelKind, PresetCatalog, PresetId } from '@shared/ai/preset-catalog'
 import { findPreset, supportsChannel } from '@shared/ai/preset-catalog'
 import type { AiAccessConfig, AiFailureClass, ChannelBinding } from '@shared/ai/access-config'
@@ -12,13 +15,18 @@ import type {
   IImageToTextProvider,
   ISpeechToTextProvider,
   ITextUnderstandingProvider,
+  ParseCallOptions,
+  ParseRequest,
+  ParseResult,
   ProviderConfig
 } from '../providers/types'
-import { LlmProvider } from '../providers/llm-provider'
+import { buildParseInput, extractJson, LlmProvider, SYSTEM_PROMPT } from '../providers/llm-provider'
 import { AsrProvider } from '../providers/asr-provider'
 import { OcrProvider } from '../providers/ocr-provider'
 import { localMedia } from '../providers/local-media'
 import { localParse, parseLocalAttachment } from '../providers/local-parser'
+import { buildLocalImageDataUrl, localChatCompletion } from './local-ai-client'
+import type { LocalAiManager } from './local-ai-manager'
 import type { Logger } from '../observability/logger'
 import type { ICredentialVault } from './credential-vault'
 
@@ -64,23 +72,192 @@ export interface ResolvedAccess {
   readonly asr: ResolvedChannel
 }
 
-class LocalTextProvider implements ITextUnderstandingProvider {
-  async parse(request: Parameters<ITextUnderstandingProvider['parse']>[0]) {
-    return {
-      ok: true as const,
-      data: request.attachment
-        ? parseLocalAttachment(request)
-        : localParse(request.description, request.referenceTime, request.conversationContext)
+const LOCAL_TEXT_PROMPT = [
+  SYSTEM_PROMPT,
+  '当前运行在本机离线轻量模型上，请严格只输出一段合法 JSON，不要输出任何额外说明或 Markdown 围栏。',
+  '普通问答、闲聊返回 intentKind: "chitchat"；只有明确提到待办或日程时间才返回 "schedule"。'
+].join('\n')
+
+const LOCAL_IMAGE_PROMPT = [
+  SYSTEM_PROMPT,
+  '本次任务包含一张用户发送的图片，请结合图片可见内容、文字与上下文只输出一段合法 JSON。',
+  '补充字段 extractedText（可选，字符串）：如果图中有关键文字，请保留原文关键部分（最多 1200 字）。'
+].join('\n')
+
+const localImageUnderstandSchema = parseResultSchema.extend({
+  extractedText: z.string().trim().max(4000).optional()
+})
+
+function fallbackLocalParse(request: ParseRequest): ParseResult {
+  return request.attachment
+    ? parseLocalAttachment(request)
+    : localParse(request.description, request.referenceTime, request.conversationContext)
+}
+
+export class LocalTextProvider implements ITextUnderstandingProvider {
+  constructor(
+    private readonly localAi?: LocalAiManager,
+    private readonly logger?: Logger
+  ) {}
+
+  async parse(request: ParseRequest, options?: ParseCallOptions): Promise<Result<ParseResult>> {
+    if (!this.localAi || !this.localAi.isReadyFor('lite')) {
+      return ok(fallbackLocalParse(request))
+    }
+    try {
+      const userInput = buildParseInput(request)
+      const instructions = request.attachment
+        ? LOCAL_TEXT_PROMPT +
+          '\n优先回答用户明确提出的问题；没有提问时，若附件列出待办行程返回 schedule，否则返回 chitchat 并概括内容。'
+        : LOCAL_TEXT_PROMPT
+      const completion = await this.localAi.withEngine('lite', (port) =>
+        localChatCompletion(
+          port,
+          {
+            temperature: 0.1,
+            max_tokens: 1024,
+            response_format: { type: 'json_object' },
+            messages: [
+              { role: 'system', content: instructions },
+              { role: 'user', content: userInput }
+            ]
+          },
+          {
+            timeoutMs: 65_000,
+            onDelta: options?.onReplyDelta
+          }
+        )
+      )
+      if (!completion.ok) {
+        this.logger?.failure('parse.failed', 'E_AI_UNAVAILABLE', 0, 'serviceError', {
+          channel: 'text',
+          sourceName: completion.error ?? 'completion_failed'
+        })
+        return ok(fallbackLocalParse(request))
+      }
+      const jsonText = extractJson(completion.content)
+      if (!jsonText) {
+        return ok(fallbackLocalParse(request))
+      }
+      const parsed = parseResultSchema.safeParse(JSON.parse(jsonText) as unknown)
+      if (!parsed.success) {
+        return ok(fallbackLocalParse(request))
+      }
+      return ok(parsed.data)
+    } catch (err) {
+      this.logger?.failure('parse.failed', 'E_AI_UNAVAILABLE', 0, 'serviceError', {
+        channel: 'text',
+        sourceName: err instanceof Error ? err.message : 'exception'
+      })
+      return ok(fallbackLocalParse(request))
     }
   }
 }
 
-const localProvider = new LocalTextProvider()
+function createLocalVisionProvider(
+  localAi: LocalAiManager | undefined,
+  textProvider: LocalTextProvider,
+  logger: Logger
+): IImageToTextProvider {
+  const base: IImageToTextProvider = {
+    extract: (tempFilePath: string) => localMedia.extract(tempFilePath)
+  }
+  if (!localAi || !localAi.isReadyFor('vl') || localAi.getSettings().visionMode === 'ocr_then_lite') {
+    return base
+  }
+  return {
+    ...base,
+    async understandImage(tempFilePath, mimeType, request, options) {
+      const mode = localAi.getSettings().visionMode
+      let ocrFallbackText = ''
+
+      if (mode === 'auto_vl') {
+        const ocr = await localMedia.extract(tempFilePath)
+        if (ocr.ok) {
+          ocrFallbackText = ocr.data.text
+          if (!localAi.shouldUseVlForImage(ocrFallbackText, request.description)) {
+            const combined =
+              request.description && !request.description.includes('请识别这张图片')
+                ? `${request.description}\n${ocrFallbackText}`
+                : ocrFallbackText
+            const res = await textProvider.parse({ ...request, description: combined }, options)
+            if (res.ok) {
+              return ok({ ...res.data, extractedText: ocrFallbackText })
+            }
+          }
+        }
+      }
+
+      try {
+        const dataUrl = buildLocalImageDataUrl(
+          tempFilePath,
+          mimeType,
+          localAi.getSettings().maxImageEdgePx,
+          localAi.getImageResizer()
+        )
+        const userInput = buildParseInput(request)
+        const completion = await localAi.withEngine('vl', (port) =>
+          localChatCompletion(
+            port,
+            {
+              temperature: 0.1,
+              max_tokens: 1200,
+              messages: [
+                { role: 'system', content: LOCAL_IMAGE_PROMPT },
+                {
+                  role: 'user',
+                  content: [
+                    { type: 'text', text: userInput },
+                    { type: 'image_url', image_url: { url: dataUrl } }
+                  ]
+                }
+              ]
+            },
+            {
+              timeoutMs: 90_000,
+              onDelta: options?.onReplyDelta
+            }
+          )
+        )
+        if (completion.ok) {
+          const jsonText = extractJson(completion.content)
+          if (jsonText) {
+            const parsed = localImageUnderstandSchema.safeParse(JSON.parse(jsonText) as unknown)
+            if (parsed.success) {
+              return ok(parsed.data)
+            }
+          }
+        }
+      } catch (err) {
+        logger.failure('ocr.failed', 'E_AI_UNAVAILABLE', 0, 'serviceError', {
+          channel: 'vision',
+          sourceName: err instanceof Error ? err.message : 'vl_failed'
+        })
+      }
+
+      const ocrText =
+        ocrFallbackText ||
+        (await localMedia.extract(tempFilePath).then((r) => (r.ok ? r.data.text : '')))
+      const fallbackInput = ocrText
+        ? request.description && !request.description.includes('请识别这张图片')
+          ? `${request.description}\n${ocrText}`
+          : ocrText
+        : request.description
+      const fallback = await textProvider.parse({ ...request, description: fallbackInput }, options)
+      if (!fallback.ok) return fallback
+      return ok({
+        ...fallback.data,
+        ...(ocrText ? { extractedText: ocrText } : {})
+      })
+    }
+  }
+}
 
 export interface ResolverDeps {
   readonly catalog: PresetCatalog
   readonly vault: ICredentialVault
   readonly logger: Logger
+  readonly localAi?: LocalAiManager
   readonly providerFactory?: (channel: AiChannelKind, config: ProviderConfig) => ProviderInstance
 }
 
@@ -89,13 +266,14 @@ export function resolveAccess(
   revision: number,
   deps: ResolverDeps
 ): ResolvedAccess {
+  const localText = new LocalTextProvider(deps.localAi, deps.logger)
   return {
     revision,
     status: config.status,
     timeouts: effectiveTimeoutPreferences(config.timeouts),
-    text: resolveChannel('text', config.channels.text, config, deps),
-    vision: resolveChannel('vision', config.channels.vision, config, deps),
-    asr: resolveChannel('asr', config.channels.asr, config, deps)
+    text: resolveChannel('text', config.channels.text, config, deps, localText),
+    vision: resolveChannel('vision', config.channels.vision, config, deps, localText),
+    asr: resolveChannel('asr', config.channels.asr, config, deps, localText)
   }
 }
 
@@ -103,17 +281,35 @@ function resolveChannel(
   channel: AiChannelKind,
   binding: ChannelBinding,
   config: AiAccessConfig,
-  deps: ResolverDeps
+  deps: ResolverDeps,
+  localText: LocalTextProvider
 ): ResolvedChannel {
   if (binding.mode === 'local') {
+    const localLiteReady = Boolean(deps.localAi?.isReadyFor('lite'))
+    const localVlReady =
+      Boolean(deps.localAi?.isReadyFor('vl')) && deps.localAi?.getSettings().visionMode !== 'ocr_then_lite'
+    const presetName =
+      channel === 'text'
+        ? localLiteReady
+          ? '本地 AI · Qwen2.5-1.5B'
+          : '本地解析'
+        : channel === 'vision' && localVlReady
+          ? '本地 AI · OCR / VL-3B'
+          : binding.model
+    const provider: ProviderInstance =
+      channel === 'text'
+        ? localText
+        : channel === 'vision'
+          ? createLocalVisionProvider(deps.localAi, localText, deps.logger)
+          : localMedia
     return {
       kind: 'ready',
       presetId: binding.presetId,
       actualPresetId: 'local',
-      presetName: channel === 'text' ? '本地解析' : binding.model,
+      presetName,
       endpoint: 'local',
-      model: channel === 'text' ? 'local' : binding.model,
-      provider: channel === 'text' ? localProvider : localMedia
+      model: channel === 'text' ? (localLiteReady ? 'qwen2.5-1.5b' : 'local') : binding.model,
+      provider
     }
   }
   if (!binding.endpoint.startsWith('https://')) {

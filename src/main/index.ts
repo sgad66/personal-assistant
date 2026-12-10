@@ -15,6 +15,7 @@ import {
   type SubmitEnvelope
 } from '@shared/ipc-contracts'
 import { summarizeUfoReply } from '@shared/capture/ufo-scene'
+import { computeImageResizeTarget } from '@shared/ai/local-ai'
 import { buildSplashHtml, splashBackgroundColor } from '@shared/ui/splash-html'
 import { destroyUfoOverlays, showDesktopUfoOverlay, showUfoCompletePopup } from './ufo-overlay'
 import { PlainFileVault, type ICredentialVault } from './ai/credential-vault'
@@ -1311,14 +1312,30 @@ function bootstrapApp(): void {
   } catch {
     vault = new PlainFileVault()
   }
+  const modelsDir = app.isPackaged ? join(dataDir, 'models') : join(projectRoot, 'models')
   const baseContext = createAppContext({
     userDataDir,
+    modelsDir,
     vault,
     openExternalUrl: (url) => {
       void shell.openExternal(url)
     },
     openFileInFolder: (filePath) => {
       shell.showItemInFolder(filePath)
+    },
+    resizeImage: (filePath, maxEdgePx) => {
+      try {
+        const image = nativeImage.createFromPath(filePath)
+        if (image.isEmpty()) return null
+        const size = image.getSize()
+        const target = computeImageResizeTarget(size.width, size.height, maxEdgePx)
+        const processed = target.resized
+          ? image.resize({ width: target.width, height: target.height, quality: 'good' })
+          : image
+        return { bytes: processed.toJPEG(85), mimeType: 'image/jpeg' }
+      } catch {
+        return null
+      }
     }
   })
   const syncRuntime = createSyncRuntime(baseContext, userDataDir)
@@ -1485,6 +1502,12 @@ function bootstrapApp(): void {
   ctx.events.on('ai-config-changed', (notice: unknown) => {
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.send(IPC_CHANNELS.aiConfigChanged, notice)
+    }
+  })
+
+  ctx.events.on('local-ai-changed', (view: unknown) => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send(IPC_CHANNELS.localAiChanged, view)
     }
   })
 
@@ -1679,6 +1702,7 @@ app.on('before-quit', () => {
     }
   }
   if (context) {
+    context.localAi.shutdown()
     void context.sync?.close()
     context.monitorScheduler?.stop()
     context.mindScheduler.stop()
