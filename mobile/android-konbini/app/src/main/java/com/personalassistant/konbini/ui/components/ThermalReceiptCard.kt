@@ -131,21 +131,35 @@ fun ThermalReceiptCard(
             fc.drawBitmap(rawFront, 0f, 0f, null)
             val frontGrainPaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
                 shader = grainShader
-                alpha = 14
+                alpha = 16
             }
             fc.drawRect(0f, 0f, front.width.toFloat(), front.height.toFloat(), frontGrainPaint)
+            // Subtle cardstock thickness bevel on front perimeter
+            val fw = front.width.toFloat()
+            val fh = front.height.toFloat()
+            val edgeHi = AndroidPaint().apply { color = 0x55FFFDF5.toInt() }
+            val edgeLo = AndroidPaint().apply { color = 0xAA9E9176.toInt() }
+            fc.drawRect(0f, 0f, 2f, fh, edgeHi)
+            fc.drawRect(fw - 2.5f, 0f, fw, fh, edgeLo)
+            fc.drawRect(0f, fh - 2.5f, fw, fh, edgeLo)
 
             val back = Bitmap.createBitmap(rawFront.width, rawFront.height, Bitmap.Config.ARGB_8888)
             val bc = AndroidCanvas(back)
-            // Warm matte thermal paper backside + fibrous grain + ~10% ink bleed-through
-            bc.drawColor(0xFFEAE1CD.toInt())
+            // Denser matte thermal paper cardstock backside + fibrous grain + soft 7% bleed-through
+            bc.drawColor(0xFFE4D9C2.toInt())
             val backGrainPaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
                 shader = grainShader
-                alpha = 32
+                alpha = 28
             }
             bc.drawRect(0f, 0f, back.width.toFloat(), back.height.toFloat(), backGrainPaint)
-            val bleedPaint = AndroidPaint(AndroidPaint.FILTER_BITMAP_FLAG).apply { alpha = 26 }
+            val bleedPaint = AndroidPaint(AndroidPaint.FILTER_BITMAP_FLAG).apply { alpha = 18 }
             bc.drawBitmap(rawFront, 0f, 0f, bleedPaint)
+            val backBorderPaint = AndroidPaint().apply {
+                color = 0xFFCFC2A7.toInt()
+                style = AndroidPaint.Style.STROKE
+                strokeWidth = 3f
+            }
+            bc.drawRect(1.5f, 1.5f, fw - 1.5f, fh - 1.5f, backBorderPaint)
 
             frontBitmap = front
             backBitmap = back
@@ -188,7 +202,7 @@ fun ThermalReceiptCard(
         }
     }
 
-    // Real monotonic dt loop for spring pendulum, curl relaxation, fiber dust, and aerodynamic flutter fall
+    // Real monotonic dt loop for smooth cursor convergence, pendulum settle, fiber dust & flutter
     LaunchedEffect(animateLoopActive) {
         if (!animateLoopActive) return@LaunchedEffect
         var prevNanos = withFrameNanos { it }
@@ -196,7 +210,11 @@ fun ThermalReceiptCard(
             val nowNanos = withFrameNanos { it }
             val dt = ((nowNanos - prevNanos) / 1_000_000_000f).coerceIn(0.004f, 0.05f)
             prevNanos = nowNanos
-            engine.stepAnimation(dt)
+            if (engine.isTearing) {
+                engine.stepWhileTearing(dt)
+            } else {
+                engine.stepAnimation(dt)
+            }
             renderTick++
             if (engine.isFinished && !archiveTriggered) {
                 archiveTriggered = true
@@ -226,7 +244,7 @@ fun ThermalReceiptCard(
 
     val isUsingMeshCanvas = currentFrame != null && frontBitmap != null && backBitmap != null
 
-    val frontPaint = remember(frontBitmap) {
+    val frontPaint = remember(frontBitmap, cardSize) {
         AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG or AndroidPaint.FILTER_BITMAP_FLAG).apply {
             frontBitmap?.let { bmp ->
                 shader = BitmapShader(bmp, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply {
@@ -239,7 +257,7 @@ fun ThermalReceiptCard(
             }
         }
     }
-    val backPaint = remember(backBitmap) {
+    val backPaint = remember(backBitmap, cardSize) {
         AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG or AndroidPaint.FILTER_BITMAP_FLAG).apply {
             backBitmap?.let { bmp ->
                 shader = BitmapShader(bmp, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply {
@@ -282,6 +300,7 @@ fun ThermalReceiptCard(
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false)
                             val startPos = down.position
+                            var lastRawPos = startPos
                             var engaged = false
                             var lastNanos = System.nanoTime()
 
@@ -327,6 +346,7 @@ fun ThermalReceiptCard(
                                         }
                                         if (shouldEngage) {
                                             engaged = true
+                                            lastRawPos = startPos
                                             if (frontBitmap == null) {
                                                 scope.launch { refreshSnapshots() }
                                             }
@@ -343,6 +363,10 @@ fun ThermalReceiptCard(
 
                                 if (engaged) {
                                     change.consume()
+                                    if (hypot(cur.x - lastRawPos.x, cur.y - lastRawPos.y) < 1.5f) {
+                                        continue
+                                    }
+                                    lastRawPos = cur
                                     val nowNanos = System.nanoTime()
                                     val dt = ((nowNanos - lastNanos) / 1_000_000_000f).coerceIn(0.004f, 0.05f)
                                     lastNanos = nowNanos
@@ -766,33 +790,23 @@ fun ThermalReceiptCard(
                         )
                     }
 
-                    // Pass C: Two-sided painter-sorted (Z-ascending) paper triangles
+                    // Pass C1: Clean sorted front-facing thermal paper triangles (single batch, zero crest Z-fighting)
                     frontPaint.alpha = fadeInt
-                    backPaint.alpha = fadeInt
-                    var start = 0
-                    while (start < tris.size) {
-                        val runIsFront = tris[start].isFront
-                        var end = start + 1
-                        while (end < tris.size && tris[end].isFront == runIsFront) {
-                            end++
-                        }
-                        val runCount = end - start
-                        val vArr = FloatArray(runCount * 6)
-                        val tArr = FloatArray(runCount * 6)
-                        val cArr = IntArray(runCount * 3)
+                    if (frame.frontTris.isNotEmpty()) {
+                        val fList = frame.frontTris
+                        val vArr = FloatArray(fList.size * 6)
+                        val tArr = FloatArray(fList.size * 6)
+                        val cArr = IntArray(fList.size * 3)
                         var vp = 0
                         var cp = 0
-                        for (idx in start until end) {
-                            val t = tris[idx]
+                        for (t in fList) {
                             vArr[vp] = t.x0; tArr[vp++] = t.u0
                             vArr[vp] = t.y0; tArr[vp++] = t.v0
                             vArr[vp] = t.x1; tArr[vp++] = t.u1
                             vArr[vp] = t.y1; tArr[vp++] = t.v1
                             vArr[vp] = t.x2; tArr[vp++] = t.u2
                             vArr[vp] = t.y2; tArr[vp++] = t.v2
-                            cArr[cp++] = t.c0
-                            cArr[cp++] = t.c1
-                            cArr[cp++] = t.c2
+                            cArr[cp++] = t.c0; cArr[cp++] = t.c1; cArr[cp++] = t.c2
                         }
                         nc.drawVertices(
                             AndroidCanvas.VertexMode.TRIANGLES,
@@ -801,20 +815,25 @@ fun ThermalReceiptCard(
                             tArr, 0,
                             cArr, 0,
                             null, 0, 0,
-                            if (runIsFront) frontPaint else backPaint
+                            frontPaint
                         )
-                        start = end
                     }
 
-                    // Pass D: Exposed 3D white cellulose pulp fiber rim along torn top edge
-                    val pulp = frame.pulpTris
-                    if (pulp.isNotEmpty()) {
+                    // Pass C2: Solid 3D extruded paper thickness walls + exposed white cellulose pulp rim
+                    val edgeAndPulpCount = frame.edgeWallTris.size + frame.pulpTris.size
+                    if (edgeAndPulpCount > 0) {
                         pulpPaint.alpha = fadeInt
-                        val pv = FloatArray(pulp.size * 6)
-                        val pc = IntArray(pulp.size * 3)
+                        val pv = FloatArray(edgeAndPulpCount * 6)
+                        val pc = IntArray(edgeAndPulpCount * 3)
                         var vp = 0
                         var cp = 0
-                        for (pt in pulp) {
+                        for (ew in frame.edgeWallTris) {
+                            pv[vp++] = ew.x0; pv[vp++] = ew.y0
+                            pv[vp++] = ew.x1; pv[vp++] = ew.y1
+                            pv[vp++] = ew.x2; pv[vp++] = ew.y2
+                            pc[cp++] = ew.c0; pc[cp++] = ew.c1; pc[cp++] = ew.c2
+                        }
+                        for (pt in frame.pulpTris) {
                             pv[vp++] = pt.x0; pv[vp++] = pt.y0
                             pv[vp++] = pt.x1; pv[vp++] = pt.y1
                             pv[vp++] = pt.x2; pv[vp++] = pt.y2
@@ -828,6 +847,35 @@ fun ThermalReceiptCard(
                             pc, 0,
                             null, 0, 0,
                             pulpPaint
+                        )
+                    }
+
+                    // Pass C3: Clean sorted back-facing matte curled paper triangles (drawn cleanly over front sheet)
+                    backPaint.alpha = fadeInt
+                    if (frame.backTris.isNotEmpty()) {
+                        val bList = frame.backTris
+                        val vArr = FloatArray(bList.size * 6)
+                        val tArr = FloatArray(bList.size * 6)
+                        val cArr = IntArray(bList.size * 3)
+                        var vp = 0
+                        var cp = 0
+                        for (t in bList) {
+                            vArr[vp] = t.x0; tArr[vp++] = t.u0
+                            vArr[vp] = t.y0; tArr[vp++] = t.v0
+                            vArr[vp] = t.x1; tArr[vp++] = t.u1
+                            vArr[vp] = t.y1; tArr[vp++] = t.v1
+                            vArr[vp] = t.x2; tArr[vp++] = t.u2
+                            vArr[vp] = t.y2; tArr[vp++] = t.v2
+                            cArr[cp++] = t.c0; cArr[cp++] = t.c1; cArr[cp++] = t.c2
+                        }
+                        nc.drawVertices(
+                            AndroidCanvas.VertexMode.TRIANGLES,
+                            vArr.size,
+                            vArr, 0,
+                            tArr, 0,
+                            cArr, 0,
+                            null, 0, 0,
+                            backPaint
                         )
                     }
                 }

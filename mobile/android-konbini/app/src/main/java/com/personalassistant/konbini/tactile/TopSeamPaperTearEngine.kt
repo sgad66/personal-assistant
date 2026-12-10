@@ -2,7 +2,6 @@ package com.personalassistant.konbini.tactile
 
 import kotlin.math.PI
 import kotlin.math.abs
-import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.hypot
@@ -14,14 +13,12 @@ import kotlin.math.sqrt
 import kotlin.random.Random
 
 /**
- * Physically authentic top-perforation paper tear & 3D curl engine for thermal receipts:
- * - The receipt body NEVER splits down the middle; tearing occurs strictly along the top cutter seam (y = 0).
- * - Preserves an exact pin invariant along the un-torn top segment [attachLeft, attachRight].
- * - Responds distinctly to finger grab position (u, v) and 2D pull vector (cross-peel curl,
- *   outward-down conical swing, center tension bow, or upward bottom curl).
- * - Retains persistent partial top tears when released mid-way, renders torn paper stubs gripped
- *   inside the cutter teeth, 3D white cellulose pulp rims, micro-fibers at the crack tip, and
- *   lambertian + satin-specular + under-curl contact shadow lighting.
+ * Calm, physically grounded top-perforation paper tear & 3D curl engine for thermal receipts:
+ * - Tearing occurs strictly along the top serrated cutter line (y = 0); receipt body never splits.
+ * - Un-torn top vertices in [attachLeft, attachRight] remain pinned to y = 0 at all times.
+ * - Separates frontTris and backTris into clean single-side sorted batches so grazing crests never flash.
+ * - Smoothly low-pass filters cursor & fold normal and uses critically-damped release springs (zero jitter).
+ * - Extrudes true 3D lit ivory paper thickness walls around all perimeter borders + torn pulp rim.
  */
 class TopSeamPaperTearEngine(
     widthPx: Float,
@@ -44,7 +41,10 @@ class TopSeamPaperTearEngine(
     )
 
     data class TopTearRenderFrame(
+        val frontTris: List<RenderTriangle>,
+        val backTris: List<RenderTriangle>,
         val paperTris: List<RenderTriangle>,
+        val edgeWallTris: List<PulpTriangle>,
         val pulpTris: List<PulpTriangle>,
         val stubTris: List<PulpTriangle>,
         val fiberStrands: List<FiberStrand>,
@@ -61,8 +61,8 @@ class TopSeamPaperTearEngine(
     )
 
     companion object {
-        const val COLS = 22
-        const val ROWS = 30
+        const val COLS = 18
+        const val ROWS = 24
         private const val CUTTER_TEETH = 26
     }
 
@@ -95,7 +95,7 @@ class TopSeamPaperTearEngine(
     val isPartiallyTorn: Boolean
         get() = !isDetachedFalling && !isFinished && tornFraction >= 0.04f
 
-    // Gesture state
+    // Gesture & low-pass filtered fold state
     private var sideLocked: Boolean = false
     private var gestureStartAttachLeft: Float = 0f
     private var gestureStartAttachRight: Float = 1f
@@ -109,17 +109,22 @@ class TopSeamPaperTearEngine(
     private var smoothCurY: Float = 0f
     private var curVelX: Float = 0f
     private var curVelY: Float = 0f
+    private var targetPeelStrength: Float = 0f
     private var peelStrength: Float = 0f
+    private var smoothHnX: Float = -1f
+    private var smoothHnY: Float = 0f
+    private var hnInitialized: Boolean = false
+    private var targetLeftSwing: Float = 0f
+    private var targetRightSwing: Float = 0f
+    private var downPullPx: Float = 0f
     private var lastToothCount: Int = 0
 
-    // Persistent / post-release spring pendulum & curl relaxation
+    // Critically-damped pendulum & curl relaxation
     private var curlRelax: Float = 0f
     private var swingLeftAngle: Float = 0f
     private var swingLeftVel: Float = 0f
     private var swingRightAngle: Float = 0f
     private var swingRightVel: Float = 0f
-    private var springRecoil: Float = 0f
-    private var snapCooldownTimer: Float = 0f
 
     // Aerodynamic flutter detachment state
     private var airPosX: Float = 0f
@@ -140,7 +145,6 @@ class TopSeamPaperTearEngine(
     private val countY = ROWS + 1
     private val totalVerts = countX * countY
 
-    // Cached rest grid coordinates
     private val restU = FloatArray(totalVerts) { idx -> (idx % countX).toFloat() / COLS }
     private val restV = FloatArray(totalVerts) { idx -> (idx / countX).toFloat() / ROWS }
     private val triIndices = IntArray(COLS * ROWS * 6)
@@ -186,14 +190,17 @@ class TopSeamPaperTearEngine(
         attachRight = 1f
         gestureStartAttachLeft = 0f
         gestureStartAttachRight = 1f
+        targetPeelStrength = 0f
         peelStrength = 0f
         curlRelax = 0f
+        hnInitialized = false
+        targetLeftSwing = 0f
+        targetRightSwing = 0f
+        downPullPx = 0f
         swingLeftAngle = 0f
         swingLeftVel = 0f
         swingRightAngle = 0f
         swingRightVel = 0f
-        springRecoil = 0f
-        snapCooldownTimer = 0f
         lastToothCount = 0
         curVelX = 0f
         curVelY = 0f
@@ -204,6 +211,7 @@ class TopSeamPaperTearEngine(
         if (isDetachedFalling || isFinished) return
         isTearing = true
         sideLocked = false
+        hnInitialized = false
         gestureStartAttachLeft = attachLeft
         gestureStartAttachRight = attachRight
         grabX = localX.coerceIn(2f, widthPx - 2f)
@@ -217,7 +225,9 @@ class TopSeamPaperTearEngine(
         curVelX = 0f
         curVelY = 0f
         curlRelax = 1f
-        peelStrength = 0.06f
+        targetPeelStrength = 0.08f
+        peelStrength = 0.08f
+        downPullPx = 0f
         lastToothCount = (tornFraction * CUTTER_TEETH).toInt()
     }
 
@@ -232,10 +242,6 @@ class TopSeamPaperTearEngine(
         curVelY = ((curY - rawCurY) / dt).coerceIn(-heightPx * 5f, heightPx * 5f)
         rawCurX = curX
         rawCurY = curY
-
-        val smoothK = 1f - exp(-34f * dt)
-        smoothCurX += (curX - smoothCurX) * smoothK
-        smoothCurY += (curY - smoothCurY) * smoothK
 
         val dx = curX - grabX
         val dy = curY - grabY
@@ -264,16 +270,15 @@ class TopSeamPaperTearEngine(
         val outwardPull = max(0f, -crossPull)
         val downPull = max(0f, dy)
         val upPull = max(0f, -dy)
+        downPullPx = downPull
 
         val spanAtStart = max(0.05f, gestureStartAttachRight - gestureStartAttachLeft)
         val uRel = ((grabU - gestureStartAttachLeft) / spanAtStart).coerceIn(0f, 1f)
         val centerExtra = 1f - abs(uRel - 0.5f) * 2f
 
-        // High grabs rip almost immediately; bottom grabs accumulate curl slack before tearing y = 0
         val slackPx = widthPx * (0.042f + 0.125f * grabV + 0.045f * centerExtra.coerceIn(0f, 1f))
         val tearSpanPx = widthPx * (0.43f + 0.14f * grabV)
 
-        // Upward bottom curls contribute gently so user can lift & curl the bottom before tearing seam
         val lateralPull = max(max(0f, crossPull), outwardPull * 0.88f)
         val verticalPull = downPull * 0.82f + upPull * 0.34f
         val effectivePull = hypot(lateralPull, verticalPull)
@@ -300,36 +305,26 @@ class TopSeamPaperTearEngine(
         if (toothTicks > 0) {
             lastToothCount = toothIndexNow
             val tipX = if (activeSide == TearSide.LEFT) attachLeft * widthPx else attachRight * widthPx
-            spawnDust(tipX, 4f, z = 10f, count = min(4, 1 + toothTicks))
+            spawnDust(tipX, 4f, z = 10f, count = min(3, 1 + toothTicks))
         }
 
-        // Smooth deformation targets (snappy response for thin thermal paper)
-        val pullNorm = (dragDist / (widthPx * 0.52f)).coerceIn(0f, 1.35f)
-        val targetPeel = min(1f, 0.20f + pullNorm * 0.85f + tornFraction * 0.30f)
-        peelStrength += (targetPeel - peelStrength) * (1f - exp(-26f * dt))
-        curlRelax = 1f
+        val pullNorm = (dragDist / (widthPx * 0.50f)).coerceIn(0f, 1.35f)
+        targetPeelStrength = min(1f, 0.22f + pullNorm * 0.86f + tornFraction * 0.28f)
 
-        // Update spring swing angles cleanly while dragging
         val outAndDown = hypot(outwardPull, downPull) / max(widthPx, 1f)
-        val targetLeftSwing = if (attachLeft > 0.01f) {
-            (0.06f * attachLeft + outAndDown * 0.42f * (if (activeSide == TearSide.LEFT) 1f else 0.35f) +
-                (max(0f, crossPull) / widthPx) * 0.10f).coerceIn(0f, 0.55f)
+        targetLeftSwing = if (attachLeft > 0.01f) {
+            (0.05f * attachLeft + outAndDown * 0.38f * (if (activeSide == TearSide.LEFT) 1f else 0.32f) +
+                (max(0f, crossPull) / widthPx) * 0.06f).coerceIn(0f, 0.48f)
         } else 0f
-        val targetRightSwing = if (attachRight < 0.99f) {
-            (0.06f * (1f - attachRight) + outAndDown * 0.42f * (if (activeSide == TearSide.RIGHT) 1f else 0.35f) +
-                (max(0f, crossPull) / widthPx) * 0.10f).coerceIn(0f, 0.55f)
+        targetRightSwing = if (attachRight < 0.99f) {
+            (0.05f * (1f - attachRight) + outAndDown * 0.38f * (if (activeSide == TearSide.RIGHT) 1f else 0.32f) +
+                (max(0f, crossPull) / widthPx) * 0.06f).coerceIn(0f, 0.48f)
         } else 0f
 
-        val swingLerp = 1f - exp(-22f * dt)
-        val prevL = swingLeftAngle
-        val prevR = swingRightAngle
-        swingLeftAngle += (targetLeftSwing - swingLeftAngle) * swingLerp
-        swingRightAngle += (targetRightSwing - swingRightAngle) * swingLerp
-        swingLeftVel = (swingLeftAngle - prevL) / dt
-        swingRightVel = (swingRightAngle - prevR) / dt
+        advanceSmoothState(dt)
 
         val snapSpeed = ((tearDelta / dt) / 1.35f).coerceIn(0f, 1f)
-        val feedbackIntensity = max(snapSpeed, if (toothTicks > 0) 0.45f else 0f)
+        val feedbackIntensity = max(snapSpeed, if (toothTicks > 0) 0.42f else 0f)
 
         if (attachRight - attachLeft <= 0.03f) {
             triggerFullDetachment()
@@ -344,15 +339,68 @@ class TopSeamPaperTearEngine(
     }
 
     /**
+     * Smoothly converges filtered pointer, fold normal, swing angles, and dust between touch events
+     * at steady VSync cadence without mutating [attachLeft] or [attachRight].
+     */
+    fun stepWhileTearing(dtSec: Float) {
+        val dt = dtSec.coerceIn(0.004f, 0.05f)
+        updateDust(dt)
+        if (!isTearing || isDetachedFalling) return
+        advanceSmoothState(dt)
+    }
+
+    private fun advanceSmoothState(dt: Float) {
+        val curK = 1f - exp(-22f * dt)
+        smoothCurX += (rawCurX - smoothCurX) * curK
+        smoothCurY += (rawCurY - smoothCurY) * curK
+
+        peelStrength += (targetPeelStrength - peelStrength) * (1f - exp(-24f * dt))
+        curlRelax = 1f
+
+        val dir = if (activeSide == TearSide.LEFT) 1f else -1f
+        val sdx = smoothCurX - grabX
+        val sdy = smoothCurY - grabY
+        var rawHnX = -sdx
+        var rawHnY = if (sdy > 0f) -sdy * 0.42f else -sdy * 0.95f
+        val hnLen = hypot(rawHnX, rawHnY)
+        if (hnLen > 1e-3f) {
+            rawHnX /= hnLen
+            rawHnY /= hnLen
+        } else {
+            rawHnX = -dir
+            rawHnY = 0f
+        }
+        if (!hnInitialized) {
+            smoothHnX = rawHnX
+            smoothHnY = rawHnY
+            hnInitialized = true
+        } else {
+            val hnK = 1f - exp(-14f * dt)
+            smoothHnX += (rawHnX - smoothHnX) * hnK
+            smoothHnY += (rawHnY - smoothHnY) * hnK
+            val sl = hypot(smoothHnX, smoothHnY).coerceAtLeast(1e-4f)
+            smoothHnX /= sl
+            smoothHnY /= sl
+        }
+
+        val swingLerp = 1f - exp(-16f * dt)
+        swingLeftAngle += (targetLeftSwing - swingLeftAngle) * swingLerp
+        swingRightAngle += (targetRightSwing - swingRightAngle) * swingLerp
+        swingLeftVel = 0f
+        swingRightVel = 0f
+    }
+
+    /**
      * Releases finger mid-tear:
      * - If tornFraction < 0.06f: springs intact back onto cutter bar (returns false).
-     * - If >= 0.92f (or >= 0.82f with strong release velocity): snaps free and flutters away (returns false, isDetachedFalling = true).
-     * - Otherwise: permanently retains the torn top gap and relaxes into a hanging gravity droop (returns true).
+     * - If >= 0.92f (or >= 0.82f with strong release velocity): snaps free and flutters away.
+     * - Otherwise: permanently retains torn top gap and critically-damps to calm hanging droop.
      */
     fun releaseTear(): Boolean {
         if (!isTearing || isDetachedFalling) return false
         isTearing = false
         sideLocked = false
+        downPullPx = 0f
 
         val releaseSpeed = hypot(curVelX, curVelY)
         if (tornFraction >= 0.92f || (tornFraction >= 0.82f && releaseSpeed > widthPx * 0.95f)) {
@@ -364,11 +412,11 @@ class TopSeamPaperTearEngine(
         if (tornFraction < 0.06f) {
             attachLeft = 0f
             attachRight = 1f
-            springRecoil = 0.045f
+            targetLeftSwing = 0f
+            targetRightSwing = 0f
             return false
         }
 
-        springRecoil = 0.06f
         return true
     }
 
@@ -376,21 +424,14 @@ class TopSeamPaperTearEngine(
         val dt = dtSec.coerceIn(0.004f, 0.05f)
         updateDust(dt)
 
-        if (abs(springRecoil) > 0.001f) {
-            springRecoil *= exp(-7.5f * dt)
-        } else {
-            springRecoil = 0f
-        }
-
         if (isDetachedFalling) {
             flutterTime += dt
             val dir = if (activeSide == TearSide.LEFT) 1f else -1f
             airVelY += heightPx * 1.18f * dt
             airVelZ -= widthPx * 1.38f * dt
 
-            // Karman-vortex aerodynamic glide & gentle sway
-            airVelX += sin(flutterTime * 8.4f) * widthPx * 1.25f * dt
-            airVelZ += cos(flutterTime * 6.8f) * widthPx * 0.42f * dt
+            airVelX += sin(flutterTime * 8.2f) * widthPx * 1.15f * dt
+            airVelZ += cos(flutterTime * 6.4f) * widthPx * 0.36f * dt
 
             val dampXY = exp(-1.8f * dt)
             airVelX *= dampXY
@@ -399,11 +440,11 @@ class TopSeamPaperTearEngine(
 
             airPosX += airVelX * dt
             airPosY += airVelY * dt
-            airPosZ = (airPosZ + airVelZ * dt).coerceAtLeast(-widthPx * 0.18f)
+            airPosZ = (airPosZ + airVelZ * dt).coerceAtLeast(-widthPx * 0.16f)
 
-            airPitch += cos(flutterTime * 7.2f) * 1.55f * dt
-            airRoll += sin(flutterTime * 6.4f) * 1.75f * dt
-            airYaw += 0.78f * dir * dt
+            airPitch += cos(flutterTime * 7.0f) * 1.45f * dt
+            airRoll += sin(flutterTime * 6.2f) * 1.65f * dt
+            airYaw += 0.75f * dir * dt
 
             if (flutterTime >= 0.48f) {
                 isDetachedFalling = false
@@ -413,29 +454,28 @@ class TopSeamPaperTearEngine(
         }
 
         if (!isTearing) {
-            // Exponentially relax manual cylindrical curl back into natural flat/drooping drape
             if (curlRelax > 0.004f) {
-                curlRelax *= exp(-8.5f * dt)
-                peelStrength *= exp(-7.5f * dt)
+                curlRelax *= exp(-9.5f * dt)
+                peelStrength *= exp(-9.0f * dt)
             } else {
                 curlRelax = 0f
                 peelStrength = 0f
             }
 
-            // Under-damped spring pendulum toward static gravity droop equilibrium
-            val eqLeft = (attachLeft * 0.24f).coerceIn(0f, 0.24f)
-            val eqRight = ((1f - attachRight) * 0.24f).coerceIn(0f, 0.24f)
+            // Critically-damped spring pendulum (zeta ≈ 0.92) -> settles smoothly without vibration
+            val eqLeft = (attachLeft * 0.20f).coerceIn(0f, 0.20f)
+            val eqRight = ((1f - attachRight) * 0.20f).coerceIn(0f, 0.20f)
 
-            val stiffness = 58f
-            val damping = 7.2f
+            val stiffness = 48f
+            val damping = 12.8f
 
             val accL = -stiffness * (swingLeftAngle - eqLeft) - damping * swingLeftVel
             swingLeftVel += accL * dt
-            swingLeftAngle = (swingLeftAngle + swingLeftVel * dt).coerceIn(-0.08f, 0.6f)
+            swingLeftAngle = (swingLeftAngle + swingLeftVel * dt).coerceIn(-0.04f, 0.52f)
 
             val accR = -stiffness * (swingRightAngle - eqRight) - damping * swingRightVel
             swingRightVel += accR * dt
-            swingRightAngle = (swingRightAngle + swingRightVel * dt).coerceIn(-0.08f, 0.6f)
+            swingRightAngle = (swingRightAngle + swingRightVel * dt).coerceIn(-0.04f, 0.52f)
 
             if (curlRelax == 0f &&
                 abs(swingLeftAngle - eqLeft) < 0.002f && abs(swingLeftVel) < 0.01f &&
@@ -455,25 +495,28 @@ class TopSeamPaperTearEngine(
         flutterTime = 0f
         val dir = if (activeSide == TearSide.LEFT) 1f else -1f
         val endX = if (activeSide == TearSide.LEFT) attachLeft * widthPx else attachRight * widthPx
-        spawnDust(endX, 4f, z = 18f, count = 18)
+        spawnDust(endX, 4f, z = 18f, count = 16)
 
         airPosX = 0f
         airPosY = heightPx * 0.02f
         airPosZ = widthPx * 0.14f
-        airVelX = (curVelX * 0.35f).coerceIn(-widthPx * 1.4f, widthPx * 1.4f) + dir * widthPx * 0.34f
-        airVelY = (curVelY * 0.35f).coerceIn(-heightPx * 0.6f, heightPx * 0.9f) + heightPx * 0.16f
-        airVelZ = widthPx * 0.48f
+        airVelX = (curVelX * 0.32f).coerceIn(-widthPx * 1.3f, widthPx * 1.3f) + dir * widthPx * 0.34f
+        airVelY = (curVelY * 0.32f).coerceIn(-heightPx * 0.55f, heightPx * 0.85f) + heightPx * 0.16f
+        airVelZ = widthPx * 0.45f
         airPitch = 0.22f
-        airRoll = -0.28f * dir
+        airRoll = -0.26f * dir
         airYaw = 0f
     }
 
-    // ==================== 4-Layer Inextensible 3D Surface Deformation ====================
+    // ==================== Unified Thick-Paper 3D Surface Deformation ====================
 
     fun buildRenderFrame(): TopTearRenderFrame {
         if (isFinished) {
             return TopTearRenderFrame(
+                frontTris = emptyList(),
+                backTris = emptyList(),
                 paperTris = emptyList(),
+                edgeWallTris = emptyList(),
                 pulpTris = emptyList(),
                 stubTris = buildTopStubTris(0f, 1f),
                 fiberStrands = emptyList(),
@@ -490,14 +533,21 @@ class TopSeamPaperTearEngine(
             )
         }
 
+        val eqLeft = (attachLeft * 0.20f).coerceIn(0f, 0.20f)
+        val eqRight = ((1f - attachRight) * 0.20f).coerceIn(0f, 0.20f)
+        val springMoving = curlRelax > 0.01f ||
+            abs(swingLeftAngle - eqLeft) > 0.002f || abs(swingLeftVel) > 0.01f ||
+            abs(swingRightAngle - eqRight) > 0.002f || abs(swingRightVel) > 0.01f
+
         val needMesh = isTearing || isDetachedFalling || isPartiallyTorn ||
-            abs(springRecoil) > 0.002f || curlRelax > 0.01f ||
-            abs(swingLeftVel) > 0.01f || abs(swingRightVel) > 0.01f ||
-            dustParticles.isNotEmpty()
+            springMoving || dustParticles.isNotEmpty()
 
         if (!needMesh) {
             return TopTearRenderFrame(
+                frontTris = emptyList(),
+                backTris = emptyList(),
                 paperTris = emptyList(),
+                edgeWallTris = emptyList(),
                 pulpTris = emptyList(),
                 stubTris = emptyList(),
                 fiberStrands = emptyList(),
@@ -520,68 +570,57 @@ class TopSeamPaperTearEngine(
         val py = FloatArray(totalVerts)
         val pz = FloatArray(totalVerts)
 
-        val eqLeft = (attachLeft * 0.24f).coerceIn(0f, 0.24f)
-        val eqRight = ((1f - attachRight) * 0.24f).coerceIn(0f, 0.24f)
-        val springMoving = abs(springRecoil) > 0.002f || curlRelax > 0.01f ||
-            abs(swingLeftAngle - eqLeft) > 0.003f || abs(swingLeftVel) > 0.015f ||
-            abs(swingRightAngle - eqRight) > 0.003f || abs(swingRightVel) > 0.015f
-
         val fade = if (isDetachedFalling) {
             (1f - (flutterTime / 0.48f).coerceIn(0f, 1f) * 0.85f)
         } else {
             1f
         }
 
-        // Precompute cylindrical fold parameters & strict top-bar pin clamp
         val dir = if (activeSide == TearSide.LEFT) 1f else -1f
         val sdx = smoothCurX - grabX
         val sdy = smoothCurY - grabY
         val dragMag = hypot(sdx, sdy)
         val crossPull = sdx * dir
         val upPull = max(0f, -sdy)
-        val downPull = max(0f, sdy)
 
-        // Gate cylindrical curl: active on cross-peel or upward bottom-curl; minimal on pure downward/outward yanks
         val crossRatio = if (dragMag > 1f) (crossPull / dragMag).coerceIn(0f, 1f) else 0f
         val upRatio = if (dragMag > 1f) (upPull / dragMag).coerceIn(0f, 1f) else 0f
-        val peelGate = smoothstep(0.08f, 0.45f, max(crossRatio, upRatio * 1.15f)) * curlRelax
+        val peelGate = smoothstep(0.12f, 0.48f, max(crossRatio, upRatio * 1.1f)) * curlRelax
 
         val foldInfluence = (peelStrength * peelGate).coerceIn(0f, 1f)
-        var hnX = -sdx
-        var hnY = if (sdy > 0f) -sdy * 0.42f else -sdy * 0.95f
-        val hnLen = hypot(hnX, hnY)
-        if (hnLen > 1e-3f) {
-            hnX /= hnLen
-            hnY /= hnLen
-        } else {
-            hnX = -dir
-            hnY = 0f
-        }
-        val midX = (grabX + smoothCurX) * 0.5f
-        val midY = (grabY + smoothCurY) * 0.5f
+        val hnX = if (hnInitialized) smoothHnX else -dir
+        val hnY = if (hnInitialized) smoothHnY else 0f
 
         val xL = attachLeft * w
         val xR = attachRight * w
         val tipX = if (activeSide == TearSide.LEFT) xL else xR
 
+        val midX = (grabX + smoothCurX) * 0.5f
+        val midY = (grabY + smoothCurY) * 0.5f
         val tornFollow = (crossRatio * smoothstep(0.03f, 0.25f, tornFraction)).coerceIn(0f, 1f)
         val foldX = midX + (tipX - midX) * (0.52f * tornFollow)
         val foldY = midY * (1f - 0.35f * tornFollow)
 
-        // Exact clamp over attached top segment [attachLeft*W, attachRight*W] at y = 0
-        val barX0 = xL
-        val barX1 = xR
-        val sA = (barX0 - foldX) * hnX + (0f - foldY) * hnY
-        val sB = (barX1 - foldX) * hnX + (0f - foldY) * hnY
+        // Exact clamp over attached top cutter segment [xL, xR] at y = 0
+        val sA = (xL - foldX) * hnX + (0f - foldY) * hnY
+        val sB = (xR - foldX) * hnX + (0f - foldY) * hnY
         val sShift = max(0f, max(sA, sB))
 
-        // Corner/edge grab -> tighter thermal curl radius; center grab -> broader arch
+        // Broader stiff-paper cylindrical bend radius (thick thermal paper feel)
         val edgeProx = max(abs(grabU - 0.5f) * 2f, abs(grabV - 0.5f) * 2f).coerceIn(0f, 1f)
-        val rollR = max(w * 0.095f, w * (0.19f - 0.095f * foldInfluence - 0.03f * edgeProx))
-        val maxTheta = min(PI.toFloat() * 0.92f, 0.45f + foldInfluence * 2.55f)
+        val rollR = max(w * 0.14f, w * (0.24f - 0.08f * foldInfluence - 0.025f * edgeProx))
+        val maxTheta = min(PI.toFloat() * 0.90f, 0.42f + foldInfluence * 2.45f)
         val arcMax = rollR * maxTheta
 
-        // Evaluate 3D deformed positions across all 23 x 31 grid vertices
+        val overhangBlend = w * 0.08f
+        val sinSwingL = sin(swingLeftAngle)
+        val cosSwingL = cos(swingLeftAngle)
+        val liftSwingL = sin(swingLeftAngle * 0.65f)
+        val sinSwingR = sin(swingRightAngle)
+        val cosSwingR = cos(swingRightAngle)
+        val liftSwingR = sin(swingRightAngle * 0.65f)
+        val downGiveAmp = if (isTearing) min(downPullPx, w * 0.22f) * 0.14f else 0f
+
         for (j in 0..ROWS) {
             val v = j.toFloat() / ROWS
             for (i in 0..COLS) {
@@ -596,7 +635,7 @@ class TopSeamPaperTearEngine(
                     continue
                 }
 
-                // Strict top cutter bar pin invariant!
+                // Strict top cutter bar pin invariant
                 val onAttachedTop = (j == 0) && (u >= attachLeft - 1e-4f) && (u <= attachRight + 1e-4f)
                 if (onAttachedTop) {
                     px[idx] = restX
@@ -605,60 +644,37 @@ class TopSeamPaperTearEngine(
                     continue
                 }
 
-                // Smooth distance to still-attached cutter segment [xL, xR] at y = 0
                 val clampedBarX = restX.coerceIn(xL, xR)
                 val barDist = hypot(restX - clampedBarX, restY)
-                val mob = smoothstep(0f, h * 0.26f, barDist)
+                val mob = smoothstep(0f, h * 0.24f, barDist)
 
                 var vx = restX
                 var vy = restY
                 var vz = 0f
 
-                // Layer 1: Conical Hinge & Gravity Swing around torn top tip(s)
+                // Mode A: Smooth C1 cantilevered flap swing (no polar kinks or stretch)
                 if (attachLeft > 0.005f && swingLeftAngle > 0.001f) {
-                    val rx = vx - xL
-                    val ry = vy
-                    val r = hypot(rx, ry)
-                    if (r > 0.5f) {
-                        val psi = atan2(ry, -rx).coerceIn(0f, PI.toFloat())
-                        val coneW = cos(psi * 0.5f).coerceIn(0f, 1f).pow(1.45f) *
-                            smoothstep(0f, w * 0.055f, r)
-                        if (coneW > 1e-4f) {
-                            val ang = -swingLeftAngle * coneW
-                            val ca = cos(ang)
-                            val sa = sin(ang)
-                            vx = xL + (rx * ca - ry * sa)
-                            vy = rx * sa + ry * ca
-                            vz += sin(psi).coerceAtLeast(0f).pow(1.15f) * swingLeftAngle * min(r, w * 0.52f) * 0.28f
-                        }
+                    val dL = smoothPositive(xL - restX, overhangBlend)
+                    if (dL > 0f) {
+                        vx += dL * (1f - cosSwingL)
+                        vy += dL * sinSwingL
+                        vz += dL * liftSwingL * 0.32f * (1f - 0.30f * v)
                     }
                 }
                 if (attachRight < 0.995f && swingRightAngle > 0.001f) {
-                    val rx = vx - xR
-                    val ry = vy
-                    val r = hypot(rx, ry)
-                    if (r > 0.5f) {
-                        val psi = atan2(ry, rx).coerceIn(0f, PI.toFloat())
-                        val coneW = cos(psi * 0.5f).coerceIn(0f, 1f).pow(1.45f) *
-                            smoothstep(0f, w * 0.055f, r)
-                        if (coneW > 1e-4f) {
-                            val ang = swingRightAngle * coneW
-                            val ca = cos(ang)
-                            val sa = sin(ang)
-                            vx = xR + (rx * ca - ry * sa)
-                            vy = rx * sa + ry * ca
-                            vz += sin(psi).coerceAtLeast(0f).pow(1.15f) * swingRightAngle * min(r, w * 0.52f) * 0.28f
-                        }
+                    val dR = smoothPositive(restX - xR, overhangBlend)
+                    if (dR > 0f) {
+                        vx -= dR * (1f - cosSwingR)
+                        vy += dR * sinSwingR
+                        vz += dR * liftSwingR * 0.32f * (1f - 0.30f * v)
                     }
                 }
 
-                // Subtle serrated tooth micro-relief on torn top edge j == 0
-                if (j == 0 && (u < attachLeft - 1e-4f || u > attachRight + 1e-4f)) {
-                    val toothDrop = (w * 0.006f) + abs(sin(restX * 0.22f)) * (w * 0.011f)
-                    vy += toothDrop
+                if (downGiveAmp > 0f && mob > 0f) {
+                    vy += mob * downGiveAmp * v
                 }
 
-                // Layer 2: Exact Inextensible Midpoint-Fold Cylindrical Curl
+                // Mode B: Broad inextensible cylindrical curl for cross-peel or bottom-up curl
                 if (foldInfluence > 0.01f) {
                     val sRaw = ((vx - foldX) * hnX + (vy - foldY) * hnY) - sShift
                     if (sRaw > 0.01f) {
@@ -680,29 +696,11 @@ class TopSeamPaperTearEngine(
                     }
                 }
 
-                // Layer 3: Thermal Roll Memory, Tension Ridge & Finger-Pinch Micro-Cup
+                // Subtle bottom thermal-roll memory
                 if (mob > 0f) {
-                    // Subtle bottom curl characteristic of rolled thermal receipt paper
-                    val rollMem = max(0f, (v - 0.62f) / 0.38f).pow(1.9f) * w * 0.022f *
-                        (1f + peelStrength * 0.6f)
+                    val rollMem = max(0f, (v - 0.65f) / 0.35f).pow(1.9f) * w * 0.016f *
+                        (1f + peelStrength * 0.45f)
                     vz += rollMem * mob
-
-                    // Center downward pull elastic belly bow & recoil ripple
-                    if (isTearing) {
-                        val duG = (u - grabU) * (w / h)
-                        val dvG = (v - grabV)
-                        val pinchDistSq = duG * duG + dvG * dvG
-                        val pinchCup = exp(-pinchDistSq / 0.16f) * (downPull / w).coerceIn(0f, 0.8f) * w * 0.055f
-                        vz += pinchCup * mob
-
-                        // Slight downward tension give near grab point when yanked down
-                        val downGive = exp(-pinchDistSq / 0.35f) * min(downPull, w * 0.25f) * 0.20f * mob
-                        vy += downGive
-                    }
-
-                    if (abs(springRecoil) > 0.001f) {
-                        vz += sin(v * PI.toFloat()) * w * springRecoil * mob
-                    }
                 }
 
                 px[idx] = vx
@@ -711,7 +709,7 @@ class TopSeamPaperTearEngine(
             }
         }
 
-        // Accumulate smooth area-weighted 3D normals for Lambertian + specular shading
+        // Accumulate smooth area-weighted 3D normals
         val nx = FloatArray(totalVerts)
         val ny = FloatArray(totalVerts)
         val nz = FloatArray(totalVerts)
@@ -720,12 +718,8 @@ class TopSeamPaperTearEngine(
             val a = triIndices[t * 3]
             val b = triIndices[t * 3 + 1]
             val c = triIndices[t * 3 + 2]
-            val abx = px[b] - px[a]
-            val aby = py[b] - py[a]
-            val abz = pz[b] - pz[a]
-            val acx = px[c] - px[a]
-            val acy = py[c] - py[a]
-            val acz = pz[c] - pz[a]
+            val abx = px[b] - px[a]; val aby = py[b] - py[a]; val abz = pz[b] - pz[a]
+            val acx = px[c] - px[a]; val acy = py[c] - py[a]; val acz = pz[c] - pz[a]
             val fnx = aby * acz - abz * acy
             val fny = abz * acx - abx * acz
             val fnz = abx * acy - aby * acx
@@ -734,7 +728,6 @@ class TopSeamPaperTearEngine(
             nx[c] += fnx; ny[c] += fny; nz[c] += fnz
         }
 
-        // Warm convenience-store overhead lamp L and half-vector H
         val lx = -0.26f; val ly = -0.44f; val lz = 0.86f
         val lLen = sqrt(lx * lx + ly * ly + lz * lz)
         val nLx = lx / lLen; val nLy = ly / lLen; val nLz = lz / lLen
@@ -743,6 +736,9 @@ class TopSeamPaperTearEngine(
         val hLen = sqrt(hx * hx + hy * hy + hz * hz)
         val nHx = hx / hLen; val nHy = hy / hLen; val nHz = hz / hLen
 
+        val unx = FloatArray(totalVerts)
+        val uny = FloatArray(totalVerts)
+        val unz = FloatArray(totalVerts)
         val sx = FloatArray(totalVerts)
         val sy = FloatArray(totalVerts)
         val shx = FloatArray(totalVerts)
@@ -763,42 +759,41 @@ class TopSeamPaperTearEngine(
             sy[i] = vy
 
             val zElev = max(0f, z)
-            shx[i] = vx + zElev * 0.16f + 2f
-            shy[i] = vy + zElev * 0.28f + 4f
+            shx[i] = vx + zElev * 0.16f + 2.5f
+            shy[i] = vy + zElev * 0.28f + 5f
 
             val nLen = sqrt(nx[i] * nx[i] + ny[i] * ny[i] + nz[i] * nz[i]).coerceAtLeast(1e-4f)
-            val unx = nx[i] / nLen
-            val uny = ny[i] / nLen
-            val unz = nz[i] / nLen
+            val ux = nx[i] / nLen
+            val uy = ny[i] / nLen
+            val uz = nz[i] / nLen
+            unx[i] = ux; uny[i] = uy; unz[i] = uz
 
-            val dotFront = (unx * nLx + uny * nLy + unz * nLz).coerceIn(0f, 1f)
-            val dotBack = ((-unx) * nLx + (-uny) * nLy + (-unz) * nLz).coerceIn(0f, 1f)
+            val dotFront = (ux * nLx + uy * nLy + uz * nLz).coerceIn(0f, 1f)
+            val dotBack = ((-ux) * nLx + (-uy) * nLy + (-uz) * nLz).coerceIn(0f, 1f)
 
-            // Thermal satin specular highlight along curved front ridge
-            val dotNH = (unx * nHx + uny * nHy + unz * nHz).coerceIn(0f, 1f)
-            val spec = dotNH.pow(14f) * 0.22f * max(foldInfluence, swingLeftAngle + swingRightAngle)
+            val dotNH = (ux * nHx + uy * nHy + uz * nHz).coerceIn(0f, 1f)
+            val spec = dotNH.pow(12f) * 0.12f * max(foldInfluence, swingLeftAngle + swingRightAngle)
 
-            // Under-curl contact shadow on flat front paper right beneath the rolled flap
             val sFold = ((px[i] - foldX) * hnX + (py[i] - foldY) * hnY) - sShift
             val underShadow = if (foldInfluence > 0.08f && sFold in (-w * 0.22f)..0f) {
-                (1f + sFold / (w * 0.22f)).coerceIn(0f, 1f) * 0.16f * foldInfluence
+                (1f + sFold / (w * 0.22f)).coerceIn(0f, 1f) * 0.15f * foldInfluence
             } else {
                 0f
             }
 
-            // Crease AO right around active tear vertex (tipX, 0)
             val tipDist = hypot(px[i] - tipX, py[i])
-            val tipAo = if (tornFraction > 0.02f) exp(-(tipDist * tipDist) / (w * w * 0.015f)) * 0.10f else 0f
+            val tipAo = if (tornFraction > 0.02f) exp(-(tipDist * tipDist) / (w * w * 0.015f)) * 0.08f else 0f
 
-            val fBright = ((0.60f + 0.42f * dotFront - underShadow - tipAo + spec) * fade).coerceIn(0.42f, 1.08f)
-            // Matte uncoated warmer parchment backside (no satin specular)
-            val bBright = ((0.54f + 0.44f * dotBack) * fade).coerceIn(0.40f, 1.00f)
+            val fBright = ((0.66f + 0.36f * dotFront - underShadow - tipAo + spec) * fade).coerceIn(0.45f, 1.06f)
+            val bBright = ((0.60f + 0.36f * dotBack) * fade).coerceIn(0.42f, 1.00f)
 
             colFront[i] = packFrontTint(fBright)
             colBack[i] = packBackTint(bBright)
         }
 
-        val outTris = ArrayList<RenderTriangle>(triCount)
+        // Separate front-facing and back-facing passes so grazing crest triangles never interleave/flash
+        val frontList = ArrayList<RenderTriangle>(triCount)
+        val backList = ArrayList<RenderTriangle>(triCount / 2)
         for (t in 0 until triCount) {
             val a = triIndices[t * 3]
             val b = triIndices[t * 3 + 1]
@@ -811,39 +806,44 @@ class TopSeamPaperTearEngine(
             val cols = if (isFront) colFront else colBack
             val avgZ = (pz[a] + pz[b] + pz[c]) / 3f
 
-            outTris.add(
-                RenderTriangle(
-                    x0 = ax, y0 = ay, u0 = restU[a] * w, v0 = restV[a] * h, c0 = cols[a],
-                    x1 = bx, y1 = by, u1 = restU[b] * w, v1 = restV[b] * h, c1 = cols[b],
-                    x2 = cx, y2 = cy, u2 = restU[c] * w, v2 = restV[c] * h, c2 = cols[c],
-                    sx0 = shx[a], sy0 = shy[a],
-                    sx1 = shx[b], sy1 = shy[b],
-                    sx2 = shx[c], sy2 = shy[c],
-                    avgZ = avgZ,
-                    isFront = isFront
-                )
+            val tri = RenderTriangle(
+                x0 = ax, y0 = ay, u0 = restU[a] * w, v0 = restV[a] * h, c0 = cols[a],
+                x1 = bx, y1 = by, u1 = restU[b] * w, v1 = restV[b] * h, c1 = cols[b],
+                x2 = cx, y2 = cy, u2 = restU[c] * w, v2 = restV[c] * h, c2 = cols[c],
+                sx0 = shx[a], sy0 = shy[a],
+                sx1 = shx[b], sy1 = shy[b],
+                sx2 = shx[c], sy2 = shy[c],
+                avgZ = avgZ,
+                isFront = isFront
             )
+            if (isFront) frontList.add(tri) else backList.add(tri)
         }
-        outTris.sortBy { it.avgZ }
+        val zOrder = compareBy<RenderTriangle>({ it.avgZ }, { it.v0 }, { it.u0 }, { it.v1 }, { it.u1 })
+        frontList.sortWith(zOrder)
+        backList.sortWith(zOrder)
+        val combinedPaper = ArrayList<RenderTriangle>(frontList.size + backList.size)
+        combinedPaper.addAll(frontList)
+        combinedPaper.addAll(backList)
 
-        // Build 3D white cellulose pulp rim along torn top segments (j = 0, u outside [attachLeft, attachRight])
+        val edgeWalls = buildEdgeThicknessWalls(px, py, pz, unx, uny, unz, sx, sy, fade, focal, camCx, camCy)
         val pulpTris = buildTornTopPulpRim(sx, sy, pz, fade)
-        // Build remaining jagged paper stub inside the printer slot [0..attachLeft] and [attachRight..1]
         val stubTris = buildTopStubTris(
             leftSpan = if (isDetachedFalling) 1f else attachLeft,
             rightStart = if (isDetachedFalling) 1f else attachRight
         )
-        // Taut micro-fibers spanning cutter tooth (tipX, 0) to the nearest peeling paper vertex
         val fibers = buildTipFiberStrands(sx, sy)
 
         val shadowOp = if (isDetachedFalling) {
             0.30f * fade
         } else {
-            (0.14f + 0.24f * max(foldInfluence, (swingLeftAngle + swingRightAngle) * 1.4f)).coerceIn(0.12f, 0.42f)
+            (0.14f + 0.22f * max(foldInfluence, (swingLeftAngle + swingRightAngle) * 1.3f)).coerceIn(0.12f, 0.38f)
         }
 
         return TopTearRenderFrame(
-            paperTris = outTris,
+            frontTris = frontList,
+            backTris = backList,
+            paperTris = combinedPaper,
+            edgeWallTris = edgeWalls,
             pulpTris = pulpTris,
             stubTris = stubTris,
             fiberStrands = fibers,
@@ -860,6 +860,94 @@ class TopSeamPaperTearEngine(
         )
     }
 
+    /**
+     * Extrudes true 3D lit ivory paper thickness walls around the receipt perimeter
+     * (left, right, bottom, and torn top segments) so folded crests & borders read as thick cardstock.
+     */
+    private fun buildEdgeThicknessWalls(
+        px: FloatArray,
+        py: FloatArray,
+        pz: FloatArray,
+        unx: FloatArray,
+        uny: FloatArray,
+        unz: FloatArray,
+        sx: FloatArray,
+        sy: FloatArray,
+        fade: Float,
+        focal: Float,
+        camCx: Float,
+        camCy: Float
+    ): List<PulpTriangle> {
+        val w = widthPx
+        val thicknessZ = (w * 0.014f).coerceIn(3.5f, 6.0f)
+        val thicknessXY = (w * 0.006f).coerceIn(1.8f, 3.2f)
+        val litColor = packEdgeWallColor(0.95f * fade)
+        val shadowColor = packEdgeWallColor(0.76f * fade)
+
+        val out = ArrayList<PulpTriangle>((COLS * 2 + ROWS * 2) * 2)
+
+        fun extrudeBackScreen(edgeIdx: Int, innerIdx: Int): Pair<Float, Float> {
+            var ox = px[edgeIdx] - px[innerIdx]
+            var oy = py[edgeIdx] - py[innerIdx]
+            var oz = pz[edgeIdx] - pz[innerIdx]
+            val oLen = sqrt(ox * ox + oy * oy + oz * oz).coerceAtLeast(1e-4f)
+            ox /= oLen; oy /= oLen; oz /= oLen
+
+            val bx = px[edgeIdx] - unx[edgeIdx] * thicknessZ * 0.45f + ox * thicknessXY
+            val by = py[edgeIdx] - uny[edgeIdx] * thicknessZ * 0.45f + oy * thicknessXY
+            val depthDrop = max(thicknessZ * 0.65f, abs(unz[edgeIdx]) * thicknessZ)
+            val bz = (pz[edgeIdx] - depthDrop).coerceIn(-w * 0.25f, w * 0.62f)
+            val scale = focal / max(focal * 0.35f, focal - bz)
+            return (camCx + (bx - camCx) * scale) to (camCy + (by - camCy) * scale)
+        }
+
+        fun addWallSegment(k0: Int, in0: Int, k1: Int, in1: Int, color: Int) {
+            val f0x = sx[k0]; val f0y = sy[k0]
+            val f1x = sx[k1]; val f1y = sy[k1]
+            val (b0x, b0y) = extrudeBackScreen(k0, in0)
+            val (b1x, b1y) = extrudeBackScreen(k1, in1)
+            val z = (pz[k0] + pz[k1]) * 0.5f - 0.5f
+            out.add(PulpTriangle(f0x, f0y, color, f1x, f1y, color, b1x, b1y, color, z))
+            out.add(PulpTriangle(f0x, f0y, color, b1x, b1y, color, b0x, b0y, color, z))
+        }
+
+        // Left border (lit)
+        for (j in 0 until ROWS) {
+            val k0 = j * countX
+            val k1 = (j + 1) * countX
+            addWallSegment(k0, k0 + 1, k1, k1 + 1, litColor)
+        }
+        // Right border (bevel shadow)
+        for (j in 0 until ROWS) {
+            val k0 = j * countX + COLS
+            val k1 = (j + 1) * countX + COLS
+            addWallSegment(k0, k0 - 1, k1, k1 - 1, shadowColor)
+        }
+        // Bottom border (bevel shadow)
+        for (i in 0 until COLS) {
+            val k0 = ROWS * countX + i
+            val k1 = k0 + 1
+            addWallSegment(k0, k0 - countX, k1, k1 - countX, shadowColor)
+        }
+        // Torn top border segments (lit)
+        if (isDetachedFalling) {
+            for (i in 0 until COLS) {
+                addWallSegment(i, i + countX, i + 1, i + 1 + countX, litColor)
+            }
+        } else {
+            val leftEndIdx = (attachLeft * COLS).toInt().coerceIn(0, COLS)
+            for (i in 0 until leftEndIdx) {
+                addWallSegment(i, i + countX, i + 1, i + 1 + countX, litColor)
+            }
+            val rightStartIdx = (attachRight * COLS).toInt().coerceIn(0, COLS)
+            for (i in rightStartIdx until COLS) {
+                addWallSegment(i, i + countX, i + 1, i + 1 + countX, litColor)
+            }
+        }
+
+        return out
+    }
+
     private fun buildTornTopPulpRim(
         sx: FloatArray,
         sy: FloatArray,
@@ -872,7 +960,7 @@ class TopSeamPaperTearEngine(
         if (leftEndIdx > 0) {
             out.addAll(buildTornSpanPulp(0, leftEndIdx, sx, sy, pz, fade))
         }
-        val rightStartIdx = ((attachRight * COLS).toInt()).coerceIn(0, COLS)
+        val rightStartIdx = (attachRight * COLS).toInt().coerceIn(0, COLS)
         if (rightStartIdx < COLS) {
             out.addAll(buildTornSpanPulp(rightStartIdx, COLS, sx, sy, pz, fade))
         }
@@ -896,7 +984,6 @@ class TopSeamPaperTearEngine(
             val a1 = countX + i
             val b1 = countX + i + 1
 
-            // Outward top edge unit normal in projected screen coords using column vector toward row 1
             var nxA = sx[a0] - sx[a1]
             var nyA = sy[a0] - sy[a1]
             val lenA = hypot(nxA, nyA).coerceAtLeast(1e-3f)
@@ -977,7 +1064,7 @@ class TopSeamPaperTearEngine(
         val lx = vx - cx
         val ly = vy - cy
         val rSq = (lx * lx + ly * ly * 0.6f) / (widthPx * widthPx)
-        val lz = rSq * widthPx * 0.16f
+        val lz = rSq * widthPx * 0.15f
 
         val cosP = cos(airPitch); val sinP = sin(airPitch)
         val cosR = cos(airRoll); val sinR = sin(airRoll)
@@ -1032,22 +1119,34 @@ class TopSeamPaperTearEngine(
         }
     }
 
+    private fun smoothPositive(d: Float, b: Float): Float {
+        if (d <= 0f) return 0f
+        return (d * d) / (d + b)
+    }
+
     private fun smoothstep(edge0: Float, edge1: Float, x: Float): Float {
         val t = ((x - edge0) / (edge1 - edge0).coerceAtLeast(1e-5f)).coerceIn(0f, 1f)
         return t * t * (3f - 2f * t)
     }
 
     private fun packFrontTint(factor: Float): Int {
-        val r = (factor * 255f).toInt().coerceIn(106, 255)
-        val g = ((factor * 0.992f) * 255f).toInt().coerceIn(104, 255)
-        val b = ((factor * 0.974f) * 255f).toInt().coerceIn(100, 255)
+        val r = (factor * 255f).toInt().coerceIn(112, 255)
+        val g = ((factor * 0.992f) * 255f).toInt().coerceIn(110, 255)
+        val b = ((factor * 0.974f) * 255f).toInt().coerceIn(106, 255)
         return (0xFF shl 24) or (r shl 16) or (g shl 8) or b
     }
 
     private fun packBackTint(factor: Float): Int {
-        val r = (factor * 255f).toInt().coerceIn(102, 252)
-        val g = ((factor * 0.976f) * 255f).toInt().coerceIn(98, 246)
-        val b = ((factor * 0.935f) * 255f).toInt().coerceIn(92, 236)
+        val r = (factor * 255f).toInt().coerceIn(106, 250)
+        val g = ((factor * 0.972f) * 255f).toInt().coerceIn(102, 242)
+        val b = ((factor * 0.928f) * 255f).toInt().coerceIn(96, 232)
+        return (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+    }
+
+    private fun packEdgeWallColor(factor: Float): Int {
+        val r = (255 * factor).toInt().coerceIn(145, 252)
+        val g = (247 * factor).toInt().coerceIn(138, 244)
+        val b = (228 * factor).toInt().coerceIn(124, 226)
         return (0xFF shl 24) or (r shl 16) or (g shl 8) or b
     }
 

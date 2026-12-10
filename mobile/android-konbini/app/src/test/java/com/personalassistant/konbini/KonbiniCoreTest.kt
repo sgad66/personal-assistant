@@ -524,14 +524,58 @@ class KonbiniCoreTest {
         val h = 520f
         val engine = TopSeamPaperTearEngine(w, h)
         engine.beginTear(24f, 36f)
-        for (s in 1..5) engine.updateTear(24f + s * 22f, 52f, 0.016f)
+        for (s in 1..5) engine.updateTear(24f + s * 26f, 52f, 0.016f)
 
         val frame = engine.buildRenderFrame()
         assertEquals(TopSeamPaperTearEngine.COLS * TopSeamPaperTearEngine.ROWS * 2, frame.paperTris.size)
+        assertEquals(frame.paperTris.size, frame.frontTris.size + frame.backTris.size)
+        assertTrue(frame.frontTris.all { it.isFront })
+        assertTrue(frame.backTris.all { !it.isFront })
+        assertTrue("Expected 3D paper thickness perimeter edge walls", frame.edgeWallTris.isNotEmpty())
         assertTrue("Expected torn top pulp rim triangles", frame.pulpTris.isNotEmpty())
         assertTrue("Expected leftover torn paper stub in top cutter slot", frame.stubTris.isNotEmpty())
         for (tri in frame.paperTris) {
             assertTrue(tri.x0.isFinite() && tri.y0.isFinite() && tri.x1.isFinite() && tri.y1.isFinite() && tri.x2.isFinite() && tri.y2.isFinite())
         }
+        for (ew in frame.edgeWallTris) {
+            assertTrue(ew.x0.isFinite() && ew.y0.isFinite() && ew.x1.isFinite() && ew.y1.isFinite() && ew.x2.isFinite() && ew.y2.isFinite())
+        }
+    }
+
+    @Test
+    fun topSeamEngine_staysCalmWithoutJitterWhenFingerHoldsSteady() {
+        val w = 360f
+        val h = 520f
+        val engine = TopSeamPaperTearEngine(w, h)
+        engine.beginTear(24f, 44f)
+        for (s in 1..5) engine.updateTear(24f + s * 22f, 56f, 0.016f)
+
+        // Hold finger completely stationary across 40 VSync frames (~0.64s)
+        for (f in 0 until 40) {
+            engine.stepWhileTearing(0.016f)
+        }
+        val prevFrame = engine.buildRenderFrame()
+        engine.stepWhileTearing(0.016f)
+        val nextFrame = engine.buildRenderFrame()
+
+        assertEquals(prevFrame.paperTris.size, nextFrame.paperTris.size)
+        val triKey: (com.personalassistant.konbini.tactile.RenderTriangle) -> List<Float> = {
+            listOf(it.u0, it.v0, it.u1, it.v1, it.u2, it.v2)
+        }
+        val prevByUv = prevFrame.paperTris.associateBy(triKey)
+        var maxDelta = 0f
+        for (b in nextFrame.paperTris) {
+            val a = prevByUv[triKey(b)]!!
+            maxDelta = maxOf(
+                maxDelta,
+                kotlin.math.abs(a.x0 - b.x0),
+                kotlin.math.abs(a.y0 - b.y0),
+                kotlin.math.abs(a.x1 - b.x1),
+                kotlin.math.abs(a.y1 - b.y1),
+                kotlin.math.abs(a.x2 - b.x2),
+                kotlin.math.abs(a.y2 - b.y2)
+            )
+        }
+        assertTrue("Expected zero trembling when finger holds steady, got maxDelta=$maxDelta", maxDelta < 0.05f)
     }
 }

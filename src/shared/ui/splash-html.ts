@@ -66,12 +66,6 @@ export function buildSplashHtml(options: SplashInitialState): string {
   const stepIndex = Math.max(0, Math.min(3, Math.floor(options.stepIndex ?? 0)))
   const showSteps = options.showSteps !== false
 
-  const pixelSegments = Array.from({ length: 20 }, (_, index) => {
-    const threshold = (index + 1) * 5
-    const active = percent >= threshold ? 'is-on' : ''
-    return `<span class="px-seg ${active}"></span>`
-  }).join('')
-
   const stepItemsHtml = STEP_LABELS.map((label, index) => {
     const cls = index < stepIndex ? 'is-done' : index === stepIndex ? 'is-active' : ''
     return `<span class="step-pill ${cls}" data-step="${index}"><i></i><b>${label}</b></span>`
@@ -144,7 +138,8 @@ export function buildSplashHtml(options: SplashInitialState): string {
   .px-sky,
   .px-scanlines,
   .px-corners,
-  .px-badge {
+  .px-badge,
+  .px-calendar {
     display: none;
   }
 
@@ -383,40 +378,46 @@ export function buildSplashHtml(options: SplashInitialState): string {
 
   /* ==================== 16-Bit Pixel RPG Splash ==================== */
   html[data-ui-theme="pixel16"] {
-    --px-sky-top: #111836;
-    --px-sky-bot: #203160;
-    --px-card-bg: #172044;
-    --px-border: #63c7ff;
-    --px-shadow: #0a0f24;
-    --px-accent: #ffbf3c;
-    --px-bar-a: #53f0c2;
-    --px-bar-b: #44b8ff;
-    --px-text: #f5f2dc;
-    --px-muted: #9eb9e8;
+    --px-sky-top: #0d1229;
+    --px-sky-bot: #171e3c;
+    --px-card-bg: #141a33;
+    --px-border: #65769e;
+    --px-border-hi: #91a0bd;
+    --px-shadow: #070b18;
+    --px-accent: #f4c65c;
+    --px-bar-a: #24d7cf;
+    --px-bar-b: #3795ed;
+    --px-text: #f5f2e5;
+    --px-muted: #a9b7d2;
+    --px-panel: #10162c;
   }
   html[data-ui-theme="pixel16"][data-sky="day"] {
-    --px-sky-top: #1e335c;
-    --px-sky-bot: #345b96;
-    --px-card-bg: #20355e;
-    --px-border: #8fe3ff;
-    --px-shadow: #101d38;
-    --px-accent: #ffd34d;
-    --px-bar-a: #7cf7b8;
-    --px-bar-b: #5bd2ff;
-    --px-text: #fffbe8;
-    --px-muted: #b8dcff;
+    --px-sky-top: #111a35;
+    --px-sky-bot: #1c2b4d;
+    --px-card-bg: #18213d;
+    --px-border: #7794b6;
+    --px-border-hi: #a4bad2;
+    --px-shadow: #080e20;
+    --px-accent: #f6ca62;
+    --px-bar-a: #32dacb;
+    --px-bar-b: #45a2ed;
+    --px-text: #fffbea;
+    --px-muted: #b5c9df;
+    --px-panel: #111a31;
   }
   html[data-ui-theme="pixel16"][data-sky="dusk"] {
-    --px-sky-top: #261b3f;
-    --px-sky-bot: #5c3462;
-    --px-card-bg: #2a2045;
-    --px-border: #ff9c6e;
-    --px-shadow: #140e24;
-    --px-accent: #ffd056;
-    --px-bar-a: #ff9b6a;
-    --px-bar-b: #ffd466;
-    --px-text: #fff3de;
-    --px-muted: #e5b8d1;
+    --px-sky-top: #18152f;
+    --px-sky-bot: #282040;
+    --px-card-bg: #1d1936;
+    --px-border: #8a739d;
+    --px-border-hi: #b29abd;
+    --px-shadow: #0c0919;
+    --px-accent: #ffd063;
+    --px-bar-a: #36d7c6;
+    --px-bar-b: #5798e8;
+    --px-text: #fff4e4;
+    --px-muted: #c6b5d1;
+    --px-panel: #141229;
   }
 
   html[data-ui-theme="pixel16"] body {
@@ -427,10 +428,20 @@ export function buildSplashHtml(options: SplashInitialState): string {
   }
   html[data-ui-theme="pixel16"] .classic-halo { display: none; }
   html[data-ui-theme="pixel16"] .card {
-    background: linear-gradient(180deg, var(--px-sky-top) 0%, var(--px-card-bg) 52%, var(--px-sky-bot) 100%);
+    background: linear-gradient(180deg, var(--px-sky-top) 0%, var(--px-card-bg) 54%, var(--px-sky-bot) 100%);
     border: 3px solid var(--px-border);
-    box-shadow: inset 0 0 0 3px var(--px-shadow), inset 0 -6px 0 0 rgba(0, 0, 0, 0.25);
-    padding: 24px 26px 20px;
+    box-shadow:
+      inset 0 0 0 2px var(--px-shadow),
+      inset 0 0 0 4px #303d60,
+      inset 0 -5px 0 0 rgba(0, 0, 0, 0.22);
+    padding: 20px 22px 15px;
+  }
+  html[data-ui-theme="pixel16"] .card::before {
+    content: "";
+    position: absolute;
+    inset: 7px;
+    border: 1px solid rgba(145, 160, 189, 0.2);
+    pointer-events: none;
   }
   html[data-ui-theme="pixel16"] .px-sky {
     display: block;
@@ -441,9 +452,10 @@ export function buildSplashHtml(options: SplashInitialState): string {
   }
   html[data-ui-theme="pixel16"] .px-star {
     position: absolute;
-    width: 3px;
-    height: 3px;
-    background: #fffbe6;
+    width: 2px;
+    height: 2px;
+    background: #fff4bd;
+    box-shadow: 0 0 5px rgba(255, 228, 131, 0.55);
     animation: twinkle 1.6s steps(2) infinite;
   }
   html[data-ui-theme="pixel16"] .px-scanlines {
@@ -451,30 +463,49 @@ export function buildSplashHtml(options: SplashInitialState): string {
     position: absolute;
     inset: 0;
     pointer-events: none;
+    opacity: 0.32;
     background: repeating-linear-gradient(
       to bottom,
       rgba(0, 0, 0, 0) 0px,
       rgba(0, 0, 0, 0) 2px,
-      rgba(0, 0, 0, 0.14) 3px
+      rgba(0, 0, 0, 0.12) 3px
     );
   }
   html[data-ui-theme="pixel16"] .px-corners {
     display: block;
     position: absolute;
-    inset: 7px;
-    border: 1px dashed rgba(255, 255, 255, 0.18);
+    inset: 4px;
+    z-index: 3;
     pointer-events: none;
   }
+  html[data-ui-theme="pixel16"] .px-corner {
+    position: absolute;
+    width: 14px;
+    height: 14px;
+    border: 0 solid var(--px-border-hi);
+    opacity: 0.88;
+  }
+  html[data-ui-theme="pixel16"] .px-corner.tl { left: 0; top: 0; border-left-width: 2px; border-top-width: 2px; }
+  html[data-ui-theme="pixel16"] .px-corner.tr { right: 0; top: 0; border-right-width: 2px; border-top-width: 2px; }
+  html[data-ui-theme="pixel16"] .px-corner.bl { left: 0; bottom: 0; border-left-width: 2px; border-bottom-width: 2px; }
+  html[data-ui-theme="pixel16"] .px-corner.br { right: 0; bottom: 0; border-right-width: 2px; border-bottom-width: 2px; }
   html[data-ui-theme="pixel16"] .mascot-classic { display: none; }
-  html[data-ui-theme="pixel16"] .mascot-pixel { display: block; width: 38px; height: 38px; }
+  html[data-ui-theme="pixel16"] .mascot-pixel { display: block; width: 34px; height: 34px; }
   html[data-ui-theme="pixel16"] .mascot-box {
-    width: 50px;
-    height: 50px;
+    width: 48px;
+    height: 48px;
     border-radius: 0;
-    background: rgba(11, 16, 36, 0.55);
-    border: 2px solid var(--px-border);
-    box-shadow: 3px 3px 0 var(--px-shadow);
-    animation: floatPixel 0.9s steps(2) infinite;
+    background: #151c37;
+    border: 2px solid #43587d;
+    box-shadow: inset 0 0 0 2px #0b1024, 3px 3px 0 var(--px-shadow);
+    animation: floatPixel 1.2s steps(2) infinite;
+  }
+  html[data-ui-theme="pixel16"] .px-calendar {
+    display: block;
+    width: 38px;
+    height: 38px;
+    margin-left: auto;
+    filter: drop-shadow(2px 2px 0 var(--px-shadow));
   }
   html[data-ui-theme="pixel16"] .px-badge {
     display: inline-block;
@@ -483,8 +514,9 @@ export function buildSplashHtml(options: SplashInitialState): string {
     font-weight: 700;
     letter-spacing: 0.08em;
     background: var(--px-accent);
-    color: #161410;
-    box-shadow: 2px 2px 0 var(--px-shadow);
+    color: #211a12;
+    border: 1px solid #a97c2e;
+    box-shadow: inset 0 0 0 1px #5d421d, 2px 2px 0 var(--px-shadow);
   }
   html[data-ui-theme="pixel16"] .brand {
     font-size: 16px;
@@ -495,9 +527,16 @@ export function buildSplashHtml(options: SplashInitialState): string {
     color: var(--px-muted);
     letter-spacing: 0.14em;
   }
+  html[data-ui-theme="pixel16"] .mid-normal {
+    padding: 11px 13px;
+    gap: 8px;
+    background: rgba(9, 13, 29, 0.66);
+    border: 2px solid #3f4f77;
+    box-shadow: inset 0 0 0 2px #0a0f22, 3px 3px 0 rgba(4, 7, 16, 0.72);
+  }
   html[data-ui-theme="pixel16"] .quote {
     color: var(--px-text);
-    font-size: 16px;
+    font-size: 15px;
     letter-spacing: 0.03em;
     text-shadow: 2px 2px 0 var(--px-shadow);
   }
@@ -506,34 +545,34 @@ export function buildSplashHtml(options: SplashInitialState): string {
     font-size: 12px;
   }
   html[data-ui-theme="pixel16"] .pct {
-    color: var(--px-text);
+    color: var(--px-accent);
     font-family: "Consolas", monospace;
     font-size: 12.5px;
+    text-shadow: 1px 1px 0 #5a3b18;
   }
   html[data-ui-theme="pixel16"] .bar-classic { display: none; }
   html[data-ui-theme="pixel16"] .bar-pixel {
-    display: grid;
-    grid-template-columns: repeat(20, 1fr);
-    gap: 3px;
-    padding: 4px;
-    height: 20px;
-    background: rgba(8, 12, 28, 0.72);
-    border: 2px solid var(--px-border);
-    box-shadow: 3px 3px 0 var(--px-shadow);
-  }
-  html[data-ui-theme="pixel16"] .px-seg {
     display: block;
-    height: 100%;
-    background: rgba(255, 255, 255, 0.09);
+    position: relative;
+    height: 10px;
+    padding: 0;
+    overflow: hidden;
+    background: #080d20;
+    border: 2px solid #4b5f89;
+    box-shadow: 2px 2px 0 var(--px-shadow);
   }
-  html[data-ui-theme="pixel16"] .px-seg.is-on {
-    background: linear-gradient(180deg, var(--px-bar-a) 0%, var(--px-bar-b) 100%);
-    box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.45);
+  html[data-ui-theme="pixel16"] .px-fill {
+    height: 100%;
+    width: ${percent}%;
+    background: linear-gradient(90deg, var(--px-bar-a) 0%, var(--px-bar-b) 100%);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.48);
+    transition: width 220ms steps(5, end);
   }
   html[data-ui-theme="pixel16"] .detail-text {
     color: var(--px-muted);
     font-size: 11px;
   }
+  html[data-ui-theme="pixel16"] .steps { gap: 14px; }
   html[data-ui-theme="pixel16"] .step-pill {
     color: var(--px-muted);
     opacity: 0.65;
@@ -542,22 +581,27 @@ export function buildSplashHtml(options: SplashInitialState): string {
     border-radius: 0;
     width: 7px;
     height: 7px;
+    border: 1px solid currentColor;
+    background: transparent;
   }
   html[data-ui-theme="pixel16"] .step-pill.is-done {
-    color: #6df7b4;
+    color: #62e6b0;
     opacity: 1;
   }
+  html[data-ui-theme="pixel16"] .step-pill.is-done i { background: currentColor; }
   html[data-ui-theme="pixel16"] .step-pill.is-active {
     color: var(--px-accent);
     opacity: 1;
   }
   html[data-ui-theme="pixel16"] .step-pill.is-active i {
+    background: currentColor;
     box-shadow: 2px 2px 0 var(--px-shadow);
   }
   html[data-ui-theme="pixel16"] .foot {
     color: var(--px-muted);
     font-size: 10.5px;
   }
+  html[data-ui-theme="pixel16"] #footRight { color: #62e6b0; }
   html[data-ui-theme="pixel16"] .error-panel {
     border-radius: 0;
     background: rgba(120, 22, 34, 0.55);
@@ -594,7 +638,10 @@ export function buildSplashHtml(options: SplashInitialState): string {
       <span class="px-star" style="left:82%;top:26%;animation-delay:.3s"></span>
       <span class="px-star" style="left:90%;top:12%;animation-delay:1.1s"></span>
     </div>
-    <div class="px-corners"></div>
+    <div class="px-corners" aria-hidden="true">
+      <i class="px-corner tl"></i><i class="px-corner tr"></i>
+      <i class="px-corner bl"></i><i class="px-corner br"></i>
+    </div>
     <div class="px-scanlines"></div>
 
     <div class="top">
