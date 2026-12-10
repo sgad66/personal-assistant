@@ -677,8 +677,8 @@ fun ThermalReceiptCard(
         }
 
         // 2. Real-time 5-Pass Top-Perforation 3D Curved Paper Renderer
-        if (isUsingMeshCanvas && currentFrame != null) {
-            val frame = currentFrame
+        if (isUsingMeshCanvas) {
+            val frame = checkNotNull(currentFrame)
             Canvas(
                 modifier = Modifier
                     .matchParentSize()

@@ -153,9 +153,9 @@ class TopSeamPaperTearEngine(
                 val b = a + 1
                 val c = (j + 1) * countX + i
                 val d = c + 1
-                // CCW in Y-down screen coordinates -> screenCross > 0 for front-facing triangles
-                triIndices[p++] = a; triIndices[p++] = d; triIndices[p++] = b
-                triIndices[p++] = a; triIndices[p++] = c; triIndices[p++] = d
+                // Right-handed (+Z out-of-screen in Y-down coords): screenCross > 0 for front-facing triangles
+                triIndices[p++] = a; triIndices[p++] = b; triIndices[p++] = d
+                triIndices[p++] = a; triIndices[p++] = d; triIndices[p++] = c
             }
         }
     }
@@ -303,10 +303,10 @@ class TopSeamPaperTearEngine(
             spawnDust(tipX, 4f, z = 10f, count = min(4, 1 + toothTicks))
         }
 
-        // Smooth deformation targets
-        val pullNorm = (dragDist / (widthPx * 0.58f)).coerceIn(0f, 1.35f)
-        val targetPeel = min(1f, 0.12f + pullNorm * 0.72f + tornFraction * 0.25f)
-        peelStrength += (targetPeel - peelStrength) * (1f - exp(-18f * dt))
+        // Smooth deformation targets (snappy response for thin thermal paper)
+        val pullNorm = (dragDist / (widthPx * 0.52f)).coerceIn(0f, 1.35f)
+        val targetPeel = min(1f, 0.20f + pullNorm * 0.85f + tornFraction * 0.30f)
+        peelStrength += (targetPeel - peelStrength) * (1f - exp(-26f * dt))
         curlRelax = 1f
 
         // Update spring swing angles cleanly while dragging
@@ -567,10 +567,10 @@ class TopSeamPaperTearEngine(
         val sB = (barX1 - midX) * hnX + (0f - midY) * hnY
         val sShift = max(0f, max(sA, sB))
 
-        // Corner/edge grab -> tighter roll radius; center grab -> gentler roll radius
+        // Corner/edge grab -> tighter thermal curl radius; center grab -> broader arch
         val edgeProx = max(abs(grabU - 0.5f) * 2f, abs(grabV - 0.5f) * 2f).coerceIn(0f, 1f)
-        val rollR = max(w * 0.135f, w * (0.28f - 0.12f * foldInfluence - 0.045f * edgeProx))
-        val maxTheta = min(PI.toFloat() * 0.92f, 0.25f + foldInfluence * 2.35f)
+        val rollR = max(w * 0.12f, w * (0.24f - 0.11f * foldInfluence - 0.04f * edgeProx))
+        val maxTheta = min(PI.toFloat() * 0.92f, 0.35f + foldInfluence * 2.55f)
         val arcMax = rollR * maxTheta
 
         val xL = attachLeft * w
