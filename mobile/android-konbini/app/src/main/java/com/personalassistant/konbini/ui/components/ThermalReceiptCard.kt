@@ -1,12 +1,12 @@
 package com.personalassistant.konbini.ui.components
 
 import android.graphics.Bitmap
+import android.graphics.BitmapShader
+import android.graphics.Canvas as AndroidCanvas
+import android.graphics.Matrix
 import android.graphics.Paint as AndroidPaint
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
+import android.graphics.RectF
+import android.graphics.Shader
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -28,12 +28,12 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
@@ -43,7 +43,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.asAndroidBitmap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
@@ -63,9 +62,9 @@ import com.personalassistant.konbini.data.ReceiptFormatter
 import com.personalassistant.konbini.data.ThermalReceipt
 import com.personalassistant.konbini.tactile.KonbiniHaptic
 import com.personalassistant.konbini.tactile.LocalKonbiniFeedback
-import com.personalassistant.konbini.tactile.PaperMeshResult
-import com.personalassistant.konbini.tactile.PaperMeshSolver
+import com.personalassistant.konbini.tactile.PaperTearEngine
 import com.personalassistant.konbini.tactile.TearPerforationTracker
+import com.personalassistant.konbini.tactile.TearRenderFrame
 import com.personalassistant.konbini.ui.theme.KonbiniColors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -74,14 +73,12 @@ import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.hypot
-import kotlin.math.sin
 
 /**
- * Thermal receipt card with real-time 3D curved paper mesh deformation (drawBitmapMesh):
- * - Grabs at any (grabU, grabV) and bends dynamically in 3D along full 2D pull vector (dragX, dragY).
- * - Un-torn top edge stays welded to the serrated printer slot with zero gap while the torn side
- *   unzips smoothly in a natural conical paper curve with physically computed surface lighting.
- * - Releasing before snap-off elastically springs back; tearing through detaches with paper flutter.
+ * Thermal receipt card powered by real-time 3D polygon fracture & inextensible cylindrical peel:
+ * - Supports tearing from any edge/angle with dynamic diagonal curvature & backside paper reveal
+ * - Exposes 3D white cellulose pulp fiber rim + floating dust particles along the crack tip
+ * - Retains real partial V-slit if released mid-tear; aerodynamic Karman-vortex flutter upon split
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -103,43 +100,57 @@ fun ThermalReceiptCard(
     }
 
     var cardSize by remember { mutableStateOf(IntSize(900, 900)) }
-    var capturedBitmap by remember(receipt.receiptId) { mutableStateOf<Bitmap?>(null) }
+    var frontBitmap by remember(receipt.receiptId) { mutableStateOf<Bitmap?>(null) }
+    var backBitmap by remember(receipt.receiptId) { mutableStateOf<Bitmap?>(null) }
+    var renderTick by remember(receipt.receiptId) { mutableIntStateOf(0) }
+    var animateLoopActive by remember(receipt.receiptId) { mutableStateOf(false) }
+    var archiveTriggered by remember(receipt.receiptId) { mutableStateOf(false) }
 
-    // 2D drag & grab physics state
-    val dragX = remember(receipt.receiptId) { Animatable(0f) }
-    val dragY = remember(receipt.receiptId) { Animatable(0f) }
-    val detachProgress = remember(receipt.receiptId) { Animatable(0f) }
-    var grabU by remember(receipt.receiptId) { mutableFloatStateOf(0.22f) }
-    var grabV by remember(receipt.receiptId) { mutableFloatStateOf(0.32f) }
-    var tearFromLeft by remember(receipt.receiptId) { mutableStateOf(true) }
-    var tearingOut by remember(receipt.receiptId) { mutableStateOf(false) }
+    val engine = remember(receipt.receiptId) {
+        PaperTearEngine(widthPx = 900f, heightPx = 900f)
+    }
+    val perfTracker = remember(receipt.receiptId) {
+        TearPerforationTracker(stepPx = 0.09f, snapThresholdPx = 0.94f)
+    }
 
     val cardW = cardSize.width.toFloat().coerceAtLeast(240f)
     val cardH = cardSize.height.toFloat().coerceAtLeast(240f)
 
-    val perfTracker = remember(receipt.receiptId) {
-        TearPerforationTracker(stepPx = 0.085f, snapThresholdPx = 0.96f)
-    }
-
-    suspend fun refreshSnapshot() {
+    suspend fun refreshSnapshots() {
         if (cardSize.width <= 0 || cardSize.height <= 0) return
         runCatching {
             val img = captureLayer.toImageBitmap()
             val androidBmp = img.asAndroidBitmap()
-            val safeBmp = if (androidBmp.config == Bitmap.Config.HARDWARE) {
+            val safeFront = if (androidBmp.config == Bitmap.Config.HARDWARE) {
                 androidBmp.copy(Bitmap.Config.ARGB_8888, false)
             } else {
                 androidBmp
             }
-            capturedBitmap = safeBmp
+            val back = Bitmap.createBitmap(safeFront.width, safeFront.height, Bitmap.Config.ARGB_8888)
+            val c = AndroidCanvas(back)
+            // Warm matte thermal paper backside + 9% subtle front-ink bleed-through
+            c.drawColor(0xFFEFE8D7.toInt())
+            val bleedPaint = AndroidPaint(AndroidPaint.FILTER_BITMAP_FLAG).apply { alpha = 24 }
+            c.drawBitmap(safeFront, 0f, 0f, bleedPaint)
+            frontBitmap = safeFront
+            backBitmap = back
+        }
+    }
+
+    LaunchedEffect(cardSize) {
+        if (cardSize.width > 10 && cardSize.height > 10) {
+            engine.resize(cardSize.width.toFloat(), cardSize.height.toFloat())
+            renderTick++
         }
     }
 
     LaunchedEffect(receipt.receiptId, animatePrint) {
+        archiveTriggered = false
+        engine.resetToFreshPaper()
         if (!animatePrint) {
             revealedSteps = totalSteps
             delay(40L)
-            refreshSnapshot()
+            refreshSnapshots()
             return@LaunchedEffect
         }
         revealedSteps = 1
@@ -152,59 +163,89 @@ fun ThermalReceiptCard(
         delay(60L)
         feedback.haptic(KonbiniHaptic.PRINT_COMPLETE)
         delay(40L)
-        refreshSnapshot()
+        refreshSnapshots()
     }
 
     LaunchedEffect(cardSize, revealedSteps) {
         if (revealedSteps >= totalSteps && cardSize.width > 0 && cardSize.height > 0) {
             delay(32L)
-            refreshSnapshot()
+            refreshSnapshots()
         }
     }
 
-    val isDeforming = tearable && (abs(dragX.value) > 1.5f || abs(dragY.value) > 1.5f || tearingOut)
-
-    val mesh: PaperMeshResult? = if (isDeforming) {
-        PaperMeshSolver.solveMesh(
-            widthPx = cardW,
-            heightPx = cardH,
-            grabU = grabU,
-            grabV = grabV,
-            dragX = dragX.value,
-            dragY = dragY.value,
-            tearFromLeft = tearFromLeft,
-            detached = tearingOut,
-            detachProgress = detachProgress.value
-        )
-    } else {
-        null
+    // Real monotonic dt loop for spring recoil, fiber dust, and aerodynamic flutter fall
+    LaunchedEffect(animateLoopActive) {
+        if (!animateLoopActive) return@LaunchedEffect
+        var prevNanos = withFrameNanos { it }
+        while (animateLoopActive) {
+            val nowNanos = withFrameNanos { it }
+            val dt = ((nowNanos - prevNanos) / 1_000_000_000f).coerceIn(0.004f, 0.05f)
+            prevNanos = nowNanos
+            engine.stepAnimation(dt)
+            renderTick++
+            if (engine.isFinished && !archiveTriggered) {
+                archiveTriggered = true
+                animateLoopActive = false
+                onTearArchive?.invoke()
+                break
+            }
+            if (!engine.isTearing && !engine.isDetachedFalling && renderTick > 4) {
+                val frame = engine.buildRenderFrame()
+                if (!frame.hasActiveTear && frame.dustParticles.isEmpty()) {
+                    animateLoopActive = false
+                    break
+                }
+                if (engine.hasPartialSlit && frame.dustParticles.isEmpty()) {
+                    // Partial slit is baked statically; stop high-frequency ticks until next touch
+                    animateLoopActive = false
+                    break
+                }
+            }
+        }
     }
 
-    fun triggerDetachedFlutter(directionLeftToRight: Boolean) {
-        if (tearingOut || onTearArchive == null) return
-        tearingOut = true
-        tearFromLeft = directionLeftToRight
-        feedback.tearSnap()
-        val dir = if (directionLeftToRight) 1f else -1f
-        scope.launch {
-            if (capturedBitmap == null) refreshSnapshot()
-            launch {
-                dragX.animateTo(
-                    targetValue = dir * cardW * 1.25f,
-                    animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing)
-                )
+    // Recompute current frame cleanly on every renderTick
+    val currentFrame: TearRenderFrame? = remember(renderTick, frontBitmap, tearable) {
+        if (!tearable || frontBitmap == null) {
+            null
+        } else {
+            val f = engine.buildRenderFrame()
+            if (f.hasActiveTear) f else null
+        }
+    }
+
+    val isUsingMeshCanvas = currentFrame != null && frontBitmap != null && backBitmap != null
+
+    val frontPaint = remember(frontBitmap) {
+        AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG or AndroidPaint.FILTER_BITMAP_FLAG).apply {
+            frontBitmap?.let { bmp ->
+                shader = BitmapShader(bmp, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply {
+                    val m = Matrix()
+                    if (bmp.width > 0 && bmp.height > 0) {
+                        m.setScale(cardW / bmp.width.toFloat(), cardH / bmp.height.toFloat())
+                        setLocalMatrix(m)
+                    }
+                }
             }
-            launch {
-                dragY.animateTo(
-                    targetValue = dragY.value + cardH * 0.28f,
-                    animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing)
-                )
+        }
+    }
+    val backPaint = remember(backBitmap) {
+        AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG or AndroidPaint.FILTER_BITMAP_FLAG).apply {
+            backBitmap?.let { bmp ->
+                shader = BitmapShader(bmp, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply {
+                    val m = Matrix()
+                    if (bmp.width > 0 && bmp.height > 0) {
+                        m.setScale(cardW / bmp.width.toFloat(), cardH / bmp.height.toFloat())
+                        setLocalMatrix(m)
+                    }
+                }
             }
-            detachProgress.animateTo(
-                targetValue = 1f,
-                animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing)
-            )
-            onTearArchive()
+        }
+    }
+    val pulpPaint = remember { AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG) }
+    val shadowPaint = remember {
+        AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFF040711.toInt()
         }
     }
 
@@ -217,114 +258,90 @@ fun ThermalReceiptCard(
     val barcodeBars = remember(receipt.barcodeCode) {
         ReceiptFormatter.encodeBarcodeModules(receipt.barcodeCode)
     }
-    val meshPaint = remember {
-        AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG or AndroidPaint.FILTER_BITMAP_FLAG)
-    }
 
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .zIndex(if (isDeforming) 10f else 0f)
+            .zIndex(if (isUsingMeshCanvas) 12f else 0f)
             .onSizeChanged { if (it.width > 0 && it.height > 0) cardSize = it }
             .then(
-                if (tearable && onTearArchive != null && !tearingOut) {
+                if (tearable && onTearArchive != null && !archiveTriggered) {
                     Modifier.pointerInput(receipt.receiptId, cardSize) {
                         val slop = viewConfiguration.touchSlop
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false)
                             val startPos = down.position
-                            val startU = (startPos.x / cardW).coerceIn(0.05f, 0.95f)
-                            val startV = (startPos.y / cardH).coerceIn(0.05f, 0.95f)
-
-                            var activeTear = false
-                            var lockedLeft = startU < 0.5f
-                            var totalDx = 0f
-                            var totalDy = 0f
+                            var engaged = false
+                            var lastNanos = System.nanoTime()
                             perfTracker.reset()
 
                             while (true) {
                                 val event = awaitPointerEvent()
                                 val change = event.changes.firstOrNull { it.id == down.id } ?: break
                                 if (!change.pressed) {
-                                    if (activeTear) {
-                                        val finalRip = PaperMeshSolver.computeRipFraction(
-                                            dragX = totalDx,
-                                            dragY = totalDy,
-                                            grabV = startV,
-                                            widthPx = cardW,
-                                            detached = false
-                                        )
-                                        if (finalRip >= 0.88f) {
-                                            triggerDetachedFlutter(lockedLeft)
-                                        } else {
-                                            perfTracker.reset()
-                                            scope.launch {
-                                                launch {
-                                                    dragX.animateTo(
-                                                        0f,
-                                                        animationSpec = spring(
-                                                            dampingRatio = Spring.DampingRatioMediumBouncy,
-                                                            stiffness = Spring.StiffnessMediumLow
-                                                        )
-                                                    )
-                                                }
-                                                launch {
-                                                    dragY.animateTo(
-                                                        0f,
-                                                        animationSpec = spring(
-                                                            dampingRatio = Spring.DampingRatioMediumBouncy,
-                                                            stiffness = Spring.StiffnessMediumLow
-                                                        )
-                                                    )
-                                                }
-                                            }
+                                    if (engaged) {
+                                        val didBake = engine.releaseTear()
+                                        if (didBake) {
+                                            feedback.paperFlex(0.85f)
+                                            feedback.haptic(KonbiniHaptic.KEY_CLICK)
+                                        } else if (!engine.isDetachedFalling) {
+                                            feedback.paperFlex(0.45f)
                                         }
+                                        animateLoopActive = true
+                                        renderTick++
                                     }
                                     break
                                 }
 
                                 val delta = change.positionChange()
                                 if (delta == Offset.Zero) continue
-                                totalDx += delta.x
-                                totalDy += delta.y
+                                val cur = change.position
 
-                                if (!activeTear) {
-                                    val dist = hypot(totalDx, totalDy)
+                                if (!engaged) {
+                                    val dx = cur.x - startPos.x
+                                    val dy = cur.y - startPos.y
+                                    val dist = hypot(dx, dy)
                                     if (dist > slop) {
-                                        val isHorizontalIntent = abs(totalDx) > abs(totalDy) * 0.85f
-                                        val isBottomCornerCurl = startV > 0.68f && totalDy < -slop && abs(totalDx) > slop * 0.45f
-                                        if (isHorizontalIntent || isBottomCornerCurl) {
-                                            activeTear = true
-                                            grabU = startU
-                                            grabV = startV
-                                            lockedLeft = PaperMeshSolver.resolveTearFromLeft(totalDx, startU)
-                                            tearFromLeft = lockedLeft
-                                            if (capturedBitmap == null) {
-                                                scope.launch { refreshSnapshot() }
+                                        val nearEdge = startPos.x < cardW * 0.24f ||
+                                            startPos.x > cardW * 0.76f ||
+                                            startPos.y < cardH * 0.26f ||
+                                            engine.hasPartialSlit
+                                        val horizontalOrDiag = abs(dx) >= abs(dy) * 0.72f
+                                        if (nearEdge || horizontalOrDiag) {
+                                            engaged = true
+                                            if (frontBitmap == null) {
+                                                scope.launch { refreshSnapshots() }
                                             }
+                                            engine.beginTear(startPos.x, startPos.y)
+                                            feedback.paperFlex(0.45f)
+                                            lastNanos = System.nanoTime()
+                                            animateLoopActive = true
                                         } else {
-                                            // Vertical list scroll — yield cleanly to LazyColumn
+                                            // Pure vertical scroll in center -> yield to LazyColumn
                                             break
                                         }
                                     }
                                 }
 
-                                if (activeTear) {
+                                if (engaged) {
                                     change.consume()
-                                    val curX = totalDx
-                                    val curY = totalDy
-                                    scope.launch {
-                                        dragX.snapTo(curX)
-                                        dragY.snapTo(curY)
+                                    val nowNanos = System.nanoTime()
+                                    val dt = ((nowNanos - lastNanos) / 1_000_000_000f).coerceIn(0.004f, 0.05f)
+                                    lastNanos = nowNanos
+
+                                    val stepFb = engine.updateTear(cur.x, cur.y, dt)
+                                    renderTick++
+
+                                    if (stepFb.splitCompleted) {
+                                        feedback.tearSnap()
+                                        animateLoopActive = true
+                                        break
                                     }
-                                    val rip = PaperMeshSolver.computeRipFraction(
-                                        dragX = curX,
-                                        dragY = curY,
-                                        grabV = startV,
-                                        widthPx = cardW,
-                                        detached = false
-                                    )
-                                    when (perfTracker.onDrag(rip)) {
+                                    if (stepFb.snapIntensity > 0.04f) {
+                                        feedback.tearFiberAudio(stepFb.snapIntensity)
+                                    }
+                                    val prog = engine.buildRenderFrame().ripProgress
+                                    when (perfTracker.onDrag(prog)) {
                                         TearPerforationTracker.Event.FIBER_TICK -> feedback.tearFiber()
                                         TearPerforationTracker.Event.SNAP_READY -> feedback.haptic(KonbiniHaptic.SCAN_BEEP)
                                         TearPerforationTracker.Event.NONE -> Unit
@@ -338,7 +355,7 @@ fun ThermalReceiptCard(
                 }
             )
     ) {
-        // 1. Live Compose receipt recorded into captureLayer (hidden while 3D deformed mesh is active)
+        // 1. Live Compose receipt captured to frontBitmap (hidden seamlessly when 3D polygon mesh is drawn)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -346,7 +363,7 @@ fun ThermalReceiptCard(
                     captureLayer.record {
                         this@drawWithContent.drawContent()
                     }
-                    if (!isDeforming || capturedBitmap == null) {
+                    if (!isUsingMeshCanvas) {
                         drawLayer(captureLayer)
                     }
                 }
@@ -536,7 +553,7 @@ fun ThermalReceiptCard(
                                 modifier = Modifier
                                     .background(KonbiniColors.PaperEdge, RectangleShape)
                                     .border(1.dp, KonbiniColors.PaperRule, RectangleShape)
-                                    .clickable(enabled = !isDeforming) {
+                                    .clickable(enabled = !isUsingMeshCanvas) {
                                         feedback.keyClick()
                                         onTagClick(tag)
                                     }
@@ -550,7 +567,7 @@ fun ThermalReceiptCard(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable(enabled = !isDeforming) {
+                            .clickable(enabled = !isUsingMeshCanvas) {
                                 feedback.keyClick()
                                 onTagClick(receipt.tags.firstOrNull() ?: receipt.barcodeCode)
                             },
@@ -580,7 +597,7 @@ fun ThermalReceiptCard(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "◀ 任意位置拉扯弯曲撕下 ▶",
+                                text = "◀ 按住任意边缘撕扯翻卷 ▶",
                                 color = KonbiniColors.InkSub,
                                 fontFamily = FontFamily.Monospace,
                                 fontSize = 10.sp
@@ -593,20 +610,37 @@ fun ThermalReceiptCard(
                                 fontSize = 11.sp,
                                 modifier = Modifier
                                     .border(1.dp, KonbiniColors.StampCoral, RectangleShape)
-                                    .clickable(enabled = !tearingOut) {
+                                    .clickable(enabled = !archiveTriggered) {
                                         scope.launch {
-                                            if (capturedBitmap == null) refreshSnapshot()
-                                            grabU = 0.16f
-                                            grabV = 0.22f
-                                            tearFromLeft = true
-                                            feedback.tearFiber()
-                                            launch {
-                                                dragY.animateTo(cardH * 0.10f, animationSpec = tween(160))
+                                            if (frontBitmap == null) refreshSnapshots()
+                                            engine.resetToFreshPaper()
+                                            engine.beginTear(6f, cardH * 0.10f)
+                                            feedback.paperFlex(0.6f)
+                                            animateLoopActive = true
+                                            val steps = 16
+                                            for (s in 1..steps) {
+                                                val t = s.toFloat() / steps
+                                                val fb = engine.updateTear(
+                                                    localX = cardW * (0.04f + 1.05f * t),
+                                                    localY = cardH * (0.10f + 0.06f * t),
+                                                    dtSec = 0.016f
+                                                )
+                                                renderTick++
+                                                if (fb.snapIntensity > 0.05f) {
+                                                    feedback.tearFiberAudio(fb.snapIntensity)
+                                                }
+                                                if (s % 4 == 0) feedback.tearFiber()
+                                                if (fb.splitCompleted) {
+                                                    feedback.tearSnap()
+                                                    break
+                                                }
+                                                delay(16L)
                                             }
-                                            dragX.animateTo(cardW * 0.34f, animationSpec = tween(95))
-                                            feedback.tearFiber()
-                                            dragX.animateTo(cardW * 0.56f, animationSpec = tween(95))
-                                            triggerDetachedFlutter(true)
+                                            if (!engine.isDetachedFalling && !engine.isFinished) {
+                                                engine.releaseTear()
+                                                archiveTriggered = true
+                                                onTearArchive()
+                                            }
                                         }
                                     }
                                     .padding(horizontal = 8.dp, vertical = 3.dp)
@@ -619,150 +653,140 @@ fun ThermalReceiptCard(
             SerratedPaperEdge(isTop = false)
         }
 
-        // 2. Real-time 3D Curved Paper Mesh overlay rendered via hardware drawBitmapMesh
-        if (isDeforming && mesh != null && capturedBitmap != null) {
-            val bmp = capturedBitmap!!
-            val fadeAlpha = if (tearingOut) {
-                (1f - detachProgress.value * 0.82f).coerceIn(0.1f, 1f)
-            } else {
-                1f
-            }
-
+        // 2. Real-time 3D Polygonal Paper Fracture, Cylindrical Curl & Cellulose Pulp Renderer
+        if (isUsingMeshCanvas && currentFrame != null) {
+            val frame = currentFrame
             Canvas(
                 modifier = Modifier
                     .matchParentSize()
                     .graphicsLayer { clip = false }
             ) {
-                val cols = mesh.cols
-                val rows = mesh.rows
-                val countX = cols + 1
+                val tris = frame.paperTris
+                val fadeInt = (frame.globalFade * 255f).toInt().coerceIn(0, 255)
 
-                // A. Projected curved drop shadow matching the deformed 3D paper silhouette
-                if (mesh.bendEnergy > 0.02f) {
-                    val shadowPath = buildPerimeterPath(mesh.shadowVerts, cols, rows)
-                    val baseAlpha = (mesh.bendEnergy * 0.42f * fadeAlpha).coerceIn(0f, 0.46f)
-                    drawPath(shadowPath, color = Color(0xFF040711).copy(alpha = baseAlpha))
-                }
-
-                // B. Seamless anchored torn stub left ONLY across the already-ripped top span [0..rip]
-                if (mesh.ripFraction > 0.015f) {
-                    val stubFade = if (tearingOut) (1f - detachProgress.value * 2.2f).coerceIn(0f, 1f) else 1f
-                    if (stubFade > 0.01f) {
-                        val ripW = size.width * mesh.ripFraction
-                        val startX = if (mesh.tearFromLeft) 0f else (size.width - ripW)
-                        val endX = startX + ripW
-                        val toothW = 14f
-                        val stubH = 7.dp.toPx()
-
-                        val stubPath = Path().apply {
-                            moveTo(startX, 3.5f)
-                            var x = startX
-                            while (x < endX - 2f) {
-                                val nextX = (x + toothW).coerceAtMost(endX)
-                                lineTo((x + nextX) * 0.5f, 0f)
-                                lineTo(nextX, 3.5f)
-                                x = nextX
-                            }
-                            lineTo(endX, stubH)
-                            var bx = endX
-                            var stepIdx = 0
-                            while (bx > startX + 2f) {
-                                val prevX = (bx - 9f).coerceAtLeast(startX)
-                                val jag = ((stepIdx * 13) % 5 - 2) * 1.15f
-                                lineTo(prevX, stubH + jag)
-                                bx = prevX
-                                stepIdx++
-                            }
-                            close()
-                        }
-                        drawPath(stubPath, color = KonbiniColors.PaperEdge.copy(alpha = 0.94f * stubFade))
-
-                        // Subtle pixel paper fibers popping off right at the active tear vertex
-                        if (!tearingOut && mesh.ripFraction in 0.04f..0.97f) {
-                            val tipX = mesh.tearTipX
-                            val sign = if (mesh.tearFromLeft) -1f else 1f
-                            for (p in 0 until 5) {
-                                val seed = p * 1.43f + mesh.ripFraction * 24f
-                                val fx = (tipX + sign * (4f + p * 4f) + sin(seed) * 7f).coerceIn(2f, size.width - 5f)
-                                val fy = stubH + 1f + ((p * 7) % 10) * 1.2f
-                                drawRect(
-                                    color = KonbiniColors.PaperCream.copy(alpha = (0.88f - p * 0.14f) * stubFade),
-                                    topLeft = Offset(fx, fy),
-                                    size = Size(3f, 3f)
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // C. True curved 3D thermal receipt surface via drawBitmapMesh with per-vertex normal shading
-                meshPaint.alpha = (fadeAlpha * 255f).toInt().coerceIn(0, 255)
                 drawIntoCanvas { canvas ->
-                    canvas.nativeCanvas.drawBitmapMesh(
-                        bmp,
-                        cols,
-                        rows,
-                        mesh.verts,
-                        0,
-                        mesh.colors,
-                        0,
-                        meshPaint
-                    )
+                    val nc = canvas.nativeCanvas
+
+                    // A. Uniform-opacity projected curved drop shadow via saveLayerAlpha (no overlap doubling!)
+                    if (frame.shadowAlpha > 0.01f && tris.isNotEmpty()) {
+                        val sAlpha = (frame.shadowAlpha * 255f).toInt().coerceIn(0, 255)
+                        val layerBounds = RectF(-size.width, -size.height, size.width * 2f, size.height * 2f)
+                        val saveId = nc.saveLayerAlpha(layerBounds, sAlpha)
+                        val sv = FloatArray(tris.size * 6)
+                        var vi = 0
+                        for (t in tris) {
+                            sv[vi++] = t.sx0; sv[vi++] = t.sy0
+                            sv[vi++] = t.sx1; sv[vi++] = t.sy1
+                            sv[vi++] = t.sx2; sv[vi++] = t.sy2
+                        }
+                        nc.drawVertices(
+                            AndroidCanvas.VertexMode.TRIANGLES,
+                            sv.size,
+                            sv, 0,
+                            null, 0,
+                            null, 0,
+                            null, 0, 0,
+                            shadowPaint
+                        )
+                        nc.restoreToCount(saveId)
+                    }
+
+                    // B. Two-sided painter-sorted (Z-ascending) paper triangles:
+                    //    Contiguous front runs use frontPaint; back-facing curled flaps use backPaint!
+                    frontPaint.alpha = fadeInt
+                    backPaint.alpha = fadeInt
+                    var start = 0
+                    while (start < tris.size) {
+                        val runIsFront = tris[start].isFront
+                        var end = start + 1
+                        while (end < tris.size && tris[end].isFront == runIsFront) {
+                            end++
+                        }
+                        val runCount = end - start
+                        val vArr = FloatArray(runCount * 6)
+                        val tArr = FloatArray(runCount * 6)
+                        val cArr = IntArray(runCount * 3)
+                        var vp = 0
+                        var cp = 0
+                        for (idx in start until end) {
+                            val t = tris[idx]
+                            vArr[vp] = t.x0; tArr[vp++] = t.u0
+                            vArr[vp] = t.y0; tArr[vp++] = t.v0
+                            vArr[vp] = t.x1; tArr[vp++] = t.u1
+                            vArr[vp] = t.y1; tArr[vp++] = t.v1
+                            vArr[vp] = t.x2; tArr[vp++] = t.u2
+                            vArr[vp] = t.y2; tArr[vp++] = t.v2
+                            cArr[cp++] = t.c0
+                            cArr[cp++] = t.c1
+                            cArr[cp++] = t.c2
+                        }
+                        nc.drawVertices(
+                            AndroidCanvas.VertexMode.TRIANGLES,
+                            vArr.size,
+                            vArr, 0,
+                            tArr, 0,
+                            cArr, 0,
+                            null, 0, 0,
+                            if (runIsFront) frontPaint else backPaint
+                        )
+                        start = end
+                    }
+
+                    // C. Exposed 3D white cellulose pulp fiber rim along all torn edges
+                    val pulp = frame.pulpTris
+                    if (pulp.isNotEmpty()) {
+                        pulpPaint.alpha = fadeInt
+                        val pv = FloatArray(pulp.size * 6)
+                        val pc = IntArray(pulp.size * 3)
+                        var vp = 0
+                        var cp = 0
+                        for (pt in pulp) {
+                            pv[vp++] = pt.x0; pv[vp++] = pt.y0
+                            pv[vp++] = pt.x1; pv[vp++] = pt.y1
+                            pv[vp++] = pt.x2; pv[vp++] = pt.y2
+                            pc[cp++] = pt.c0; pc[cp++] = pt.c1; pc[cp++] = pt.c2
+                        }
+                        nc.drawVertices(
+                            AndroidCanvas.VertexMode.TRIANGLES,
+                            pv.size,
+                            pv, 0,
+                            null, 0,
+                            pc, 0,
+                            null, 0, 0,
+                            pulpPaint
+                        )
+                    }
                 }
 
-                // D. Crisp curved paper edge highlight along the bent outer contour
-                val borderPath = buildPerimeterPath(mesh.verts, cols, rows)
-                drawPath(
-                    path = borderPath,
-                    color = Color(0xFF9F9178).copy(alpha = 0.42f * mesh.bendEnergy * fadeAlpha),
-                    style = Stroke(width = 1.3f)
-                )
-
-                // E. Subtle torn seam highlight along the freshly separated top curve
-                if (mesh.ripFraction > 0.03f && !tearingOut) {
-                    val tornCols = (cols * mesh.ripFraction).toInt().coerceIn(1, cols)
-                    val seamPath = Path()
-                    if (mesh.tearFromLeft) {
-                        seamPath.moveTo(mesh.verts[0], mesh.verts[1])
-                        for (i in 1..tornCols) {
-                            seamPath.lineTo(mesh.verts[i * 2], mesh.verts[i * 2 + 1])
-                        }
-                    } else {
-                        val startCol = (cols - tornCols).coerceAtLeast(0)
-                        seamPath.moveTo(mesh.verts[startCol * 2], mesh.verts[startCol * 2 + 1])
-                        for (i in (startCol + 1)..cols) {
-                            seamPath.lineTo(mesh.verts[i * 2], mesh.verts[i * 2 + 1])
-                        }
-                    }
-                    drawPath(
-                        path = seamPath,
-                        color = KonbiniColors.PaperCream.copy(alpha = 0.85f),
-                        style = Stroke(width = 2.2f)
+                // D. Sunlit paper fiber dust particles bursting from the tearing crack tip
+                for (dust in frame.dustParticles) {
+                    val alpha = (dust.life * frame.globalFade * 0.88f).coerceIn(0f, 1f)
+                    if (alpha <= 0.02f) continue
+                    val pScale = (cardW * 2.65f) / (cardW * 2.65f - dust.z).coerceAtLeast(cardW * 0.9f)
+                    val dx = cardW * 0.5f + (dust.x - cardW * 0.5f) * pScale
+                    val dy = cardH * 0.42f + (dust.y - cardH * 0.42f) * pScale
+                    drawRect(
+                        color = Color(0xFFFFFDF7).copy(alpha = alpha),
+                        topLeft = Offset(dx, dy),
+                        size = Size(4.2f, 4.2f)
                     )
                 }
             }
 
-            // Compact non-shifting floating pill at the top slot showing tear progress
-            if (!tearingOut && mesh.ripFraction > 0.06f) {
-                val ready = mesh.ripFraction >= 0.88f
+            // Floating compact progress badge near top slot while ripping
+            if (engine.isTearing && currentFrame.ripProgress > 0.05f) {
+                val pct = (currentFrame.ripProgress * 100).toInt().coerceIn(1, 99)
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .padding(top = 6.dp)
-                        .background(
-                            if (ready) KonbiniColors.StampCoral else KonbiniColors.LcdBg.copy(alpha = 0.92f),
-                            RectangleShape
-                        )
-                        .border(
-                            1.5.dp,
-                            if (ready) Color.White else KonbiniColors.ShelfWarmGlow,
-                            RectangleShape
-                        )
+                        .background(KonbiniColors.LcdBg.copy(alpha = 0.90f), RectangleShape)
+                        .border(1.5.dp, KonbiniColors.ShelfWarmGlow, RectangleShape)
                         .padding(horizontal = 8.dp, vertical = 3.dp)
                 ) {
                     Text(
-                        text = if (ready) "✂ 松手撕断归档" else "✂ 撕开 ${(mesh.ripFraction * 100).toInt().coerceAtMost(99)}%",
-                        color = if (ready) Color.White else KonbiniColors.WarmLamp,
+                        text = "✂ 撕裂 $pct%",
+                        color = KonbiniColors.WarmLamp,
                         fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.ExtraBold,
                         fontSize = 10.5.sp
@@ -770,33 +794,6 @@ fun ThermalReceiptCard(
                 }
             }
         }
-    }
-}
-
-private fun buildPerimeterPath(verts: FloatArray, cols: Int, rows: Int): Path {
-    val countX = cols + 1
-    return Path().apply {
-        moveTo(verts[0], verts[1])
-        // Top edge left -> right
-        for (i in 1..cols) {
-            lineTo(verts[i * 2], verts[i * 2 + 1])
-        }
-        // Right edge top -> bottom
-        for (j in 1..rows) {
-            val idx = (j * countX + cols) * 2
-            lineTo(verts[idx], verts[idx + 1])
-        }
-        // Bottom edge right -> left
-        for (i in (cols - 1) downTo 0) {
-            val idx = (rows * countX + i) * 2
-            lineTo(verts[idx], verts[idx + 1])
-        }
-        // Left edge bottom -> top
-        for (j in (rows - 1) downTo 1) {
-            val idx = (j * countX) * 2
-            lineTo(verts[idx], verts[idx + 1])
-        }
-        close()
     }
 }
 

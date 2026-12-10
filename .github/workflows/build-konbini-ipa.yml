@@ -4,8 +4,8 @@ on:
   push:
     branches: [ main ]
     paths:
-      - 'mobile-konbini-ios/**'
-      - 'mobile-konbini/**'
+      - 'mobile/ios-konbini/**'
+      - 'mobile/android-konbini/**'
       - '.github/workflows/build-konbini-ipa.yml'
   workflow_dispatch:
 
@@ -28,11 +28,11 @@ jobs:
         run: brew install xcodegen
 
       - name: Generate Xcode project
-        working-directory: mobile-konbini-ios
+        working-directory: mobile/ios-konbini
         run: xcodegen generate
 
       - name: Build arm64 iOS Release App & Package IPA
-        working-directory: mobile-konbini-ios
+        working-directory: mobile/ios-konbini
         run: |
           xcodebuild build \
             -project KonbiniReceipt.xcodeproj \
@@ -51,7 +51,7 @@ jobs:
           ls -lh ../KonbiniReceipt.ipa
 
       - name: Run iOS unit tests on Simulator
-        working-directory: mobile-konbini-ios
+        working-directory: mobile/ios-konbini
         run: |
           DEST=$(xcrun simctl list devices available iPhone | grep -oE '[0-9A-F-]{36}' | head -n 1)
           echo "Using Simulator UDID: $DEST"
@@ -65,7 +65,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: KonbiniReceipt-iOS-IPA
-          path: mobile-konbini-ios/build/KonbiniReceipt.ipa
+          path: mobile/ios-konbini/build/KonbiniReceipt.ipa
           if-no-files-found: error
 
   build-android-apk:
@@ -82,7 +82,7 @@ jobs:
           java-version: '17'
 
       - name: Run Android JVM unit tests & assemble debug APK
-        working-directory: mobile-konbini
+        working-directory: mobile/android-konbini
         run: |
           chmod +x gradlew
           ./gradlew :app:testDebugUnitTest :app:assembleDebug --no-daemon
@@ -91,7 +91,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: KonbiniReceipt-Android-APK
-          path: mobile-konbini/app/build/outputs/apk/debug/app-debug.apk
+          path: mobile/android-konbini/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
 
   publish-release:

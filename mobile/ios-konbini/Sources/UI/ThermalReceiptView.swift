@@ -10,25 +10,19 @@ public struct ThermalReceiptView: View {
     public let feedback: KonbiniFeedbackEngine
 
     @State private var revealedSteps: Int = 0
-    @State private var cardSize: CGSize = CGSize(width: 340, height: 360)
+    @State private var cardSize: CGSize = CGSize(width: 340, height: 380)
     @State private var snapshotImage: CGImage? = nil
 
-    // Full 2D real-world hand grab & tear physics state
-    @State private var dragX: Double = 0
-    @State private var dragY: Double = 0
-    @State private var grabU: Double = 0.22
-    @State private var grabV: Double = 0.30
-    @State private var tearFromLeft: Bool = true
-    @State private var isTearActive: Bool = false
-    @State private var tearingOut: Bool = false
-    @State private var detachProgress: Double = 0
-    @State private var springTask: Task<Void, Never>? = nil
-    @State private var perfTracker = TearPerforationTracker(stepPt: 0.085, snapThresholdPt: 0.96)
+    @State private var engine = PaperTearEngine(widthPt: 340, heightPt: 380)
+    @State private var isTearEngaged: Bool = false
+    @State private var lastDragTime: TimeInterval = 0
+    @State private var animTask: Task<Void, Never>? = nil
+    @State private var animRunning: Bool = false
+    @State private var renderTick: Int = 0
+    @State private var archiveTriggered: Bool = false
+    @State private var perfTracker = TearPerforationTracker(stepPt: 0.09, snapThresholdPt: 0.94)
 
     private var totalSteps: Int { receipt.lines.count + 2 }
-    private var isDeforming: Bool {
-        tearable && (abs(dragX) > 1.2 || abs(dragY) > 1.2 || tearingOut)
-    }
 
     private var barcodeBars: [Int] {
         ReceiptFormatter.encodeBarcodeModules(receipt.barcodeCode)
@@ -58,36 +52,34 @@ public struct ThermalReceiptView: View {
     }
 
     public var body: some View {
-        let activeMesh: PaperMeshResult? = isDeforming ? PaperMeshSolver.solveMesh(
-            widthPt: Double(max(cardSize.width, 180)),
-            heightPt: Double(max(cardSize.height, 180)),
-            grabU: grabU,
-            grabV: grabV,
-            dragX: dragX,
-            dragY: dragY,
-            tearFromLeft: tearFromLeft,
-            detached: tearingOut,
-            detachProgress: detachProgress
-        ) : nil
+        let _ = renderTick
+        let activeFrame: TearRenderFrame? = {
+            guard tearable, snapshotImage != nil else { return nil }
+            let f = engine.buildRenderFrame()
+            return f.hasActiveTear ? f : nil
+        }()
 
         let padX: CGFloat = 170
-        let padTop: CGFloat = 32
-        let padBottom: CGFloat = 210
+        let padTop: CGFloat = 40
+        let padBottom: CGFloat = 220
 
-        // 1. Crisp native SwiftUI receipt defines exact stable layout bounds (zero jump during tear!)
-        receiptCardContent(interactive: !isDeforming)
-            .opacity((isDeforming && snapshotImage != nil) ? 0.0 : 1.0)
+        // 1. Crisp native SwiftUI receipt defines exact stable layout bounds (zero jump!)
+        receiptCardContent(interactive: activeFrame == nil)
+            .opacity(activeFrame != nil ? 0.0 : 1.0)
             .background(
                 GeometryReader { geo in
                     Color.clear
                         .onAppear {
                             if geo.size.width > 10 && geo.size.height > 10 {
                                 cardSize = geo.size
+                                engine.resize(w: Float(geo.size.width), h: Float(geo.size.height))
                             }
                         }
                         .onChange(of: geo.size) { newSize in
                             if newSize.width > 10 && newSize.height > 10 {
                                 cardSize = newSize
+                                engine.resize(w: Float(newSize.width), h: Float(newSize.height))
+                                renderTick &+= 1
                                 if revealedSteps >= totalSteps {
                                     captureSnapshot(width: newSize.width)
                                 }
@@ -95,25 +87,13 @@ public struct ThermalReceiptView: View {
                         }
                 }
             )
-            // 2. Overflow-safe Metal 3D Curved Paper Mesh + Seamless Cutter Stub in .overlay (never shifts layout!)
+            // 2. Overflow-safe Metal 3D Polygon-Fracture Renderer + Fiber Dust Overlay
             .overlay(alignment: .top) {
-                if isDeforming, let mesh = activeMesh, let img = snapshotImage {
-                    let fadeAlpha: Float = tearingOut ? Float(max(0.08, 1.0 - detachProgress * 0.85)) : 1.0
-
+                if let frame = activeFrame, let img = snapshotImage {
                     ZStack(alignment: .top) {
-                        if mesh.ripFraction > 0.015 {
-                            let stubFade = tearingOut ? max(0.0, 1.0 - detachProgress * 2.2) : 1.0
-                            if stubFade > 0.01 {
-                                SeamlessTornStubView(mesh: mesh, tearingOut: tearingOut)
-                                    .frame(width: cardSize.width)
-                                    .opacity(stubFade)
-                            }
-                        }
-
                         PaperMeshMetalView(
                             cgImage: img,
-                            mesh: mesh,
-                            fadeAlpha: fadeAlpha,
+                            frame: frame,
                             padX: padX,
                             padTop: padTop
                         )
@@ -123,105 +103,128 @@ public struct ThermalReceiptView: View {
                         )
                         .offset(x: 0, y: -padTop)
 
-                        if !tearingOut && mesh.ripFraction > 0.06 {
-                            let ready = mesh.ripFraction >= 0.88
-                            Text(ready ? "✂ 松手撕断归档" : "✂ 撕开 \(min(99, Int(mesh.ripFraction * 100)))%")
+                        if !frame.dustPoints.isEmpty {
+                            Canvas { ctx, _ in
+                                for dust in frame.dustPoints {
+                                    ctx.fill(
+                                        Path(CGRect(x: CGFloat(dust.x), y: CGFloat(dust.y), width: 2.8, height: 2.8)),
+                                        with: .color(Color(hex: 0xFFFDF7, alpha: Double(dust.alpha)))
+                                    )
+                                }
+                            }
+                            .frame(width: cardSize.width, height: cardSize.height)
+                        }
+
+                        if engine.isTearing && frame.ripProgress > 0.05 {
+                            let pct = min(99, max(1, Int(frame.ripProgress * 100)))
+                            Text("✂ 撕裂 \(pct)%")
                                 .font(.system(size: 10.5, weight: .heavy, design: .monospaced))
-                                .foregroundColor(ready ? .white : KonbiniColors.warmLamp)
+                                .foregroundColor(KonbiniColors.warmLamp)
                                 .padding(.horizontal, 8)
                                 .padding(.vertical, 3)
-                                .background(ready ? KonbiniColors.stampCoral : KonbiniColors.lcdBg.opacity(0.92))
-                                .overlay(Rectangle().stroke(ready ? Color.white : KonbiniColors.shelfWarmGlow, lineWidth: 1.5))
+                                .background(KonbiniColors.lcdBg.opacity(0.90))
+                                .overlay(Rectangle().stroke(KonbiniColors.shelfWarmGlow, lineWidth: 1.5))
                                 .padding(.top, 6)
                         }
                     }
                     .allowsHitTesting(false)
                 }
             }
-            .zIndex(isDeforming ? 10 : 0)
-        .simultaneousGesture(
-            DragGesture(minimumDistance: 10, coordinateSpace: .local)
-                .onChanged { value in
-                    guard tearable, onTearArchive != nil, !tearingOut else { return }
-                    let w = Double(max(cardSize.width, 180))
-                    let h = Double(max(cardSize.height, 180))
-                    let dx = Double(value.translation.width)
-                    let dy = Double(value.translation.height)
-                    let startU = min(0.95, max(0.05, Double(value.startLocation.x) / w))
-                    let startV = min(0.95, max(0.05, Double(value.startLocation.y) / h))
+            .zIndex(activeFrame != nil ? 12 : 0)
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 8, coordinateSpace: .local)
+                    .onChanged { value in
+                        guard tearable, onTearArchive != nil, !archiveTriggered, !engine.isDetachedFalling else { return }
+                        let w = max(cardSize.width, 160)
+                        let h = max(cardSize.height, 160)
+                        let start = value.startLocation
+                        let cur = value.location
+                        let dx = cur.x - start.x
+                        let dy = cur.y - start.y
 
-                    if !isTearActive {
-                        let isHorizontalIntent = abs(dx) > abs(dy) * 0.85 && hypot(dx, dy) > 10
-                        let isBottomCornerCurl = startV > 0.68 && dy < -10 && abs(dx) > 5
-                        guard isHorizontalIntent || isBottomCornerCurl else { return }
-                        springTask?.cancel()
-                        isTearActive = true
-                        grabU = startU
-                        grabV = startV
-                        tearFromLeft = PaperMeshSolver.resolveTearFromLeft(dragX: dx, grabU: startU)
-                        perfTracker.reset()
-                        if snapshotImage == nil {
-                            captureSnapshot(width: cardSize.width)
+                        if !isTearEngaged {
+                            let nearEdge = start.x < w * 0.24 ||
+                                start.x > w * 0.76 ||
+                                start.y < h * 0.26 ||
+                                engine.hasPartialSlit
+                            let horizontalOrDiag = abs(dx) >= abs(dy) * 0.72
+                            guard nearEdge || horizontalOrDiag else { return }
+
+                            isTearEngaged = true
+                            perfTracker.reset()
+                            lastDragTime = CACurrentMediaTime()
+                            if snapshotImage == nil {
+                                captureSnapshot(width: cardSize.width)
+                            }
+                            engine.beginTear(localX: Float(start.x), localY: Float(start.y))
+                            feedback.paperFlex(strength: 0.45)
+                            startAnimLoop()
+                        }
+
+                        let now = CACurrentMediaTime()
+                        let dt = Float(min(0.05, max(0.004, now - lastDragTime)))
+                        lastDragTime = now
+
+                        let fb = engine.updateTear(localX: Float(cur.x), localY: Float(cur.y), dtSec: dt)
+                        renderTick &+= 1
+
+                        if fb.splitCompleted {
+                            feedback.tearSnap()
+                            isTearEngaged = false
+                            startAnimLoop()
+                            return
+                        }
+                        if fb.snapIntensity > 0.04 {
+                            feedback.tearFiberAudio(intensity: fb.snapIntensity)
+                        }
+                        let prog = Double(engine.buildRenderFrame().ripProgress)
+                        switch perfTracker.onDrag(absOffsetPt: prog) {
+                        case .fiberTick: feedback.tearFiber()
+                        case .snapReady: feedback.haptic(.scanBeep)
+                        case .none: break
                         }
                     }
-
-                    dragX = dx
-                    dragY = dy
-                    let rip = PaperMeshSolver.computeRipFraction(
-                        dragX: dx,
-                        dragY: dy,
-                        grabV: grabV,
-                        widthPt: w,
-                        detached: false
-                    )
-                    switch perfTracker.onDrag(absOffsetPt: rip) {
-                    case .fiberTick: feedback.tearFiber()
-                    case .snapReady: feedback.haptic(.scanBeep)
-                    case .none: break
+                    .onEnded { _ in
+                        guard isTearEngaged else { return }
+                        isTearEngaged = false
+                        guard tearable, onTearArchive != nil, !engine.isDetachedFalling else { return }
+                        let didBake = engine.releaseTear()
+                        if didBake {
+                            feedback.paperFlex(strength: 0.85)
+                            feedback.haptic(.keyClick)
+                        } else {
+                            feedback.paperFlex(strength: 0.45)
+                        }
+                        startAnimLoop()
+                        renderTick &+= 1
                     }
+            )
+            .task(id: "\(receipt.receiptId)_\(animatePrint)") {
+                archiveTriggered = false
+                engine.resetToFreshPaper()
+                if !animatePrint {
+                    revealedSteps = totalSteps
+                    try? await Task.sleep(nanoseconds: 40_000_000)
+                    captureSnapshot(width: cardSize.width)
+                    return
                 }
-                .onEnded { value in
-                    guard isTearActive else { return }
-                    isTearActive = false
-                    guard tearable, onTearArchive != nil, !tearingOut else { return }
-                    let w = Double(max(cardSize.width, 180))
-                    let dx = Double(value.translation.width)
-                    let dy = Double(value.translation.height)
-                    let finalRip = PaperMeshSolver.computeRipFraction(
-                        dragX: dx,
-                        dragY: dy,
-                        grabV: grabV,
-                        widthPt: w,
-                        detached: false
-                    )
-                    if finalRip >= 0.88 {
-                        triggerDetachedFlutter(leftToRight: tearFromLeft)
-                    } else {
-                        perfTracker.reset()
-                        animateSpringBack(fromX: dx, fromY: dy)
-                    }
+                revealedSteps = 1
+                feedback.printerStep()
+                for step in 2...totalSteps {
+                    try? await Task.sleep(nanoseconds: 105_000_000)
+                    if Task.isCancelled { return }
+                    revealedSteps = step
+                    feedback.printerStep()
                 }
-        )
-        .task(id: "\(receipt.receiptId)_\(animatePrint)") {
-            if !animatePrint {
-                revealedSteps = totalSteps
+                try? await Task.sleep(nanoseconds: 60_000_000)
+                feedback.haptic(.printComplete)
                 try? await Task.sleep(nanoseconds: 40_000_000)
                 captureSnapshot(width: cardSize.width)
-                return
             }
-            revealedSteps = 1
-            feedback.printerStep()
-            for step in 2...totalSteps {
-                try? await Task.sleep(nanoseconds: 105_000_000)
-                if Task.isCancelled { return }
-                revealedSteps = step
-                feedback.printerStep()
+            .onDisappear {
+                animTask?.cancel()
+                animRunning = false
             }
-            try? await Task.sleep(nanoseconds: 60_000_000)
-            feedback.haptic(.printComplete)
-            try? await Task.sleep(nanoseconds: 40_000_000)
-            captureSnapshot(width: cardSize.width)
-        }
     }
 
     @MainActor
@@ -236,50 +239,37 @@ public struct ThermalReceiptView: View {
         }
     }
 
-    private func animateSpringBack(fromX: Double, fromY: Double) {
-        springTask?.cancel()
-        springTask = Task { @MainActor in
-            let steps = 20
-            for k in 1...steps {
-                if Task.isCancelled { return }
-                let t = Double(k) / Double(steps)
-                // Underdamped spring curve so bent paper snaps back with gentle elastic rebound
-                let decay = exp(-5.2 * t) * cos(7.5 * t)
-                dragX = fromX * decay
-                dragY = fromY * decay
+    private func startAnimLoop() {
+        guard !animRunning else { return }
+        animRunning = true
+        animTask?.cancel()
+        animTask = Task { @MainActor in
+            var prevTime = CACurrentMediaTime()
+            while !Task.isCancelled && animRunning {
                 try? await Task.sleep(nanoseconds: 14_000_000)
+                if Task.isCancelled { break }
+                let now = CACurrentMediaTime()
+                let dt = Float(min(0.05, max(0.004, now - prevTime)))
+                prevTime = now
+
+                engine.stepAnimation(dtSec: dt)
+                renderTick &+= 1
+
+                if engine.isFinished && !archiveTriggered {
+                    archiveTriggered = true
+                    animRunning = false
+                    onTearArchive?()
+                    break
+                }
+                if !engine.isTearing && !engine.isDetachedFalling {
+                    let frame = engine.buildRenderFrame()
+                    if (!frame.hasActiveTear && frame.dustPoints.isEmpty) ||
+                        (engine.hasPartialSlit && frame.dustPoints.isEmpty) {
+                        animRunning = false
+                        break
+                    }
+                }
             }
-            dragX = 0
-            dragY = 0
-        }
-    }
-
-    private func triggerDetachedFlutter(leftToRight: Bool) {
-        guard !tearingOut, let onTearArchive else { return }
-        springTask?.cancel()
-        if snapshotImage == nil {
-            captureSnapshot(width: cardSize.width)
-        }
-        tearingOut = true
-        tearFromLeft = leftToRight
-        feedback.tearSnap()
-
-        let startX = dragX
-        let startY = dragY
-        let targetX = (leftToRight ? 1.0 : -1.0) * Double(max(cardSize.width, 300)) * 1.25
-        let targetY = startY + Double(max(cardSize.height, 300)) * 0.28
-
-        Task { @MainActor in
-            let frames = 22
-            for f in 1...frames {
-                let t = Double(f) / Double(frames)
-                let ease = 1.0 - pow(1.0 - t, 2.2)
-                detachProgress = t
-                dragX = startX + (targetX - startX) * ease
-                dragY = startY + (targetY - startY) * ease
-                try? await Task.sleep(nanoseconds: 14_000_000)
-            }
-            onTearArchive()
         }
     }
 
@@ -415,30 +405,45 @@ public struct ThermalReceiptView: View {
 
                     if tearable, onTearArchive != nil {
                         HStack {
-                            Text("◀ 任意位置拉扯弯曲撕下 ▶")
+                            Text("◀ 按住任意边缘撕扯翻卷 ▶")
                                 .font(.system(size: 10, design: .monospaced))
                                 .foregroundColor(KonbiniColors.inkSub)
                             Spacer()
                             Button {
-                                guard interactive, !tearingOut else { return }
+                                guard interactive, !archiveTriggered else { return }
                                 if snapshotImage == nil {
                                     captureSnapshot(width: cardSize.width)
                                 }
                                 Task { @MainActor in
-                                    grabU = 0.16
-                                    grabV = 0.22
-                                    tearFromLeft = true
-                                    let w = Double(max(cardSize.width, 300))
-                                    let h = Double(max(cardSize.height, 300))
-                                    feedback.tearFiber()
-                                    for step in 1...10 {
-                                        let t = Double(step) / 10.0
-                                        dragX = w * 0.56 * t
-                                        dragY = h * 0.10 * t
-                                        if step == 5 { feedback.tearFiber() }
+                                    let w = Float(max(cardSize.width, 300))
+                                    let h = Float(max(cardSize.height, 300))
+                                    engine.resetToFreshPaper()
+                                    engine.beginTear(localX: 4, localY: h * 0.10)
+                                    feedback.paperFlex(strength: 0.6)
+                                    startAnimLoop()
+                                    for step in 1...16 {
+                                        let t = Float(step) / 16.0
+                                        let fb = engine.updateTear(
+                                            localX: w * (0.04 + 1.05 * t),
+                                            localY: h * (0.10 + 0.06 * t),
+                                            dtSec: 0.016
+                                        )
+                                        renderTick &+= 1
+                                        if fb.snapIntensity > 0.05 {
+                                            feedback.tearFiberAudio(intensity: fb.snapIntensity)
+                                        }
+                                        if step % 4 == 0 { feedback.tearFiber() }
+                                        if fb.splitCompleted {
+                                            feedback.tearSnap()
+                                            break
+                                        }
                                         try? await Task.sleep(nanoseconds: 16_000_000)
                                     }
-                                    triggerDetachedFlutter(leftToRight: true)
+                                    if !engine.isDetachedFalling && !engine.isFinished {
+                                        engine.releaseTear()
+                                        archiveTriggered = true
+                                        onTearArchive?()
+                                    }
                                 }
                             } label: {
                                 Text("✂ 撕下")
@@ -461,63 +466,6 @@ public struct ThermalReceiptView: View {
 
             SerratedPaperEdgeView(isTop: false)
         }
-    }
-}
-
-/// Anchored torn paper stub drawn ONLY along the already-ripped top span [0..rip] at exact y = 0,
-/// so the un-torn portion of the Metal receipt stays 100% seamlessly welded to the printer slot.
-private struct SeamlessTornStubView: View {
-    let mesh: PaperMeshResult
-    let tearingOut: Bool
-
-    var body: some View {
-        Canvas { ctx, size in
-            let w = size.width
-            let ripW = w * CGFloat(min(1, max(0, mesh.ripFraction)))
-            guard ripW > 2 else { return }
-            let startX: CGFloat = mesh.tearFromLeft ? 0 : (w - ripW)
-            let endX = startX + ripW
-            let toothW: CGFloat = 10
-            let stubH: CGFloat = 7
-
-            var path = Path()
-            path.move(to: CGPoint(x: startX, y: 3.5))
-            var x = startX
-            while x < endX - 1.5 {
-                let nextX = min(endX, x + toothW)
-                path.addLine(to: CGPoint(x: (x + nextX) * 0.5, y: 0))
-                path.addLine(to: CGPoint(x: nextX, y: 3.5))
-                x = nextX
-            }
-            path.addLine(to: CGPoint(x: endX, y: stubH))
-            var bx = endX
-            var stepIdx = 0
-            while bx > startX + 1.5 {
-                let prevX = max(startX, bx - 7)
-                let jag = CGFloat((stepIdx * 13) % 5 - 2) * 1.05
-                path.addLine(to: CGPoint(x: prevX, y: stubH + jag))
-                bx = prevX
-                stepIdx += 1
-            }
-            path.closeSubpath()
-            ctx.fill(path, with: .color(KonbiniColors.paperEdge.opacity(0.95)))
-
-            // Tiny cream pixel paper dust bursting from active tear tip
-            if !tearingOut && mesh.ripFraction > 0.04 && mesh.ripFraction < 0.97 {
-                let tipX = CGFloat(mesh.tearTipX)
-                let sign: CGFloat = mesh.tearFromLeft ? -1 : 1
-                for p in 0..<5 {
-                    let seed = Double(p) * 1.43 + mesh.ripFraction * 24.0
-                    let fx = min(w - 4, max(2, tipX + sign * CGFloat(3 + p * 3) + CGFloat(sin(seed) * 6.0)))
-                    let fy = stubH + 1 + CGFloat((p * 7) % 9)
-                    ctx.fill(
-                        Path(CGRect(x: fx, y: fy, width: 2.5, height: 2.5)),
-                        with: .color(KonbiniColors.paperCream.opacity(0.88 - Double(p) * 0.14))
-                    )
-                }
-            }
-        }
-        .frame(height: 18)
     }
 }
 

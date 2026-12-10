@@ -117,4 +117,75 @@ final class KonbiniCoreTests: XCTestCase {
         let bottomLeftIdx = upPull.rows * (upPull.cols + 1)
         XCTAssertLessThan(Double(upPull.vertices[bottomLeftIdx].sy), Double(downPull.vertices[bottomLeftIdx].sy) - 30.0)
     }
+
+    func testPaperTearGeom2DSplitAndSlitBake() {
+        let rect = PaperTearEngine.defaultRectContour(w: 360, h: 520)
+        let rectArea = PaperTearGeom2D.signedArea(rect)
+        XCTAssertEqual(rectArea, 360 * 520, accuracy: 1.0)
+
+        let crackOpp = [PolyPt(x: 0, y: 160, torn: true), PolyPt(x: 180, y: 180, torn: true), PolyPt(x: 360, y: 200, torn: false)]
+        let split1 = PaperTearGeom2D.splitPolygonByCrack(
+            poly: rect, entryEdge: 3, entryU: 0.69, exitEdge: 1, exitU: 0.38, crackPts: crackOpp, tornFlags: [true, false]
+        )
+        XCTAssertNotNil(split1)
+        if let s1 = split1 {
+            let sum = abs(PaperTearGeom2D.signedArea(s1.0)) + abs(PaperTearGeom2D.signedArea(s1.1))
+            XCTAssertEqual(sum, rectArea, accuracy: 10.0)
+        }
+
+        let sameEdge = [PolyPt(x: 70, y: 0, torn: true), PolyPt(x: 180, y: 110, torn: true), PolyPt(x: 290, y: 0, torn: false)]
+        let split2 = PaperTearGeom2D.splitPolygonByCrack(
+            poly: rect, entryEdge: 0, entryU: 0.19, exitEdge: 0, exitU: 0.80, crackPts: sameEdge, tornFlags: [true, true]
+        )
+        XCTAssertNotNil(split2)
+
+        let partial = [
+            PolyPt(x: 0, y: 150, torn: true),
+            PolyPt(x: 45, y: 156, torn: true),
+            PolyPt(x: 92, y: 168, torn: true),
+            PolyPt(x: 138, y: 178, torn: true)
+        ]
+        let baked = PaperTearGeom2D.bakeSlitIntoPolygon(poly: rect, entryEdge: 3, crackPts: partial, halfWidthPt: 3.0)
+        XCTAssertNotNil(baked)
+        if let b = baked {
+            XCTAssertFalse(PaperTearGeom2D.hasSelfIntersection(b))
+            XCTAssertTrue(b.contains(where: \.torn))
+        }
+    }
+
+    func testPaperTearEngineProgressivePeelAndSplitCompletion() {
+        let engine = PaperTearEngine(widthPt: 340, heightPt: 480)
+        engine.beginTear(localX: 18, localY: 110)
+        XCTAssertTrue(engine.isTearing)
+
+        var firstSide = 0
+        for step in 1...6 {
+            let fb = engine.updateTear(localX: 18 + Float(step) * 26, localY: 112 + Float(step) * 5, dtSec: 0.016)
+            XCTAssertFalse(fb.splitCompleted)
+            if step == 1 { firstSide = engine.lockedSide }
+            XCTAssertEqual(engine.lockedSide, firstSide)
+        }
+
+        let frameMid = engine.buildRenderFrame()
+        XCTAssertTrue(frameMid.hasActiveTear)
+        XCTAssertFalse(frameMid.paperVerts.isEmpty)
+        XCTAssertFalse(frameMid.pulpVerts.isEmpty)
+
+        var completed = false
+        for step in 7...24 {
+            let fb = engine.updateTear(localX: 18 + Float(step) * 26, localY: 142 + Float(step) * 2, dtSec: 0.016)
+            if fb.splitCompleted {
+                completed = true
+                break
+            }
+        }
+        XCTAssertTrue(completed)
+        XCTAssertTrue(engine.isDetachedFalling)
+
+        for _ in 0..<40 {
+            engine.stepAnimation(dtSec: 0.016)
+            if engine.isFinished { break }
+        }
+        XCTAssertTrue(engine.isFinished)
+    }
 }

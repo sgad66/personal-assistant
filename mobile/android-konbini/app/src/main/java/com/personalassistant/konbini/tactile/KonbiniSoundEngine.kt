@@ -21,6 +21,52 @@ class KonbiniSoundEngine(
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val sampleRate = 22050
+    @Volatile
+    private var lastFiberMs: Long = 0L
+
+    fun playFiberSnap(intensity: Float = 0.6f) {
+        if (!isEnabled()) return
+        val now = System.currentTimeMillis()
+        if (now - lastFiberMs < 38L) return
+        lastFiberMs = now
+        val amp = (0.10 + intensity.coerceIn(0f, 1f) * 0.22)
+        scope.launch {
+            val count = (sampleRate * 46) / 1000
+            val out = ShortArray(count)
+            val rng = Random(System.nanoTime())
+            var prev = 0.0
+            for (i in 0 until count) {
+                val t = i.toDouble() / count
+                val env = exp(-t * 4.2) * (if (rng.nextDouble() > 0.88) 1.45 else 0.75)
+                val white = rng.nextDouble(-1.0, 1.0)
+                val bp = white - prev * 0.74
+                prev = white
+                val s = (bp * amp * env).coerceIn(-0.9, 0.9)
+                out[i] = (s * Short.MAX_VALUE).toInt().toShort()
+            }
+            playPcm(out)
+        }
+    }
+
+    fun playPaperFlex(strength: Float = 0.5f) {
+        if (!isEnabled()) return
+        val amp = (0.12 * strength.coerceIn(0.2f, 1f))
+        scope.launch {
+            val count = (sampleRate * 95) / 1000
+            val out = ShortArray(count)
+            val rng = Random(System.nanoTime())
+            var lp = 0.0
+            for (i in 0 until count) {
+                val t = i.toDouble() / count
+                val env = sin(PI * t)
+                val white = rng.nextDouble(-1.0, 1.0)
+                lp = lp * 0.65 + white * 0.35
+                val s = (lp * amp * env).coerceIn(-0.9, 0.9)
+                out[i] = (s * Short.MAX_VALUE).toInt().toShort()
+            }
+            playPcm(out)
+        }
+    }
 
     fun playScanBeep() {
         if (!isEnabled()) return

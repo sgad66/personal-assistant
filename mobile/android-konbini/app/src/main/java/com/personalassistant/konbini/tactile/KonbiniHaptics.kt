@@ -114,6 +114,8 @@ interface KonbiniFeedback {
     fun scanBeep()
     fun printerStep()
     fun tearFiber()
+    fun tearFiberAudio(intensity: Float = 0.6f)
+    fun paperFlex(strength: Float = 0.5f)
     fun tearSnap()
     fun keyClick()
 }
@@ -123,6 +125,8 @@ object NoOpKonbiniFeedback : KonbiniFeedback {
     override fun scanBeep() = Unit
     override fun printerStep() = Unit
     override fun tearFiber() = Unit
+    override fun tearFiberAudio(intensity: Float) = Unit
+    override fun paperFlex(strength: Float) = Unit
     override fun tearSnap() = Unit
     override fun keyClick() = Unit
 }
@@ -161,6 +165,14 @@ class AndroidKonbiniFeedback(
 
     override fun tearFiber() {
         haptic(KonbiniHaptic.TEAR_FIBER)
+    }
+
+    override fun tearFiberAudio(intensity: Float) {
+        sound.playFiberSnap(intensity)
+    }
+
+    override fun paperFlex(strength: Float) {
+        sound.playPaperFlex(strength)
     }
 
     override fun tearSnap() {

@@ -164,6 +164,7 @@ public final class KonbiniFeedbackEngine {
     private let playerNode = AVAudioPlayerNode()
     private let audioFormat = AVAudioFormat(standardFormatWithSampleRate: 44100, channels: 1)!
     private var audioStarted = false
+    private var lastFiberAudioAt: TimeInterval = 0
 
     public init() {
         prepareHaptics()
@@ -220,6 +221,17 @@ public final class KonbiniFeedbackEngine {
 
     public func tearFiber() {
         haptic(.tearFiber)
+    }
+
+    public func tearFiberAudio(intensity: Float = 0.6) {
+        let now = CACurrentMediaTime()
+        guard now - lastFiberAudioAt >= 0.036 else { return }
+        lastFiberAudioAt = now
+        playFiberSnap(intensity: intensity)
+    }
+
+    public func paperFlex(strength: Float = 0.5) {
+        playPaperFlex(strength: strength)
     }
 
     public func tearSnap() {
@@ -349,6 +361,49 @@ public final class KonbiniFeedbackEngine {
             let flutter = 0.65 + 0.35 * sin(Float(i) * 0.045)
             let env = (t < 0.72) ? (0.45 + 0.55 * t) : max(0, (1.0 - t) / 0.28)
             ch[i] = max(-0.45, min(0.45, highPassed * 0.28 * env * flutter))
+        }
+        playerNode.scheduleBuffer(buffer, completionHandler: nil)
+    }
+
+    private func playFiberSnap(intensity: Float) {
+        guard ensureAudioReady() else { return }
+        let sr = 44100.0
+        let count = Int(sr * 0.045)
+        guard let buffer = AVAudioPCMBuffer(pcmFormat: audioFormat, frameCapacity: AVAudioFrameCount(count)),
+              let ch = buffer.floatChannelData?[0] else { return }
+        buffer.frameLength = AVAudioFrameCount(count)
+        var prev: Float = 0
+        var seed: UInt64 = UInt64(CACurrentMediaTime() * 1_000_000) &+ 0x517cc1b727220a95
+        let amp = Float(0.11 + min(1.0, max(0.0, intensity)) * 0.22)
+        for i in 0..<count {
+            seed = seed &* 6364136223846793005 &+ 1442695040888963407
+            let white = Float(Int64(bitPattern: seed) >> 33) / Float(1 << 30)
+            let bp = white - 0.72 * prev
+            prev = white
+            let t = Float(i) / Float(count)
+            let env = exp(-t * 4.2)
+            ch[i] = max(-0.42, min(0.42, bp * amp * env))
+        }
+        playerNode.scheduleBuffer(buffer, completionHandler: nil)
+    }
+
+    private func playPaperFlex(strength: Float) {
+        guard ensureAudioReady() else { return }
+        let sr = 44100.0
+        let count = Int(sr * 0.095)
+        guard let buffer = AVAudioPCMBuffer(pcmFormat: audioFormat, frameCapacity: AVAudioFrameCount(count)),
+              let ch = buffer.floatChannelData?[0] else { return }
+        buffer.frameLength = AVAudioFrameCount(count)
+        var lp: Float = 0
+        var seed: UInt64 = UInt64(CACurrentMediaTime() * 1_000_000) &+ 0x94d049bb133111eb
+        let amp = Float(0.12 * min(1.0, max(0.2, strength)))
+        for i in 0..<count {
+            seed = seed &* 6364136223846793005 &+ 1442695040888963407
+            let white = Float(Int64(bitPattern: seed) >> 33) / Float(1 << 30)
+            lp = lp * 0.65 + white * 0.35
+            let t = Float(i) / Float(count)
+            let env = sin(Float.pi * t)
+            ch[i] = max(-0.35, min(0.35, lp * amp * env))
         }
         playerNode.scheduleBuffer(buffer, completionHandler: nil)
     }

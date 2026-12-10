@@ -36,10 +36,22 @@ mobile-konbini/.kotlin/
 mobile-konbini/build/
 mobile-konbini/app/build/
 mobile-konbini/local.properties
+mobile/android-assistant/.gradle/
+mobile/android-assistant/.kotlin/
+mobile/android-assistant/build/
+mobile/android-assistant/app/build/
+mobile/android-assistant/local.properties
+mobile/android-konbini/.gradle/
+mobile/android-konbini/.kotlin/
+mobile/android-konbini/build/
+mobile/android-konbini/app/build/
+mobile/android-konbini/local.properties
 *.apk
 *.aab
 
 # iOS
 mobile-konbini-ios/build/
 mobile-konbini-ios/*.xcodeproj/
+mobile/ios-konbini/build/
+mobile/ios-konbini/*.xcodeproj/
 *.ipa

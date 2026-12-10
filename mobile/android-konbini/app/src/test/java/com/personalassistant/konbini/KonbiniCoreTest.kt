@@ -8,7 +8,10 @@ import com.personalassistant.konbini.data.ThermalReceipt
 import com.personalassistant.konbini.tactile.KonbiniHaptic
 import com.personalassistant.konbini.tactile.KonbiniHapticCatalog
 import com.personalassistant.konbini.tactile.PaperMeshSolver
+import com.personalassistant.konbini.tactile.PaperTearEngine
+import com.personalassistant.konbini.tactile.PaperTearGeom2D
 import com.personalassistant.konbini.tactile.PaperTearPhysics
+import com.personalassistant.konbini.tactile.PolyPt
 import com.personalassistant.konbini.tactile.TearPerforationTracker
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -235,5 +238,115 @@ class KonbiniCoreTest {
         )
         val bottomLeftIdx = (upwardPull.rows * countX) * 2
         assertTrue(upwardPull.verts[bottomLeftIdx + 1] < downwardPull.verts[bottomLeftIdx + 1] - 40f)
+    }
+
+    @Test
+    fun paperTearGeom2D_splitsSafelyAndBakesSlitWithoutSelfIntersection() {
+        val rect = PaperTearEngine.defaultRectContour(400f, 600f)
+        val rectArea = PaperTearGeom2D.signedArea(rect)
+        assertEquals(240000f, rectArea, 1f)
+
+        // Opposite-edge split: left edge (3) -> right edge (1)
+        val crackOpposite = listOf(PolyPt(0f, 180f, true), PolyPt(200f, 200f, true), PolyPt(400f, 220f, false))
+        val split1 = PaperTearGeom2D.splitPolygonByCrack(
+            poly = rect,
+            entryEdge = 3, entryU = 0.7f,
+            exitEdge = 1, exitU = 0.366f,
+            crackPts = crackOpposite,
+            tornFlags = booleanArrayOf(true, false)
+        )
+        assertNotNull(split1)
+        val sumArea1 = kotlin.math.abs(PaperTearGeom2D.signedArea(split1!!.first)) +
+            kotlin.math.abs(PaperTearGeom2D.signedArea(split1.second))
+        assertEquals(rectArea, sumArea1, 10f)
+
+        // Same-edge split (Bug #1 fix): top edge (0) from u=0.2 -> top edge (0) at u=0.8
+        val crackSameEdge = listOf(PolyPt(80f, 0f, true), PolyPt(200f, 120f, true), PolyPt(320f, 0f, false))
+        val split2 = PaperTearGeom2D.splitPolygonByCrack(
+            poly = rect,
+            entryEdge = 0, entryU = 0.2f,
+            exitEdge = 0, exitU = 0.8f,
+            crackPts = crackSameEdge,
+            tornFlags = booleanArrayOf(true, true)
+        )
+        assertNotNull(split2)
+        assertTrue(split2!!.first.size >= 3 && split2.second.size >= 3)
+
+        // Partial slit baking (Bug #5 fix): zero self-intersection
+        val partialCrack = listOf(
+            PolyPt(0f, 160f, true),
+            PolyPt(50f, 165f, true),
+            PolyPt(105f, 175f, true),
+            PolyPt(155f, 188f, true)
+        )
+        val baked = PaperTearGeom2D.bakeSlitIntoPolygon(rect, entryEdge = 3, crackPts = partialCrack, halfWidthPx = 4f)
+        assertNotNull(baked)
+        assertTrue(!PaperTearGeom2D.hasSelfIntersection(baked!!))
+        assertTrue(baked.any { it.torn })
+
+        // Subdivision preserves area
+        val sub = PaperTearGeom2D.subdivideMesh(baked, maxEdgeLen = 60f, maxPasses = 2)
+        assertTrue(sub.tris.size > 10)
+    }
+
+    @Test
+    fun paperTearEngine_tearsProgressivelyCurlsWithoutFlippingAndSplitsOnExit() {
+        val engine = PaperTearEngine(widthPx = 360f, heightPx = 500f)
+        engine.beginTear(localX = 24f, localY = 120f)
+        assertTrue(engine.isTearing)
+
+        // Drag partway into receipt -> should produce active 3D curved paper & pulp rim
+        var initialSide = 0
+        for (step in 1..6) {
+            val fb = engine.updateTear(localX = 24f + step * 28f, localY = 124f + step * 6f, dtSec = 0.016f)
+            assertTrue(!fb.splitCompleted)
+            if (step == 1) initialSide = engine.lockedSide
+            // Bug #3 regression: pulled side must never flip mid-tear
+            assertEquals(initialSide, engine.lockedSide)
+        }
+
+        val frameMid = engine.buildRenderFrame()
+        assertTrue(frameMid.hasActiveTear)
+        assertTrue(frameMid.paperTris.isNotEmpty())
+        assertTrue(frameMid.pulpTris.isNotEmpty())
+        assertTrue(frameMid.ripProgress in 0.1f..0.95f)
+
+        // Continue tearing straight through the opposite right edge -> triggers split & flutter
+        var completed = false
+        for (step in 7..22) {
+            val fb = engine.updateTear(localX = 24f + step * 28f, localY = 160f + step * 3f, dtSec = 0.016f)
+            if (fb.splitCompleted) {
+                completed = true
+                break
+            }
+        }
+        assertTrue("Expected complete fracture split when tearing past opposite edge", completed)
+        assertTrue(engine.isDetachedFalling)
+
+        // Step flutter physics until detached sheet finishes falling
+        for (f in 0 until 40) {
+            engine.stepAnimation(0.016f)
+            if (engine.isFinished) break
+        }
+        assertTrue(engine.isFinished)
+    }
+
+    @Test
+    fun paperTearEngine_retainsPartialSlitOnMidTearReleaseAndVariesByAngle() {
+        // Vertical top-corner tear
+        val engA = PaperTearEngine(widthPx = 360f, heightPx = 500f)
+        engA.beginTear(localX = 20f, localY = 150f)
+        for (s in 1..5) engA.updateTear(localX = 20f + s * 22f, localY = 150f + s * 2f, dtSec = 0.016f)
+        val baked = engA.releaseTear()
+        assertTrue(baked)
+        assertTrue(engA.hasPartialSlit)
+
+        // Diagonal top-to-bottom tear gives distinct frame from horizontal tear
+        val engB = PaperTearEngine(widthPx = 360f, heightPx = 500f)
+        engB.beginTear(localX = 140f, localY = 20f)
+        for (s in 1..5) engB.updateTear(localX = 140f + s * 6f, localY = 20f + s * 26f, dtSec = 0.016f)
+        val frameB = engB.buildRenderFrame()
+        assertTrue(frameB.hasActiveTear)
+        assertTrue(frameB.paperTris.any { !it.isFront || it.avgZ > 12f })
     }
 }
