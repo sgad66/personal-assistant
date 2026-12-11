@@ -46,8 +46,12 @@ let miniDragState: {
   width: number
   height: number
 } | null = null
-let currentUiStyle: 'pixel16' | 'classic' = 'pixel16'
+let currentUiStyle: 'pixel16' | 'classic' | 'nebula' = 'pixel16'
 let currentTheme: 'light' | 'dark' = 'light'
+
+function normalizeUiStyle(value: unknown): 'pixel16' | 'classic' | 'nebula' {
+  return value === 'classic' || value === 'nebula' ? value : 'pixel16'
+}
 let tray: Tray | null = null
 let isQuitting = false
 let closeToTray = true
@@ -711,7 +715,7 @@ function loadInitialUiPrefs(): void {
     try {
       if (!existsSync(file)) continue
       const parsed = JSON.parse(readFileSync(file, 'utf-8')) as { uiStyle?: unknown; theme?: unknown }
-      currentUiStyle = parsed.uiStyle === 'classic' ? 'classic' : 'pixel16'
+      currentUiStyle = normalizeUiStyle(parsed.uiStyle)
       currentTheme = parsed.theme === 'dark' ? 'dark' : 'light'
       return
     } catch {
@@ -1077,15 +1081,16 @@ function createMiniWindow(): BrowserWindow {
       miniOrbHovered = false
     }
   })
-  void win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(buildMiniHtml(currentUiStyle)))
+  const overlayStyle: 'pixel16' | 'classic' = currentUiStyle === 'pixel16' ? 'pixel16' : 'classic'
+  void win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(buildMiniHtml(overlayStyle)))
   return win
 }
 
 function buildTrayMenu(): Menu {
   const captureLabel =
-    currentUiStyle === 'classic'
-      ? '✦ 素笺摘录剪贴板 (Ctrl+Shift+V / Alt+V)'
-      : '🛸 UFO 捕获剪贴板 (Ctrl+Shift+V / Alt+V)'
+    currentUiStyle === 'pixel16'
+      ? '🛸 UFO 捕获剪贴板 (Ctrl+Shift+V / Alt+V)'
+      : '✦ 素笺摘录剪贴板 (Ctrl+Shift+V / Alt+V)'
   return Menu.buildFromTemplate([
     { label: '打开主窗口', click: () => showMainWindow() },
     { label: captureLabel, click: () => { void triggerGlobalUfoCapture() } },
@@ -1140,7 +1145,7 @@ function hideToTray(): void {
 
 function syncMiniTheme(): void {
   if (!miniWindow || miniWindow.isDestroyed()) return
-  const style = currentUiStyle
+  const style: 'pixel16' | 'classic' = currentUiStyle === 'pixel16' ? 'pixel16' : 'classic'
   void miniWindow.webContents
     .executeJavaScript(`window.__applyMiniTheme && window.__applyMiniTheme(${JSON.stringify(style)})`)
     .catch(() => undefined)
@@ -1253,7 +1258,7 @@ async function triggerGlobalUfoCapture(): Promise<void> {
   const cursor = screen.getCursorScreenPoint()
   const display = screen.getDisplayNearestPoint(cursor)
   const payload = readSystemClipboard()
-  const style = currentUiStyle
+  const style: 'pixel16' | 'classic' = currentUiStyle === 'pixel16' ? 'pixel16' : 'classic'
   const isClassic = style === 'classic'
 
   if (payload.kind === 'empty') {
@@ -1521,7 +1526,7 @@ function bootstrapApp(): void {
   })
 
   ipcMain.handle(IPC_CHANNELS.desktopSetUiStyle, (_event, style: unknown) => {
-    currentUiStyle = style === 'classic' ? 'classic' : 'pixel16'
+    currentUiStyle = normalizeUiStyle(style)
     persistUiPrefs()
     syncMiniTheme()
     refreshTrayMenu()
