@@ -151,6 +151,10 @@ export default function HomePage(): React.ReactElement {
     navigate('agent')
   }
 
+  const openWeekTimeline = (): void => {
+    navigate('week', { weekTimeline: true })
+  }
+
   const hasKickoff = Boolean(
     latestKickoff && !latestKickoff.acknowledgedAt && now - latestKickoff.generatedAt < 36 * 60 * MINUTE_MS
   )
@@ -230,6 +234,7 @@ export default function HomePage(): React.ReactElement {
             recordCount={focusSources.length}
             onPick={talkAbout}
             onQuickPrompt={startWith}
+            onOpenWeek={openWeekTimeline}
           />
         </div>
 
@@ -375,6 +380,7 @@ export default function HomePage(): React.ReactElement {
           recordCount={focusSources.length}
           onPick={talkAbout}
           onQuickPrompt={startWith}
+          onOpenWeek={openWeekTimeline}
         />
       </div>
 

@@ -47,6 +47,14 @@
   white-space: nowrap;
 }
 
+.focus-week-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
 .focus-kind-tabs {
   display: inline-flex;
   align-items: center;
