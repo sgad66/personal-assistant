@@ -7,9 +7,13 @@ import type {
   PendingIntent
 } from '@shared/domain/types'
 import type {
+  ConversationListResponse,
   ConversationTurn,
+  DeleteConversationOutcome,
+  NewConversationOutcome,
   ResolutionCommand,
-  SubmitEnvelope
+  SubmitEnvelope,
+  SwitchConversationOutcome
 } from '@shared/ipc-contracts'
 import type {
   ChannelSourceTrace,
@@ -650,6 +654,65 @@ export class ConversationOrchestrator {
 
   removeMessage(messageId: string): Result<{ messageId: string }> {
     return this.deps.conversation.deleteMessage(messageId, this.deps.clock())
+  }
+
+  listConversations(): ConversationListResponse {
+    const result = this.deps.conversation.listConversations()
+    if (!result.ok) {
+      return { activeConversationId: 'conv_current', items: [] }
+    }
+    return result.data
+  }
+
+  async startNewConversation(): Promise<Result<NewConversationOutcome>> {
+    const run = this.chain.then(() => {
+      this.activeQuotes = undefined
+      this.activeWebBundle = undefined
+      this.activeSourceMediaId = undefined
+      this.activeTrace = undefined
+      this.activeImportLabel = undefined
+      return this.deps.conversation.startNewConversation(this.deps.clock())
+    })
+    this.chain = run.then(
+      () => undefined,
+      () => undefined
+    )
+    return run
+  }
+
+  async switchConversation(conversationId: string): Promise<Result<SwitchConversationOutcome>> {
+    const run = this.chain.then(() => {
+      const result = this.deps.conversation.switchConversation(conversationId, this.deps.clock())
+      if (!result.ok) return result
+      return ok({
+        activeConversationId: result.data.activeConversationId,
+        messages: result.data.messages.map(toDto),
+        conversations: result.data.conversations
+      })
+    })
+    this.chain = run.then(
+      () => undefined,
+      () => undefined
+    )
+    return run
+  }
+
+  async deleteConversation(conversationId: string): Promise<Result<DeleteConversationOutcome>> {
+    const run = this.chain.then(() => {
+      const result = this.deps.conversation.deleteConversation(conversationId, this.deps.clock())
+      if (!result.ok) return result
+      return ok({
+        conversationId: result.data.conversationId,
+        activeConversationId: result.data.activeConversationId,
+        messages: result.data.messages.map(toDto),
+        conversations: result.data.conversations
+      })
+    })
+    this.chain = run.then(
+      () => undefined,
+      () => undefined
+    )
+    return run
   }
 
   private async resumeText(text: string, now: number): Promise<Result<ConversationTurn>> {

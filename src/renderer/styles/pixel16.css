@@ -2092,3 +2092,39 @@ html[data-ui-theme="pixel16"] .local-ai-progress-bar {
 html[data-ui-theme="pixel16"] .local-ai-progress-bar > i {
   background: var(--px-accent);
 }
+
+html[data-ui-theme="pixel16"] .history-drawer {
+  border-radius: 0 !important;
+  border-left: 3px solid var(--px-border) !important;
+  background-color: var(--px-bg) !important;
+  color: var(--px-text) !important;
+}
+
+html[data-ui-theme="pixel16"] .history-item,
+html[data-ui-theme="pixel16"] .agent-new-toast,
+html[data-ui-theme="pixel16"] .history-current-pill {
+  border-radius: 0 !important;
+  border: 2px solid var(--px-border) !important;
+  background-color: var(--px-bg-alt) !important;
+  color: var(--px-text) !important;
+  box-shadow: 2px 2px 0 0 rgba(0, 0, 0, 0.28) !important;
+}
+
+html[data-ui-theme="pixel16"] .history-item.is-active {
+  border-color: var(--px-accent) !important;
+  background-color: color-mix(in srgb, var(--px-accent) 16%, var(--px-bg-alt)) !important;
+}
+
+html[data-ui-theme="pixel16"] .history-active-tag,
+html[data-ui-theme="pixel16"] .agent-history-count {
+  border-radius: 0 !important;
+  border: 1px solid var(--px-border) !important;
+  background-color: var(--px-active-bg) !important;
+  color: var(--px-active-text) !important;
+}
+
+html[data-ui-theme="pixel16"] .history-item-delete,
+html[data-ui-theme="pixel16"] .history-item-confirm-btn,
+html[data-ui-theme="pixel16"] .agent-new-toast-close {
+  border-radius: 0 !important;
+}

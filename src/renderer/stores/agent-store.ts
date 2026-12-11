@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import type {
   AgentStreamEvent,
   ConversationMessageDto,
+  ConversationSummaryItemDto,
   ConversationTurn,
   FailurePresentationDto,
   InputPart,
@@ -53,8 +54,14 @@ interface AgentState {
   mediaPickerRequest?: 'image' | 'voice'
   initialized: boolean
   seedPrompt?: string
+  activeConversationId?: string
+  conversations: readonly ConversationSummaryItemDto[]
   init: () => Promise<void>
   reload: () => Promise<void>
+  loadConversations: () => Promise<void>
+  startNewConversation: () => Promise<{ readonly ok: boolean; readonly archivedConversationId?: string }>
+  switchConversation: (conversationId: string) => Promise<boolean>
+  deleteConversation: (conversationId: string) => Promise<boolean>
   sendText: (text: string) => Promise<boolean>
   sendParts: (parts: readonly InputPart[], options?: SendOptions) => Promise<boolean>
   resolve: (command: ResolutionCommand) => Promise<boolean>
@@ -130,8 +137,11 @@ function replaceUserMessage(
       : existing?.media && existing.media.length > 0
         ? { ...userMessage, media: existing.media }
         : userMessage
-  const next = messages.slice()
-  if (index >= 0) next[index] = merged
+  const next = messages.filter(
+    (message, i) => i === index || (message.messageId !== localId && message.messageId !== userMessage.messageId)
+  )
+  const at = index >= 0 ? next.indexOf(messages[index]!) : -1
+  if (at >= 0) next[at] = merged
   else next.push(merged)
   return next
 }
@@ -148,6 +158,14 @@ function recordStreamedMessage(messageId: string): void {
     if (first !== undefined) streamedMessageIds.delete(first)
   }
   streamedMessageIds.add(messageId)
+}
+
+function markMessagesDisplayed(messages: readonly ConversationMessageDto[]): void {
+  for (const message of messages) {
+    if (message.role === 'assistant') {
+      recordStreamedMessage(message.messageId)
+    }
+  }
 }
 
 function applyTurn(
@@ -229,6 +247,7 @@ export const useAgentStore = create<AgentState>((set, get) => {
     }
     if (event.kind === 'turn') {
       applyTurn(set, event.turn, event.clientMessageId)
+      void get().loadConversations()
       return
     }
     set((state) => {
@@ -255,6 +274,8 @@ export const useAgentStore = create<AgentState>((set, get) => {
     initialized: false,
     seedPrompt: undefined,
     retryState: 'idle',
+    activeConversationId: undefined,
+    conversations: [],
 
     init: async () => {
       if (!streamSubscribed) {
@@ -264,19 +285,157 @@ export const useAgentStore = create<AgentState>((set, get) => {
       if (get().initialized) return
       set({ initialized: true })
       try {
-        const history = await window.pa.agent.history({ limit: 100 })
-        set((state) => (state.messages.length === 0 ? { messages: history } : {}))
+        const [history, list] = await Promise.all([
+          window.pa.agent.history({ limit: 100 }),
+          window.pa.agent.listConversations?.()
+        ])
+        markMessagesDisplayed(history)
+        set((state) => {
+          const nextConversations = list
+            ? { activeConversationId: list.activeConversationId, conversations: list.items }
+            : {}
+          if (state.messages.length === 0) return { messages: history, ...nextConversations }
+          const known = new Set(state.messages.map((message) => message.messageId))
+          const older = history.filter((message) => !known.has(message.messageId))
+          return older.length > 0
+            ? { messages: [...older, ...state.messages], ...nextConversations }
+            : nextConversations
+        })
       } catch (error) {
-        set({ error: errorMessage(error) })
+        set({ initialized: false, error: errorMessage(error) })
       }
     },
 
     reload: async () => {
       try {
-        const history = await window.pa.agent.history({ limit: 200 })
-        set({ messages: history })
+        const [history, list] = await Promise.all([
+          window.pa.agent.history({ limit: 200 }),
+          window.pa.agent.listConversations?.()
+        ])
+        markMessagesDisplayed(history)
+        set({
+          messages: history,
+          ...(list ? { activeConversationId: list.activeConversationId, conversations: list.items } : {})
+        })
       } catch (error) {
         set({ error: errorMessage(error) })
+      }
+    },
+
+    loadConversations: async () => {
+      try {
+        const list = await window.pa.agent.listConversations?.()
+        if (list) {
+          set({ activeConversationId: list.activeConversationId, conversations: list.items })
+        }
+      } catch {
+        // 列表刷新失败不打断当前对话
+      }
+    },
+
+    startNewConversation: async () => {
+      if (get().busy || get().pending.length > 0) return { ok: false }
+      set({ error: undefined })
+      try {
+        const outcome = await window.pa.agent.newConversation()
+        streamedMessageIds.clear()
+        set({
+          messages: [],
+          activeConversationId: outcome.activeConversationId,
+          conversations: outcome.conversations,
+          conversationState: 'idle',
+          parsePreview: undefined,
+          candidates: undefined,
+          conflicts: undefined,
+          quoted: [],
+          error: undefined,
+          lastEnvelope: undefined,
+          lastTurn: undefined,
+          failure: undefined,
+          retry: undefined,
+          retryState: 'idle',
+          retryStartedAt: undefined,
+          lastFailedModality: undefined
+        })
+        return {
+          ok: true,
+          ...(outcome.archivedConversationId
+            ? { archivedConversationId: outcome.archivedConversationId }
+            : {})
+        }
+      } catch (error) {
+        set({ error: errorMessage(error) })
+        return { ok: false }
+      }
+    },
+
+    switchConversation: async (conversationId) => {
+      if (get().busy || get().pending.length > 0) return false
+      set({ error: undefined })
+      try {
+        const outcome = await window.pa.agent.switchConversation({ conversationId })
+        streamedMessageIds.clear()
+        markMessagesDisplayed(outcome.messages)
+        set({
+          messages: [...outcome.messages],
+          activeConversationId: outcome.activeConversationId,
+          conversations: outcome.conversations,
+          conversationState: 'idle',
+          parsePreview: undefined,
+          candidates: undefined,
+          conflicts: undefined,
+          quoted: [],
+          error: undefined,
+          lastEnvelope: undefined,
+          lastTurn: undefined,
+          failure: undefined,
+          retry: undefined,
+          retryState: 'idle',
+          retryStartedAt: undefined,
+          lastFailedModality: undefined
+        })
+        return true
+      } catch (error) {
+        set({ error: errorMessage(error) })
+        return false
+      }
+    },
+
+    deleteConversation: async (conversationId) => {
+      if (get().busy || get().pending.length > 0) return false
+      set({ error: undefined })
+      try {
+        const currentActiveId = get().activeConversationId
+        const outcome = await window.pa.agent.deleteConversation({ conversationId })
+        markMessagesDisplayed(outcome.messages)
+        const activeReplaced =
+          conversationId === currentActiveId || outcome.activeConversationId !== currentActiveId
+        set({
+          activeConversationId: outcome.activeConversationId,
+          conversations: outcome.conversations,
+          error: undefined,
+          ...(activeReplaced
+            ? {
+                messages: [...outcome.messages],
+                conversationState: 'idle',
+                parsePreview: undefined,
+                candidates: undefined,
+                conflicts: undefined,
+                quoted: [],
+                lastEnvelope: undefined,
+                lastTurn: undefined,
+                failure: undefined,
+                retry: undefined,
+                retryState: 'idle',
+                retryStartedAt: undefined,
+                lastFailedModality: undefined
+              }
+            : {})
+        })
+        return true
+      } catch (error) {
+        set({ error: errorMessage(error) })
+        return false
       }
     },
 
@@ -303,6 +462,7 @@ export const useAgentStore = create<AgentState>((set, get) => {
         try {
           const turn = await window.pa.agent.submit(envelope)
           applyTurn(set, turn)
+          void get().loadConversations()
           return true
         } catch (error) {
           set({ error: errorMessage(error), retryStartedAt: undefined, retryState: 'idle' })
@@ -345,7 +505,10 @@ export const useAgentStore = create<AgentState>((set, get) => {
       })
 
       void window.pa.agent.submit(envelope).then(
-        (turn) => applyTurn(set, turn, envelope.clientMessageId),
+        (turn) => {
+          applyTurn(set, turn, envelope.clientMessageId)
+          void get().loadConversations()
+        },
         (error) => handleStream({ kind: 'failed', clientMessageId: envelope.clientMessageId, errorText: errorMessage(error) })
       )
       return true
@@ -356,6 +519,7 @@ export const useAgentStore = create<AgentState>((set, get) => {
       try {
         const turn = await window.pa.agent.resolve(command)
         applyTurn(set, turn)
+        void get().loadConversations()
         return true
       } catch (error) {
         set({ error: errorMessage(error) })
@@ -405,6 +569,7 @@ export const useAgentStore = create<AgentState>((set, get) => {
           retryStartedAt: undefined,
           lastFailedModality: undefined
         }))
+        void get().loadConversations()
         return true
       } catch (error) {
         set({ error: errorMessage(error) })
@@ -456,7 +621,9 @@ export const useAgentStore = create<AgentState>((set, get) => {
         retryState: 'idle',
         retryStartedAt: undefined,
         lastFailedModality: undefined,
-        seedPrompt: undefined
+        seedPrompt: undefined,
+        activeConversationId: undefined,
+        conversations: []
       })
     }
   }

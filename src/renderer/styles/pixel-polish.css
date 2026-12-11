@@ -1,0 +1,173 @@
+/* =========================================================
+   Pixel16 · Visual & Interaction Polish
+   Scoped to html[data-ui-theme="pixel16"] so Classic stays untouched.
+   ========================================================= */
+
+/* 1. Top nav · visible hover + chunky press */
+html[data-ui-theme="pixel16"] .pixel-tab:not(.is-active):hover {
+  background-color: var(--px-bg-alt);
+  border-color: var(--px-border);
+  transform: translateY(-1px);
+}
+
+html[data-ui-theme="pixel16"] .pixel-tab:active {
+  transform: translateY(1px);
+}
+
+/* 2. Buttons · hover lift & press-down (previously identical in every state) */
+html[data-ui-theme="pixel16"] .btn:not(:disabled),
+html[data-ui-theme="pixel16"] .prompt-chip,
+html[data-ui-theme="pixel16"] .week-nav {
+  transition:
+    transform 0.08s steps(2),
+    box-shadow 0.08s steps(2),
+    filter 0.12s steps(2);
+}
+
+html[data-ui-theme="pixel16"] .btn:not(:disabled):hover,
+html[data-ui-theme="pixel16"] .prompt-chip:hover,
+html[data-ui-theme="pixel16"] .week-nav:hover {
+  transform: translate(-1px, -1px);
+  box-shadow: 3px 3px 0 0 var(--px-border) !important;
+  filter: brightness(1.05);
+}
+
+html[data-ui-theme="pixel16"] .btn:not(:disabled):active,
+html[data-ui-theme="pixel16"] .prompt-chip:active,
+html[data-ui-theme="pixel16"] .week-nav:active {
+  transform: translate(2px, 2px);
+  box-shadow: 0 0 0 0 var(--px-border) !important;
+  filter: none;
+}
+
+/* 3. Focus ring · dashed pixel outline, clearly visible on sky & paper */
+html[data-ui-theme="pixel16"] :focus-visible {
+  outline: 2px dashed var(--px-accent);
+  outline-offset: 3px;
+}
+
+/* 4. Home sundial · keep the clock readable when the sky sun drifts behind it */
+html[data-ui-theme="pixel16"] .px-clock,
+html[data-ui-theme="pixel16"] .px-date-line {
+  padding: 0 8px;
+  background-color: rgba(23, 13, 33, 0.42);
+  box-shadow: 3px 3px 0 0 rgba(0, 0, 0, 0.22);
+}
+
+html[data-ui-theme="pixel16"] .px-date-line {
+  margin-top: 4px;
+  padding: 1px 6px;
+}
+
+html[data-ui-theme="pixel16"] .px-phase-badge {
+  margin-bottom: 5px;
+}
+
+/* 5. Chat · keep the scroll column (and its scrollbar) aligned with the content */
+html[data-ui-theme="pixel16"] .agent-page .agent-scroll {
+  width: 100%;
+  max-width: 820px;
+  margin-left: auto;
+  margin-right: auto;
+}
+
+/* Message meta row: a light tag instead of a full framed panel; actions reveal on hover */
+html[data-ui-theme="pixel16"] .message-stack.assistant .bubble-meta {
+  align-self: flex-start;
+}
+
+html[data-ui-theme="pixel16"] .message-stack.user .bubble-meta {
+  align-self: flex-end;
+}
+
+html[data-ui-theme="pixel16"] .bubble-meta {
+  width: fit-content;
+  max-width: 100%;
+  padding: 1px 6px;
+  font-size: 11px;
+  border: 0 !important;
+  background-color: color-mix(in srgb, var(--px-bg) 82%, transparent) !important;
+  box-shadow: 2px 2px 0 0 rgba(0, 0, 0, 0.18);
+}
+
+html[data-ui-theme="pixel16"] .bubble-meta:not(.is-confirming) .quote-trigger,
+html[data-ui-theme="pixel16"] .bubble-meta:not(.is-confirming) .message-delete {
+  opacity: 0.55;
+  transition: opacity 0.12s steps(2);
+}
+
+html[data-ui-theme="pixel16"] .message-row:hover .bubble-meta .quote-trigger,
+html[data-ui-theme="pixel16"] .message-row:hover .bubble-meta .message-delete,
+html[data-ui-theme="pixel16"] .bubble-meta:focus-within .quote-trigger,
+html[data-ui-theme="pixel16"] .bubble-meta:focus-within .message-delete {
+  opacity: 1;
+}
+
+html[data-ui-theme="pixel16"] .bubble-meta .quote-trigger:hover,
+html[data-ui-theme="pixel16"] .bubble-meta .message-delete:hover {
+  color: var(--px-accent) !important;
+}
+
+/* 6. Week timeline · softer hour grid so events stand out */
+html[data-ui-theme="pixel16"] .timeline-col-body {
+  background-image: linear-gradient(
+    to bottom,
+    color-mix(in srgb, var(--px-border) 18%, transparent) 1px,
+    transparent 1px
+  ) !important;
+}
+
+html[data-ui-theme="pixel16"] .timeline-event:hover {
+  transform: translate(-1px, -1px);
+  box-shadow: 3px 3px 0 0 var(--px-border) !important;
+}
+
+/* 7. Goals empty state · give the copy a paper backing instead of raw sky */
+html[data-ui-theme="pixel16"] .goals-empty {
+  border-radius: 0;
+  border: 2px dashed var(--px-border);
+  background-color: color-mix(in srgb, var(--px-bg) 88%, transparent);
+  box-shadow: 4px 4px 0 0 rgba(0, 0, 0, 0.28);
+}
+
+html[data-ui-theme="pixel16"] .goals-empty h2 {
+  color: var(--px-text);
+}
+
+html[data-ui-theme="pixel16"] .goals-empty > p {
+  color: var(--px-text-sub);
+}
+
+/* 8. List rows & cards · step-in on hover, press on click */
+html[data-ui-theme="pixel16"] .more-row,
+html[data-ui-theme="pixel16"] .goal-example,
+html[data-ui-theme="pixel16"] .goal-card {
+  transition: transform 0.08s steps(2), box-shadow 0.08s steps(2);
+}
+
+html[data-ui-theme="pixel16"] .more-row:hover,
+html[data-ui-theme="pixel16"] .goal-example:hover {
+  transform: translate(-2px, -2px);
+  box-shadow:
+    inset 3px 3px 0 0 var(--px-highlight),
+    inset -3px -3px 0 0 var(--px-shadow),
+    6px 6px 0 0 rgba(0, 0, 0, 0.42) !important;
+}
+
+html[data-ui-theme="pixel16"] .more-row:active,
+html[data-ui-theme="pixel16"] .goal-example:active {
+  transform: translate(2px, 2px);
+  box-shadow:
+    inset 3px 3px 0 0 var(--px-shadow),
+    1px 1px 0 0 rgba(0, 0, 0, 0.42) !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-ui-theme="pixel16"] .pixel-tab,
+  html[data-ui-theme="pixel16"] .btn,
+  html[data-ui-theme="pixel16"] .more-row,
+  html[data-ui-theme="pixel16"] .goal-example,
+  html[data-ui-theme="pixel16"] .timeline-event {
+    transform: none !important;
+  }
+}

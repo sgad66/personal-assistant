@@ -20,8 +20,10 @@ export default function ReminderCenter(): React.ReactElement | null {
   const clearError = useReminderStore((state) => state.clearError)
   const updateEvent = useScheduleStore((state) => state.updateEvent)
   const [updatingFreq, setUpdatingFreq] = useState(false)
-  const [freqSavedTip, setFreqSavedTip] = useState<string | undefined>(undefined)
+  const [freqTip, setFreqTip] = useState<{ key: string; text: string } | undefined>(undefined)
   const current = queue[0]
+  const currentKey = current ? `${current.eventId}@${current.plannedAt}` : ''
+  const freqSavedTip = freqTip?.key === currentKey ? freqTip.text : undefined
 
   if (!current) {
     return error ? (
@@ -41,16 +43,18 @@ export default function ReminderCenter(): React.ReactElement | null {
 
   const handleIntervalChange = async (nextHours: number): Promise<void> => {
     if (updatingFreq) return
+    const target = { eventId: current.eventId, plannedAt: current.plannedAt }
+    const targetKey = currentKey
     setUpdatingFreq(true)
-    setFreqSavedTip(undefined)
+    setFreqTip(undefined)
     try {
       const outcome = await updateEvent({
-        eventId: current.eventId,
+        eventId: target.eventId,
         deadlineReminderIntervalHours: nextHours
       })
       if (outcome) {
-        patchCurrent({ deadlineReminderIntervalHours: nextHours })
-        setFreqSavedTip(`已切换为「${formatDeadlineIntervalLabel(nextHours)}」`)
+        patchCurrent({ ...target, deadlineReminderIntervalHours: nextHours })
+        setFreqTip({ key: targetKey, text: `已切换为「${formatDeadlineIntervalLabel(nextHours)}」` })
       }
     } finally {
       setUpdatingFreq(false)
@@ -106,13 +110,13 @@ export default function ReminderCenter(): React.ReactElement | null {
         )}
 
         <div className="reminder-actions">
-          <button type="button" className="btn btn-primary btn-sm" disabled={responding} onClick={() => void respond('acknowledge')}>
+          <button type="button" className="btn btn-primary btn-sm" disabled={responding || updatingFreq} onClick={() => void respond('acknowledge')}>
             知道了
           </button>
-          <button type="button" className="btn btn-ghost btn-sm" disabled={responding} onClick={() => void respond('snooze')}>
+          <button type="button" className="btn btn-ghost btn-sm" disabled={responding || updatingFreq} onClick={() => void respond('snooze')}>
             5 分钟后再提醒
           </button>
-          <button type="button" className="btn btn-quiet btn-sm" disabled={responding} onClick={() => void respond('ignore')}>
+          <button type="button" className="btn btn-quiet btn-sm" disabled={responding || updatingFreq} onClick={() => void respond('ignore')}>
             {isDeadline ? '不再提醒' : '忽略'}
           </button>
         </div>

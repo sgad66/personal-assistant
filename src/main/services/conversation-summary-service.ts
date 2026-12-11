@@ -63,15 +63,24 @@ export class ConversationSummaryService {
       if (!text) return
       const last = messages[messages.length - 1]
       if (!last) return
+      const stillInActive = this.deps.store.read((draft) =>
+        draft.messages.some((message) => message.messageId === last.messageId)
+      )
+      if (!stillInActive.ok || !stillInActive.data) return
+      let wroteSummary = false
       this.deps.store.write((draft) => {
+        if (!draft.messages.some((message) => message.messageId === last.messageId)) return
         draft.summary = {
           text,
           coversUntil: last.messageId,
           messageCount: messages.length,
           updatedAt: now
         }
+        wroteSummary = true
       })
-      this.deps.logger.success('summary.updated', 0)
+      if (wroteSummary) {
+        this.deps.logger.success('summary.updated', 0)
+      }
     } finally {
       this.running = false
       if (this.queued) {

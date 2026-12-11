@@ -6,6 +6,7 @@ import type {
   ConversationSession,
   ConversationMessage,
   ConversationSummary,
+  ConversationThread,
   Goal,
   MemoryItem,
   ReminderRecord,
@@ -18,6 +19,7 @@ import {
   normalizeCareSettingsValue,
   normalizeCareStateValue,
   normalizeConversationSummary,
+  normalizeConversationThread,
   normalizeGoal,
   normalizeMemory,
   normalizeSyncState
@@ -32,6 +34,8 @@ export interface DbShape {
   revision: number
   events: ScheduleEvent[]
   messages: ConversationMessage[]
+  activeConversationId?: string
+  conversations?: ConversationThread[]
   session: ConversationSession
   reminders: ReminderRecord[]
   goals: Goal[]
@@ -52,6 +56,7 @@ export function createEmptyDb(now = Date.now()): DbShape {
     revision: 0,
     events: [],
     messages: [],
+    conversations: [],
     session: createSession(now),
     reminders: [],
     goals: [],
@@ -71,11 +76,35 @@ function normalizeDb(raw: unknown, now: number): DbShape {
   }
   const events = Array.isArray(value.events) ? value.events : []
   recalcConflictFlags(events)
+  const activeConversationId =
+    typeof value.activeConversationId === 'string' && value.activeConversationId.trim().length > 0
+      ? value.activeConversationId.trim().slice(0, 80)
+      : undefined
+  const seenConversationIds = new Set<string>()
+  const conversations = Array.isArray(value.conversations)
+    ? value.conversations
+        .map((item) => normalizeConversationThread(item))
+        .filter((item): item is ConversationThread => {
+          if (
+            !item ||
+            item.conversationId === activeConversationId ||
+            seenConversationIds.has(item.conversationId)
+          ) {
+            return false
+          }
+          seenConversationIds.add(item.conversationId)
+          return true
+        })
+        .sort((a, b) => b.updatedAt - a.updatedAt)
+        .slice(0, 50)
+    : []
   return {
     schemaVersion: SCHEMA_VERSION,
     revision: typeof value.revision === 'number' ? value.revision : 0,
     events,
     messages: Array.isArray(value.messages) ? value.messages : [],
+    ...(activeConversationId ? { activeConversationId } : {}),
+    conversations,
     session,
     reminders: Array.isArray(value.reminders) ? value.reminders : [],
     goals: Array.isArray(value.goals)

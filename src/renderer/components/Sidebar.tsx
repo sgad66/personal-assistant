@@ -1,4 +1,4 @@
-import React from 'react'
+import React, { useLayoutEffect, useRef, useState } from 'react'
 import type { AccessStatus } from '@shared/ipc-contracts'
 import type { Page } from '../stores/navigation-store'
 import { aiStatusLabel } from '../ui-text'
@@ -16,15 +16,43 @@ interface SidebarProps {
   readonly onShowMini: () => void
 }
 
-const NAV_ITEMS: readonly { page: Page; label: string; glyph: string; icon: IconName }[] = [
-  { page: 'home', label: '今天', glyph: '☀', icon: 'today' },
-  { page: 'agent', label: '对话', glyph: '✦', icon: 'spark' },
-  { page: 'week', label: '日程', glyph: '📅', icon: 'week' },
-  { page: 'goals', label: '目标', glyph: '◎', icon: 'target' },
-  { page: 'more', label: '更多', glyph: '⊞', icon: 'more' }
+const NAV_ITEMS: readonly { page: Page; label: string; glyph: string; icon: IconName; shortcut: string }[] = [
+  { page: 'home', label: '今天', glyph: '☀', icon: 'today', shortcut: 'Ctrl+1' },
+  { page: 'agent', label: '对话', glyph: '✦', icon: 'spark', shortcut: 'Ctrl+2' },
+  { page: 'week', label: '日程', glyph: '📅', icon: 'week', shortcut: 'Ctrl+3' },
+  { page: 'goals', label: '目标', glyph: '◎', icon: 'target', shortcut: 'Ctrl+4' },
+  { page: 'more', label: '更多', glyph: '⊞', icon: 'more', shortcut: 'Ctrl+5' }
 ]
 
 const SECONDARY_PAGES: readonly Page[] = ['board', 'darkroom', 'settings']
+
+interface IndicatorBox {
+  readonly left: number
+  readonly width: number
+}
+
+function useNavIndicator(
+  navRef: React.RefObject<HTMLElement>,
+  activeKey: string,
+  enabled: boolean
+): IndicatorBox | null {
+  const [box, setBox] = useState<IndicatorBox | null>(null)
+
+  useLayoutEffect(() => {
+    const nav = navRef.current
+    if (!enabled || !nav) return
+    const measure = (): void => {
+      const active = nav.querySelector<HTMLElement>('[aria-current="page"]')
+      setBox(active ? { left: active.offsetLeft, width: active.offsetWidth } : null)
+    }
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(nav)
+    return () => observer.disconnect()
+  }, [navRef, activeKey, enabled])
+
+  return box
+}
 
 export default function Sidebar({
   page,
@@ -41,6 +69,9 @@ export default function Sidebar({
   const quickSwitchDayNight = usePixelStore((state) => state.quickSwitchDayNight)
 
   const isNight = skyModeOfHour(minutesOfDay / 60) === 'night'
+  const navRef = useRef<HTMLElement>(null)
+  const activeNavPage = SECONDARY_PAGES.includes(page) ? 'more' : page
+  const indicator = useNavIndicator(navRef, activeNavPage, uiStyle === 'classic')
 
   if (uiStyle === 'classic') {
     return (
@@ -49,7 +80,14 @@ export default function Sidebar({
           <span className="dock-brand-name">AI 日程</span>
         </button>
 
-        <nav className="dock-nav" aria-label="主导航">
+        <nav ref={navRef} className={`dock-nav ${indicator ? 'has-indicator' : ''}`} aria-label="主导航">
+          {indicator && (
+            <span
+              className="dock-indicator"
+              aria-hidden="true"
+              style={{ transform: `translateX(${indicator.left}px)`, width: indicator.width }}
+            />
+          )}
           {NAV_ITEMS.map((item) => {
             const active = page === item.page || (item.page === 'more' && SECONDARY_PAGES.includes(page))
             return (
@@ -59,7 +97,11 @@ export default function Sidebar({
                 data-page={item.page}
                 className={`dock-tab ${active ? 'is-active' : ''}`}
                 aria-label={item.label}
-                title={item.page === 'more' ? `更多 · AI ${aiStatusLabel(aiStatus)}` : item.label}
+                title={
+                  item.page === 'more'
+                    ? `更多 · AI ${aiStatusLabel(aiStatus)}（${item.shortcut}）`
+                    : `${item.label}（${item.shortcut}）`
+                }
                 aria-current={active ? 'page' : undefined}
                 onClick={() => onNavigate(item.page)}
               >
@@ -105,7 +147,7 @@ export default function Sidebar({
             className="dock-tool"
             onClick={onToggleTheme}
             aria-label="切换深浅模式"
-            title={theme === 'light' ? '深色模式' : '浅色模式'}
+            title={theme === 'light' ? '切换到深色模式' : '切换到浅色模式'}
           >
             <Icon name={theme === 'light' ? 'moon' : 'sun'} size={16} />
           </button>

@@ -3,6 +3,7 @@ import type {
   CareState,
   ConversationMessage,
   ConversationSummary,
+  ConversationThread,
   EventStatus,
   EventVariant,
   Goal,
@@ -475,5 +476,59 @@ export function normalizeConversationSummary(raw: unknown): ConversationSummary 
     coversUntil,
     messageCount: Math.max(0, numberOr(raw.messageCount, 0)),
     updatedAt: numberOr(raw.updatedAt, 0)
+  }
+}
+
+const MESSAGE_MODALITY_VALUES: readonly InputModality[] = ['text', 'voice', 'image', 'composite']
+const MESSAGE_STATUS_VALUES: readonly ConversationMessage['status'][] = ['parsed', 'clarifying', 'failed']
+
+function normalizeConversationMessageItem(raw: unknown): ConversationMessage | undefined {
+  if (!isRecord(raw)) return undefined
+  const messageId = stringOf(raw.messageId, '').trim()
+  if (messageId.length === 0) return undefined
+  if (raw.role !== 'user' && raw.role !== 'assistant') return undefined
+  if (typeof raw.content !== 'string') return undefined
+  if (typeof raw.createdAt !== 'number' || !Number.isFinite(raw.createdAt)) return undefined
+  return {
+    messageId,
+    role: raw.role,
+    content: raw.content,
+    modality: oneOf(raw.modality, MESSAGE_MODALITY_VALUES, 'text'),
+    createdAt: raw.createdAt,
+    status: oneOf(raw.status, MESSAGE_STATUS_VALUES, 'parsed'),
+    ...(typeof raw.relatedEventId === 'string' && raw.relatedEventId.length > 0
+      ? { relatedEventId: raw.relatedEventId }
+      : {}),
+    ...(typeof raw.relatedGoalId === 'string' && raw.relatedGoalId.length > 0
+      ? { relatedGoalId: raw.relatedGoalId }
+      : {}),
+    ...(typeof raw.sourceLabel === 'string' && raw.sourceLabel.length > 0
+      ? { sourceLabel: raw.sourceLabel }
+      : {}),
+    ...(Array.isArray(raw.quotes) ? { quotes: raw.quotes as ConversationMessage['quotes'] } : {}),
+    ...(Array.isArray(raw.media) ? { media: raw.media as ConversationMessage['media'] } : {})
+  }
+}
+
+export function normalizeConversationThread(raw: unknown): ConversationThread | undefined {
+  if (!isRecord(raw)) return undefined
+  const conversationId = stringOf(raw.conversationId, '').trim().slice(0, 80)
+  if (conversationId.length === 0) return undefined
+  const messages = asArray<unknown>(raw.messages)
+    .map((item) => normalizeConversationMessageItem(item))
+    .filter((item): item is ConversationMessage => item !== undefined)
+    .slice(-500)
+  if (messages.length === 0) return undefined
+  const createdAt = numberOr(raw.createdAt, messages[0]!.createdAt)
+  const updatedAt = numberOr(raw.updatedAt, messages[messages.length - 1]!.createdAt)
+  const title = stringOf(raw.title, '').trim().slice(0, 60) || '历史对话'
+  const summary = normalizeConversationSummary(raw.summary)
+  return {
+    conversationId,
+    title,
+    messages,
+    ...(summary ? { summary } : {}),
+    createdAt,
+    updatedAt
   }
 }

@@ -29,7 +29,6 @@ const MASCOT_QUOTES = [
 
 export default function HomePage(): React.ReactElement {
   const navigate = useNavigationStore((state) => state.navigate)
-  const home = useAppStore((state) => state.home)
   const bootError = useAppStore((state) => state.error)
   const bootstrap = useAppStore((state) => state.bootstrap)
   const week = useScheduleStore((state) => state.week)
@@ -68,7 +67,7 @@ export default function HomePage(): React.ReactElement {
     void useAgentStore.getState().init()
   }, [])
 
-  const currentWeekStart = home?.currentWeekStart ?? getWeekStart(now)
+  const currentWeekStart = getWeekStart(now)
   useEffect(() => {
     if (!week || week.weekStart !== currentWeekStart) {
       void load(currentWeekStart)
@@ -104,10 +103,10 @@ export default function HomePage(): React.ReactElement {
     }
   }, [])
 
-  const today = useMemo(() => week?.days.find((day) => day.isToday), [week])
+  const dayStart = startOfDay(now)
+  const today = useMemo(() => week?.days.find((day) => day.date === dayStart), [week, dayStart])
   const items = today?.items ?? []
   const error = bootError ?? scheduleError
-  const dayStart = startOfDay(now)
   const busyMinutes = busyMinutesOf(items, dayStart)
   const freeBlocks = freeBlocksOf(items, now)
   const focus = focusOf(items, now)
@@ -118,7 +117,7 @@ export default function HomePage(): React.ReactElement {
       for (const item of day.items) {
         sources.push({
           text: item.title,
-          weight: day.isToday ? 1.8 : 1.4,
+          weight: day.date === dayStart ? 1.8 : 1.4,
           kind: 'schedule'
         })
       }
@@ -138,7 +137,7 @@ export default function HomePage(): React.ReactElement {
       sources.push({ text: message.content, weight: 1, kind: 'conversation' })
     }
     return sources
-  }, [week, goals, memories, messages, now])
+  }, [week, goals, memories, messages, now, dayStart])
 
   const focusWords = useMemo(() => buildFocusWords(focusSources), [focusSources])
 

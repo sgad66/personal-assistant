@@ -333,14 +333,17 @@ export default function ClipboardUfoRadar(): React.ReactElement | null {
         ...(draft.isDeadlineOnly ? { isDeadlineOnly: true } : {}),
         ...(draft.isDeadlineOnly && draft.deadlineAt !== undefined ? { deadlineAt: draft.deadlineAt } : {})
       })
-      resetCapture()
-      if (outcome) {
-        showToast({
-          text: `已入库日程「${resolvedTitle}」· ${formatDateLabel(startAt)} ${formatTime(startAt)}`,
-          targetPage: 'week',
-          actionLabel: '看日程'
-        })
+      if (!outcome) {
+        setCommitting(false)
+        showToast({ text: '日程没能保存，内容已保留，可以再试一次', targetPage: 'week', actionLabel: '看日程' })
+        return
       }
+      resetCapture()
+      showToast({
+        text: `已入库日程「${resolvedTitle}」· ${formatDateLabel(startAt)} ${formatTime(startAt)}`,
+        targetPage: 'week',
+        actionLabel: '看日程'
+      })
       return
     }
 
@@ -352,14 +355,17 @@ export default function ClipboardUfoRadar(): React.ReactElement | null {
         cadence: 'once',
         onceAt
       })
-      resetCapture()
-      if (ok) {
-        showToast({
-          text: `已加入待办跟进「${resolvedTitle}」`,
-          targetPage: 'goals',
-          actionLabel: '看目标'
-        })
+      if (!ok) {
+        setCommitting(false)
+        showToast({ text: '待办没能保存，内容已保留，可以再试一次', targetPage: 'goals', actionLabel: '看目标' })
+        return
       }
+      resetCapture()
+      showToast({
+        text: `已加入待办跟进「${resolvedTitle}」`,
+        targetPage: 'goals',
+        actionLabel: '看目标'
+      })
       return
     }
 
@@ -379,6 +385,7 @@ export default function ClipboardUfoRadar(): React.ReactElement | null {
   useEffect(() => {
     if (phase !== 'card' && phase !== 'beaming') return
     const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.isComposing || event.keyCode === 229) return
       if (event.key === 'Escape') {
         event.preventDefault()
         resetCapture()
@@ -392,6 +399,7 @@ export default function ClipboardUfoRadar(): React.ReactElement | null {
       if (phase === 'card' && event.key === 'Enter' && !event.shiftKey) {
         const active = document.activeElement
         if (active instanceof HTMLButtonElement && active.classList.contains('is-adjust')) return
+        if (active instanceof HTMLTextAreaElement || active instanceof HTMLSelectElement) return
         event.preventDefault()
         void handleConfirm()
       }

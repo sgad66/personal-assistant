@@ -76,10 +76,23 @@ export default function DarkroomPage(): React.ReactElement {
   const recorderRef = useRef<MediaRecorder | null>(null)
   const chunksRef = useRef<Blob[]>([])
   const recStartRef = useRef(0)
+  const streamRef = useRef<MediaStream | null>(null)
+  const unmountedRef = useRef(false)
 
   useEffect(() => {
     void init()
   }, [init])
+
+  useEffect(() => {
+    unmountedRef.current = false
+    return () => {
+      unmountedRef.current = true
+      const recorder = recorderRef.current
+      if (recorder && recorder.state !== 'inactive') recorder.stop()
+      streamRef.current?.getTracks().forEach((t) => t.stop())
+      streamRef.current = null
+    }
+  }, [])
 
   useEffect(() => {
     if (!statusHint) return
@@ -134,6 +147,12 @@ export default function DarkroomPage(): React.ReactElement {
     if (!trimmed || dropping) return
     setText('')
     const emitted = await dropFragment({ text: trimmed })
+    const failure = useMindStore.getState().error
+    if (failure) {
+      setText((current) => current || trimmed)
+      setStatusHint(`没能放进暗房：${failure}`)
+      return
+    }
     if (emitted.some((e) => e.kind === 'crystal')) {
       setStatusHint('几枚相关碎片刚刚在暗房里显影成卡了')
     } else if (emitted.some((e) => e.kind === 'serendipity')) {
@@ -190,6 +209,11 @@ export default function DarkroomPage(): React.ReactElement {
     }
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      if (unmountedRef.current) {
+        stream.getTracks().forEach((t) => t.stop())
+        return
+      }
+      streamRef.current = stream
       const recorder = new MediaRecorder(stream)
       chunksRef.current = []
       recStartRef.current = Date.now()
@@ -198,6 +222,8 @@ export default function DarkroomPage(): React.ReactElement {
       }
       recorder.onstop = () => {
         stream.getTracks().forEach((t) => t.stop())
+        if (streamRef.current === stream) streamRef.current = null
+        if (unmountedRef.current) return
         const blob = new Blob(chunksRef.current, { type: 'audio/webm' })
         const durationMs = Math.max(1000, Date.now() - recStartRef.current)
         void (async () => {
@@ -559,6 +585,7 @@ export default function DarkroomPage(): React.ReactElement {
             onChange={(e) => setText(e.target.value)}
             onPaste={handlePaste}
             onKeyDown={(e) => {
+              if (e.nativeEvent.isComposing) return
               if (e.key === 'Enter' && !e.shiftKey) {
                 e.preventDefault()
                 void submitText()

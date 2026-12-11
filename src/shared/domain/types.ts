@@ -178,6 +178,15 @@ export interface ConversationSummary {
   updatedAt: number
 }
 
+export interface ConversationThread {
+  conversationId: string
+  title: string
+  messages: ConversationMessage[]
+  summary?: ConversationSummary
+  createdAt: number
+  updatedAt: number
+}
+
 export interface ReminderRecord {
   reminderId: string
   eventId: string

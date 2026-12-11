@@ -17,6 +17,7 @@ import type { ImportPanelContext } from '../components/ImportContextBlock'
 import InputBar from '../components/InputBar'
 import MessageList from '../components/MessageList'
 import ActionPanel from '../components/ActionPanel'
+import ConversationHistoryDrawer from '../components/ConversationHistoryDrawer'
 import Icon from '../components/Icon'
 import { aiStatusShortLabel } from '../ui-text'
 
@@ -34,9 +35,15 @@ export default function AgentPage({ onOpenSettings }: AgentPageProps): React.Rea
   const retryLast = useAgentStore((state) => state.retryLast)
   const deleteMessage = useAgentStore((state) => state.deleteMessage)
   const clearError = useAgentStore((state) => state.clearError)
+  const clearQuotes = useAgentStore((state) => state.clearQuotes)
+  const loadConversations = useAgentStore((state) => state.loadConversations)
+  const startNewConversation = useAgentStore((state) => state.startNewConversation)
+  const switchConversation = useAgentStore((state) => state.switchConversation)
+  const deleteConversation = useAgentStore((state) => state.deleteConversation)
   const reselectMedia = useAgentStore((state) => state.reselectMedia)
   const consumeMediaPicker = useAgentStore((state) => state.consumeMediaPicker)
   const messages = useAgentStore((state) => state.messages)
+  const conversations = useAgentStore((state) => state.conversations)
   const busy = useAgentStore((state) => state.busy)
   const pending = useAgentStore((state) => state.pending)
   const quoted = useAgentStore((state) => state.quoted)
@@ -64,7 +71,11 @@ export default function AgentPage({ onOpenSettings }: AgentPageProps): React.Rea
   const [localSeed, setLocalSeed] = useState<string | undefined>(undefined)
   const [importContext, setImportContext] = useState<ImportPanelContext | undefined>(undefined)
   const [derivedRetryState, setDerivedRetryState] = useState<RetryState>('idle')
+  const [historyOpen, setHistoryOpen] = useState(false)
+  const [newChatNotice, setNewChatNotice] = useState<{ readonly archivedId?: string } | undefined>(undefined)
   const scrollRef = useRef<HTMLDivElement | null>(null)
+  const historyBtnRef = useRef<HTMLButtonElement | null>(null)
+  const newChatActionRef = useRef<() => Promise<void>>(async () => undefined)
   const resolvedStates = channelStates ?? DEFAULT_CHANNEL_STATES
 
   useEffect(() => {
@@ -91,12 +102,76 @@ export default function AgentPage({ onOpenSettings }: AgentPageProps): React.Rea
   }
 
   const handleSend = async (parts: InputPart[]): Promise<boolean> => {
+    setNewChatNotice(undefined)
     const text = parts.length === 1 && parts[0]?.kind === 'text' ? parts[0].text : undefined
     if (conversationState === 'clarifying' && text) {
       return resolve({ kind: 'supplement', text })
     }
     return sendParts(parts)
   }
+
+  const handleNewConversation = async (): Promise<void> => {
+    if (busy) return
+    setHistoryOpen(false)
+    if (messages.length === 0) {
+      clearError()
+      clearQuotes()
+      setImportContext(undefined)
+      document.querySelector<HTMLTextAreaElement>('.composer textarea')?.focus()
+      return
+    }
+    const res = await startNewConversation()
+    if (res.ok) {
+      setImportContext(undefined)
+      setNewChatNotice(res.archivedConversationId ? { archivedId: res.archivedConversationId } : {})
+      window.setTimeout(() => {
+        document.querySelector<HTMLTextAreaElement>('.composer textarea')?.focus()
+      }, 0)
+    }
+  }
+
+  const handleOpenHistory = (): void => {
+    setHistoryOpen(true)
+    void loadConversations()
+  }
+
+  const handleSelectConversation = async (conversationId: string): Promise<void> => {
+    if (busy) return
+    const ok = await switchConversation(conversationId)
+    if (ok) {
+      setImportContext(undefined)
+      setNewChatNotice(undefined)
+      setHistoryOpen(false)
+    }
+  }
+
+  const handleDeleteConversation = async (conversationId: string): Promise<boolean> => {
+    const ok = await deleteConversation(conversationId)
+    if (ok && newChatNotice?.archivedId === conversationId) {
+      setNewChatNotice(undefined)
+    }
+    return ok
+  }
+
+  newChatActionRef.current = handleNewConversation
+
+  useEffect(() => {
+    if (!newChatNotice) return
+    const timer = window.setTimeout(() => setNewChatNotice(undefined), 5_000)
+    return () => window.clearTimeout(timer)
+  }, [newChatNotice])
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent): void => {
+      if (!(event.ctrlKey || event.metaKey) || !event.shiftKey) return
+      if (event.key.toLowerCase() !== 'n') return
+      if (document.querySelector('[aria-modal="true"]')) return
+      event.preventDefault()
+      void newChatActionRef.current()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
 
   const readOne = async (index: number): Promise<void> => {
     markReading(index)
@@ -238,6 +313,7 @@ export default function AgentPage({ onOpenSettings }: AgentPageProps): React.Rea
     setLocalSeed(undefined)
   }
   const effectiveRetryState: RetryState = busy ? derivedRetryState : retryState ?? 'idle'
+  const archivedCount = conversations.filter((item) => !item.isActive).length
 
   return (
     <main className="page agent-page">
@@ -251,12 +327,35 @@ export default function AgentPage({ onOpenSettings }: AgentPageProps): React.Rea
           </p>
         </div>
         <div className="page-top-actions">
-          <button type="button" className="btn btn-quiet" onClick={() => navigate('week')}>
-            <Icon name="week" size={17} />
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm agent-new-chat-btn"
+            disabled={busy}
+            title={busy ? '正在生成回复，请稍候' : '开启新对话 (Ctrl+Shift+N)'}
+            onClick={() => void handleNewConversation()}
+          >
+            <Icon name="plus" size={15} />
+            新对话
+          </button>
+          <button
+            ref={historyBtnRef}
+            type="button"
+            className="btn btn-quiet btn-sm agent-history-btn"
+            aria-expanded={historyOpen}
+            aria-haspopup="dialog"
+            title="查看并切换历史对话"
+            onClick={handleOpenHistory}
+          >
+            <Icon name="history" size={15} />
+            历史
+            {archivedCount > 0 && <span className="agent-history-count">{archivedCount}</span>}
+          </button>
+          <button type="button" className="btn btn-quiet btn-sm" onClick={() => navigate('week')}>
+            <Icon name="week" size={15} />
             本周
           </button>
-          <button type="button" className="btn btn-ghost" onClick={onOpenSettings}>
-            <Icon name="settings" size={17} />
+          <button type="button" className="btn btn-ghost btn-sm" onClick={onOpenSettings}>
+            <Icon name="settings" size={15} />
             连接设置
           </button>
         </div>
@@ -308,6 +407,31 @@ export default function AgentPage({ onOpenSettings }: AgentPageProps): React.Rea
         </div>
       )}
 
+      {newChatNotice && (
+        <div className="agent-new-toast" role="status">
+          <span>已开启新对话，旧对话已保存到「历史」</span>
+          <div className="agent-new-toast-actions">
+            {newChatNotice.archivedId && (
+              <button
+                type="button"
+                className="btn btn-quiet btn-sm"
+                onClick={() => void handleSelectConversation(newChatNotice.archivedId!)}
+              >
+                切回上一段
+              </button>
+            )}
+            <button
+              type="button"
+              className="agent-new-toast-close"
+              aria-label="关闭提示"
+              onClick={() => setNewChatNotice(undefined)}
+            >
+              <Icon name="close" size={14} />
+            </button>
+          </div>
+        </div>
+      )}
+
       <InputBar
         disabled={false}
         onSend={handleSend}
@@ -322,6 +446,18 @@ export default function AgentPage({ onOpenSettings }: AgentPageProps): React.Rea
         onPickerConsumed={consumeMediaPicker}
         quoted={quoted}
         onRemoveQuote={removeQuote}
+      />
+
+      <ConversationHistoryDrawer
+        open={historyOpen}
+        busy={busy}
+        conversations={conversations}
+        hasActiveMessages={messages.length > 0}
+        returnFocusRef={historyBtnRef}
+        onClose={() => setHistoryOpen(false)}
+        onNewConversation={handleNewConversation}
+        onSelectConversation={handleSelectConversation}
+        onDeleteConversation={handleDeleteConversation}
       />
     </main>
   )

@@ -32,6 +32,7 @@ export type IconName =
   | 'more'
   | 'play'
   | 'pause'
+  | 'history'
 
 interface IconProps {
   readonly name: IconName
@@ -264,6 +265,14 @@ export default function Icon({ name, size = 20, strokeWidth = 1.7, className }: 
       return (
         <svg {...common}>
           <path d="M8.5 5.5v13M15.5 5.5v13" />
+        </svg>
+      )
+    case 'history':
+      return (
+        <svg {...common}>
+          <path d="M3.5 12a8.5 8.5 0 1 0 2.5-6.1L3.5 8.5" />
+          <path d="M3.5 3.8v4.7h4.7" />
+          <path d="M12 7.5V12l3 2" />
         </svg>
       )
     default:

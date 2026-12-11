@@ -18,8 +18,11 @@ import {
   type CareSettingsView,
   type ClipboardSnapshotDto,
   type ConversationChangeNotice,
+  type ConversationListResponse,
   type ConversationMessageDto,
   type ConversationTurn,
+  type DeleteConversationOutcome,
+  type DeleteConversationRequest,
   type DeleteMessageOutcome,
   type DeleteMessageRequest,
   type DesktopMonitorSettings,
@@ -36,6 +39,7 @@ import {
   type MemoryCreateInput,
   type MemoryUpdateInput,
   type MemoryView,
+  type NewConversationOutcome,
   type KickoffPack,
   type LocalAiSettings,
   type LocalAiStatusView,
@@ -68,6 +72,8 @@ import {
   type StageTempFileRequest,
   type StageTempFileResponse,
   type SubmitEnvelope,
+  type SwitchConversationOutcome,
+  type SwitchConversationRequest,
   type SyncPairingChallengeView,
   type SyncStateView,
   type WebSettings,
@@ -109,6 +115,14 @@ const api: PaBridge = {
       ipcRenderer.invoke(IPC_CHANNELS.agentHistory, query) as Promise<ConversationMessageDto[]>,
     deleteMessage: (request: DeleteMessageRequest) =>
       ipcRenderer.invoke(IPC_CHANNELS.agentDeleteMessage, request) as Promise<DeleteMessageOutcome>,
+    listConversations: () =>
+      ipcRenderer.invoke(IPC_CHANNELS.agentListConversations) as Promise<ConversationListResponse>,
+    newConversation: () =>
+      ipcRenderer.invoke(IPC_CHANNELS.agentNewConversation) as Promise<NewConversationOutcome>,
+    switchConversation: (request: SwitchConversationRequest) =>
+      ipcRenderer.invoke(IPC_CHANNELS.agentSwitchConversation, request) as Promise<SwitchConversationOutcome>,
+    deleteConversation: (request: DeleteConversationRequest) =>
+      ipcRenderer.invoke(IPC_CHANNELS.agentDeleteConversation, request) as Promise<DeleteConversationOutcome>,
     onStream: (callback: (event: AgentStreamEvent) => void) =>
       subscribe<AgentStreamEvent>(IPC_CHANNELS.agentStream, callback),
     onChanged: (callback: (notice: ConversationChangeNotice) => void) =>

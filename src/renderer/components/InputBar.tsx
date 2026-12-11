@@ -97,7 +97,17 @@ export default function InputBar({
     setElapsed(0)
   }, [])
 
-  useEffect(() => cleanupRecording, [cleanupRecording])
+  useEffect(
+    () => () => {
+      const recorder = recorderRef.current
+      if (recorder) {
+        recorder.onstop = null
+        if (recorder.state !== 'inactive') recorder.stop()
+      }
+      cleanupRecording()
+    },
+    [cleanupRecording]
+  )
 
   useEffect(() => {
     if (!seedText) return

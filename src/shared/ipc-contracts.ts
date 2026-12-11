@@ -161,6 +161,10 @@ export const IPC_CHANNELS = {
   agentResolve: 'agent:resolve',
   agentHistory: 'agent:history',
   agentDeleteMessage: 'agent:delete-message',
+  agentListConversations: 'agent:list-conversations',
+  agentNewConversation: 'agent:new-conversation',
+  agentSwitchConversation: 'agent:switch-conversation',
+  agentDeleteConversation: 'agent:delete-conversation',
   agentStream: 'event:agent-stream',
   scheduleWeek: 'schedule:week',
   scheduleDetail: 'schedule:detail',
@@ -337,6 +341,48 @@ export interface ConversationMessageDto {
   readonly sourceLabel?: string
   readonly quotes?: readonly MessageQuote[]
   readonly media?: readonly MessageMediaAttachment[]
+}
+
+export interface ConversationSummaryItemDto {
+  readonly conversationId: string
+  readonly title: string
+  readonly preview: string
+  readonly messageCount: number
+  readonly createdAt: number
+  readonly updatedAt: number
+  readonly isActive: boolean
+}
+
+export interface ConversationListResponse {
+  readonly activeConversationId: string
+  readonly items: readonly ConversationSummaryItemDto[]
+}
+
+export interface NewConversationOutcome {
+  readonly activeConversationId: string
+  readonly archivedConversationId?: string
+  readonly conversations: readonly ConversationSummaryItemDto[]
+}
+
+export interface SwitchConversationRequest {
+  readonly conversationId: string
+}
+
+export interface SwitchConversationOutcome {
+  readonly activeConversationId: string
+  readonly messages: readonly ConversationMessageDto[]
+  readonly conversations: readonly ConversationSummaryItemDto[]
+}
+
+export interface DeleteConversationRequest {
+  readonly conversationId: string
+}
+
+export interface DeleteConversationOutcome {
+  readonly conversationId: string
+  readonly activeConversationId: string
+  readonly messages: readonly ConversationMessageDto[]
+  readonly conversations: readonly ConversationSummaryItemDto[]
 }
 
 export interface ReadMediaResponse {
@@ -743,6 +789,10 @@ export interface PaBridge {
     resolve(command: ResolutionCommand): Promise<ConversationTurn>
     history(query: HistoryQuery): Promise<ConversationMessageDto[]>
     deleteMessage(request: DeleteMessageRequest): Promise<DeleteMessageOutcome>
+    listConversations(): Promise<ConversationListResponse>
+    newConversation(): Promise<NewConversationOutcome>
+    switchConversation(request: SwitchConversationRequest): Promise<SwitchConversationOutcome>
+    deleteConversation(request: DeleteConversationRequest): Promise<DeleteConversationOutcome>
     onStream(callback: (event: AgentStreamEvent) => void): () => void
     onChanged(callback: (notice: ConversationChangeNotice) => void): () => void
     extractDocument(format: 'pdf' | 'docx', bytes: ArrayBuffer): Promise<string>

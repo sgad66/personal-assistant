@@ -7,15 +7,21 @@ import { createSession } from '../storage/data-store'
 export function resetLocalRecords(ctx: AppContext): Result<ResetLocalRecordsResult> {
   const now = ctx.clock()
   const dbResult = ctx.store.write((draft) => {
+    const archivedMessages = (draft.conversations ?? []).reduce(
+      (sum, item) => sum + item.messages.length,
+      0
+    )
     const counts = {
       clearedEvents: draft.events.length,
-      clearedMessages: draft.messages.length,
+      clearedMessages: draft.messages.length + archivedMessages,
       clearedReminders: draft.reminders.length,
       clearedGoals: draft.goals.length,
       clearedMemories: draft.memories.length
     }
     draft.events = []
     draft.messages = []
+    draft.conversations = []
+    delete draft.activeConversationId
     draft.session = createSession(now)
     draft.reminders = []
     draft.goals = []

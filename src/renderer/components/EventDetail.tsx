@@ -29,12 +29,22 @@ export default function EventDetail({ onClose }: EventDetailProps): React.ReactE
   const [shotUrl, setShotUrl] = useState<string | null>(null)
   const [shotLoaded, setShotLoaded] = useState(false)
   const [lightboxOpen, setLightboxOpen] = useState(false)
+  const escapeStateRef = useRef({ editing, lightboxOpen })
+  escapeStateRef.current = { editing, lightboxOpen }
 
   useEffect(() => {
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null
     closeButtonRef.current?.focus()
     const onKey = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') onClose()
+      if (event.key !== 'Escape' || event.isComposing || event.keyCode === 229) return
+      const state = escapeStateRef.current
+      if (state.lightboxOpen) {
+        setLightboxOpen(false)
+      } else if (state.editing) {
+        setEditing(false)
+      } else {
+        onClose()
+      }
     }
     window.addEventListener('keydown', onKey)
     return () => {

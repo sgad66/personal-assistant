@@ -14,6 +14,12 @@ interface ReminderState {
   clearAll: () => void
 }
 
+type ReminderKey = Pick<ReminderPayload, 'eventId' | 'plannedAt'>
+
+function sameReminder(a: ReminderKey, b: ReminderKey): boolean {
+  return a.eventId === b.eventId && a.plannedAt === b.plannedAt
+}
+
 export const useReminderStore = create<ReminderState>((set, get) => ({
   queue: [],
   responding: false,
@@ -26,9 +32,15 @@ export const useReminderStore = create<ReminderState>((set, get) => ({
   },
   patchCurrent: (patch) =>
     set((state) => {
-      if (state.queue.length === 0) return state
-      const [head, ...rest] = state.queue
-      return { queue: [{ ...head!, ...patch }, ...rest] }
+      const head = state.queue[0]
+      if (!head) return state
+      const eventId = patch.eventId ?? head.eventId
+      const plannedAt = patch.plannedAt ?? head.plannedAt
+      return {
+        queue: state.queue.map((item) =>
+          sameReminder(item, { eventId, plannedAt }) ? { ...item, ...patch } : item
+        )
+      }
     }),
   respond: async (action) => {
     const current = get().queue[0]
@@ -41,14 +53,14 @@ export const useReminderStore = create<ReminderState>((set, get) => ({
     }
     try {
       await window.pa.reminder.respond(response)
-      set((state) => ({ queue: state.queue.filter((item) => item !== current) }))
+      set((state) => ({ queue: state.queue.filter((item) => !sameReminder(item, current)) }))
     } catch (error) {
       const message = error instanceof Error ? error.message : '请求失败'
       const writeFailure = errorText('E_STORE_WRITE_FAIL')
       if (message.includes(writeFailure)) {
         set({ error: writeFailure })
       } else {
-        set((state) => ({ queue: state.queue.filter((item) => item !== current), error: message }))
+        set((state) => ({ queue: state.queue.filter((item) => !sameReminder(item, current)), error: message }))
       }
     } finally {
       set({ responding: false })

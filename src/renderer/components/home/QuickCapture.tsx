@@ -81,6 +81,11 @@ export default function QuickCapture({
 
   useEffect(() => {
     return () => {
+      const recorder = recorderRef.current
+      if (recorder) {
+        recorder.onstop = null
+        if (recorder.state !== 'inactive') recorder.stop()
+      }
       cleanupRecording()
       if (timerRef.current !== null) window.clearTimeout(timerRef.current)
     }

@@ -340,6 +340,10 @@ export const openExternalSchema = z.object({
   url: z.string().min(4).max(2048)
 })
 
+export const conversationIdSchema = z.object({
+  conversationId: z.string().trim().min(1).max(80)
+})
+
 export function clampText(value: string, max: number): string {
   return value.length > max ? value.slice(0, max) : value
 }

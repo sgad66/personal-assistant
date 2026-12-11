@@ -165,7 +165,8 @@
   .agent-page .page-top-copy { display: contents; }
   .agent-page .page-top-copy h1 { grid-row: 1; grid-column: 1; }
   .agent-page .page-top-copy p { grid-row: 2; grid-column: 1 / -1; margin: 0; }
-  .agent-page .page-top-actions { grid-row: 1; grid-column: 2; }
+  .agent-page .page-top-actions { grid-row: 1; grid-column: 2; justify-content: flex-end; gap: 6px; }
+  .agent-new-toast { width: calc(100% - 24px); }
   .week-top { padding-block: 0 12px; }
   .agent-page .page-top-copy .eyebrow { display: none; }
   .page-top-copy h1 { font-size: 22px; }

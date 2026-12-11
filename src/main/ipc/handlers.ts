@@ -6,6 +6,7 @@ import type {
   AgentStreamEvent,
   BootstrapRequest,
   ConversationTurn,
+  DeleteConversationRequest,
   DeleteMessageRequest,
   EventDetailQuery,
   HistoryQuery,
@@ -13,12 +14,14 @@ import type {
   ReminderResponse,
   StageTempFileRequest,
   SubmitEnvelope,
+  SwitchConversationRequest,
   WeekQuery
 } from '@shared/ipc-contracts'
 import { CONTRACT_VERSION, IPC_CHANNELS } from '@shared/ipc-contracts'
 import {
   careKindSchema,
   careSettingsPatchSchema,
+  conversationIdSchema,
   eventDetailQuerySchema,
   goalCreateInputSchema,
   goalIdSchema,
@@ -129,6 +132,32 @@ export function registerIpcHandlers(ctx: AppContext): void {
     if (messageId.length === 0 || messageId.length > 80) throwWith('请求参数有误')
     const result = ctx.conversation.removeMessage(messageId)
     if (!result.ok) throwWith('该对话已不存在，可能已被删除')
+    return result.data
+  })
+
+  ipcMain.handle(IPC_CHANNELS.agentListConversations, async () => {
+    return ctx.conversation.listConversations()
+  })
+
+  ipcMain.handle(IPC_CHANNELS.agentNewConversation, async () => {
+    const result = await ctx.conversation.startNewConversation()
+    if (!result.ok) throwWith('开启新对话失败，请稍后重试')
+    return result.data
+  })
+
+  ipcMain.handle(IPC_CHANNELS.agentSwitchConversation, async (_event, request: SwitchConversationRequest) => {
+    const parsed = conversationIdSchema.safeParse(request)
+    if (!parsed.success) throwWith('请求参数有误')
+    const result = await ctx.conversation.switchConversation(parsed.data.conversationId)
+    if (!result.ok) throwWith('该历史对话已不存在')
+    return result.data
+  })
+
+  ipcMain.handle(IPC_CHANNELS.agentDeleteConversation, async (_event, request: DeleteConversationRequest) => {
+    const parsed = conversationIdSchema.safeParse(request)
+    if (!parsed.success) throwWith('请求参数有误')
+    const result = await ctx.conversation.deleteConversation(parsed.data.conversationId)
+    if (!result.ok) throwWith('该历史对话已不存在')
     return result.data
   })
 
