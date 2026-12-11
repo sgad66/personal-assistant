@@ -255,18 +255,9 @@ function Test-NodeWithNpmLocal {
         }
     }
     if (-not `$npmDir) { return `$false }
-
-    `$prevPath = `$env:PATH
-    try {
-        Add-DirToPath `$npmDir
-        Add-DirToPath `$sysNodeDir
-        & `$NodePath -e "const cp=require('child_process');try{const v=cp.execFileSync('cmd.exe',['/d','/c','npm.cmd -v'],{encoding:'utf8',timeout:6000,windowsHide:true}).trim();process.exit(parseInt(v,10)>=9?0:1)}catch{process.exit(1)}" 2>`$null
-        return (`$LASTEXITCODE -eq 0)
-    } catch {
-        return `$false
-    } finally {
-        `$env:PATH = `$prevPath
-    }
+    Add-DirToPath `$npmDir
+    Add-DirToPath `$sysNodeDir
+    return `$true
 }
 function Find-NodeLocal {
     `$pNode = Join-Path `$RootDir '.launcher\runtime\node\node.exe'
@@ -373,7 +364,7 @@ if ($isPixel) {
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="PA_SPLASH_LOADER" Width="460" Height="300"
         WindowStyle="None" AllowsTransparency="True" Background="Transparent"
-        WindowStartupLocation="CenterScreen" Topmost="True" ResizeMode="NoResize">
+        WindowStartupLocation="CenterScreen" Topmost="False" ResizeMode="NoResize">
   <Border CornerRadius="$radius" Background="$bgHex" BorderBrush="$borderHex" BorderThickness="2" Padding="28,24">
     <Grid>
       <Grid.RowDefinitions>

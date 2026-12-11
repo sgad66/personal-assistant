@@ -778,10 +778,38 @@ function extractWakeAckPath(argv: readonly string[]): string | undefined {
   return undefined
 }
 
+function extractProgressPath(argv: readonly string[]): string | undefined {
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i] ?? ''
+    if (arg.startsWith('--progress-file=')) {
+      const target = arg.slice('--progress-file='.length).trim()
+      if (target.length > 0) return target
+    }
+    if (arg === '--progress-file' && argv[i + 1]) {
+      const target = argv[i + 1]!.trim()
+      if (target.length > 0) return target
+    }
+  }
+  return undefined
+}
+
 function writeWakeAck(argv: readonly string[]): void {
   const ackPath = extractWakeAckPath(argv)
-  if (!ackPath) return
-  writeJsonAtomic(ackPath, { ok: true, mainPid: process.pid, wokenAt: Date.now() })
+  if (ackPath) {
+    writeJsonAtomic(ackPath, { ok: true, mainPid: process.pid, wokenAt: Date.now() })
+  }
+  const remoteProgress = extractProgressPath(argv)
+  if (remoteProgress) {
+    writeJsonAtomic(remoteProgress, {
+      percent: 100,
+      stage: '已唤起窗口',
+      detail: '正在切换到 AI 日程助手…',
+      stepIndex: 3,
+      status: 'done',
+      mainPid: process.pid,
+      updatedAt: Date.now()
+    })
+  }
 }
 
 loadInitialUiPrefs()
@@ -809,13 +837,13 @@ function createSplashWindow(): void {
     height: 320,
     frame: false,
     resizable: false,
-    minimizable: false,
+    minimizable: true,
     maximizable: false,
     fullscreenable: false,
     show: false,
     center: true,
     skipTaskbar: false,
-    alwaysOnTop: true,
+    alwaysOnTop: false,
     title: 'PA_SPLASH_LOADER',
     backgroundColor: splashBackgroundColor(currentUiStyle, currentTheme),
     webPreferences: {
@@ -837,8 +865,21 @@ function createSplashWindow(): void {
 function revealWindow(window: BrowserWindow): void {
   reportStartupProgress(100, '启动完成', '正在进入 AI 日程助手…', 'done')
   writeWakeAck(process.argv)
+  if (!app.isPackaged) {
+    writeJsonAtomic(join(projectRoot, '.launcher', 'state', 'launch-state.json'), {
+      schemaVersion: 1,
+      state: 'running',
+      pid: process.pid,
+      devServerPid: 0,
+      startedAt: Date.now(),
+      mode: process.env.ELECTRON_RENDERER_URL ? 'dev' : 'prod',
+      port: 5173,
+      fallbackUsed: false,
+      launcherVersion: '1.0.0'
+    })
+  }
   const override = Number.parseInt(process.env.PA_SPLASH_MS ?? '', 10)
-  const minimum = externalSplash ? 0 : Number.isFinite(override) && override > 0 ? override : 700
+  const minimum = externalSplash ? 0 : Number.isFinite(override) && override > 0 ? override : 0
   const wait = Math.max(0, minimum - (Date.now() - splashStartedAt))
   setTimeout(() => {
     if (splashWindow && !splashWindow.isDestroyed()) {
@@ -879,7 +920,8 @@ function createWindow(options?: { readonly silent?: boolean }): BrowserWindow {
       revealWindow(window)
     }
     window.once('ready-to-show', reveal)
-    setTimeout(reveal, 8_000)
+    window.webContents.once('did-finish-load', reveal)
+    setTimeout(reveal, 3_000)
   }
 
   window.on('focus', () => {
@@ -1708,6 +1750,7 @@ function bootstrapApp(): void {
 
 app.whenReady()
   .then(() => {
+    if (!gotLock) return
     Menu.setApplicationMenu(null)
     // 固定 AppUserModelID，首次运行时任务栏/托盘图标也能稳定归属到本应用。
     app.setAppUserModelId('com.personalassistant.app')
