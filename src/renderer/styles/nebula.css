@@ -869,9 +869,21 @@ html[data-ui-theme="nebula"] .sidebar.nebula-topbar {
 }
 
 .nebula-views button.is-demo {
-  margin-top: 6px;
+  margin-top: 8px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(244, 138, 198, 0.36);
+  background: rgba(244, 138, 198, 0.12);
   color: #ffd6ed;
   font-size: 11.5px;
+  letter-spacing: 0.08em;
+}
+
+.nebula-views button.is-demo:hover,
+.nebula-views button.is-demo.is-active {
+  border-color: rgba(244, 138, 198, 0.72);
+  background: rgba(244, 138, 198, 0.24);
+  color: #fff;
 }
 
 .nebula-sample {
@@ -899,6 +911,17 @@ html[data-ui-theme="nebula"] .sidebar.nebula-topbar {
   background: rgba(255, 255, 255, 0.08);
   color: #fff;
   font-size: 11px;
+}
+
+.nebula-sample.is-empty-cta {
+  border-style: solid;
+  border-color: rgba(244, 138, 198, 0.32);
+  background: rgba(24, 14, 56, 0.62);
+}
+
+.nebula-sample.is-empty-cta button {
+  background: linear-gradient(135deg, rgba(244, 138, 198, 0.36), rgba(167, 123, 255, 0.36));
+  border: 1px solid rgba(244, 138, 198, 0.5);
 }
 
 .nebula-sample button:hover {

@@ -495,7 +495,28 @@ export default function NebulaHome({ onOpenSettings }: NebulaHomeProps): React.R
         return
       }
       if (ast.sample) {
-        dismissSamples()
+        const seedPlanets = samplePlanets(activeDayStart)
+        const nextSats = satellitesAll.filter((s) => s.sample && !s.doneAt)
+        const nextAsts = asteroidsAll.filter((a) => a.sample && !a.doneAt && a.id !== asteroidId)
+        const key = `demo:ast:${Date.now().toString(36)}`
+        setDemoSandbox({
+          dayStart: activeDayStart,
+          planets: [
+            ...seedPlanets,
+            {
+              key,
+              title: ast.title,
+              startAt,
+              endAt,
+              ...(ast.category ? { category: ast.category } : {}),
+              sample: true
+            }
+          ],
+          satellites: nextSats,
+          asteroids: nextAsts
+        })
+        showToast(`演示小行星「${ast.title}」已入轨 · ${formatTime(startAt)}`)
+        return
       }
       const outcome = await createEvent({ title: ast.title, startAt, endAt })
       if (!outcome) {
@@ -506,7 +527,7 @@ export default function NebulaHome({ onOpenSettings }: NebulaHomeProps): React.R
       removeAsteroidInStore(asteroidId)
       showToast(`小行星「${ast.title}」已入轨 · ${formatTime(startAt)}`)
     },
-    [demoSandbox, asteroidsAll, selectedDayStart, dismissSamples, createEvent, removeAsteroidInStore, showToast]
+    [demoSandbox, satellitesAll, asteroidsAll, selectedDayStart, createEvent, removeAsteroidInStore, showToast]
   )
 
   const handleDropAsteroidToPlanet = useCallback(
@@ -646,7 +667,30 @@ export default function NebulaHome({ onOpenSettings }: NebulaHomeProps): React.R
         showToast(`已将 ${plan.scheduled.length} 颗小行星见缝插针排入演示轨道`)
         return
       }
-      if (sampleMode) dismissSamples()
+      if (sampleMode) {
+        const scheduledIds = new Set(plan.scheduled.map((s) => s.asteroidId))
+        for (const slot of plan.scheduled) {
+          const angle = angleOfRatio(dayRatio(slot.startAt, selectedDayStart))
+          sceneRef.current?.captureAsteroidToOrbit(slot.asteroidId, angle)
+        }
+        setDemoSandbox({
+          dayStart: selectedDayStart,
+          planets: [
+            ...samplePlanets(selectedDayStart),
+            ...plan.scheduled.map((slot, idx) => ({
+              key: `demo:gap:${Date.now().toString(36)}:${idx}`,
+              title: slot.title,
+              startAt: slot.startAt,
+              endAt: slot.endAt,
+              sample: true
+            }))
+          ],
+          satellites: satellitesAll.filter((s) => s.sample && !s.doneAt),
+          asteroids: asteroidsAll.filter((a) => a.sample && !a.doneAt && !scheduledIds.has(a.id))
+        })
+        showToast(`已将 ${plan.scheduled.length} 颗小行星见缝插针排入演示轨道`)
+        return
+      }
       let okCount = 0
       for (const slot of plan.scheduled) {
         const angle = angleOfRatio(dayRatio(slot.startAt, selectedDayStart))
@@ -664,7 +708,7 @@ export default function NebulaHome({ onOpenSettings }: NebulaHomeProps): React.R
         showToast(`已将 ${okCount} 颗小行星见缝插针排入轨道${remainMsg}`)
       }
     },
-    [demoSandbox, asteroids, planets, selectedDayStart, isToday, sampleMode, dismissSamples, createEvent, removeAsteroidInStore, showToast]
+    [demoSandbox, asteroids, satellitesAll, asteroidsAll, planets, selectedDayStart, isToday, sampleMode, createEvent, removeAsteroidInStore, showToast]
   )
 
   // ---------------------------------------------------------------- scene
@@ -1478,15 +1522,20 @@ export default function NebulaHome({ onOpenSettings }: NebulaHomeProps): React.R
         </button>
       </nav>
 
-      {(sampleMode || demoSandbox) && (
-        <div ref={sampleRef} className="nebula-sample">
+      {(sampleMode || demoSandbox || planets.length === 0) && (
+        <div ref={sampleRef} className={`nebula-sample ${!sampleMode && !demoSandbox ? 'is-empty-cta' : ''}`}>
           <span>
             {demoSandbox
               ? '演示星系 · 拖拽小行星入轨、近看卫星、见缝插针均为预览沙盒，不改真实日程'
-              : '示例星系 · 支持拖拽小行星入轨，录入首条日程后切换为你的今天'}
+              : sampleMode
+                ? '示例星系 · 支持拖拽小行星入轨，录入首条日程后切换为你的今天'
+                : '今天还没有排定行星 · 可直接输入日程，或一键开启演示星系'}
           </span>
-          <button type="button" onClick={demoSandbox ? toggleDemoSandbox : dismissSamples}>
-            {demoSandbox ? '退出演示' : '隐藏示例'}
+          <button
+            type="button"
+            onClick={demoSandbox ? toggleDemoSandbox : sampleMode ? dismissSamples : toggleDemoSandbox}
+          >
+            {demoSandbox ? '退出演示' : sampleMode ? '隐藏示例' : '✦ 开启演示星系'}
           </button>
         </div>
       )}

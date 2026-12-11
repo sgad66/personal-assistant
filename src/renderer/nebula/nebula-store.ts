@@ -43,7 +43,7 @@ interface NebulaState {
 const STORAGE_KEY = 'pa-nebula-satellites-v1'
 const ASTEROIDS_KEY = 'pa-nebula-asteroids-v1'
 const CATEGORIES_KEY = 'pa-nebula-categories-v1'
-const SAMPLES_KEY = 'pa-nebula-samples-v1'
+const SAMPLES_KEY = 'pa-nebula-samples-v2'
 const KEEP_DONE_MS = 2 * DAY_MS
 const MAX_SATELLITES = 120
 const MAX_ASTEROIDS = 120
@@ -219,15 +219,15 @@ export function samplePlanets(dayStart: number): PlanetSource[] {
       key: 'sample:play',
       title: '打绝区零',
       startAt: at(21),
-      endAt: at(22),
+      endAt: at(21, 45),
       category: 'play',
       sample: true
     },
     {
       key: 'sample:review',
       title: '睡前阅读复盘',
-      startAt: at(22, 30),
-      endAt: at(23, 15),
+      startAt: at(23, 15),
+      endAt: at(23, 45),
       category: 'study',
       linkedGoalTitle: '每天阅读 30 分钟',
       sample: true

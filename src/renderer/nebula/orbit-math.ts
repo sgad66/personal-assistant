@@ -438,7 +438,7 @@ export function computeOrbitGaps(
   const effectiveNow = isToday
     ? Math.ceil(now / (15 * MINUTE_MS)) * (15 * MINUTE_MS)
     : dayStart
-  const blocks = freeBlocksOf(planets, effectiveNow, 8, 23, minMinutes)
+  const blocks = freeBlocksOf(planets, effectiveNow, 8, 24, minMinutes)
   return blocks
     .filter((b) => b.endAt > b.startAt)
     .map((b) => ({
