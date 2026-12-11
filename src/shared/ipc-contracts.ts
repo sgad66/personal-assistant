@@ -247,6 +247,12 @@ export const IPC_CHANNELS = {
   monitorUpdateSettings: 'monitor:update-settings',
   monitorScanNow: 'monitor:scan-now',
   monitorCheckinNow: 'monitor:checkin-now',
+  monitorStationCheck: 'monitor-station:check',
+  campusNoticeState: 'campus-notice:state',
+  campusNoticeCheck: 'campus-notice:check',
+  campusNoticeLogin: 'campus-notice:login',
+  campusNoticeOpen: 'campus-notice:open',
+  campusNoticeChanged: 'campus-notice:changed',
   monitorNotice: 'event:monitor-notice',
   navigatePage: 'event:navigate-page',
   mindGetView: 'mind:get-view',
@@ -808,6 +814,26 @@ export interface ResetLocalRecordsResult {
   readonly clearedMonitorLogs: number
 }
 
+export type MonitorStationSource = 'wechat' | 'github'
+
+export type MonitorStationResult =
+  | { readonly status: 'ok'; readonly id: string; readonly title: string; readonly url: string; readonly publishedAt: number }
+  | { readonly status: 'unavailable'; readonly message: string }
+
+export interface CampusNotice {
+  readonly id: string
+  readonly title: string
+  readonly url: string
+  readonly date: string
+}
+
+export interface CampusNoticeState {
+  readonly status: 'login' | 'checking' | 'ready' | 'unavailable'
+  readonly latest?: CampusNotice
+  readonly newCount?: number
+  readonly checkedAt?: number
+}
+
 export interface PaBridge {
   app: {
     bootstrap(request: BootstrapRequest): Promise<HomeState>
@@ -920,6 +946,14 @@ export interface PaBridge {
     scanNow(): Promise<MonitorScanResultDto>
     checkinNow(): Promise<MonitorNoticeDto>
     onNotice(callback: (notice: MonitorNoticeDto) => void): () => void
+  }
+  monitorStation: {
+    check(source: MonitorStationSource): Promise<MonitorStationResult>
+    campusState(): Promise<CampusNoticeState>
+    checkCampus(): Promise<void>
+    loginCampus(): Promise<void>
+    openCampus(url: string): Promise<void>
+    onCampusChanged(callback: (state: CampusNoticeState) => void): () => void
   }
   mind: {
     getView(): Promise<MindView>

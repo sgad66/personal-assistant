@@ -15,6 +15,7 @@ import {
   type AgentStreamEvent,
   type BootstrapRequest,
   type CareNotice,
+  type CampusNoticeState,
   type CareSettingsView,
   type ClipboardSnapshotDto,
   type ConversationChangeNotice,
@@ -51,6 +52,8 @@ import {
   type MindView,
   type MonitorNoticeDto,
   type MonitorScanResultDto,
+  type MonitorStationResult,
+  type MonitorStationSource,
   type MonitorViewDto,
   type PaBridge,
   type PresenceState,
@@ -244,6 +247,15 @@ const api: PaBridge = {
     checkinNow: () => ipcRenderer.invoke(IPC_CHANNELS.monitorCheckinNow) as Promise<MonitorNoticeDto>,
     onNotice: (callback: (notice: MonitorNoticeDto) => void) =>
       subscribe<MonitorNoticeDto>(IPC_CHANNELS.monitorNotice, callback)
+  },
+  monitorStation: {
+    check: (source: MonitorStationSource) =>
+      ipcRenderer.invoke(IPC_CHANNELS.monitorStationCheck, source) as Promise<MonitorStationResult>,
+    campusState: () => ipcRenderer.invoke(IPC_CHANNELS.campusNoticeState),
+    checkCampus: () => ipcRenderer.invoke(IPC_CHANNELS.campusNoticeCheck),
+    loginCampus: () => ipcRenderer.invoke(IPC_CHANNELS.campusNoticeLogin),
+    openCampus: (url) => ipcRenderer.invoke(IPC_CHANNELS.campusNoticeOpen, url),
+    onCampusChanged: (callback) => subscribe<CampusNoticeState>(IPC_CHANNELS.campusNoticeChanged, callback)
   },
   mind: {
     getView: () => ipcRenderer.invoke(IPC_CHANNELS.mindGetView) as Promise<MindView>,

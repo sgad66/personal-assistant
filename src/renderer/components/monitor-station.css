@@ -1,0 +1,72 @@
+.monitor-station {
+  width: min(440px, calc(100vw - 28px));
+  max-height: calc(100dvh - 80px);
+  margin: 56px 14px auto auto;
+  padding: 16px;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: 14px;
+  box-shadow: 0 16px 48px #0003;
+}
+
+.monitor-station::backdrop {
+  background: #0004;
+}
+
+.monitor-station-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.monitor-station-header :is(h2, h3) {
+  margin: 0;
+}
+
+.monitor-station-header h2 {
+  font-size: 18px;
+}
+
+.monitor-station-header h3 {
+  font-size: 14px;
+}
+
+.monitor-station-header button {
+  flex-shrink: 0;
+}
+
+.monitor-station-source {
+  padding-top: 12px;
+  margin-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.monitor-station-status p {
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.monitor-station-link {
+  padding: 0;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  text-align: left;
+  text-decoration: underline;
+  overflow-wrap: anywhere;
+  margin-top: 4px;
+}
+
+html[data-ui-theme="pixel16"] .monitor-station {
+  color: var(--px-text);
+  background: var(--px-bg);
+  border: 2px solid var(--px-border);
+  border-radius: 0;
+}
+
+html[data-ui-theme="pixel16"] .monitor-station-status p {
+  color: var(--px-text-sub);
+}

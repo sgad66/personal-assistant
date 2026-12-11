@@ -49,9 +49,8 @@ export default function WeekPage(): React.ReactElement {
   const highlightedEventId = useImportStore((state) => state.highlightedEventId)
   const highlightedUntil = useImportStore((state) => state.highlightedUntil)
 
-  const weekTimelineRequested = useNavigationStore((state) => state.weekTimelineRequested)
-  const [view, setView] = useState<WeekViewMode>(() => weekTimelineRequested ? 'timeline' : readStoredView())
-  const [autoPicked, setAutoPicked] = useState(() => weekTimelineRequested || localStorage.getItem('pa-week-view') !== null)
+  const [view, setView] = useState<WeekViewMode>(readStoredView)
+  const [autoPicked, setAutoPicked] = useState(() => localStorage.getItem('pa-week-view') !== null)
   const [nowMinute, setNowMinute] = useState(() => Date.now())
   const [menuOpen, setMenuOpen] = useState(false)
   const [createOpen, setCreateOpen] = useState(false)
@@ -70,8 +69,8 @@ export default function WeekPage(): React.ReactElement {
   navRef.current = nav
 
   useEffect(() => {
-    if (!weekTimelineRequested) localStorage.setItem('pa-week-view', view)
-  }, [view, weekTimelineRequested])
+    localStorage.setItem('pa-week-view', view)
+  }, [view])
 
   useEffect(() => {
     void load(getWeekStart(Date.now()))
@@ -142,11 +141,6 @@ export default function WeekPage(): React.ReactElement {
   function go(delta: -1 | 1): void {
     setMenuOpen(false)
     void load(planWeekRequest(weekAnchor, { kind: 'step', delta }, Date.now()))
-  }
-
-  function selectView(next: WeekViewMode): void {
-    setView(next)
-    localStorage.setItem('pa-week-view', next)
   }
 
   const handleBackToThisWeek = (): void => {
@@ -237,7 +231,7 @@ export default function WeekPage(): React.ReactElement {
             <button
               type="button"
               className={view === 'timeline' ? 'is-active' : ''}
-              onClick={() => selectView('timeline')}
+              onClick={() => setView('timeline')}
               title="时间轴视图"
             >
               <Icon name="clock" size={14} />
@@ -246,7 +240,7 @@ export default function WeekPage(): React.ReactElement {
             <button
               type="button"
               className={view === 'list' ? 'is-active' : ''}
-              onClick={() => selectView('list')}
+              onClick={() => setView('list')}
               title="列表视图"
             >
               <Icon name="week" size={14} />
@@ -255,7 +249,7 @@ export default function WeekPage(): React.ReactElement {
             <button
               type="button"
               className={view === 'overview' ? 'is-active' : ''}
-              onClick={() => selectView('overview')}
+              onClick={() => setView('overview')}
               title="概览视图"
             >
               <Icon name="calendar" size={14} />

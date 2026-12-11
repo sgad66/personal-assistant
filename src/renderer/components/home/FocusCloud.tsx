@@ -1,8 +1,11 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { FocusSourceKind, FocusWord } from '@shared/focus-words'
+import type { WeekView } from '@shared/domain/types'
 import { usePreferencesStore, usesClassicComponents } from '../../stores/preferences-store'
 import { layoutFocusCloud } from './focus-cloud-layout'
 import Icon from '../Icon'
+import AssignmentTodos from './AssignmentTodos'
+import HomeWeekTimeline from './HomeWeekTimeline'
 import '../../styles/focus-cloud.css'
 
 interface FocusCloudProps {
@@ -10,7 +13,40 @@ interface FocusCloudProps {
   readonly recordCount: number
   readonly onPick: (word: string) => void
   readonly onQuickPrompt?: (prompt: string) => void
-  readonly onOpenWeek: () => void
+  readonly week?: WeekView
+  readonly now: number
+}
+
+interface FocusCloudViewProps extends FocusCloudProps {
+  readonly view: HomeView
+  readonly onChangeView: (view: HomeView) => void
+}
+
+type HomeView = 'focus' | 'week' | 'assignments'
+
+const HOME_VIEWS = [
+  { id: 'focus', label: '近期焦点', icon: 'target' },
+  { id: 'week', label: '周日程', icon: 'calendar' },
+  { id: 'assignments', label: '待办事项', icon: 'check' }
+] as const
+
+function HomeViewButtons({ view, onChangeView, pixel = false }: {
+  readonly view: HomeView
+  readonly onChangeView: (view: HomeView) => void
+  readonly pixel?: boolean
+}): React.ReactElement {
+  const buttonClass = pixel ? 'pixel-btn px-reset-btn' : 'btn btn-quiet btn-sm'
+  return (
+    <div className="focus-view-buttons" role="group" aria-label="首页内容">
+      {HOME_VIEWS.map(({ id, label, icon }) => (
+        <button key={id} type="button" className={buttonClass + ' focus-week-button focus-view-button'}
+          aria-pressed={view === id} onClick={() => onChangeView(id)}>
+          <Icon name={icon} size={14} />
+          {label}
+        </button>
+      ))}
+    </div>
+  )
 }
 
 interface WordBox {
@@ -78,7 +114,9 @@ function ribbonLimitForSize(width: number, height: number): number {
   return narrow ? 6 : 11
 }
 
-function ClassicFocusCloud({ words, recordCount, onPick, onQuickPrompt, onOpenWeek }: FocusCloudProps): React.ReactElement {
+function ClassicFocusCloud({
+  words, recordCount, onPick, onQuickPrompt, now, week, view, onChangeView
+}: FocusCloudViewProps): React.ReactElement {
   const visible = words.length >= MIN_VISIBLE_WORDS
   const hostRef = useRef<HTMLElement | null>(null)
   const [stageSize, setStageSize] = useState<{ width: number; height: number }>({ width: 0, height: 0 })
@@ -132,15 +170,11 @@ function ClassicFocusCloud({ words, recordCount, onPick, onQuickPrompt, onOpenWe
   }, [visible, filteredWords, stageSize.width, stageSize.height])
 
   return (
-    <section className="focus-cloud focus-board" ref={hostRef} aria-labelledby="focus-cloud-title">
+    <section className="focus-cloud focus-board" ref={hostRef} aria-label="首页详情">
       <header className="focus-cloud-head focus-board-head">
         <div className="focus-cloud-label">
-          <h2 id="focus-cloud-title">近期焦点</h2>
-          <button type="button" className="btn btn-quiet btn-sm focus-week-button" onClick={onOpenWeek}>
-            <Icon name="calendar" size={14} />
-            周日程
-          </button>
-          {visible && availableKinds.length >= 2 && (
+          <HomeViewButtons view={view} onChangeView={onChangeView} />
+          {view === 'focus' && visible && availableKinds.length >= 2 && (
             <div className="focus-kind-tabs" role="tablist" aria-label="按来源筛选焦点">
               <button
                 type="button"
@@ -167,10 +201,16 @@ function ClassicFocusCloud({ words, recordCount, onPick, onQuickPrompt, onOpenWe
             </div>
           )}
         </div>
-        {visible && <span className="focus-cloud-meta">近 14 天 · {recordCount} 条记录</span>}
+        {view === 'focus' && visible && <span className="focus-cloud-meta">近 14 天 · {recordCount} 条记录</span>}
       </header>
 
-      {visible ? (
+      {view === 'week' ? (
+        <HomeWeekTimeline week={week} />
+      ) : view === 'assignments' ? (
+        <div className="focus-board-surface">
+          <AssignmentTodos now={now} />
+        </div>
+      ) : visible ? (
         <div className="focus-board-surface">
           {spotlights.length > 0 && (
             <div
@@ -246,10 +286,12 @@ function ClassicFocusCloud({ words, recordCount, onPick, onQuickPrompt, onOpenWe
 
 export default function FocusCloud(props: FocusCloudProps): React.ReactElement {
   const uiStyle = usePreferencesStore((state) => state.uiStyle)
+  const [view, onChangeView] = useState<HomeView>('focus')
+  const viewProps = { ...props, view, onChangeView }
   if (usesClassicComponents(uiStyle)) {
-    return <ClassicFocusCloud {...props} />
+    return <ClassicFocusCloud {...viewProps} />
   }
-  return <PixelFocusCloud {...props} />
+  return <PixelFocusCloud {...viewProps} />
 }
 
 interface NodeDragSession {
@@ -317,8 +359,11 @@ function PixelFocusCloud({
   recordCount,
   onPick,
   onQuickPrompt,
-  onOpenWeek
-}: FocusCloudProps): React.ReactElement {
+  now,
+  week,
+  view,
+  onChangeView
+}: FocusCloudViewProps): React.ReactElement {
   const visible = words.length >= MIN_VISIBLE_WORDS
   const stageRef = useRef<HTMLDivElement | null>(null)
   const measureRefs = useRef<Array<HTMLSpanElement | null>>([])
@@ -355,7 +400,7 @@ function PixelFocusCloud({
   const shownKey = useMemo(() => shown.map((w) => w.word).join('|'), [shown])
 
   useLayoutEffect(() => {
-    if (shown.length === 0) {
+    if (view !== 'focus' || shown.length === 0) {
       setSizes([])
       return undefined
     }
@@ -376,7 +421,7 @@ function PixelFocusCloud({
     return () => {
       cancelled = true
     }
-  }, [shown, shownKey, stageSize.width, stageSize.height])
+  }, [view, shown, shownKey, stageSize.width, stageSize.height])
 
   const positions = useMemo(() => {
     if (shown.length === 0) return []
@@ -546,21 +591,15 @@ function PixelFocusCloud({
   const selectedGroup = selectedWord ? primaryGroupOf(selectedWord) : undefined
 
   return (
-    <section className="px-cloud-section" aria-labelledby="focus-cloud-title">
+    <section className="px-cloud-section" aria-label="首页详情">
       <div className="px-cloud-head">
         <div className="px-cloud-title-left">
-          <h2 id="focus-cloud-title" className="pixel-text-shadow">
-            近期焦点
-          </h2>
-          <button type="button" className="pixel-btn px-reset-btn focus-week-button" onClick={onOpenWeek}>
-            <Icon name="calendar" size={14} />
-            周日程
-          </button>
-          <span className="px-cloud-badge pixel-panel">
+          <HomeViewButtons view={view} onChangeView={onChangeView} pixel />
+          {view === 'focus' && <span className="px-cloud-badge pixel-panel">
             {visible ? '拖动词牌自由排布 · 点击查看档案' : '快捷像素起点'}
-          </span>
+          </span>}
         </div>
-        <div className="px-cloud-meta">
+        {view === 'focus' && <div className="px-cloud-meta">
           <span className="pixel-text-shadow">
             近 14 天 · {recordCount} 条记录
           </span>
@@ -578,7 +617,7 @@ function PixelFocusCloud({
               重置
             </button>
           )}
-        </div>
+        </div>}
       </div>
 
       <div
@@ -589,7 +628,11 @@ function PixelFocusCloud({
           if (selectedWord) setSelectedWord(null)
         }}
       >
-        {visible ? (
+        {view === 'week' ? (
+          <HomeWeekTimeline week={week} />
+        ) : view === 'assignments' ? (
+          <AssignmentTodos now={now} />
+        ) : visible ? (
           <>
             <svg
               id="constellation-svg"

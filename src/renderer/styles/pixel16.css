@@ -466,7 +466,7 @@ html[data-ui-theme="pixel16"] .px-tool-sq.is-active {
 }
 
 /* ==========================================================================
-   5. Home Page Stage (Strictly Non-Scrolling 1-Screen)
+   5. Home Page Stage
    ========================================================================== */
 html[data-ui-theme="pixel16"] .page.home-page.px-home-page {
   flex: 1;
@@ -475,16 +475,14 @@ html[data-ui-theme="pixel16"] .page.home-page.px-home-page {
   width: 100%;
   margin: 0 !important;
   padding: 2px 20px 12px !important;
-  overflow: hidden !important;
+  overflow: hidden auto;
   display: flex;
   flex-direction: column;
   background: transparent !important;
 }
 
 html[data-ui-theme="pixel16"] .px-home-stage {
-  flex: 1;
-  min-height: 0;
-  height: 100%;
+  flex: 1 0 auto;
   width: 100%;
   max-width: 920px;
   margin: 0 auto;
@@ -493,7 +491,6 @@ html[data-ui-theme="pixel16"] .px-home-stage {
   align-items: center;
   justify-content: space-between;
   gap: clamp(4px, 0.85vh, 10px);
-  overflow: hidden;
 }
 
 /* Solar Dial (24h Draggable Arc) */
@@ -852,11 +849,10 @@ html[data-ui-theme="pixel16"] .px-input-pulse {
 }
 
 /* ==========================================================================
-   7. Focus Cloud Constellation Stage (Flexible Single-Screen Height)
+   7. Focus Cloud Constellation Stage
    ========================================================================== */
 html[data-ui-theme="pixel16"] .px-cloud-section {
-  flex: 1;
-  min-height: 0;
+  flex: 1 0 auto;
   width: 100%;
   display: flex;
   flex-direction: column;
@@ -922,10 +918,12 @@ html[data-ui-theme="pixel16"] .px-reset-btn {
 html[data-ui-theme="pixel16"] #word-cloud-stage.cloud-stage {
   position: relative;
   width: 100%;
-  flex: 1;
-  min-height: 80px;
-  height: auto !important;
+  flex: 1 0 auto;
   overflow: hidden;
+}
+
+html[data-ui-theme="pixel16"] #word-cloud-stage.cloud-stage:not(:has(.home-week-panel)) {
+  min-height: var(--home-content-min-height);
 }
 
 html[data-ui-theme="pixel16"] .px-constellation-svg {
@@ -1255,6 +1253,10 @@ html[data-ui-theme="pixel16"] .timeline-event {
   border-width: 2px 2px 2px 5px !important;
   box-shadow: 2px 2px 0 0 rgba(0, 0, 0, 0.36) !important;
   padding: 5px 7px !important;
+}
+
+html[data-ui-theme="pixel16"] .home-week-panel .timeline-event {
+  padding-block: 2px !important;
 }
 
 html[data-ui-theme="pixel16"] .timeline-event .timeline-event-title,
@@ -2036,24 +2038,6 @@ html[data-ui-theme="pixel16"] ::-webkit-scrollbar-thumb {
 
   html[data-ui-theme="pixel16"] .px-solar-readout {
     inset: 0 0 8px 0;
-  }
-}
-
-@media (max-height: 540px), (max-width: 450px) {
-  html[data-ui-theme="pixel16"] .app-shell.is-home-locked .app-main,
-  html[data-ui-theme="pixel16"] .page.home-page.px-home-page {
-    overflow-y: auto !important;
-  }
-
-  html[data-ui-theme="pixel16"] .px-home-stage {
-    height: auto;
-    min-height: 100%;
-    overflow: visible;
-    padding-bottom: 12px;
-  }
-
-  html[data-ui-theme="pixel16"] .cloud-stage {
-    min-height: 170px;
   }
 }
 

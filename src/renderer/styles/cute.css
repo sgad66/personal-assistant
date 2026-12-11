@@ -279,16 +279,13 @@ body {
   flex-direction: column;
   align-items: center;
   justify-content: flex-start;
-  overflow: hidden !important;
+  overflow: hidden auto;
   padding: clamp(4px, 1vh, 12px) 28px clamp(8px, 1.6vh, 18px);
 }
 
 .zen-stage {
-  flex: 1 1 0;
-  min-height: 0;
+  flex: 1 0 auto;
   width: min(720px, 100%);
-  max-height: 760px;
-  margin: auto;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -766,16 +763,16 @@ body {
 }
 
 .zen-stage .focus-cloud {
-  flex: 1 1 0;
-  min-height: 0;
+  flex: 1 0 auto;
   width: 100%;
   display: flex;
   flex-direction: column;
-  overflow: hidden;
 }
 
 .zen-stage .zen-starters {
-  margin: auto 0;
+  flex: 1 0 auto;
+  min-height: var(--home-content-min-height);
+  align-content: center;
 }
 
 /* =========================================================
@@ -1443,22 +1440,6 @@ body {
   .dock-tool {
     width: 30px;
     height: 30px;
-  }
-}
-
-@media (max-height: 580px), (max-width: 480px) {
-  .home-page.zen-home {
-    overflow-y: auto;
-  }
-
-  .zen-stage {
-    height: auto;
-    min-height: 100%;
-  }
-
-  .zen-stage .focus-cloud {
-    flex: 0 0 auto;
-    overflow: visible;
   }
 }
 

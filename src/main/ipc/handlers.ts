@@ -49,6 +49,7 @@ import { errorText } from '@shared/message-catalog'
 import { getWeekStart } from '@shared/time-kit'
 import type { AppContext } from '../app-context'
 import { resetLocalRecords } from '../services/reset-local-records'
+import { checkMonitorStation } from '../web/monitor-station'
 
 function throwWith(message: string): never {
   throw new Error(message)
@@ -441,6 +442,11 @@ export function registerIpcHandlers(ctx: AppContext): void {
   ipcMain.handle(IPC_CHANNELS.monitorCheckinNow, async () => {
     if (!ctx.monitor) throwWith('监听服务未初始化')
     return ctx.monitor.runCheckinNow()
+  })
+
+  ipcMain.handle(IPC_CHANNELS.monitorStationCheck, (_event, source: unknown) => {
+    if (source !== 'wechat' && source !== 'github') throwWith('监控目标无效')
+    return checkMonitorStation(source, ctx.web)
   })
 
   ipcMain.handle(IPC_CHANNELS.mindGetView, () => {

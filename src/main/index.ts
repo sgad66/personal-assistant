@@ -7,6 +7,7 @@ import { createSyncRuntime } from './sync/runtime'
 import { DesktopMonitorService } from './monitor/monitor-service'
 import type { ConciergeNotice } from './concierge/service'
 import { MonitorScheduler } from './monitor/monitor-scheduler'
+import { CampusNoticeMonitor } from './web/campus-notice-monitor'
 import { AutoLaunchService } from './services/auto-launch-service'
 import { Notifier } from './reminder/notifier'
 import {
@@ -1396,6 +1397,23 @@ function bootstrapApp(): void {
   })
 
   registerIpcHandlers(ctx)
+  const campusNotices = new CampusNoticeMonitor(userDataDir, (state) => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send(IPC_CHANNELS.campusNoticeChanged, state)
+    }
+  }, () => mainWindow)
+  ipcMain.handle(IPC_CHANNELS.campusNoticeState, () => campusNotices.state())
+  ipcMain.handle(IPC_CHANNELS.campusNoticeCheck, async () => {
+    await campusNotices.check()
+    if (campusNotices.state().status === 'login') await campusNotices.open()
+  })
+  ipcMain.handle(IPC_CHANNELS.campusNoticeLogin, () => campusNotices.open())
+  ipcMain.handle(IPC_CHANNELS.campusNoticeOpen, (_event, url: unknown) => {
+    if (typeof url === 'string') return campusNotices.open(url)
+    return undefined
+  })
+  campusNotices.start()
+  app.once('before-quit', () => campusNotices.stop())
   void syncRuntime.init()
 
   ipcMain.handle(IPC_CHANNELS.desktopHideToTray, () => {

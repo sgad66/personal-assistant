@@ -151,10 +151,6 @@ export default function HomePage(): React.ReactElement {
     navigate('agent')
   }
 
-  const openWeekTimeline = (): void => {
-    navigate('week', { weekTimeline: true })
-  }
-
   const hasKickoff = Boolean(
     latestKickoff && !latestKickoff.acknowledgedAt && now - latestKickoff.generatedAt < 36 * 60 * MINUTE_MS
   )
@@ -230,11 +226,12 @@ export default function HomePage(): React.ReactElement {
           </section>
 
           <FocusCloud
+            now={now}
             words={focusWords}
             recordCount={focusSources.length}
             onPick={talkAbout}
             onQuickPrompt={startWith}
-            onOpenWeek={openWeekTimeline}
+            week={week?.weekStart === currentWeekStart ? week : undefined}
           />
         </div>
 
@@ -376,11 +373,12 @@ export default function HomePage(): React.ReactElement {
         <QuickCapture onMore={() => navigate('agent')} />
 
         <FocusCloud
+          now={now}
           words={focusWords}
           recordCount={focusSources.length}
           onPick={talkAbout}
           onQuickPrompt={startWith}
-          onOpenWeek={openWeekTimeline}
+          week={week?.weekStart === currentWeekStart ? week : undefined}
         />
       </div>
 

@@ -1,0 +1,77 @@
+.assignment-panel {
+  min-width: 0;
+}
+
+.cloud-stage .assignment-panel {
+  padding: 10px 14px;
+}
+
+.assignment-panel h3 {
+  margin: 0;
+  font-size: 15px;
+}
+
+.assignment-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 8px;
+  margin: 14px 0;
+}
+
+.assignment-form label {
+  display: grid;
+  gap: 4px;
+  flex: 1 1 150px;
+  font-size: 12px;
+}
+
+.assignment-form input {
+  width: 100%;
+  min-width: 0;
+  padding: 7px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  color: inherit;
+}
+
+.assignment-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.assignment-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+}
+
+.assignment-text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.assignment-list .is-done strong {
+  text-decoration: line-through;
+}
+
+.assignment-date,
+.assignment-empty {
+  color: var(--ink-2);
+  font-size: 12px;
+}
+
+.assignment-error {
+  color: var(--danger);
+  font-size: 12px;
+}
+
+html[data-ui-theme="pixel16"] .assignment-date,
+html[data-ui-theme="pixel16"] .assignment-empty {
+  color: var(--px-text-sub);
+}

@@ -6,6 +6,7 @@ import { usePreferencesStore } from '../stores/preferences-store'
 import { usePixelStore } from '../pixel/pixel-store'
 import { skyModeOfHour } from '../pixel/sky-math'
 import Icon, { type IconName } from './Icon'
+import MonitorStation from './MonitorStation'
 
 interface SidebarProps {
   readonly page: Page
@@ -199,6 +200,7 @@ export default function Sidebar({
           >
             <Icon name={theme === 'light' ? 'moon' : 'sun'} size={16} />
           </button>
+          <MonitorStation buttonClass="dock-tool" />
         </div>
       </header>
     )
@@ -299,6 +301,7 @@ export default function Sidebar({
         >
           ⧉
         </button>
+        <MonitorStation buttonClass="pixel-btn px-tool-sq" />
       </div>
     </header>
   )

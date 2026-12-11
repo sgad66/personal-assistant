@@ -4412,7 +4412,6 @@
   position: relative;
   margin: 0 3px 3px;
   background-image: linear-gradient(to bottom, var(--line) 1px, transparent 1px);
-  background-size: 100% 56px;
   background-position: 0 0;
 }
 

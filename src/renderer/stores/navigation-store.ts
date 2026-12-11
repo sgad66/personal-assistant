@@ -5,8 +5,7 @@ export type Page = 'home' | 'agent' | 'week' | 'goals' | 'more' | 'board' | 'dar
 interface NavigationState {
   page: Page
   history: Page[]
-  weekTimelineRequested: boolean
-  navigate: (page: Page, options?: { readonly weekTimeline?: boolean }) => boolean
+  navigate: (page: Page) => boolean
   back: () => Page
 }
 
@@ -14,14 +13,12 @@ export const useNavigationStore = create<NavigationState>((set, get) => ({
   page: 'home',
   history: [],
 
-  weekTimelineRequested: false,
-  navigate: (page, options) => {
+  navigate: (page) => {
     const state = get()
     if (state.page === page) return false
     set({
       page,
-      history: [...state.history, state.page].slice(-10),
-      weekTimelineRequested: page === 'week' && options?.weekTimeline === true
+      history: [...state.history, state.page].slice(-10)
     })
     return true
   },
@@ -31,8 +28,7 @@ export const useNavigationStore = create<NavigationState>((set, get) => ({
     const previous = state.history.at(-1) ?? 'home'
     set({
       page: previous,
-      history: state.history.slice(0, -1),
-      weekTimelineRequested: false
+      history: state.history.slice(0, -1)
     })
     return previous
   }
