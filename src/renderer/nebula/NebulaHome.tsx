@@ -857,8 +857,15 @@ export default function NebulaHome({ onOpenSettings }: NebulaHomeProps): React.R
           onViewCustomChange: (custom) => callbacksRef.current.onViewCustomChange(custom),
           getReservedAreas: () => {
             const areas: ReservedArea[] = []
-            const core = rectOf(coreRef.current)
-            if (core && coreRef.current?.dataset.hidden !== 'true') areas.push({ rect: core, center: true })
+            const coreHost = coreRef.current
+            if (coreHost && coreHost.dataset.hidden !== 'true') {
+              const target =
+                coreHost.dataset.angleMode === 'side'
+                  ? coreHost.querySelector<HTMLElement>('.nebula-clock') ?? coreHost
+                  : coreHost
+              const core = rectOf(target)
+              if (core) areas.push({ rect: core, center: true })
+            }
             for (const el of [
               capsuleRef.current,
               viewsRef.current,

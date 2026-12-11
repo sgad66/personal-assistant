@@ -59,7 +59,7 @@ function readUiPrefs(root) {
   for (const file of candidates) {
     try {
       if (!fs.existsSync(file)) continue
-      const parsed = JSON.parse(fs.readFileSync(file, 'utf-8'))
+      const parsed = JSON.parse(fs.readFileSync(file, 'utf-8').replace(/^\uFEFF/, ''))
       if (parsed && typeof parsed === 'object') {
         const uiStyle =
           parsed.uiStyle === 'nebula' ? 'nebula' : parsed.uiStyle === 'classic' ? 'classic' : 'pixel16'

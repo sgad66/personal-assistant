@@ -131,7 +131,11 @@ function Read-UiPrefs {
         if (Test-Path -LiteralPath $file) {
             try {
                 $raw = Get-Content -LiteralPath $file -Raw -Encoding UTF8 | ConvertFrom-Json
-                if ($raw.uiStyle -eq 'classic') { $uiStyle = 'classic' }
+                if ($raw.uiStyle -eq 'nebula') {
+                    $uiStyle = 'nebula'
+                } elseif ($raw.uiStyle -eq 'classic') {
+                    $uiStyle = 'classic'
+                }
                 if ($raw.theme -eq 'dark') { $theme = 'dark' }
                 return @{ uiStyle = $uiStyle; theme = $theme }
             } catch {}
@@ -342,15 +346,20 @@ Add-Type -AssemblyName PresentationCore
 Add-Type -AssemblyName WindowsBase
 
 $prefs = Read-UiPrefs
+$isNebula = ($prefs.uiStyle -eq 'nebula')
 $isPixel = ($prefs.uiStyle -eq 'pixel16')
 $isDark = ($prefs.theme -eq 'dark')
 
-if ($isPixel) {
+if ($isNebula) {
+    $bgHex = '#060918'; $fgHex = '#F4F7FF'; $mutedHex = '#93A1CC'; $accentHex = '#6EA8FF'
+    $barBgHex = '#141D3F'; $barFillHex = '#8DC4FF'; $borderHex = '#293C6E'; $radius = '12'; $badgeText = 'NEBULA'
+    $quoteText = '星轨正在校准，把今天交给此刻。'
+} elseif ($isPixel) {
     $bgHex = '#172044'; $fgHex = '#FFFBE8'; $mutedHex = '#9EB9E8'; $accentHex = '#FFBF3C'
     $barBgHex = '#0C122A'; $barFillHex = '#53F0C2'; $borderHex = '#63C7FF'; $radius = '0'; $badgeText = '16-BIT'
     $quoteText = '冒险者日历准备中…'
 } elseif ($isDark) {
-    $bgHex = '#1D1A15'; $fgHex = '#F4EFE4'; $mutedHex = '#A69D8E'; $accentHex = '#F09B75'
+    $bgHex = '#191714'; $fgHex = '#F4EFE4'; $mutedHex = '#A69D8E'; $accentHex = '#F09B75'
     $barBgHex = '#2E2922'; $barFillHex = '#D96E45'; $borderHex = '#3D372E'; $radius = '12'; $badgeText = ''
     $quoteText = '把要记住的事，交给今天。'
 } else {

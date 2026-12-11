@@ -706,6 +706,7 @@ html[data-ui-theme="nebula"] .sidebar.nebula-topbar {
   z-index: -1;
   border-radius: 50%;
   background: radial-gradient(closest-side, rgba(6, 9, 24, 0.66), rgba(6, 9, 24, 0.3) 62%, transparent);
+  transition: opacity 380ms ease;
 }
 
 .nebula-core[data-hidden="true"] {
@@ -721,7 +722,7 @@ html[data-ui-theme="nebula"] .sidebar.nebula-topbar {
 .nebula-mascot {
   filter: drop-shadow(0 0 14px rgba(206, 224, 255, 0.45));
   transform: translate3d(calc(var(--cam-yaw, 0) * -10px), 0, 26px);
-  transition: opacity 380ms ease;
+  transition: opacity 360ms ease, filter 360ms ease;
 }
 
 .nebula-mascot-bob {
@@ -813,6 +814,7 @@ html[data-ui-theme="nebula"] .sidebar.nebula-topbar {
   gap: 8px;
   pointer-events: auto;
   transform: translate3d(calc(var(--cam-yaw, 0) * -3px), 0, 10px);
+  transition: opacity 360ms ease, filter 360ms ease;
 }
 
 .nebula-date-btn {
@@ -890,7 +892,7 @@ html[data-ui-theme="nebula"] .sidebar.nebula-topbar {
   font-size: 12.5px;
   pointer-events: auto;
   transform: translate3d(calc(var(--cam-yaw, 0) * -2px), 0, 6px);
-  transition: border-color 200ms ease, background 200ms ease;
+  transition: opacity 360ms ease, filter 360ms ease, border-color 200ms ease, background 200ms ease;
 }
 
 .nebula-next.is-live::after {
@@ -968,7 +970,7 @@ html[data-ui-theme="nebula"] .sidebar.nebula-topbar {
   letter-spacing: 0.12em;
   color: rgba(200, 188, 236, 0.62);
   transform: translate3d(calc(var(--cam-yaw, 0) * -1px), 0, 0);
-  transition: letter-spacing 480ms cubic-bezier(0.22, 1, 0.36, 1), opacity 420ms ease, color 420ms ease;
+  transition: letter-spacing 480ms cubic-bezier(0.22, 1, 0.36, 1), opacity 360ms ease, filter 360ms ease, color 420ms ease;
 }
 
 .nebula-core[data-angle-mode="top"] {
@@ -991,24 +993,27 @@ html[data-ui-theme="nebula"] .sidebar.nebula-topbar {
   gap: 6px;
 }
 
+.nebula-core[data-angle-mode="side"]::before {
+  opacity: 0.42;
+}
+
 .nebula-core[data-angle-mode="side"] .nebula-clock {
   letter-spacing: 0.08em;
   filter: drop-shadow(0 6px 26px rgba(146, 198, 255, 0.48));
 }
 
-.nebula-core[data-angle-mode="side"] .nebula-date {
-  letter-spacing: 0.34em;
-  color: rgba(232, 240, 255, 0.88);
-}
-
-.nebula-core[data-angle-mode="side"] .nebula-next {
-  border-color: rgba(196, 224, 255, 0.26);
-  background: rgba(10, 16, 40, 0.56);
-}
-
+.nebula-core[data-angle-mode="side"] .nebula-mascot,
+.nebula-core[data-angle-mode="side"] .nebula-date-row,
+.nebula-core[data-angle-mode="side"] .nebula-next,
 .nebula-core[data-angle-mode="side"] .nebula-ritual {
-  letter-spacing: 0.22em;
-  color: rgba(210, 224, 255, 0.78);
+  opacity: 0;
+  filter: blur(4px);
+  pointer-events: none;
+}
+
+.nebula-core[data-angle-mode="side"] .nebula-date-row *,
+.nebula-core[data-angle-mode="side"] .nebula-next * {
+  pointer-events: none;
 }
 
 /* View presets: a quiet column in the lower-left corner */

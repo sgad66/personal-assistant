@@ -714,7 +714,10 @@ function loadInitialUiPrefs(): void {
   for (const file of candidates) {
     try {
       if (!existsSync(file)) continue
-      const parsed = JSON.parse(readFileSync(file, 'utf-8')) as { uiStyle?: unknown; theme?: unknown }
+      const parsed = JSON.parse(readFileSync(file, 'utf-8').replace(/^\uFEFF/, '')) as {
+        uiStyle?: unknown
+        theme?: unknown
+      }
       currentUiStyle = normalizeUiStyle(parsed.uiStyle)
       currentTheme = parsed.theme === 'dark' ? 'dark' : 'light'
       return
