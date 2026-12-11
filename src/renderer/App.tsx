@@ -293,7 +293,7 @@ export default function App(): React.ReactElement {
             onShowMini={() => void window.pa.desktop.showMini()}
           />
           <div className="app-main">
-            {page === 'home' && (uiStyle === 'nebula' ? <NebulaHome /> : <HomePage />)}
+            {page === 'home' && (uiStyle === 'nebula' ? <NebulaHome onOpenSettings={() => setSettingsOpen(true)} /> : <HomePage />)}
             {page === 'agent' && <AgentPage onOpenSettings={() => setSettingsOpen(true)} />}
             {page === 'week' && <WeekPage />}
             {page === 'goals' && <GoalsPage />}
