@@ -45,7 +45,7 @@ export interface Rect {
 }
 
 export const ORIGIN: Vec3 = { x: 0, y: 0, z: 0 }
-export const DEFAULT_DISTANCE = 3
+export const DEFAULT_DISTANCE = 3.55
 const NEAR_PLANE = 0.12
 
 export function clamp(value: number, min: number, max: number): number {
@@ -71,8 +71,8 @@ export function isCompactViewport(width: number): boolean {
 
 export function makeViewport(width: number, height: number): Viewport {
   const compact = isCompactViewport(width)
-  const cy = height * (compact ? 0.5 : 0.48)
-  const screenRadius = compact ? Math.min(width * 0.41, height * 0.3) : Math.min(width * 0.35, height * 0.6)
+  const cy = height * (compact ? 0.48 : 0.46)
+  const screenRadius = compact ? Math.min(width * 0.34, height * 0.25) : Math.min(width * 0.31, height * 0.44)
   return { width, height, cx: width / 2, cy, focal: screenRadius * DEFAULT_DISTANCE }
 }
 
@@ -216,14 +216,14 @@ export type CameraPreset = 'default' | 'top' | 'side' | 'next'
 
 export function presetCamera(preset: Exclude<CameraPreset, 'next'>, nowAngle: number): Camera {
   const yaw = nowAngle + 0.32
-  if (preset === 'top') return { yaw, pitch: 1.24, distance: 3.25, target: ORIGIN }
-  if (preset === 'side') return { yaw, pitch: 0.1, distance: 3.35, target: ORIGIN }
-  return { yaw, pitch: 0.43, distance: DEFAULT_DISTANCE, target: ORIGIN }
+  if (preset === 'top') return { yaw, pitch: 1.24, distance: 3.65, target: ORIGIN }
+  if (preset === 'side') return { yaw, pitch: 0.14, distance: 3.7, target: ORIGIN }
+  return { yaw, pitch: 0.5, distance: DEFAULT_DISTANCE, target: ORIGIN }
 }
 
 /** Camera that sits just outside the orbit, looking at the planet with the core behind it. */
 export function closeUpCamera(planetAngle: number, radius = ORBIT_RADIUS): Camera {
-  return { yaw: planetAngle + 0.18, pitch: 0.3, distance: 0.9, target: orbitPoint(planetAngle, radius) }
+  return { yaw: planetAngle + 0.16, pitch: 0.32, distance: 1.08, target: orbitPoint(planetAngle, radius) }
 }
 
 // ---------------------------------------------------------------------------
@@ -351,7 +351,7 @@ export function buildPlanets(
       ? undefined
       : sorted.find((item) => item.startAt > now)?.startAt
   const used: number[] = []
-  const lanes = [0, 0.13, -0.13, 0.24, -0.24]
+  const lanes = [0, 0.09, -0.09, 0.17, -0.17]
 
   return sorted.map((item) => {
     const angle = angleOfRatio(dayRatio(Math.max(item.startAt, dayStart), dayStart))

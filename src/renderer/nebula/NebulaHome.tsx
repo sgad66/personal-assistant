@@ -15,6 +15,7 @@ import {
   anchorPlanetKey,
   angleOfRatio,
   buildPlanets,
+  CATEGORY_HUES,
   CATEGORY_META,
   computeOrbitGaps,
   DAY_MS,
@@ -30,6 +31,7 @@ import { classifyNebulaInput, NEBULA_QUICK_HINTS, planAsteroidAutoSchedule, type
 
 const WEEKDAYS = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六']
 const CATEGORIES: readonly PlanetCategory[] = ['work', 'study', 'life', 'play', 'other']
+const DURATION_OPTIONS = [15, 30, 45, 60] as const
 const MAX_RECORD_MS = 60_000
 
 function pad(n: number): string {
@@ -97,7 +99,12 @@ interface ClockCoreProps {
   readonly openSats: number
   readonly openAsteroids: number
   readonly doneToday: number
+  readonly canOpenDemo: boolean
   readonly onFlyToNext: () => void
+  readonly onPrevDay: () => void
+  readonly onNextDay: () => void
+  readonly onToday: () => void
+  readonly onOpenDemo: () => void
 }
 
 function NebulaClockCore({
@@ -110,7 +117,12 @@ function NebulaClockCore({
   openSats,
   openAsteroids,
   doneToday,
-  onFlyToNext
+  canOpenDemo,
+  onFlyToNext,
+  onPrevDay,
+  onNextDay,
+  onToday,
+  onOpenDemo
 }: ClockCoreProps): React.ReactElement {
   const [now, setNow] = useState(() => Date.now())
 
@@ -125,19 +137,23 @@ function NebulaClockCore({
   const remainingPlanets = planets.filter((planet) => planet.state !== 'past').length
 
   const displayDate = new Date(selectedDayStart)
-  const dayLabel = dayOffset === 0 ? '' : dayOffset === -1 ? '昨天 · ' : dayOffset === 1 ? '明天 · ' : ''
+  const dayLabel = dayOffset === 0 ? '今天 · ' : dayOffset === -1 ? '昨天 · ' : dayOffset === 1 ? '明天 · ' : ''
   const ritual =
     dayOffset !== 0
       ? `${planets.length} 颗行星 · ${openSats} 颗卫星 · ${openAsteroids} 颗小行星`
       : hours < 11
         ? `今日 · ${planets.length} 颗行星 · ${openSats} 颗卫星 · ${openAsteroids} 颗小行星`
         : hours >= 20
-          ? `晚间 · 今日已清 ${doneToday} 项 · 余 ${remainingPlanets} 颗行星`
+          ? `晚间 · 已清 ${doneToday} 项 · 余 ${remainingPlanets} 颗行星`
           : `余 ${remainingPlanets} 颗行星 · ${openSats} 颗卫星 · ${openAsteroids} 颗小行星`
 
   let nextLine: React.ReactNode
   if (!nextPlanet) {
-    nextLine = <span className="nebula-next-empty">{dayOffset === 0 ? '今天的轨道已经走完' : '这一天暂无待办行星'}</span>
+    nextLine = canOpenDemo ? (
+      <span className="nebula-next-demo">今日轨道空闲 · ✦ 开启演示星系</span>
+    ) : (
+      <span className="nebula-next-empty">{dayOffset === 0 ? '今天的轨道已经走完' : '这一天暂无待办行星'}</span>
+    )
   } else if (dayOffset !== 0) {
     nextLine = (
       <>
@@ -167,7 +183,7 @@ function NebulaClockCore({
   return (
     <section ref={coreRef} className="nebula-core" data-hidden={hidden ? 'true' : 'false'} aria-label="此刻">
       <div className="nebula-mascot">
-        <Mascot mood={mood} size={44} label="团子" />
+        <Mascot mood={mood} size={40} label="团子" />
       </div>
       <div className="nebula-clock" aria-label={`现在 ${formatTime(now)}`}>
         {pad(hours)}
@@ -175,11 +191,29 @@ function NebulaClockCore({
         {pad(d.getMinutes())}
         <span className="nebula-seconds">{pad(d.getSeconds())}</span>
       </div>
-      <div className="nebula-date">
-        {dayLabel}
-        {displayDate.getMonth() + 1}月{displayDate.getDate()}日 · {WEEKDAYS[displayDate.getDay()]}
+      <div className="nebula-date-row">
+        <button type="button" className="nebula-date-btn" onClick={onPrevDay} aria-label="前一天" title="前一天">
+          <Icon name="chevronLeft" size={13} />
+        </button>
+        <div className="nebula-date">
+          {dayLabel}
+          {displayDate.getMonth() + 1}月{displayDate.getDate()}日 · {WEEKDAYS[displayDate.getDay()]}
+        </div>
+        <button type="button" className="nebula-date-btn" onClick={onNextDay} aria-label="后一天" title="后一天">
+          <Icon name="chevronRight" size={13} />
+        </button>
+        {dayOffset !== 0 && (
+          <button type="button" className="nebula-date-today" onClick={onToday}>
+            回今天
+          </button>
+        )}
       </div>
-      <button type="button" className="nebula-next" onClick={onFlyToNext} disabled={!nextPlanet}>
+      <button
+        type="button"
+        className={`nebula-next ${!nextPlanet && canOpenDemo ? 'is-demo-cta' : ''}`}
+        onClick={nextPlanet ? onFlyToNext : canOpenDemo ? onOpenDemo : undefined}
+        disabled={!nextPlanet && !canOpenDemo}
+      >
         {nextLine}
       </button>
       <p className="nebula-ritual">{ritual}</p>
@@ -231,6 +265,7 @@ export default function NebulaHome({ onOpenSettings }: NebulaHomeProps): React.R
   const addSatellite = useNebulaStore((s) => s.addSatellite)
   const completeSatelliteInStore = useNebulaStore((s) => s.completeSatellite)
   const addAsteroid = useNebulaStore((s) => s.addAsteroid)
+  const updateAsteroidInStore = useNebulaStore((s) => s.updateAsteroid)
   const completeAsteroidInStore = useNebulaStore((s) => s.completeAsteroid)
   const restoreAsteroidInStore = useNebulaStore((s) => s.restoreAsteroid)
   const removeAsteroidInStore = useNebulaStore((s) => s.removeAsteroid)
@@ -246,6 +281,7 @@ export default function NebulaHome({ onOpenSettings }: NebulaHomeProps): React.R
   const [preferKind, setPreferKind] = useState<'asteroid' | 'satellite' | undefined>(undefined)
   const [toast, setToast] = useState<Toast | null>(null)
   const [focusKey, setFocusKey] = useState<string | null>(null)
+  const [selectedAsteroidId, setSelectedAsteroidId] = useState<string | null>(null)
   const [preset, setPreset] = useState<ViewPreset>('default')
   const [customView, setCustomView] = useState(false)
   const [beltOpen, setBeltOpen] = useState(false)
@@ -265,8 +301,6 @@ export default function NebulaHome({ onOpenSettings }: NebulaHomeProps): React.R
   const capsuleRef = useRef<HTMLFormElement>(null)
   const viewsRef = useRef<HTMLElement>(null)
   const detailRef = useRef<HTMLElement>(null)
-  const sampleRef = useRef<HTMLDivElement>(null)
-  const dayNavRef = useRef<HTMLDivElement>(null)
   const beltDockRef = useRef<HTMLDivElement>(null)
   const tooltipRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
@@ -274,6 +308,8 @@ export default function NebulaHome({ onOpenSettings }: NebulaHomeProps): React.R
 
   const labelEls = useRef(new Map<string, HTMLElement>())
   const labelRefCache = useRef(new Map<string, (el: HTMLButtonElement | null) => void>())
+  const astLabelEls = useRef(new Map<string, HTMLElement>())
+  const astLabelRefCache = useRef(new Map<string, (el: HTMLButtonElement | null) => void>())
   const satLabelEls = useRef(new Map<string, HTMLElement>())
   const satLabelRefCache = useRef(new Map<string, (el: HTMLButtonElement | null) => void>())
   const toastTimer = useRef<number | null>(null)
@@ -432,15 +468,58 @@ export default function NebulaHome({ onOpenSettings }: NebulaHomeProps): React.R
 
   const toggleDemoSandbox = useCallback(() => {
     setFocusKey(null)
+    setSelectedAsteroidId(null)
+    setBeltOpen(false)
+    sceneRef.current?.resetTransientState()
     if (demoSandbox) {
       setDemoSandbox(null)
       showToast('已退出演示星系，回到你的真实日程')
     } else {
       const seed = createDemoSandbox(selectedDayStart)
       setDemoSandbox({ dayStart: selectedDayStart, ...seed })
-      showToast('已进入演示星系沙盒，可随意拖拽小行星或近看卫星')
+      showToast('已进入演示星系沙盒，点击或拖拽天体体验')
     }
   }, [demoSandbox, selectedDayStart, showToast])
+
+  const openPlanetFocus = useCallback((key: string) => {
+    setConfirmCancelKey(null)
+    setSelectedAsteroidId(null)
+    setBeltOpen(false)
+    setFocusKey(key)
+  }, [])
+
+  const openAsteroidDetail = useCallback((id: string) => {
+    setConfirmCancelKey(null)
+    setFocusKey(null)
+    setBeltOpen(false)
+    setSelectedAsteroidId(id)
+  }, [])
+
+  const updateAsteroid = useCallback(
+    (id: string, patch: { estimatedMinutes?: number; category?: PlanetCategory }) => {
+      if (demoSandbox) {
+        setDemoSandbox((curr) =>
+          curr
+            ? {
+                ...curr,
+                asteroids: curr.asteroids.map((item) =>
+                  item.id === id
+                    ? {
+                        ...item,
+                        ...(patch.estimatedMinutes !== undefined ? { estimatedMinutes: patch.estimatedMinutes } : {}),
+                        ...(patch.category !== undefined ? { category: patch.category } : {})
+                      }
+                    : item
+                )
+              }
+            : curr
+        )
+        return
+      }
+      updateAsteroidInStore(id, patch)
+    },
+    [demoSandbox, updateAsteroidInStore]
+  )
 
   const handleCompleteSatellite = useCallback(
     (id: string) => {
@@ -715,6 +794,7 @@ export default function NebulaHome({ onOpenSettings }: NebulaHomeProps): React.R
 
   const callbacksRef = useRef({
     onClickPlanet: (_key: string) => {},
+    onClickAsteroid: (_id: string) => {},
     onBackgroundClick: () => {},
     onSatelliteDone: (_id: string) => {},
     onAsteroidDone: (_id: string) => {},
@@ -724,13 +804,12 @@ export default function NebulaHome({ onOpenSettings }: NebulaHomeProps): React.R
     onViewCustomChange: (_custom: boolean) => {}
   })
   callbacksRef.current = {
-    onClickPlanet: (key) => {
-      setConfirmCancelKey(null)
-      setFocusKey((current) => (current === key ? current : key))
-    },
+    onClickPlanet: (key) => openPlanetFocus(key),
+    onClickAsteroid: (id) => openAsteroidDetail(id),
     onBackgroundClick: () => {
       setConfirmCancelKey(null)
       setFocusKey(null)
+      setSelectedAsteroidId(null)
       setBeltOpen(false)
     },
     onSatelliteDone: (id) => handleCompleteSatellite(id),
@@ -750,6 +829,7 @@ export default function NebulaHome({ onOpenSettings }: NebulaHomeProps): React.R
         canvas,
         {
           onClickPlanet: (key) => callbacksRef.current.onClickPlanet(key),
+          onClickAsteroid: (id) => callbacksRef.current.onClickAsteroid(id),
           onBackgroundClick: () => callbacksRef.current.onBackgroundClick(),
           onSatelliteDone: (id) => callbacksRef.current.onSatelliteDone(id),
           onAsteroidDone: (id) => callbacksRef.current.onAsteroidDone(id),
@@ -765,8 +845,6 @@ export default function NebulaHome({ onOpenSettings }: NebulaHomeProps): React.R
               capsuleRef.current,
               viewsRef.current,
               detailRef.current,
-              sampleRef.current,
-              dayNavRef.current,
               beltDockRef.current,
               document.querySelector('.nebula-topbar')
             ]) {
@@ -784,6 +862,7 @@ export default function NebulaHome({ onOpenSettings }: NebulaHomeProps): React.R
     sceneRef.current = scene
     scene.setTooltipElement(tooltipRef.current)
     for (const [key, el] of labelEls.current) scene.setLabelElement(key, el)
+    for (const [id, el] of astLabelEls.current) scene.setAsteroidLabelElement(id, el)
     for (const [id, el] of satLabelEls.current) scene.setSatLabelElement(id, el)
     return () => {
       scene.destroy()
@@ -803,6 +882,22 @@ export default function NebulaHome({ onOpenSettings }: NebulaHomeProps): React.R
         sceneRef.current?.setLabelElement(key, el)
       }
       labelRefCache.current.set(key, fn)
+    }
+    return fn
+  }, [])
+
+  const astLabelRef = useCallback((id: string) => {
+    let fn = astLabelRefCache.current.get(id)
+    if (!fn) {
+      fn = (el: HTMLButtonElement | null) => {
+        if (el) astLabelEls.current.set(id, el)
+        else {
+          astLabelEls.current.delete(id)
+          astLabelRefCache.current.delete(id)
+        }
+        sceneRef.current?.setAsteroidLabelElement(id, el)
+      }
+      astLabelRefCache.current.set(id, fn)
     }
     return fn
   }, [])
@@ -847,12 +942,22 @@ export default function NebulaHome({ onOpenSettings }: NebulaHomeProps): React.R
   }, [focusKey])
 
   useEffect(() => {
+    sceneRef.current?.selectAsteroid(selectedAsteroidId)
+  }, [selectedAsteroidId])
+
+  useEffect(() => {
+    if (selectedAsteroidId && !asteroids.some((a) => a.id === selectedAsteroidId)) {
+      setSelectedAsteroidId(null)
+    }
+  }, [selectedAsteroidId, asteroids])
+
+  useEffect(() => {
     if (focusKey && !planetKeys.has(focusKey)) setFocusKey(null)
   }, [focusKey, planetKeys])
 
   useEffect(() => {
     sceneRef.current?.remeasureLabels()
-  }, [satCount, planets])
+  }, [satCount, planets, asteroids])
 
   useEffect(() => {
     if (!focusedPlanet || focusedPlanet.sample) {
@@ -876,19 +981,21 @@ export default function NebulaHome({ onOpenSettings }: NebulaHomeProps): React.R
 
   const choosePreset = useCallback((next: ViewPreset): void => {
     setFocusKey(null)
+    setSelectedAsteroidId(null)
     setPreset(next)
     sceneRef.current?.setPreset(next)
   }, [])
 
   const resetView = useCallback((): void => {
     setFocusKey(null)
+    setSelectedAsteroidId(null)
     sceneRef.current?.resetView()
   }, [])
 
   const flyToNext = useCallback((): void => {
-    if (nextPlanet) setFocusKey(nextPlanet.key)
+    if (nextPlanet) openPlanetFocus(nextPlanet.key)
     else showToast(isToday ? '今天没有接下来的行星了' : '这一天还没有行星', 'warn')
-  }, [nextPlanet, isToday, showToast])
+  }, [nextPlanet, isToday, openPlanetFocus, showToast])
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
@@ -897,6 +1004,7 @@ export default function NebulaHome({ onOpenSettings }: NebulaHomeProps): React.R
       const inInput = target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)
       if (event.key === 'Escape') {
         if (beltOpen) setBeltOpen(false)
+        else if (selectedAsteroidId) setSelectedAsteroidId(null)
         else if (focusKey) setFocusKey(null)
         return
       }
@@ -913,7 +1021,7 @@ export default function NebulaHome({ onOpenSettings }: NebulaHomeProps): React.R
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [beltOpen, focusKey, choosePreset, flyToNext, resetView])
+  }, [beltOpen, selectedAsteroidId, focusKey, choosePreset, flyToNext, resetView])
 
   useEffect(
     () => () => {
@@ -1280,6 +1388,8 @@ export default function NebulaHome({ onOpenSettings }: NebulaHomeProps): React.R
   const openSats = satellites.length
   const openAsteroids = asteroids.length
   const focusedSats = focusedPlanet ? satellites.filter((sat) => sat.planetKey === focusedPlanet.key) : []
+  const selectedAsteroid = selectedAsteroidId ? asteroids.find((ast) => ast.id === selectedAsteroidId) : undefined
+  const attachTargets = planets.filter((p) => p.state !== 'past').slice(0, 3)
   const canToggleKind = intent.kind === 'asteroid' || intent.kind === 'satellite'
 
   const dragHudText = (() => {
@@ -1307,12 +1417,30 @@ export default function NebulaHome({ onOpenSettings }: NebulaHomeProps): React.R
             className="nebula-label"
             data-state={planet.state}
             style={{ ['--gem' as string]: planet.hue.base }}
-            onClick={() => setFocusKey(planet.key)}
+            onClick={() => openPlanetFocus(planet.key)}
             aria-label={`${formatTime(planet.startAt)} ${planet.title}${satCount.get(planet.key) ? `，${satCount.get(planet.key)} 颗卫星` : ''}`}
           >
             <span className="nebula-label-time">{formatTime(planet.startAt)}</span>
             <span className="nebula-label-title">{planet.title}</span>
             {(satCount.get(planet.key) ?? 0) > 0 && <span className="nebula-label-count">{satCount.get(planet.key)}</span>}
+          </button>
+        ))}
+      </div>
+
+      {/* Outer asteroid belt labels */}
+      <div className="nebula-ast-layer" aria-hidden={Boolean(focusedPlanet)}>
+        {asteroids.map((ast) => (
+          <button
+            key={ast.id}
+            ref={astLabelRef(ast.id)}
+            type="button"
+            className="nebula-ast-label"
+            style={{ ['--gem' as string]: CATEGORY_HUES[ast.category ?? 'other'].base }}
+            onClick={() => openAsteroidDetail(ast.id)}
+            aria-label={`小行星 ${ast.title}`}
+          >
+            <span className="nebula-ast-gem" aria-hidden="true" />
+            <span>{ast.title}</span>
           </button>
         ))}
       </div>
@@ -1337,47 +1465,24 @@ export default function NebulaHome({ onOpenSettings }: NebulaHomeProps): React.R
 
       <div ref={tooltipRef} className="nebula-tooltip" role="tooltip" data-open="false" />
 
-      {/* Top date switcher */}
-      <div ref={dayNavRef} className="nebula-day-switcher" role="group" aria-label="切换轨道日期">
-        <button type="button" onClick={() => setDayOffset((d) => d - 1)} aria-label="前一天" title="前一天">
-          <Icon name="chevronLeft" size={14} />
-        </button>
-        <span className="nebula-day-label">
-          {dayOffset === 0 ? '今天' : dayOffset === -1 ? '昨天' : dayOffset === 1 ? '明天' : formatDateShort(selectedDayStart)}
-        </span>
-        <button type="button" onClick={() => setDayOffset((d) => d + 1)} aria-label="后一天" title="后一天">
-          <Icon name="chevronRight" size={14} />
-        </button>
-        {dayOffset !== 0 && (
-          <button type="button" className="nebula-day-today" onClick={() => setDayOffset(0)}>
-            回今天
-          </button>
-        )}
-      </div>
-
       {/* Top-right Asteroid Belt dock */}
       <div ref={beltDockRef} className={`nebula-belt-dock ${beltOpen ? 'is-open' : ''}`}>
-        <div className="nebula-belt-bar">
-          <button
-            type="button"
-            className="nebula-belt-toggle"
-            onClick={() => setBeltOpen((open) => !open)}
-            aria-expanded={beltOpen}
-          >
-            <span className="nebula-belt-dot" aria-hidden="true" />
-            小行星带 <strong>{openAsteroids}</strong>
-          </button>
-          {openAsteroids > 0 && gaps.length > 0 && (
-            <button
-              type="button"
-              className="nebula-belt-auto"
-              onClick={() => void runAutoSchedule()}
-              title="把小行星自动塞进今日轨道空档"
-            >
-              见缝插针
-            </button>
-          )}
-        </div>
+        <button
+          type="button"
+          className="nebula-belt-toggle"
+          onClick={() => {
+            const next = !beltOpen
+            if (next) {
+              setFocusKey(null)
+              setSelectedAsteroidId(null)
+            }
+            setBeltOpen(next)
+          }}
+          aria-expanded={beltOpen}
+        >
+          <span className="nebula-belt-dot" aria-hidden="true" />
+          小行星带 <strong>{openAsteroids}</strong>
+        </button>
 
         {beltOpen && (
           <div className="nebula-belt-panel" role="region" aria-label="外围小行星带">
@@ -1412,8 +1517,8 @@ export default function NebulaHome({ onOpenSettings }: NebulaHomeProps): React.R
                     <button
                       type="button"
                       className="nebula-belt-done"
-                      onClick={() => sceneRef.current?.completeAsteroid(ast.id)}
-                      title="点击消散完成"
+                      onClick={() => openAsteroidDetail(ast.id)}
+                      title="点击选中查看详情"
                     >
                       <span className="nebula-check" aria-hidden="true" />
                       <span className="nebula-belt-title">{ast.title}</span>
@@ -1477,7 +1582,12 @@ export default function NebulaHome({ onOpenSettings }: NebulaHomeProps): React.R
         openSats={openSats}
         openAsteroids={openAsteroids}
         doneToday={doneToday}
+        canOpenDemo={!demoSandbox && !sampleMode}
         onFlyToNext={flyToNext}
+        onPrevDay={() => setDayOffset((d) => d - 1)}
+        onNextDay={() => setDayOffset((d) => d + 1)}
+        onToday={() => setDayOffset(0)}
+        onOpenDemo={toggleDemoSandbox}
       />
 
       {/* Bottom-left view presets */}
@@ -1514,30 +1624,130 @@ export default function NebulaHome({ onOpenSettings }: NebulaHomeProps): React.R
         )}
         <button
           type="button"
-          className={`is-demo ${demoSandbox ? 'is-active' : ''}`}
-          onClick={toggleDemoSandbox}
-          title="无损开启预设星系体验全套三体交互"
+          className={`is-demo ${demoSandbox || sampleMode ? 'is-active' : ''}`}
+          onClick={sampleMode && !demoSandbox ? dismissSamples : toggleDemoSandbox}
+          title={demoSandbox ? '退出演示星系' : sampleMode ? '隐藏示例星系' : '开启无损演示星系体验三体交互'}
         >
-          {demoSandbox ? '退出演示' : '演示星系'}
+          {demoSandbox ? '退出演示' : sampleMode ? '示例星系 · 隐藏' : '✦ 演示星系'}
         </button>
       </nav>
 
-      {(sampleMode || demoSandbox || planets.length === 0) && (
-        <div ref={sampleRef} className={`nebula-sample ${!sampleMode && !demoSandbox ? 'is-empty-cta' : ''}`}>
-          <span>
-            {demoSandbox
-              ? '演示星系 · 拖拽小行星入轨、近看卫星、见缝插针均为预览沙盒，不改真实日程'
-              : sampleMode
-                ? '示例星系 · 支持拖拽小行星入轨，录入首条日程后切换为你的今天'
-                : '今天还没有排定行星 · 可直接输入日程，或一键开启演示星系'}
-          </span>
+      {/* Asteroid detail drawer */}
+      {selectedAsteroid && !focusedPlanet && (
+        <aside
+          ref={detailRef}
+          className="nebula-detail is-asteroid"
+          style={{ ['--gem' as string]: CATEGORY_HUES[selectedAsteroid.category ?? 'other'].base }}
+          aria-label={`小行星 ${selectedAsteroid.title}`}
+        >
+          <header>
+            <span className="nebula-detail-gem is-shard" aria-hidden="true" />
+            <div>
+              <h2>{selectedAsteroid.title}</h2>
+              <p>外围小行星 · 约 {selectedAsteroid.estimatedMinutes ?? 30} 分钟</p>
+            </div>
+            <button
+              type="button"
+              className="nebula-icon-btn"
+              onClick={() => setSelectedAsteroidId(null)}
+              aria-label="关闭详情"
+            >
+              <Icon name="close" size={14} />
+            </button>
+          </header>
+
+          <div className="nebula-detail-cats" role="group" aria-label="小行星分类">
+            {CATEGORIES.map((cat) => {
+              const meta = CATEGORY_META[cat]
+              const active = (selectedAsteroid.category ?? 'other') === cat
+              return (
+                <button
+                  key={cat}
+                  type="button"
+                  className={active ? 'is-active' : ''}
+                  style={{ ['--cat' as string]: meta.hue.base }}
+                  onClick={() => updateAsteroid(selectedAsteroid.id, { category: cat })}
+                >
+                  <span className="nebula-cat-dot" aria-hidden="true" />
+                  {meta.label}
+                </button>
+              )
+            })}
+          </div>
+
+          <div className="nebula-ast-durations" role="group" aria-label="预计耗时">
+            <span className="nebula-ast-meta-label">预计耗时</span>
+            {DURATION_OPTIONS.map((mins) => (
+              <button
+                key={mins}
+                type="button"
+                className={(selectedAsteroid.estimatedMinutes ?? 30) === mins ? 'is-active' : ''}
+                onClick={() => updateAsteroid(selectedAsteroid.id, { estimatedMinutes: mins })}
+              >
+                {mins}m
+              </button>
+            ))}
+          </div>
+
           <button
             type="button"
-            onClick={demoSandbox ? toggleDemoSandbox : sampleMode ? dismissSamples : toggleDemoSandbox}
+            className="nebula-ast-complete-btn"
+            onClick={() => {
+              const targetId = selectedAsteroid.id
+              setSelectedAsteroidId(null)
+              sceneRef.current?.completeAsteroid(targetId)
+            }}
           >
-            {demoSandbox ? '退出演示' : sampleMode ? '隐藏示例' : '✦ 开启演示星系'}
+            <Icon name="check" size={15} />
+            完成打卡（流星消散）
           </button>
-        </div>
+
+          <div className="nebula-ast-convert">
+            <div className="nebula-ast-convert-head">转化 / 安排</div>
+            <div className="nebula-ast-convert-btns">
+              {gaps.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const targetId = selectedAsteroid.id
+                    setSelectedAsteroidId(null)
+                    void runAutoSchedule([targetId])
+                  }}
+                >
+                  ↗ 排入最近空档
+                </button>
+              )}
+              {attachTargets.map((p) => (
+                <button
+                  key={p.key}
+                  type="button"
+                  onClick={() => {
+                    const targetId = selectedAsteroid.id
+                    setSelectedAsteroidId(null)
+                    handleDropAsteroidToPlanet(targetId, p.key)
+                  }}
+                >
+                  ◎ 挂到「{p.title}」
+                </button>
+              ))}
+            </div>
+            <p className="nebula-ast-tip">提示：也可以直接按住星空中的小行星拖进 24 小时主轨道</p>
+          </div>
+
+          <div className="nebula-detail-actions">
+            <button
+              type="button"
+              className="is-danger"
+              onClick={() => {
+                const targetId = selectedAsteroid.id
+                setSelectedAsteroidId(null)
+                handleRemoveAsteroid(targetId)
+              }}
+            >
+              移除小行星
+            </button>
+          </div>
+        </aside>
       )}
 
       {/* Planet detail drawer */}

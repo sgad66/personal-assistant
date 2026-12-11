@@ -31,6 +31,7 @@ interface NebulaState {
   removeSatellite: (id: string) => void
   reassignSatellite: (id: string, planetKey: string) => void
   addAsteroid: (title: string, opts?: { estimatedMinutes?: number; category?: PlanetCategory }) => Asteroid
+  updateAsteroid: (id: string, patch: { estimatedMinutes?: number; category?: PlanetCategory }) => void
   completeAsteroid: (id: string) => void
   restoreAsteroid: (id: string) => void
   removeAsteroid: (id: string) => void
@@ -306,6 +307,19 @@ export const useNebulaStore = create<NebulaState>((set, get) => ({
     writeAsteroids(next)
     set({ asteroids: next })
     return asteroid
+  },
+
+  updateAsteroid: (id, patch) => {
+    const next = get().asteroids.map((item) => {
+      if (item.id !== id) return item
+      return {
+        ...item,
+        ...(patch.estimatedMinutes !== undefined ? { estimatedMinutes: patch.estimatedMinutes } : {}),
+        ...(patch.category !== undefined ? { category: patch.category } : {})
+      }
+    })
+    writeAsteroids(next)
+    set({ asteroids: next })
   },
 
   completeAsteroid: (id) => {

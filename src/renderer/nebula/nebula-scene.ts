@@ -79,6 +79,7 @@ export interface AsteroidDragHud {
 
 export interface SceneCallbacks {
   readonly onClickPlanet: (key: string) => void
+  readonly onClickAsteroid: (id: string) => void
   readonly onBackgroundClick: () => void
   readonly onSatelliteDone: (id: string) => void
   readonly onAsteroidDone: (id: string) => void
@@ -213,6 +214,8 @@ export class NebulaScene {
   private reducedMotion: boolean
 
   private viewport: Viewport = makeViewport(1, 1)
+  private renderViewport: Viewport = makeViewport(1, 1)
+  private focusOffsetX = 0
   private dpr = 1
   private nebulaLayers: HTMLCanvasElement[] = []
   private vignetteLayer: HTMLCanvasElement | null = null
@@ -248,6 +251,7 @@ export class NebulaScene {
   private preset: ViewPreset = 'default'
   private tween: { from: Camera; to: Camera; start: number; duration: number } | null = null
   private focusKey: string | null = null
+  private selectedAsteroidId: string | null = null
   private customView = false
   private velYaw = 0
   private velPitch = 0
@@ -273,6 +277,9 @@ export class NebulaScene {
   private labelSizes = new Map<string, { w: number; h: number }>()
   private labelStyle = new Map<string, string>()
   private labelPreferredDir = new Map<string, number>()
+  private astLabelEls = new Map<string, HTMLElement>()
+  private astLabelSizes = new Map<string, { w: number; h: number }>()
+  private astLabelStyle = new Map<string, string>()
   private satLabelEls = new Map<string, HTMLElement>()
   private satLabelStyle = new Map<string, string>()
   private tooltipEl: HTMLElement | null = null
@@ -320,6 +327,10 @@ export class NebulaScene {
         if (!this.knownAsteroids.has(ast.id)) this.arrivals.set(ast.id, now)
       }
     }
+    if (this.hasData && data.dayStart !== this.data.dayStart) {
+      this.gone.clear()
+      this.goneAsteroids.clear()
+    }
     this.knownPlanets = new Set(data.planets.map((planet) => planet.key))
     this.knownSatellites = new Set(data.satellites.map((sat) => sat.id))
     this.knownAsteroids = new Set(data.asteroids.map((ast) => ast.id))
@@ -333,6 +344,26 @@ export class NebulaScene {
       this.targetCam = initCam
     }
     if (this.focusKey && !this.knownPlanets.has(this.focusKey)) this.clearFocus()
+    if (this.selectedAsteroidId && !this.knownAsteroids.has(this.selectedAsteroidId)) this.selectedAsteroidId = null
+    this.dirty = true
+  }
+
+  resetTransientState(): void {
+    this.gone.clear()
+    this.goneAsteroids.clear()
+    this.flights.clear()
+    this.captureFlights.clear()
+    this.arrivals.clear()
+    this.flashes.clear()
+    this.energyBoosts.clear()
+    this.waves = []
+    this.particles = []
+    this.dirty = true
+  }
+
+  selectAsteroid(id: string | null): void {
+    if (this.selectedAsteroidId === id) return
+    this.selectedAsteroidId = id
     this.dirty = true
   }
 
@@ -345,6 +376,19 @@ export class NebulaScene {
       this.labelSizes.delete(key)
       this.labelStyle.delete(key)
       this.labelPreferredDir.delete(key)
+    }
+    this.dirty = true
+  }
+
+  setAsteroidLabelElement(id: string, el: HTMLElement | null): void {
+    if (el) {
+      this.astLabelEls.set(id, el)
+      this.astLabelSizes.set(id, { w: el.offsetWidth, h: el.offsetHeight })
+    } else {
+      this.astLabelEls.delete(id)
+      this.astLabelSizes.delete(id)
+      this.astLabelStyle.delete(id)
+      this.labelPreferredDir.delete(`ast:${id}`)
     }
     this.dirty = true
   }
@@ -365,6 +409,7 @@ export class NebulaScene {
 
   remeasureLabels(): void {
     for (const [key, el] of this.labelEls) this.labelSizes.set(key, { w: el.offsetWidth, h: el.offsetHeight })
+    for (const [id, el] of this.astLabelEls) this.astLabelSizes.set(id, { w: el.offsetWidth, h: el.offsetHeight })
     this.dirty = true
   }
 
@@ -485,6 +530,8 @@ export class NebulaScene {
       if (!this.running) return
       this.raf = requestAnimationFrame(loop)
       const hasInertia = Math.abs(this.velYaw) > 1e-4 || Math.abs(this.velPitch) > 1e-4
+      const targetFocusOffset = this.focusKey && this.viewport.width >= 760 ? -Math.min(140, this.viewport.width * 0.12) : 0
+      const focusShifting = Math.abs(this.focusOffsetX - targetFocusOffset) > 0.25
       const animating =
         this.tween !== null ||
         this.flights.size > 0 ||
@@ -494,6 +541,7 @@ export class NebulaScene {
         this.waves.length > 0 ||
         this.dragged ||
         this.dragAsteroid !== null ||
+        focusShifting ||
         hasInertia
       if (this.reducedMotion && !this.dirty && !animating && t - this.lastPaint < 500) return
       this.frame(t)
@@ -721,10 +769,10 @@ export class NebulaScene {
       }
     }
 
-    const hitPlane = screenToOrbitPlane(sx, sy, this.cam, this.viewport)
+    const hitPlane = screenToOrbitPlane(sx, sy, this.cam, this.renderViewport)
     if (hitPlane) {
       const r = Math.hypot(hitPlane.x, hitPlane.z)
-      if (r >= 0.65 && r <= 1.32) {
+      if (r >= 0.72 && r <= 1.18) {
         const angle = angleFromOrbitXZ(hitPlane.x, hitPlane.z)
         const startAt = angleToDayTimestamp(angle, this.data.dayStart, 15)
         return { kind: 'orbit', angle, startAt }
@@ -771,9 +819,9 @@ export class NebulaScene {
       this.callbacks.onAsteroidDragState?.(null)
       if (e.type !== 'pointercancel') {
         if (!state.moved) {
-          this.completeAsteroid(state.id)
+          this.callbacks.onClickAsteroid(state.id)
         } else if (state.target.kind === 'orbit') {
-          const pt = project(orbitPoint(state.target.angle), this.cam, this.viewport)
+          const pt = project(orbitPoint(state.target.angle), this.cam, this.renderViewport)
           if (pt.visible) this.burst(pt.x, pt.y, '#FFE9FF', '#B99BFF', 20)
           this.goneAsteroids.add(state.id)
           this.callbacks.onAsteroidDropToOrbit(state.id, state.target.startAt)
@@ -803,7 +851,7 @@ export class NebulaScene {
     }
     const ast = this.hitAsteroidObj(p.x, p.y)
     if (ast) {
-      this.completeAsteroid(ast.id)
+      this.callbacks.onClickAsteroid(ast.id)
       return
     }
     const planet = this.hitPlanet(p.x, p.y)
@@ -984,10 +1032,13 @@ export class NebulaScene {
     const index = Math.max(0, active.findIndex((item) => item.id === ast.id))
     const count = Math.max(1, active.length)
     const baseAngle = (index / count) * TAU + ((seed % 100) / 100) * (TAU / Math.max(4, count))
-    const drift = this.reducedMotion || this.hoverAsteroid === ast.id ? 0 : (t * 0.001) * ASTEROID_DRIFT_SPEED * (0.75 + ((seed >> 4) % 50) / 100)
+    const drift =
+      this.reducedMotion || this.hoverAsteroid === ast.id || this.selectedAsteroidId === ast.id
+        ? 0
+        : (t * 0.001) * ASTEROID_DRIFT_SPEED * (0.75 + ((seed >> 4) % 50) / 100)
     const angle = baseAngle + drift
-    const radius = 1.41 + ((seed >> 8) % 100) / 460
-    const bob = Math.sin(angle * 2 + (seed % 7)) * 0.06
+    const radius = 1.24 + ((seed >> 8) % 100) / 1250
+    const bob = Math.sin(angle * 2 + (seed % 7)) * 0.045
     return { x: radius * Math.sin(angle), y: bob, z: radius * Math.cos(angle) }
   }
 
@@ -1247,7 +1298,11 @@ export class NebulaScene {
     this.mouse.sy += (this.mouse.y - this.mouse.sy) * ease
 
     const cam = this.updateCamera(t, dt)
-    const vp = this.viewport
+    const baseVp = this.viewport
+    const targetFocusOffset = this.focusKey && baseVp.width >= 760 ? -Math.min(140, baseVp.width * 0.12) : 0
+    this.focusOffsetX = reduced ? targetFocusOffset : lerp(this.focusOffsetX, targetFocusOffset, 1 - Math.exp(-dt * 10))
+    const vp: Viewport = Math.abs(this.focusOffsetX) > 0.2 ? { ...baseVp, cx: baseVp.cx + this.focusOffsetX } : baseVp
+    this.renderViewport = vp
     const ctx = this.ctx
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0)
     ctx.clearRect(0, 0, vp.width, vp.height)
@@ -1261,14 +1316,14 @@ export class NebulaScene {
     const depthRange = { near: cam.distance - 1.35, far: cam.distance + 1.35 }
     const fogOf = (depth: number): number => clamp((depth - depthRange.near) / (depthRange.far - depthRange.near), 0, 1)
 
-    this.drawOrbitPlane(cam, originP)
-    this.drawDust(cam, fogOf)
-    this.drawAsteroidBeltRing(cam, fogOf)
-    this.drawOrbitPath(cam, fogOf)
-    if (this.dragAsteroid?.moved || this.hoverAsteroid !== null) {
-      this.drawOrbitGaps(cam, fogOf, t)
+    this.drawOrbitPlane(cam, vp, originP)
+    this.drawDust(cam, vp, fogOf)
+    this.drawAsteroidBeltRing(cam, vp, fogOf)
+    this.drawOrbitPath(cam, vp, fogOf)
+    if (this.dragAsteroid?.moved || this.hoverAsteroid !== null || this.selectedAsteroidId !== null) {
+      this.drawOrbitGaps(cam, vp, fogOf, t)
     }
-    this.drawHourMarks(cam, fogOf, reserved)
+    this.drawHourMarks(cam, vp, fogOf, reserved)
 
     // advance satellite phases
     const speed = reduced ? 0 : TAU / SAT_PERIOD_S
@@ -1325,8 +1380,8 @@ export class NebulaScene {
       planetScreens.push({ key: planet.key, title: planet.title, x: p.x, y: p.y, r, depth: p.depth, faded, visible: true })
 
       const satCount = this.satellitesOf(planet.key).length + this.flightsFor(planet.key)
-      if (satCount > 0) this.pushSatelliteOrbit(drawables, planet, world, cam, fog, faded)
-      if (planet.hasRing) this.pushRing(drawables, planet, world, cam, fog, faded, r, t)
+      if (satCount > 0) this.pushSatelliteOrbit(drawables, planet, world, cam, vp, fog, faded)
+      if (planet.hasRing) this.pushRing(drawables, planet, world, cam, vp, fog, faded, r, t)
       const projected = p
       const dropTargeted =
         this.dragAsteroid?.moved &&
@@ -1398,7 +1453,7 @@ export class NebulaScene {
         p = { ...p, x: lerp(vp.width / 2, p.x, k), y: lerp(vp.height - 64, p.y, k) }
         if (k >= 1) this.arrivals.delete(ast.id)
       }
-      const r = clamp(0.019 * p.scale, 4.2, 10)
+      const r = clamp(0.022 * p.scale, 5.5, 9.5)
       const fog = fogOf(p.depth)
       const faded = centerRect !== undefined && rectsOverlap({ x: p.x - r, y: p.y - r, w: r * 2, h: r * 2 }, centerRect, 4)
       if (!faded) {
@@ -1413,10 +1468,11 @@ export class NebulaScene {
         })
       }
       const hovered = this.hoverAsteroid === ast.id
+      const selected = this.selectedAsteroidId === ast.id
       const projected = p
       drawables.push({
         depth: p.depth,
-        draw: () => this.drawAsteroid(ast, projected, r, fog, hovered, faded, t)
+        draw: () => this.drawAsteroid(ast, projected, r, fog, hovered, selected, faded, t)
       })
     }
 
@@ -1447,20 +1503,20 @@ export class NebulaScene {
     if (this.data.isToday) {
       const nowAngle = this.nowAngle()
       const nowP = project(orbitPoint(nowAngle), cam, vp)
-      if (nowP.visible) drawables.push({ depth: nowP.depth, draw: () => this.drawNow(cam, nowAngle, nowP, t) })
+      if (nowP.visible) drawables.push({ depth: nowP.depth, draw: () => this.drawNow(cam, vp, nowAngle, nowP, t) })
     }
 
     drawables.sort((a, b) => b.depth - a.depth)
     for (const item of drawables) item.draw()
 
-    this.drawCompletionWaves(cam, t)
-    this.drawDragOverlay(cam)
+    this.drawCompletionWaves(cam, vp, t)
+    this.drawDragOverlay(cam, vp)
     this.drawParticles(dt)
     this.hitPlanets = planetScreens
     this.hitSats = satScreens
     this.hitAsteroids = asteroidScreens
-    this.layoutLabels(planetScreens, reserved, fogOf)
-    this.layoutFocusedSatellites(planetScreens, satScreens, t)
+    this.layoutLabels(planetScreens, asteroidScreens, reserved, fogOf)
+    this.layoutFocusedSatellites(planetScreens, satScreens, reserved, t)
     this.positionTooltip(satScreens, asteroidScreens)
   }
 
@@ -1527,10 +1583,10 @@ export class NebulaScene {
     }
   }
 
-  private drawOrbitPlane(cam: Camera, originP: Projected): void {
+  private drawOrbitPlane(cam: Camera, vp: Viewport, originP: Projected): void {
     const ctx = this.ctx
     const pts: Projected[] = []
-    for (let i = 0; i <= 64; i += 1) pts.push(project(orbitPoint((i / 64) * TAU, 1.38), cam, this.viewport))
+    for (let i = 0; i <= 64; i += 1) pts.push(project(orbitPoint((i / 64) * TAU, 1.32), cam, vp))
     if (pts.some((p) => !p.visible)) return
     const radius = Math.max(...pts.map((p) => Math.hypot(p.x - originP.x, p.y - originP.y)))
     const g = ctx.createRadialGradient(originP.x, originP.y, 0, originP.x, originP.y, radius)
@@ -1544,10 +1600,10 @@ export class NebulaScene {
     ctx.fill()
   }
 
-  private drawDust(cam: Camera, fogOf: (depth: number) => number): void {
+  private drawDust(cam: Camera, vp: Viewport, fogOf: (depth: number) => number): void {
     const ctx = this.ctx
     for (const mote of this.dust) {
-      const p = project(mote.p, cam, this.viewport)
+      const p = project(mote.p, cam, vp)
       if (!p.visible) continue
       const fog = fogOf(p.depth)
       const size = Math.max(0.4, mote.r * p.scale * 0.0016)
@@ -1556,20 +1612,20 @@ export class NebulaScene {
     }
   }
 
-  private drawAsteroidBeltRing(cam: Camera, fogOf: (depth: number) => number): void {
+  private drawAsteroidBeltRing(cam: Camera, vp: Viewport, fogOf: (depth: number) => number): void {
     if (this.data.asteroids.every((a) => this.goneAsteroids.has(a.id)) && !this.dragAsteroid) return
     const ctx = this.ctx
     const steps = 64
     ctx.save()
     ctx.setLineDash([2, 7])
     ctx.lineCap = 'round'
-    let prev = project(orbitPoint(0, 1.48), cam, this.viewport)
+    let prev = project(orbitPoint(0, 1.28), cam, vp)
     for (let i = 1; i <= steps; i += 1) {
-      const p = project(orbitPoint((i / steps) * TAU, 1.48), cam, this.viewport)
+      const p = project(orbitPoint((i / steps) * TAU, 1.28), cam, vp)
       if (p.visible && prev.visible) {
         const fog = fogOf((p.depth + prev.depth) / 2)
-        ctx.strokeStyle = `rgba(148, 220, 255, ${lerp(0.18, 0.04, fog)})`
-        ctx.lineWidth = 0.85
+        ctx.strokeStyle = `rgba(148, 220, 255, ${lerp(0.22, 0.05, fog)})`
+        ctx.lineWidth = 0.9
         ctx.beginPath()
         ctx.moveTo(prev.x, prev.y)
         ctx.lineTo(p.x, p.y)
@@ -1580,15 +1636,15 @@ export class NebulaScene {
     ctx.restore()
   }
 
-  private drawOrbitPath(cam: Camera, fogOf: (depth: number) => number): void {
+  private drawOrbitPath(cam: Camera, vp: Viewport, fogOf: (depth: number) => number): void {
     const ctx = this.ctx
     const steps = 72
     const nowAngle = this.data.isToday ? this.nowAngle() : this.data.dayStart < Date.now() ? TAU : 0
-    let prev = project(orbitPoint(0), cam, this.viewport)
+    let prev = project(orbitPoint(0), cam, vp)
     ctx.lineCap = 'round'
     for (let i = 1; i <= steps; i += 1) {
       const angle = (i / steps) * TAU
-      const p = project(orbitPoint(angle), cam, this.viewport)
+      const p = project(orbitPoint(angle), cam, vp)
       if (p.visible && prev.visible) {
         const fog = fogOf((p.depth + prev.depth) / 2)
         const passed = angle <= nowAngle
@@ -1604,7 +1660,7 @@ export class NebulaScene {
     }
   }
 
-  private drawOrbitGaps(cam: Camera, fogOf: (depth: number) => number, t: number): void {
+  private drawOrbitGaps(cam: Camera, vp: Viewport, fogOf: (depth: number) => number, t: number): void {
     if (this.data.gaps.length === 0) return
     const ctx = this.ctx
     const pulse = this.reducedMotion ? 0.55 : 0.48 + Math.sin(t * 0.005) * 0.18
@@ -1615,10 +1671,10 @@ export class NebulaScene {
       const span = gap.endAngle - gap.startAngle
       if (span <= 0.01) continue
       const segments = Math.max(4, Math.ceil((span / TAU) * 48))
-      let prev = project(orbitPoint(gap.startAngle), cam, this.viewport)
+      let prev = project(orbitPoint(gap.startAngle), cam, vp)
       for (let i = 1; i <= segments; i += 1) {
         const a = gap.startAngle + (i / segments) * span
-        const p = project(orbitPoint(a), cam, this.viewport)
+        const p = project(orbitPoint(a), cam, vp)
         if (p.visible && prev.visible) {
           const fog = fogOf((p.depth + prev.depth) / 2)
           ctx.strokeStyle = `rgba(114, 230, 196, ${pulse * lerp(0.85, 0.3, fog)})`
@@ -1634,13 +1690,13 @@ export class NebulaScene {
     ctx.restore()
   }
 
-  private drawHourMarks(cam: Camera, fogOf: (depth: number) => number, reserved: readonly ReservedArea[]): void {
+  private drawHourMarks(cam: Camera, vp: Viewport, fogOf: (depth: number) => number, reserved: readonly ReservedArea[]): void {
     const ctx = this.ctx
     ctx.textAlign = 'center'
     ctx.textBaseline = 'middle'
     for (let h = 0; h < 24; h += 1) {
       const angle = (h / 24) * TAU
-      const p = project(orbitPoint(angle), cam, this.viewport)
+      const p = project(orbitPoint(angle), cam, vp)
       if (!p.visible) continue
       const fog = fogOf(p.depth)
       const major = h % 6 === 0
@@ -1649,10 +1705,9 @@ export class NebulaScene {
       ctx.arc(p.x, p.y, major ? 1.9 : 1.1, 0, TAU)
       ctx.fill()
       if (!major) continue
-      const lp = project(orbitPoint(angle, 1.16), cam, this.viewport)
+      const lp = project(orbitPoint(angle, 1.13), cam, vp)
       if (!lp.visible) continue
       const box = { x: lp.x - 16, y: lp.y - 8, w: 32, h: 16 }
-      const vp = this.viewport
       if (box.x < 4 || box.y < 4 || box.x + box.w > vp.width - 4 || box.y + box.h > vp.height - 4) continue
       if (reserved.some((area) => rectsOverlap(box, area.rect, 2))) continue
       ctx.font = `500 ${Math.round(lerp(11, 9, fog))}px "Cormorant Garamond", "Noto Serif SC", Georgia, serif`
@@ -1686,14 +1741,15 @@ export class NebulaScene {
     tilt: number,
     node: number,
     cam: Camera,
+    vp: Viewport,
     centerDepth: number
   ): { back: [Projected, Projected][]; front: [Projected, Projected][] } {
     const back: [Projected, Projected][] = []
     const front: [Projected, Projected][] = []
     const steps = 44
-    let prev = project(tiltedCirclePoint(center, radius, tilt, node, 0), cam, this.viewport)
+    let prev = project(tiltedCirclePoint(center, radius, tilt, node, 0), cam, vp)
     for (let i = 1; i <= steps; i += 1) {
-      const p = project(tiltedCirclePoint(center, radius, tilt, node, (i / steps) * TAU), cam, this.viewport)
+      const p = project(tiltedCirclePoint(center, radius, tilt, node, (i / steps) * TAU), cam, vp)
       if (p.visible && prev.visible) {
         ;((p.depth + prev.depth) / 2 > centerDepth ? back : front).push([prev, p])
       }
@@ -1721,15 +1777,16 @@ export class NebulaScene {
     planet: PlanetModel,
     world: Vec3,
     cam: Camera,
+    vp: Viewport,
     fog: number,
     faded: boolean,
     screenR: number,
     t: number
   ): void {
-    const centerDepth = project(world, cam, this.viewport).depth
+    const centerDepth = project(world, cam, vp).depth
     const node = (hashString(planet.title) % 314) / 100
-    const inner = this.tiltedSegments(world, planet.size * 1.62, planet.ringTilt, node, cam, centerDepth)
-    const outer = this.tiltedSegments(world, planet.size * 2.04, planet.ringTilt, node, cam, centerDepth)
+    const inner = this.tiltedSegments(world, planet.size * 1.62, planet.ringTilt, node, cam, vp, centerDepth)
+    const outer = this.tiltedSegments(world, planet.size * 2.04, planet.ringTilt, node, cam, vp, centerDepth)
     const dim = (planet.state === 'past' ? 0.45 : 1) * (1 - fog * 0.6) * (faded ? 0.3 : 1)
     const width = clamp(screenR * 0.15, 1, 3.2)
     const isGoal = planet.ringKind === 'goal'
@@ -1749,15 +1806,16 @@ export class NebulaScene {
     planet: PlanetModel,
     world: Vec3,
     cam: Camera,
+    vp: Viewport,
     fog: number,
     faded: boolean
   ): void {
-    const centerDepth = project(world, cam, this.viewport).depth
+    const centerDepth = project(world, cam, vp).depth
     const { tilt, node } = this.satelliteBands(planet)
-    const band0 = this.tiltedSegments(world, planet.size * 2.2, tilt, node, cam, centerDepth)
+    const band0 = this.tiltedSegments(world, planet.size * 2.2, tilt, node, cam, vp, centerDepth)
     const band1 =
       this.satellitesOf(planet.key).length > 1
-        ? this.tiltedSegments(world, planet.size * 3.0, tilt + 0.22, node, cam, centerDepth)
+        ? this.tiltedSegments(world, planet.size * 3.0, tilt + 0.22, node, cam, vp, centerDepth)
         : { back: [], front: [] }
     const focused = this.focusKey === planet.key
     const alpha = (focused ? 0.36 : 0.22) * (1 - fog * 0.6) * (faded ? 0.3 : 1)
@@ -1972,20 +2030,22 @@ export class NebulaScene {
     r: number,
     fog: number,
     hovered: boolean,
+    selected: boolean,
     faded: boolean,
     t: number
   ): void {
     const ctx = this.ctx
     const hue = CATEGORY_HUES[ast.category ?? 'other']
-    const alpha = (1 - fog * 0.55) * (faded ? 0.25 : 1)
+    const alpha = (1 - fog * 0.45) * (faded ? 0.28 : 1)
     const seed = hashString(ast.id)
-    const rot = (seed % 628) / 100 + (this.reducedMotion ? 0 : t * 0.00035 * ((seed % 2) * 2 - 1))
+    const rot = (seed % 628) / 100 + (this.reducedMotion ? 0 : t * 0.0003 * ((seed % 2) * 2 - 1))
+    const active = hovered || selected
 
     ctx.save()
     ctx.globalCompositeOperation = 'lighter'
-    const glowR = r * (hovered ? 3.8 : 2.4)
+    const glowR = r * (active ? 4.0 : 2.7)
     const g = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, glowR)
-    g.addColorStop(0, `rgba(${hue.glow}, ${(hovered ? 0.65 : 0.28) * alpha})`)
+    g.addColorStop(0, `rgba(${hue.glow}, ${(active ? 0.72 : 0.36) * alpha})`)
     g.addColorStop(1, `rgba(${hue.glow}, 0)`)
     ctx.fillStyle = g
     ctx.beginPath()
@@ -1993,7 +2053,6 @@ export class NebulaScene {
     ctx.fill()
     ctx.restore()
 
-    // Faceted rock polygon
     const sides = 5 + (seed % 2)
     ctx.save()
     ctx.globalAlpha = alpha
@@ -2002,7 +2061,7 @@ export class NebulaScene {
     ctx.beginPath()
     for (let i = 0; i < sides; i += 1) {
       const a = (i / sides) * TAU
-      const rad = r * (0.76 + (((seed >> (i * 3)) & 7) / 7) * 0.38)
+      const rad = r * (0.78 + (((seed >> (i * 3)) & 7) / 7) * 0.36)
       const vx = Math.cos(a) * rad
       const vy = Math.sin(a) * rad
       if (i === 0) ctx.moveTo(vx, vy)
@@ -2011,13 +2070,28 @@ export class NebulaScene {
     ctx.closePath()
     ctx.fillStyle = hue.light
     ctx.fill()
-    ctx.strokeStyle = hovered ? '#FFFFFF' : hue.base
-    ctx.lineWidth = hovered ? 1.5 : 1
+    ctx.strokeStyle = active ? '#FFFFFF' : hue.base
+    ctx.lineWidth = active ? 1.6 : 1.1
     ctx.stroke()
     ctx.restore()
 
-    if (hovered) {
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.7)'
+    if (selected) {
+      const pulse = this.reducedMotion ? 0 : Math.sin(t * 0.005) * 1.5
+      ctx.save()
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)'
+      ctx.lineWidth = 1.4
+      ctx.beginPath()
+      ctx.arc(p.x, p.y, r + 6 + pulse, 0, TAU)
+      ctx.stroke()
+      ctx.strokeStyle = `rgba(${hue.glow}, 0.55)`
+      ctx.lineWidth = 1
+      ctx.setLineDash([3, 3])
+      ctx.beginPath()
+      ctx.arc(p.x, p.y, r + 10 + pulse, 0, TAU)
+      ctx.stroke()
+      ctx.restore()
+    } else if (hovered) {
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.72)'
       ctx.lineWidth = 1
       ctx.setLineDash([2, 3])
       ctx.beginPath()
@@ -2042,7 +2116,7 @@ export class NebulaScene {
     ctx.restore()
   }
 
-  private drawCompletionWaves(cam: Camera, t: number): void {
+  private drawCompletionWaves(cam: Camera, vp: Viewport, t: number): void {
     if (this.waves.length === 0) return
     const ctx = this.ctx
     const nextWaves: CompletionWave[] = []
@@ -2054,7 +2128,7 @@ export class NebulaScene {
       nextWaves.push(wave)
       const planet = this.planetByKey(wave.planetKey)
       if (!planet) continue
-      const p = project(this.planetWorld(planet), cam, this.viewport)
+      const p = project(this.planetWorld(planet), cam, vp)
       if (!p.visible) continue
       const baseR = Math.max(6, planet.size * p.scale)
       const radius = baseR * (1.3 + easeOutCubic(k) * 3.4)
@@ -2068,11 +2142,10 @@ export class NebulaScene {
     this.waves = nextWaves
   }
 
-  private drawDragOverlay(cam: Camera): void {
+  private drawDragOverlay(cam: Camera, vp: Viewport): void {
     const drag = this.dragAsteroid
     if (!drag || !drag.moved) return
     const ctx = this.ctx
-    const vp = this.viewport
 
     ctx.save()
     if (drag.target.kind === 'orbit') {
@@ -2087,7 +2160,6 @@ export class NebulaScene {
         ctx.stroke()
         ctx.setLineDash([])
 
-        // Holographic preview planet on the 24h orbit
         ctx.globalCompositeOperation = 'lighter'
         const r = clamp(0.05 * targetP.scale, 8, 20)
         const grad = ctx.createRadialGradient(targetP.x, targetP.y, 0, targetP.x, targetP.y, r * 2)
@@ -2101,7 +2173,6 @@ export class NebulaScene {
       }
     }
 
-    // Dragged shard at pointer
     ctx.globalCompositeOperation = 'lighter'
     const g = ctx.createRadialGradient(drag.currentX, drag.currentY, 0, drag.currentX, drag.currentY, 18)
     g.addColorStop(0, 'rgba(255, 255, 255, 0.95)')
@@ -2114,14 +2185,14 @@ export class NebulaScene {
     ctx.restore()
   }
 
-  private drawNow(cam: Camera, angle: number, head: Projected, t: number): void {
+  private drawNow(cam: Camera, vp: Viewport, angle: number, head: Projected, t: number): void {
     const ctx = this.ctx
     const tail = 32
     ctx.globalCompositeOperation = 'lighter'
     ctx.lineCap = 'round'
-    let prev = project(orbitPoint(angle - tail * 0.009), cam, this.viewport)
+    let prev = project(orbitPoint(angle - tail * 0.009), cam, vp)
     for (let i = tail - 1; i >= 0; i -= 1) {
-      const p = i === 0 ? head : project(orbitPoint(angle - i * 0.009), cam, this.viewport)
+      const p = i === 0 ? head : project(orbitPoint(angle - i * 0.009), cam, vp)
       if (p.visible && prev.visible) {
         const k = 1 - i / tail
         ctx.strokeStyle = `rgba(190, 240, 255, ${0.42 * k * k})`
@@ -2177,6 +2248,7 @@ export class NebulaScene {
 
   private layoutLabels(
     screens: readonly PlanetScreen[],
+    asteroids: readonly AsteroidScreen[],
     reserved: readonly ReservedArea[],
     fogOf: (depth: number) => number
   ): void {
@@ -2194,6 +2266,24 @@ export class NebulaScene {
         priority: s.depth - (s.key === this.hoverPlanet ? 10 : 0)
       })
     }
+
+    if (!this.focusKey) {
+      for (const a of asteroids) {
+        const size = this.astLabelSizes.get(a.id)
+        if (!size) continue
+        const boosted = a.id === this.hoverAsteroid || a.id === this.selectedAsteroidId ? 20 : 0
+        requests.push({
+          key: `ast:${a.id}`,
+          anchorX: a.x,
+          anchorY: a.y,
+          gap: a.r,
+          width: size.w,
+          height: size.h,
+          priority: a.depth + 40 - boosted
+        })
+      }
+    }
+
     const vp = this.viewport
     const placements = placeLabels(
       requests,
@@ -2231,11 +2321,37 @@ export class NebulaScene {
         el.style.transform = `translate3d(${x}px, ${y}px, 0)`
       }
     }
+
+    for (const [id, el] of this.astLabelEls) {
+      const placement = byKey.get(`ast:${id}`)
+      const screen = asteroids.find((a) => a.id === id)
+      let style: string
+      if (this.focusKey || !placement || !placement.visible || !screen) {
+        style = 'hidden'
+      } else {
+        const fog = fogOf(screen.depth)
+        style = `${Math.round(placement.x)},${Math.round(placement.y)},${(0.92 - fog * 0.35).toFixed(2)}`
+      }
+      const activeFlag = id === this.hoverAsteroid || id === this.selectedAsteroidId ? 'true' : 'false'
+      if (el.dataset.active !== activeFlag) el.dataset.active = activeFlag
+      if (this.astLabelStyle.get(id) === style) continue
+      this.astLabelStyle.set(id, style)
+      if (style === 'hidden') {
+        el.style.opacity = '0'
+        el.style.visibility = 'hidden'
+      } else {
+        const [x, y, o] = style.split(',')
+        el.style.visibility = 'visible'
+        el.style.opacity = o ?? '0.9'
+        el.style.transform = `translate3d(${x}px, ${y}px, 0)`
+      }
+    }
   }
 
   private layoutFocusedSatellites(
     planetScreens: readonly PlanetScreen[],
     satScreens: readonly SatScreen[],
+    reserved: readonly ReservedArea[],
     t: number
   ): void {
     const focused = this.focusKey ? planetScreens.find((p) => p.key === this.focusKey && p.visible) : undefined
@@ -2256,11 +2372,12 @@ export class NebulaScene {
     const vp = this.viewport
     const ctx = this.ctx
     const placed: Rect[] = [
+      ...reserved.map((area) => area.rect),
       {
-        x: focused.x - focused.r * 1.1,
-        y: focused.y - focused.r * 1.1,
-        w: focused.r * 2.2,
-        h: focused.r * 2.2
+        x: focused.x - focused.r * 1.15,
+        y: focused.y - focused.r * 1.15,
+        w: focused.r * 2.3,
+        h: focused.r * 2.3
       }
     ]
 
@@ -2285,8 +2402,7 @@ export class NebulaScene {
       let cx = sat.x + nx * 16 - (nx < 0 ? w : 0)
       let cy = sat.y + ny * 12 - h / 2
 
-      // Nudge away from already placed chips and planet core
-      for (let step = 0; step < 6; step += 1) {
+      for (let step = 0; step < 8; step += 1) {
         const box = {
           x: clamp(cx, 12, Math.max(12, vp.width - w - 12)),
           y: clamp(cy, 66, Math.max(66, vp.height - h - 92)),
@@ -2299,17 +2415,23 @@ export class NebulaScene {
           placed.push(box)
           break
         }
-        cy += ny >= 0 ? h + 6 : -(h + 6)
+        if (step % 2 === 0) {
+          cy += ny >= 0 ? h + 6 : -(h + 6)
+        } else {
+          cx -= w * 0.45
+        }
         cx = clamp(cx, 12, Math.max(12, vp.width - w - 12))
         cy = clamp(cy, 66, Math.max(66, vp.height - h - 92))
-        if (step === 5) placed.push({ x: cx, y: cy, w, h })
+        if (step === 7) placed.push({ x: cx, y: cy, w, h })
       }
 
-      // Draw crisp connector line from satellite dot to chip
       const anchorX = sat.x < cx ? cx : sat.x > cx + w ? cx + w : cx + w / 2
       const anchorY = cy + h / 2
       ctx.save()
-      ctx.strokeStyle = 'rgba(226, 214, 255, 0.34)'
+      const grad = ctx.createLinearGradient(sat.x, sat.y, anchorX, anchorY)
+      grad.addColorStop(0, 'rgba(226, 214, 255, 0.45)')
+      grad.addColorStop(1, 'rgba(226, 214, 255, 0.14)')
+      ctx.strokeStyle = grad
       ctx.lineWidth = 1
       ctx.beginPath()
       ctx.moveTo(sat.x, sat.y)
@@ -2346,7 +2468,7 @@ export class NebulaScene {
             x: hoveredAst.x,
             y: hoveredAst.y,
             r: hoveredAst.r,
-            text: `${hoveredAst.title}（${hoveredAst.estimatedMinutes}分钟）· 点击消散 / 拖拽入轨`,
+            text: `${hoveredAst.title} · 点击查看 / 拖拽入轨`,
             kind: 'ast'
           }
         : undefined

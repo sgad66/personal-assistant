@@ -110,6 +110,20 @@ describe('orbit geometry & semantics', () => {
     expect(gaps.some((g) => g.startAt === at(13) && g.endAt === at(14))).toBe(true)
     expect(gaps.some((g) => g.startAt === at(16, 30) && g.endAt === at(21))).toBe(true)
   })
+
+  it('frames the entire outer asteroid belt cleanly inside a 1180x820 viewport', () => {
+    const viewport = makeViewport(1180, 820)
+    const camera = presetCamera('default', 0.4)
+    for (let i = 0; i < 12; i += 1) {
+      const angle = (i / 12) * Math.PI * 2
+      const pt = project(orbitPoint(angle, 1.32), camera, viewport)
+      expect(pt).not.toBeNull()
+      expect(pt!.x).toBeGreaterThanOrEqual(40)
+      expect(pt!.x).toBeLessThanOrEqual(1140)
+      expect(pt!.y).toBeGreaterThanOrEqual(60)
+      expect(pt!.y).toBeLessThanOrEqual(740)
+    }
+  })
 })
 
 describe('label placement', () => {
