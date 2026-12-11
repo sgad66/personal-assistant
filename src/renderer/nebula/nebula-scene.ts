@@ -110,6 +110,15 @@ interface DustMote {
   tint: string
 }
 
+interface BeltMote {
+  readonly angle: number
+  readonly radius: number
+  readonly bobPhase: number
+  readonly speed: number
+  readonly r: number
+  readonly tint: string
+}
+
 interface Particle {
   x: number
   y: number
@@ -188,7 +197,9 @@ const FLIGHT_MS = 520
 const CAPTURE_MS = 640
 const ARRIVAL_MS = 900
 const SAT_PERIOD_S = 44
-const ASTEROID_DRIFT_SPEED = 0.012
+const ORBIT_FLOW_SPEED = 0.32
+const ASTEROID_ORBIT_SPEED = 0.14
+const BELT_RING_SPEED = 0.055
 const WAVE_MS = 1_350
 
 function mulberry32(seed: number): () => number {
@@ -221,6 +232,7 @@ export class NebulaScene {
   private vignetteLayer: HTMLCanvasElement | null = null
   private stars: StarDot[] = []
   private dust: DustMote[] = []
+  private beltMotes: BeltMote[] = []
   private particles: Particle[] = []
 
   private data: SceneData = {
@@ -238,6 +250,8 @@ export class NebulaScene {
   private hasData = false
   private arrivals = new Map<string, number>()
   private satPhase = new Map<string, number>()
+  private astPhase = new Map<string, number>()
+  private astSpeedFactor = new Map<string, number>()
   private flights = new Map<string, Flight>()
   private captureFlights = new Map<string, AsteroidCaptureFlight>()
   private gone = new Set<string>()
@@ -265,6 +279,7 @@ export class NebulaScene {
   private mouse = { x: 0, y: 0, sx: 0, sy: 0 }
   private hoverSat: string | null = null
   private hoverAsteroid: string | null = null
+  private labelHoverAsteroid: string | null = null
   private hoverPlanet: string | null = null
   private hoverPoint: { x: number; y: number } | null = null
   private hoverRaf = 0
@@ -336,6 +351,11 @@ export class NebulaScene {
     this.knownAsteroids = new Set(data.asteroids.map((ast) => ast.id))
     for (const id of [...this.gone]) if (!this.knownSatellites.has(id)) this.gone.delete(id)
     for (const id of [...this.goneAsteroids]) if (!this.knownAsteroids.has(id)) this.goneAsteroids.delete(id)
+    for (const id of [...this.astPhase.keys()]) if (!this.knownAsteroids.has(id)) this.astPhase.delete(id)
+    for (const id of [...this.astSpeedFactor.keys()]) if (!this.knownAsteroids.has(id)) this.astSpeedFactor.delete(id)
+    if (this.labelHoverAsteroid && !this.knownAsteroids.has(this.labelHoverAsteroid)) {
+      this.labelHoverAsteroid = null
+    }
     this.data = data
     if (!this.hasData) {
       this.hasData = true
@@ -351,6 +371,9 @@ export class NebulaScene {
   resetTransientState(): void {
     this.gone.clear()
     this.goneAsteroids.clear()
+    this.astPhase.clear()
+    this.astSpeedFactor.clear()
+    this.labelHoverAsteroid = null
     this.flights.clear()
     this.captureFlights.clear()
     this.arrivals.clear()
@@ -365,6 +388,16 @@ export class NebulaScene {
     if (this.selectedAsteroidId === id) return
     this.selectedAsteroidId = id
     this.dirty = true
+  }
+
+  setLabelHoverAsteroid(id: string | null): void {
+    if (this.labelHoverAsteroid === id) return
+    this.labelHoverAsteroid = id
+    this.dirty = true
+  }
+
+  private isAsteroidHovered(id: string): boolean {
+    return this.hoverAsteroid === id || this.labelHoverAsteroid === id
   }
 
   setLabelElement(key: string, el: HTMLElement | null): void {
@@ -476,7 +509,7 @@ export class NebulaScene {
     const ast = this.data.asteroids.find((item) => item.id === id)
     if (!ast) return
     if (this.hoverAsteroid === id) this.setHoverAsteroid(null)
-    const world = this.asteroidWorld(ast, performance.now())
+    const world = this.asteroidWorld(ast)
     const p = project(world, this.cam, this.viewport)
     const hue = CATEGORY_HUES[ast.category ?? 'other']
     if (p.visible) {
@@ -492,7 +525,7 @@ export class NebulaScene {
   captureAsteroidToOrbit(id: string, targetAngle: number): void {
     const ast = this.data.asteroids.find((item) => item.id === id)
     if (!ast) return
-    const from = this.asteroidWorld(ast, performance.now())
+    const from = this.asteroidWorld(ast)
     const hue = CATEGORY_HUES[ast.category ?? 'other']
     this.goneAsteroids.add(id)
     if (!this.reducedMotion) {
@@ -1026,19 +1059,33 @@ export class NebulaScene {
     return tiltedCirclePoint(this.planetWorld(planet), radius, tilt + band * 0.22, node, phase)
   }
 
-  private asteroidWorld(ast: SceneAsteroid, t: number): Vec3 {
+  private asteroidOrbitParams(ast: SceneAsteroid): {
+    radius: number
+    bobPhase: number
+    speedMult: number
+    seed: number
+  } {
     const seed = hashString(ast.id + ast.title)
+    return {
+      radius: 1.24 + ((seed >> 8) % 100) / 1250,
+      bobPhase: seed % 7,
+      speedMult: 0.86 + ((seed >> 4) % 34) / 100,
+      seed
+    }
+  }
+
+  private initialAsteroidAngle(ast: SceneAsteroid): number {
+    const { seed } = this.asteroidOrbitParams(ast)
     const active = this.data.asteroids.filter((item) => !this.goneAsteroids.has(item.id))
     const index = Math.max(0, active.findIndex((item) => item.id === ast.id))
     const count = Math.max(1, active.length)
-    const baseAngle = (index / count) * TAU + ((seed % 100) / 100) * (TAU / Math.max(4, count))
-    const drift =
-      this.reducedMotion || this.hoverAsteroid === ast.id || this.selectedAsteroidId === ast.id
-        ? 0
-        : (t * 0.001) * ASTEROID_DRIFT_SPEED * (0.75 + ((seed >> 4) % 50) / 100)
-    const angle = baseAngle + drift
-    const radius = 1.24 + ((seed >> 8) % 100) / 1250
-    const bob = Math.sin(angle * 2 + (seed % 7)) * 0.045
+    return (index / count) * TAU + ((seed % 100) / 100) * (TAU / Math.max(5, count)) * 0.45
+  }
+
+  private asteroidWorld(ast: SceneAsteroid): Vec3 {
+    const { radius, bobPhase } = this.asteroidOrbitParams(ast)
+    const angle = this.astPhase.get(ast.id) ?? this.initialAsteroidAngle(ast)
+    const bob = Math.sin(angle * 2 + bobPhase) * 0.042
     return { x: radius * Math.sin(angle), y: bob, z: radius * Math.cos(angle) }
   }
 
@@ -1276,6 +1323,16 @@ export class NebulaScene {
         tint: tints[Math.floor(rand() * tints.length)]!
       }
     })
+    const beltRand = mulberry32(2026)
+    const beltTints = ['164, 232, 255', '214, 198, 255', '152, 244, 220']
+    this.beltMotes = Array.from({ length: 36 }, (_, i) => ({
+      angle: (i / 36) * TAU + beltRand() * (TAU / 36),
+      radius: 1.21 + beltRand() * 0.14,
+      bobPhase: beltRand() * TAU,
+      speed: ASTEROID_ORBIT_SPEED * (0.55 + beltRand() * 0.7),
+      r: 0.55 + beltRand() * 0.95,
+      tint: beltTints[Math.floor(beltRand() * beltTints.length)]!
+    }))
   }
 
   // ---------------------------------------------------------------- frame
@@ -1318,9 +1375,15 @@ export class NebulaScene {
 
     this.drawOrbitPlane(cam, vp, originP)
     this.drawDust(cam, vp, fogOf)
-    this.drawAsteroidBeltRing(cam, vp, fogOf)
+    this.drawAsteroidBeltRing(cam, vp, fogOf, t)
     this.drawOrbitPath(cam, vp, fogOf)
-    if (this.dragAsteroid?.moved || this.hoverAsteroid !== null || this.selectedAsteroidId !== null) {
+    this.drawOrbitFlow(cam, vp, fogOf, t)
+    if (
+      this.dragAsteroid?.moved ||
+      this.hoverAsteroid !== null ||
+      this.labelHoverAsteroid !== null ||
+      this.selectedAsteroidId !== null
+    ) {
       this.drawOrbitGaps(cam, vp, fogOf, t)
     }
     this.drawHourMarks(cam, vp, fogOf, reserved)
@@ -1335,6 +1398,27 @@ export class NebulaScene {
         this.satPhase.set(sat.id, (index / Math.max(1, siblings.length)) * TAU + (hashString(sat.id) % 100) / 100)
       } else if (sat.id !== this.hoverSat && !this.flights.has(sat.id)) {
         this.satPhase.set(sat.id, current + speed * dt * (1 + (hashString(sat.id) % 7) / 20))
+      }
+    }
+
+    // advance asteroid belt phases smoothly (pause smoothly on hover / select / drag)
+    for (const ast of this.data.asteroids) {
+      if (this.goneAsteroids.has(ast.id)) continue
+      if (!this.astPhase.has(ast.id)) {
+        this.astPhase.set(ast.id, this.initialAsteroidAngle(ast))
+      }
+      const prevFactor = this.astSpeedFactor.get(ast.id) ?? 1
+      const paused =
+        reduced ||
+        this.isAsteroidHovered(ast.id) ||
+        this.selectedAsteroidId === ast.id ||
+        this.dragAsteroid?.id === ast.id
+      const factor = reduced ? 0 : lerp(prevFactor, paused ? 0 : 1, 1 - Math.exp(-dt * 10))
+      this.astSpeedFactor.set(ast.id, factor)
+      if (!reduced && factor > 1e-4) {
+        const { speedMult } = this.asteroidOrbitParams(ast)
+        const current = this.astPhase.get(ast.id) ?? this.initialAsteroidAngle(ast)
+        this.astPhase.set(ast.id, (current + ASTEROID_ORBIT_SPEED * speedMult * factor * dt) % TAU)
       }
     }
 
@@ -1444,7 +1528,7 @@ export class NebulaScene {
     for (const ast of this.data.asteroids) {
       if (this.goneAsteroids.has(ast.id)) continue
       if (this.dragAsteroid?.moved && this.dragAsteroid.id === ast.id) continue
-      const world = this.asteroidWorld(ast, t)
+      const world = this.asteroidWorld(ast)
       let p = project(world, cam, vp)
       if (!p.visible) continue
       const arrivedAt = this.arrivals.get(ast.id)
@@ -1467,12 +1551,16 @@ export class NebulaScene {
           depth: p.depth
         })
       }
-      const hovered = this.hoverAsteroid === ast.id
+      const hovered = this.isAsteroidHovered(ast.id)
       const selected = this.selectedAsteroidId === ast.id
+      const speedFactor = this.astSpeedFactor.get(ast.id) ?? (reduced ? 0 : 1)
+      const phase = this.astPhase.get(ast.id) ?? this.initialAsteroidAngle(ast)
+      const { radius: orbitRadius, bobPhase } = this.asteroidOrbitParams(ast)
       const projected = p
       drawables.push({
         depth: p.depth,
-        draw: () => this.drawAsteroid(ast, projected, r, fog, hovered, selected, faded, t)
+        draw: () =>
+          this.drawAsteroid(ast, projected, r, fog, hovered, selected, faded, t, cam, vp, phase, orbitRadius, bobPhase, speedFactor)
       })
     }
 
@@ -1612,16 +1700,18 @@ export class NebulaScene {
     }
   }
 
-  private drawAsteroidBeltRing(cam: Camera, vp: Viewport, fogOf: (depth: number) => number): void {
+  private drawAsteroidBeltRing(cam: Camera, vp: Viewport, fogOf: (depth: number) => number, t: number): void {
     if (this.data.asteroids.every((a) => this.goneAsteroids.has(a.id)) && !this.dragAsteroid) return
     const ctx = this.ctx
     const steps = 64
+    const elapsed = this.reducedMotion ? 0 : t * 0.001
+    const ringOffset = elapsed * BELT_RING_SPEED
     ctx.save()
     ctx.setLineDash([2, 7])
     ctx.lineCap = 'round'
-    let prev = project(orbitPoint(0, 1.28), cam, vp)
+    let prev = project(orbitPoint(ringOffset, 1.28), cam, vp)
     for (let i = 1; i <= steps; i += 1) {
-      const p = project(orbitPoint((i / steps) * TAU, 1.28), cam, vp)
+      const p = project(orbitPoint(ringOffset + (i / steps) * TAU, 1.28), cam, vp)
       if (p.visible && prev.visible) {
         const fog = fogOf((p.depth + prev.depth) / 2)
         ctx.strokeStyle = `rgba(148, 220, 255, ${lerp(0.22, 0.05, fog)})`
@@ -1632,6 +1722,19 @@ export class NebulaScene {
         ctx.stroke()
       }
       prev = p
+    }
+    ctx.setLineDash([])
+    for (const mote of this.beltMotes) {
+      const angle = mote.angle + elapsed * mote.speed
+      const y = Math.sin(angle * 2 + mote.bobPhase) * 0.035
+      const p = project({ x: mote.radius * Math.sin(angle), y, z: mote.radius * Math.cos(angle) }, cam, vp)
+      if (!p.visible) continue
+      const fog = fogOf(p.depth)
+      const size = clamp(mote.r * p.scale * 0.0022, 0.7, 2.2)
+      ctx.fillStyle = `rgba(${mote.tint}, ${lerp(0.56, 0.14, fog)})`
+      ctx.beginPath()
+      ctx.arc(p.x, p.y, size, 0, TAU)
+      ctx.fill()
     }
     ctx.restore()
   }
@@ -1658,6 +1761,56 @@ export class NebulaScene {
       }
       prev = p
     }
+  }
+
+  private drawOrbitFlow(cam: Camera, vp: Viewport, fogOf: (depth: number) => number, t: number): void {
+    if (this.reducedMotion) return
+    const ctx = this.ctx
+    const headA = ((t * 0.001) * ORBIT_FLOW_SPEED) % TAU
+    const headB = (headA + Math.PI) % TAU
+    const arcSpan = 0.44
+    const steps = 22
+    const ribbons: readonly { head: number; strength: number }[] = [
+      { head: headA, strength: 1 },
+      { head: headB, strength: 0.52 }
+    ]
+
+    ctx.save()
+    ctx.globalCompositeOperation = 'lighter'
+    ctx.lineCap = 'round'
+    for (const ribbon of ribbons) {
+      let prev = project(orbitPoint(ribbon.head - arcSpan), cam, vp)
+      for (let i = 1; i <= steps; i += 1) {
+        const k = i / steps
+        const angle = ribbon.head - arcSpan * (1 - k)
+        const p = project(orbitPoint(angle), cam, vp)
+        if (p.visible && prev.visible) {
+          const fog = fogOf((p.depth + prev.depth) / 2)
+          const r = Math.round(lerp(168, 226, k))
+          const g = Math.round(lerp(198, 248, k))
+          const alpha = k * k * ribbon.strength * lerp(0.72, 0.2, fog)
+          ctx.strokeStyle = `rgba(${r}, ${g}, 255, ${alpha})`
+          ctx.lineWidth = lerp(0.8, 3.4, k) * lerp(1, 0.55, fog)
+          ctx.beginPath()
+          ctx.moveTo(prev.x, prev.y)
+          ctx.lineTo(p.x, p.y)
+          ctx.stroke()
+        }
+        prev = p
+      }
+      if (prev.visible) {
+        const fog = fogOf(prev.depth)
+        const haloR = 10 * ribbon.strength
+        const grad = ctx.createRadialGradient(prev.x, prev.y, 0, prev.x, prev.y, haloR)
+        grad.addColorStop(0, `rgba(232, 250, 255, ${0.78 * ribbon.strength * lerp(1, 0.35, fog)})`)
+        grad.addColorStop(1, 'rgba(180, 226, 255, 0)')
+        ctx.fillStyle = grad
+        ctx.beginPath()
+        ctx.arc(prev.x, prev.y, haloR, 0, TAU)
+        ctx.fill()
+      }
+    }
+    ctx.restore()
   }
 
   private drawOrbitGaps(cam: Camera, vp: Viewport, fogOf: (depth: number) => number, t: number): void {
@@ -2032,7 +2185,13 @@ export class NebulaScene {
     hovered: boolean,
     selected: boolean,
     faded: boolean,
-    t: number
+    t: number,
+    cam: Camera,
+    vp: Viewport,
+    phase: number,
+    orbitRadius: number,
+    bobPhase: number,
+    speedFactor: number
   ): void {
     const ctx = this.ctx
     const hue = CATEGORY_HUES[ast.category ?? 'other']
@@ -2040,6 +2199,41 @@ export class NebulaScene {
     const seed = hashString(ast.id)
     const rot = (seed % 628) / 100 + (this.reducedMotion ? 0 : t * 0.0003 * ((seed % 2) * 2 - 1))
     const active = hovered || selected
+
+    if (!this.reducedMotion && speedFactor > 0.06 && !faded) {
+      const steps = 8
+      ctx.save()
+      ctx.globalCompositeOperation = 'lighter'
+      ctx.lineCap = 'round'
+      const tailAngle0 = phase - steps * 0.022 * speedFactor
+      let prev = project(
+        { x: orbitRadius * Math.sin(tailAngle0), y: Math.sin(tailAngle0 * 2 + bobPhase) * 0.042, z: orbitRadius * Math.cos(tailAngle0) },
+        cam,
+        vp
+      )
+      for (let i = steps - 1; i >= 0; i -= 1) {
+        const a = phase - i * 0.022 * speedFactor
+        const pt =
+          i === 0
+            ? p
+            : project(
+                { x: orbitRadius * Math.sin(a), y: Math.sin(a * 2 + bobPhase) * 0.042, z: orbitRadius * Math.cos(a) },
+                cam,
+                vp
+              )
+        if (pt.visible && prev.visible) {
+          const k = 1 - i / steps
+          ctx.strokeStyle = `rgba(${hue.glow}, ${0.42 * k * k * alpha * speedFactor})`
+          ctx.lineWidth = 0.6 + k * 2.0
+          ctx.beginPath()
+          ctx.moveTo(prev.x, prev.y)
+          ctx.lineTo(pt.x, pt.y)
+          ctx.stroke()
+        }
+        prev = pt
+      }
+      ctx.restore()
+    }
 
     ctx.save()
     ctx.globalCompositeOperation = 'lighter'
@@ -2271,7 +2465,7 @@ export class NebulaScene {
       for (const a of asteroids) {
         const size = this.astLabelSizes.get(a.id)
         if (!size) continue
-        const boosted = a.id === this.hoverAsteroid || a.id === this.selectedAsteroidId ? 20 : 0
+        const boosted = this.isAsteroidHovered(a.id) || a.id === this.selectedAsteroidId ? 20 : 0
         requests.push({
           key: `ast:${a.id}`,
           anchorX: a.x,
@@ -2330,9 +2524,9 @@ export class NebulaScene {
         style = 'hidden'
       } else {
         const fog = fogOf(screen.depth)
-        style = `${Math.round(placement.x)},${Math.round(placement.y)},${(0.92 - fog * 0.35).toFixed(2)}`
+        style = `${placement.x.toFixed(1)},${placement.y.toFixed(1)},${(0.92 - fog * 0.35).toFixed(2)}`
       }
-      const activeFlag = id === this.hoverAsteroid || id === this.selectedAsteroidId ? 'true' : 'false'
+      const activeFlag = this.isAsteroidHovered(id) || id === this.selectedAsteroidId ? 'true' : 'false'
       if (el.dataset.active !== activeFlag) el.dataset.active = activeFlag
       if (this.astLabelStyle.get(id) === style) continue
       this.astLabelStyle.set(id, style)

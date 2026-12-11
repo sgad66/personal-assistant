@@ -1436,7 +1436,12 @@ export default function NebulaHome({ onOpenSettings }: NebulaHomeProps): React.R
             type="button"
             className="nebula-ast-label"
             style={{ ['--gem' as string]: CATEGORY_HUES[ast.category ?? 'other'].base }}
-            onClick={() => openAsteroidDetail(ast.id)}
+            onMouseEnter={() => sceneRef.current?.setLabelHoverAsteroid(ast.id)}
+            onMouseLeave={() => sceneRef.current?.setLabelHoverAsteroid(null)}
+            onClick={() => {
+              sceneRef.current?.setLabelHoverAsteroid(null)
+              openAsteroidDetail(ast.id)
+            }}
             aria-label={`小行星 ${ast.title}`}
           >
             <span className="nebula-ast-gem" aria-hidden="true" />
