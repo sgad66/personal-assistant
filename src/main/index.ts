@@ -1,10 +1,11 @@
-import { app, BrowserWindow, clipboard, globalShortcut, ipcMain, Menu, nativeImage, net, screen, shell, Tray } from 'electron'
+import { app, BrowserWindow, clipboard, globalShortcut, ipcMain, Menu, nativeImage, net, safeStorage, screen, shell, Tray } from 'electron'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { basename, dirname, extname, join } from 'node:path'
 import { createAppContext } from './app-context'
 import { registerIpcHandlers } from './ipc/handlers'
 import { createSyncRuntime } from './sync/runtime'
 import { DesktopMonitorService } from './monitor/monitor-service'
+import type { ConciergeNotice } from './concierge/service'
 import { MonitorScheduler } from './monitor/monitor-scheduler'
 import { AutoLaunchService } from './services/auto-launch-service'
 import { Notifier } from './reminder/notifier'
@@ -12,6 +13,7 @@ import {
   IPC_CHANNELS,
   type AutoLaunchPatch,
   type ClipboardSnapshotDto,
+  type ConnectorsView,
   type SubmitEnvelope
 } from '@shared/ipc-contracts'
 import { summarizeUfoReply } from '@shared/capture/ufo-scene'
@@ -1313,10 +1315,30 @@ function bootstrapApp(): void {
     vault = new PlainFileVault()
   }
   const modelsDir = app.isPackaged ? join(dataDir, 'models') : join(projectRoot, 'models')
+  const secretBox = {
+    seal: (plain: string): string => {
+      try {
+        if (safeStorage.isEncryptionAvailable()) return 'sys:' + safeStorage.encryptString(plain).toString('base64')
+      } catch {
+        // 系统加密不可用时退回 base64 包装
+      }
+      return 'b64:' + Buffer.from(plain, 'utf-8').toString('base64')
+    },
+    open: (sealed: string): string | undefined => {
+      try {
+        if (sealed.startsWith('sys:')) return safeStorage.decryptString(Buffer.from(sealed.slice(4), 'base64'))
+        if (sealed.startsWith('b64:')) return Buffer.from(sealed.slice(4), 'base64').toString('utf-8')
+      } catch {
+        return undefined
+      }
+      return undefined
+    }
+  }
   const baseContext = createAppContext({
     userDataDir,
     modelsDir,
     vault,
+    secretBox,
     openExternalUrl: (url) => {
       void shell.openExternal(url)
     },
@@ -1358,6 +1380,19 @@ function bootstrapApp(): void {
   notifier = new Notifier(() => mainWindow, ctx.logger, {
     isSilentBackground: () => ctx.proactive.silentBackgroundNotify(),
     clock: ctx.clock
+  })
+
+  ctx.events.on('concierge-notice', (notice: ConciergeNotice) => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send(IPC_CHANNELS.monitorNotice, { kind: 'detected', at: notice.message.createdAt, ...notice })
+    }
+    notifier?.presentConcierge(notice.title, notice.body, notice.urgent)
+  })
+
+  ctx.events.on('connectors-changed', (view: ConnectorsView) => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send(IPC_CHANNELS.connectorsChanged, view)
+    }
   })
 
   registerIpcHandlers(ctx)
@@ -1603,8 +1638,9 @@ function bootstrapApp(): void {
   }
   reportStartupProgress(externalSplash ? 92 : 58, '初始化服务', '正在加载本地数据库与调度服务…')
   mainWindow = createWindow({ silent: isSilentStart })
+  // 托盘图标在首次启动时也要立刻出现，而不是等第一次「关闭到托盘」才创建。
+  createTray()
   if (isSilentStart) {
-    createTray()
     monitor.setBackground(true)
   }
   reportStartupProgress(externalSplash ? 96 : 82, '加载界面', isSilentStart ? '正在后台初始化并驻留托盘…' : '正在渲染主界面…')
@@ -1665,12 +1701,16 @@ function bootstrapApp(): void {
     ctx.careScheduler.start(30_000)
     monitorScheduler.start(30_000)
     ctx.mindScheduler.start(60_000)
+    // 已连接的邮件 / 飞书消息源在界面就绪后自动续跑，不需要每次手动点连接。
+    ctx.connectors.start()
   })
 }
 
 app.whenReady()
   .then(() => {
     Menu.setApplicationMenu(null)
+    // 固定 AppUserModelID，首次运行时任务栏/托盘图标也能稳定归属到本应用。
+    app.setAppUserModelId('com.personalassistant.app')
     return bootstrapApp()
   })
   .catch(() => {
@@ -1695,6 +1735,7 @@ app.on('will-quit', () => {
 
 app.on('before-quit', () => {
   isQuitting = true
+  context?.connectors.stop()
   destroyUfoOverlays()
   if (miniWindow && !miniWindow.isDestroyed()) miniWindow.close()
   if (tray && !tray.isDestroyed()) tray.destroy()

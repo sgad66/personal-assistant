@@ -58,7 +58,10 @@ import type { ScreenshotArchiveService } from './screenshot-archive'
 import type { WebAccessService } from '../web/web-service'
 import type { ConflictItem } from '@shared/domain/types'
 
+import type { ConciergeService } from '../concierge/service'
+
 export interface ConversationDeps {
+  readonly concierge?: ConciergeService
   readonly store: DataStore
   readonly conversation: ConversationRepository
   readonly schedule: ScheduleService
@@ -181,6 +184,16 @@ export class ConversationOrchestrator {
               .trim()
           : ''
 
+      if (plainText && this.deps.concierge) {
+        const isImport = envelope.parts.some(p => p.kind === 'text' && stripImportHeader(p.text).header)
+        const reply = isImport ? this.deps.concierge.receive(plainText, false) : this.deps.concierge.handle(plainText)
+        if (reply !== undefined) return ok(this.conciergeTurn(reply, userMessage, now))
+      }
+      if (envelope.attachment && !envelope.attachment.question && envelope.parts.every(p => p.kind === 'text')) {
+        const content = envelope.parts.map(p => p.kind === 'text' ? stripImportHeader(p.text).body : '').join('\n')
+        const receipt = this.deps.concierge?.receive(content, false)
+        if (receipt !== undefined) return ok(this.conciergeTurn(receipt, userMessage, now))
+      }
       if (plainText) {
         const pendingSession = this.deps.store.session
         if (
@@ -291,6 +304,7 @@ export class ConversationOrchestrator {
         : (envelope.memories ?? []).map((memory) => `用户记忆：${memory}`)
       const historyHints = assembled ? [] : this.contextHintsOf(userMessage.messageId)
       const contextHints = [...webHints, ...memoryHints, ...quotedHints, ...historyHints]
+      if (this.deps.concierge) contextHints.push(this.deps.concierge.context(now))
       const parsed = await this.deps.parser.parse(envelope, {
         referenceTime: now,
         timeZone: this.deps.timeZone,
@@ -362,6 +376,18 @@ export class ConversationOrchestrator {
       if (!envelope.attachment && outcome.description.length > 0) {
         this.updateMessage(userMessage.messageId, outcome.description, 'parsed', now)
       }
+      if (this.deps.concierge && !envelope.attachment?.question) {
+        const hasQuestion = envelope.parts.some(p => p.kind === 'text' && p.text.trim())
+        const hasImage = envelope.parts.some(p => p.kind === 'image')
+        let reply: string | undefined
+        if (hasImage && !hasQuestion && outcome.extractedText) {
+          reply = this.deps.concierge.receive(outcome.extractedText, false) ??
+            this.deps.concierge.receive('截图文字：' + outcome.extractedText, false)
+        } else if (!hasImage && envelope.modality === 'voice' && outcome.description) {
+          reply = this.deps.concierge.handle(outcome.description)
+        }
+        if (reply !== undefined) return ok(this.conciergeTurn(reply, userMessage, now))
+      }
       if (envelope.attachment && (outcome.intentKind === 'modify' || outcome.intentKind === 'cancel')) {
         this.setSession({ state: 'idle' }, now)
         const assistant = this.appendAssistant('已读取附件。要修改或取消已有日程，请在对话中直接说明要调整的事项。', 'parsed', now)
@@ -411,6 +437,12 @@ export class ConversationOrchestrator {
       this.activeWebBundle = undefined
       this.activeSourceMediaId = undefined
     }
+  }
+
+  private conciergeTurn(content: string, userMessage: ConversationMessage, now: number): ConversationTurn {
+    this.setSession({ state: 'idle', pendingIntent: undefined, pendingCandidates: undefined, importContext: undefined }, now)
+    const assistant = this.appendAssistant(content, 'parsed', now, undefined, '日程管家')
+    return this.turn('idle', userMessage, assistant)
   }
 
   async resolve(command: ResolutionCommand): Promise<Result<ConversationTurn>> {

@@ -1,7 +1,12 @@
 import { create } from 'zustand'
 
 export type Theme = 'light' | 'dark'
-export type UiStyle = 'pixel16' | 'classic'
+export type UiStyle = 'pixel16' | 'classic' | 'nebula'
+
+/** Classic and Nebula share the "paper" component variants; only Pixel16 swaps in pixel UI. */
+export function usesClassicComponents(style: UiStyle): boolean {
+  return style !== 'pixel16'
+}
 export type SendKeyMode = 'enter' | 'shift_enter'
 
 const THEME_KEY = 'pa-theme-v2'
@@ -51,7 +56,8 @@ function writeMemories(memories: readonly string[]): void {
 
 function readUiStyle(): UiStyle {
   try {
-    return localStorage.getItem(UI_STYLE_KEY) === 'classic' ? 'classic' : 'pixel16'
+    const saved = localStorage.getItem(UI_STYLE_KEY)
+    return saved === 'classic' || saved === 'nebula' ? saved : 'pixel16'
   } catch {
     return 'pixel16'
   }

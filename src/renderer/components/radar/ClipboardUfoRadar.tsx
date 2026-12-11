@@ -8,7 +8,7 @@ import { useMindStore } from '../../stores/mind-store'
 import { useMemoryStore } from '../../stores/memory-store'
 import { useAgentStore } from '../../stores/agent-store'
 import { useNavigationStore, type Page } from '../../stores/navigation-store'
-import { usePreferencesStore } from '../../stores/preferences-store'
+import { usePreferencesStore, usesClassicComponents } from '../../stores/preferences-store'
 import { validateImage } from '../../input-collector'
 import UfoDissolveCanvas from './UfoDissolveCanvas'
 import ClassicExtractCanvas from './ClassicExtractCanvas'
@@ -73,7 +73,7 @@ export default function ClipboardUfoRadar(): React.ReactElement | null {
   const navigate = useNavigationStore((state) => state.navigate)
   const uiStyle = usePreferencesStore((state) => state.uiStyle)
   const theme = usePreferencesStore((state) => state.theme)
-  const isClassic = uiStyle === 'classic'
+  const isClassic = usesClassicComponents(uiStyle)
 
   const [phase, setPhase] = useState<Phase>('idle')
   const [capture, setCapture] = useState<ActiveCapture | null>(null)

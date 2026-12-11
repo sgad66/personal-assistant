@@ -1,3 +1,4 @@
+import { normalizeConcierge } from '../concierge/inbox'
 import { createCareState } from '@shared/care/schedule'
 import type { ResetLocalRecordsResult } from '@shared/ipc-contracts'
 import { ok, type Result } from '@shared/result'
@@ -19,6 +20,10 @@ export function resetLocalRecords(ctx: AppContext): Result<ResetLocalRecordsResu
       clearedMemories: draft.memories.length
     }
     draft.events = []
+    if (draft.concierge) {
+      const { enabled, vip, keywords, aliases } = draft.concierge
+      draft.concierge = normalizeConcierge({ enabled, vip, keywords, aliases })
+    }
     draft.messages = []
     draft.conversations = []
     delete draft.activeConversationId

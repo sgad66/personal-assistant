@@ -1,6 +1,6 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { FocusSourceKind, FocusWord } from '@shared/focus-words'
-import { usePreferencesStore } from '../../stores/preferences-store'
+import { usePreferencesStore, usesClassicComponents } from '../../stores/preferences-store'
 import { layoutFocusCloud } from './focus-cloud-layout'
 import '../../styles/focus-cloud.css'
 
@@ -242,7 +242,7 @@ function ClassicFocusCloud({ words, recordCount, onPick, onQuickPrompt }: FocusC
 
 export default function FocusCloud(props: FocusCloudProps): React.ReactElement {
   const uiStyle = usePreferencesStore((state) => state.uiStyle)
-  if (uiStyle === 'classic') {
+  if (usesClassicComponents(uiStyle)) {
     return <ClassicFocusCloud {...props} />
   }
   return <PixelFocusCloud {...props} />

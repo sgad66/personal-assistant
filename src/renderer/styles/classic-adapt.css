@@ -11,7 +11,7 @@
 
 .theme-style-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
   gap: 12px;
 }
 
@@ -162,26 +162,26 @@ html[data-ui-theme="pixel16"] .theme-style-tag {
 }
 
 /* 2. Classic Theme: Week Schedule Card High-Contrast Text Inheritance */
-html[data-ui-theme="classic"] .timeline-event .timeline-event-title,
-html[data-ui-theme="classic"] .timeline-event .timeline-event-time,
-html[data-ui-theme="classic"] .timeline-event .timeline-event-location,
-html[data-ui-theme="classic"] .overview-event .overview-title,
-html[data-ui-theme="classic"] .overview-event .overview-time {
+html:is([data-ui-theme="classic"], [data-ui-theme="nebula"]) .timeline-event .timeline-event-title,
+html:is([data-ui-theme="classic"], [data-ui-theme="nebula"]) .timeline-event .timeline-event-time,
+html:is([data-ui-theme="classic"], [data-ui-theme="nebula"]) .timeline-event .timeline-event-location,
+html:is([data-ui-theme="classic"], [data-ui-theme="nebula"]) .overview-event .overview-title,
+html:is([data-ui-theme="classic"], [data-ui-theme="nebula"]) .overview-event .overview-time {
   color: inherit !important;
 }
 
-html[data-ui-theme="classic"] .timeline-event .timeline-event-title,
-html[data-ui-theme="classic"] .overview-event .overview-title {
+html:is([data-ui-theme="classic"], [data-ui-theme="nebula"]) .timeline-event .timeline-event-title,
+html:is([data-ui-theme="classic"], [data-ui-theme="nebula"]) .overview-event .overview-title {
   font-weight: 650;
 }
 
-html[data-ui-theme="classic"] .timeline-event .timeline-event-time,
-html[data-ui-theme="classic"] .overview-event .overview-time {
+html:is([data-ui-theme="classic"], [data-ui-theme="nebula"]) .timeline-event .timeline-event-time,
+html:is([data-ui-theme="classic"], [data-ui-theme="nebula"]) .overview-event .overview-time {
   opacity: 0.86;
 }
 
 /* 3. Classic Theme: End-Time Clarification ActionPanel Quick Duration Row */
-html[data-ui-theme="classic"] .decision-quick-row {
+html:is([data-ui-theme="classic"], [data-ui-theme="nebula"]) .decision-quick-row {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
@@ -189,7 +189,7 @@ html[data-ui-theme="classic"] .decision-quick-row {
 }
 
 /* 4. Classic Theme: Image Preview, Voice Recording & Audio Playback + Lightbox */
-html[data-ui-theme="classic"] .px-quick-thumb {
+html:is([data-ui-theme="classic"], [data-ui-theme="nebula"]) .px-quick-thumb {
   width: 28px;
   height: 28px;
   object-fit: cover;
@@ -198,20 +198,20 @@ html[data-ui-theme="classic"] .px-quick-thumb {
   flex: none;
 }
 
-html[data-ui-theme="classic"] .quick-voice-btn.is-recording {
+html:is([data-ui-theme="classic"], [data-ui-theme="nebula"]) .quick-voice-btn.is-recording {
   background: var(--accent-soft);
   color: var(--accent);
   border-color: color-mix(in srgb, var(--accent) 40%, transparent);
 }
 
-html[data-ui-theme="classic"] .attachment-row {
+html:is([data-ui-theme="classic"], [data-ui-theme="nebula"]) .attachment-row {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
   padding: 6px 10px 0;
 }
 
-html[data-ui-theme="classic"] .attachment-chip {
+html:is([data-ui-theme="classic"], [data-ui-theme="nebula"]) .attachment-chip {
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -223,7 +223,7 @@ html[data-ui-theme="classic"] .attachment-chip {
   font-size: 12px;
 }
 
-html[data-ui-theme="classic"] .px-attach-thumb {
+html:is([data-ui-theme="classic"], [data-ui-theme="nebula"]) .px-attach-thumb {
   width: 44px;
   height: 44px;
   object-fit: cover;
@@ -231,23 +231,23 @@ html[data-ui-theme="classic"] .px-attach-thumb {
   border: 1px solid var(--line-strong);
 }
 
-html[data-ui-theme="classic"] .px-attach-audio {
+html:is([data-ui-theme="classic"], [data-ui-theme="nebula"]) .px-attach-audio {
   height: 28px;
   max-width: 210px;
 }
 
-html[data-ui-theme="classic"] .msg-media-strip {
+html:is([data-ui-theme="classic"], [data-ui-theme="nebula"]) .msg-media-strip {
   display: flex;
   flex-direction: column;
   gap: 8px;
   margin-bottom: 6px;
 }
 
-html[data-ui-theme="classic"] .msg-media-strip:last-child {
+html:is([data-ui-theme="classic"], [data-ui-theme="nebula"]) .msg-media-strip:last-child {
   margin-bottom: 0;
 }
 
-html[data-ui-theme="classic"] .msg-image-btn {
+html:is([data-ui-theme="classic"], [data-ui-theme="nebula"]) .msg-image-btn {
   display: inline-block;
   padding: 3px;
   background: var(--surface);
@@ -258,7 +258,7 @@ html[data-ui-theme="classic"] .msg-image-btn {
   overflow: hidden;
 }
 
-html[data-ui-theme="classic"] .msg-image-preview {
+html:is([data-ui-theme="classic"], [data-ui-theme="nebula"]) .msg-image-preview {
   display: block;
   max-width: 100%;
   max-height: 220px;
@@ -266,50 +266,50 @@ html[data-ui-theme="classic"] .msg-image-preview {
   object-fit: contain;
 }
 
-html[data-ui-theme="classic"] .voice-player {
+html:is([data-ui-theme="classic"], [data-ui-theme="nebula"]) .voice-player {
   background: var(--surface-2);
   color: var(--ink);
   border: 1px solid var(--line-strong);
 }
 
-html[data-ui-theme="classic"] .bubble.user .voice-player {
+html:is([data-ui-theme="classic"], [data-ui-theme="nebula"]) .bubble.user .voice-player {
   background: rgba(255, 255, 255, 0.14);
   border-color: rgba(255, 255, 255, 0.24);
   color: inherit;
 }
 
-html[data-ui-theme="classic"] .voice-play-btn {
+html:is([data-ui-theme="classic"], [data-ui-theme="nebula"]) .voice-play-btn {
   background: var(--accent);
   color: var(--accent-text);
 }
 
-html[data-ui-theme="classic"] .bubble.user .voice-play-btn {
+html:is([data-ui-theme="classic"], [data-ui-theme="nebula"]) .bubble.user .voice-play-btn {
   background: rgba(255, 255, 255, 0.92);
   color: var(--ink);
 }
 
-html[data-ui-theme="classic"] .voice-bar {
+html:is([data-ui-theme="classic"], [data-ui-theme="nebula"]) .voice-bar {
   background: currentColor;
 }
 
-html[data-ui-theme="classic"] .voice-bar.is-played {
+html:is([data-ui-theme="classic"], [data-ui-theme="nebula"]) .voice-bar.is-played {
   background: var(--accent);
 }
 
-html[data-ui-theme="classic"] .bubble.user .voice-bar.is-played {
+html:is([data-ui-theme="classic"], [data-ui-theme="nebula"]) .bubble.user .voice-bar.is-played {
   background: #ffffff;
 }
 
-html[data-ui-theme="classic"] .bubble.assistant .msg-voice-transcript {
+html:is([data-ui-theme="classic"], [data-ui-theme="nebula"]) .bubble.assistant .msg-voice-transcript {
   border-top-color: var(--line);
 }
 
-html[data-ui-theme="classic"] .msg-media-fallback {
+html:is([data-ui-theme="classic"], [data-ui-theme="nebula"]) .msg-media-fallback {
   font-size: 12px;
   opacity: 0.78;
 }
 
-html[data-ui-theme="classic"] .px-lightbox {
+html:is([data-ui-theme="classic"], [data-ui-theme="nebula"]) .px-lightbox {
   position: fixed;
   inset: 0;
   z-index: 90;
@@ -321,7 +321,7 @@ html[data-ui-theme="classic"] .px-lightbox {
   backdrop-filter: blur(6px);
 }
 
-html[data-ui-theme="classic"] .px-lightbox-inner {
+html:is([data-ui-theme="classic"], [data-ui-theme="nebula"]) .px-lightbox-inner {
   position: relative;
   max-width: 90vw;
   max-height: 88vh;
@@ -335,7 +335,7 @@ html[data-ui-theme="classic"] .px-lightbox-inner {
   justify-content: center;
 }
 
-html[data-ui-theme="classic"] .px-lightbox-inner img {
+html:is([data-ui-theme="classic"], [data-ui-theme="nebula"]) .px-lightbox-inner img {
   display: block;
   max-width: 84vw;
   max-height: 80vh;
@@ -343,7 +343,7 @@ html[data-ui-theme="classic"] .px-lightbox-inner img {
   object-fit: contain;
 }
 
-html[data-ui-theme="classic"] .px-lightbox-close {
+html:is([data-ui-theme="classic"], [data-ui-theme="nebula"]) .px-lightbox-close {
   position: absolute;
   top: 10px;
   right: 10px;
@@ -361,37 +361,37 @@ html[data-ui-theme="classic"] .px-lightbox-close {
 }
 
 /* 5. Classic Theme: Adapt Clipboard UFO Radar & Space Walkie-Talkie Cards */
-html[data-ui-theme="classic"] .ufo-radar-backdrop.is-classic {
+html:is([data-ui-theme="classic"], [data-ui-theme="nebula"]) .ufo-radar-backdrop.is-classic {
   justify-content: center;
   padding-top: 0;
 }
 
-html[data-ui-theme="classic"] .ufo-radar-backdrop.is-classic .ufo-radar-scrim {
+html:is([data-ui-theme="classic"], [data-ui-theme="nebula"]) .ufo-radar-backdrop.is-classic .ufo-radar-scrim {
   background: rgba(25, 24, 22, 0.22);
   backdrop-filter: blur(5px);
 }
 
-html[data-ui-theme="classic"][data-theme="dark"] .ufo-radar-backdrop.is-classic .ufo-radar-scrim {
+html:is([data-ui-theme="classic"], [data-ui-theme="nebula"])[data-theme="dark"] .ufo-radar-backdrop.is-classic .ufo-radar-scrim {
   background: rgba(8, 8, 10, 0.48);
 }
 
-html[data-ui-theme="classic"] .classic-extract-canvas {
+html:is([data-ui-theme="classic"], [data-ui-theme="nebula"]) .classic-extract-canvas {
   display: block;
   width: min(480px, calc(100vw - 24px));
   height: auto;
   image-rendering: auto;
 }
 
-html[data-ui-theme="classic"] .ufo-stage.is-classic .pixel-task-card {
+html:is([data-ui-theme="classic"], [data-ui-theme="nebula"]) .ufo-stage.is-classic .pixel-task-card {
   margin-top: 0;
   animation: classicCardReveal 240ms cubic-bezier(0.22, 0.8, 0.3, 1) forwards;
 }
 
-html[data-ui-theme="classic"] .ufo-stage.is-classic.is-warping .pixel-task-card {
+html:is([data-ui-theme="classic"], [data-ui-theme="nebula"]) .ufo-stage.is-classic.is-warping .pixel-task-card {
   animation: classicSlipAway 220ms cubic-bezier(0.22, 0.8, 0.3, 1) forwards;
 }
 
-html[data-ui-theme="classic"] .classic-card-dot {
+html:is([data-ui-theme="classic"], [data-ui-theme="nebula"]) .classic-card-dot {
   width: 7px;
   height: 7px;
   border-radius: 50%;
@@ -417,7 +417,7 @@ html[data-ui-theme="classic"] .classic-card-dot {
   }
 }
 
-html[data-ui-theme="classic"] .pixel-task-card {
+html:is([data-ui-theme="classic"], [data-ui-theme="nebula"]) .pixel-task-card {
   background: var(--surface);
   color: var(--ink);
   border: 1px solid var(--line-strong);
@@ -427,11 +427,11 @@ html[data-ui-theme="classic"] .pixel-task-card {
   padding: 18px 20px;
 }
 
-html[data-ui-theme="classic"] .pixel-card-header {
+html:is([data-ui-theme="classic"], [data-ui-theme="nebula"]) .pixel-card-header {
   border-bottom: 1px solid var(--line);
 }
 
-html[data-ui-theme="classic"] .pixel-pill {
+html:is([data-ui-theme="classic"], [data-ui-theme="nebula"]) .pixel-pill {
   border-radius: 999px;
   border: 1px solid var(--line-strong);
   box-shadow: none;
@@ -440,22 +440,22 @@ html[data-ui-theme="classic"] .pixel-pill {
   color: var(--ink);
 }
 
-html[data-ui-theme="classic"] .pixel-pill.is-schedule {
+html:is([data-ui-theme="classic"], [data-ui-theme="nebula"]) .pixel-pill.is-schedule {
   background: var(--peach);
   color: var(--ink);
 }
 
-html[data-ui-theme="classic"] .pixel-pill.is-todo {
+html:is([data-ui-theme="classic"], [data-ui-theme="nebula"]) .pixel-pill.is-todo {
   background: var(--lav);
   color: var(--ink);
 }
 
-html[data-ui-theme="classic"] .pixel-pill.is-note {
+html:is([data-ui-theme="classic"], [data-ui-theme="nebula"]) .pixel-pill.is-note {
   background: var(--mint);
   color: var(--ink);
 }
 
-html[data-ui-theme="classic"] .pixel-close-btn {
+html:is([data-ui-theme="classic"], [data-ui-theme="nebula"]) .pixel-close-btn {
   border-radius: 999px;
   border: 1px solid var(--line-strong);
   background: var(--surface-2);
@@ -463,40 +463,40 @@ html[data-ui-theme="classic"] .pixel-close-btn {
   box-shadow: none;
 }
 
-html[data-ui-theme="classic"] .pixel-close-btn:hover {
+html:is([data-ui-theme="classic"], [data-ui-theme="nebula"]) .pixel-close-btn:hover {
   background: var(--accent-soft);
   color: var(--accent);
 }
 
-html[data-ui-theme="classic"] .pixel-card-meta-line {
+html:is([data-ui-theme="classic"], [data-ui-theme="nebula"]) .pixel-card-meta-line {
   color: var(--muted);
 }
 
-html[data-ui-theme="classic"] .pixel-card-note {
+html:is([data-ui-theme="classic"], [data-ui-theme="nebula"]) .pixel-card-note {
   background: var(--surface-2);
   border-left: 3px solid var(--accent);
   border-radius: var(--r-sm);
   color: var(--ink-2);
 }
 
-html[data-ui-theme="classic"] .pixel-card-thumb {
+html:is([data-ui-theme="classic"], [data-ui-theme="nebula"]) .pixel-card-thumb {
   border: 1px solid var(--line-strong);
   border-radius: var(--r-sm);
 }
 
-html[data-ui-theme="classic"] .pixel-adjust-field input,
-html[data-ui-theme="classic"] .pixel-adjust-field select {
+html:is([data-ui-theme="classic"], [data-ui-theme="nebula"]) .pixel-adjust-field input,
+html:is([data-ui-theme="classic"], [data-ui-theme="nebula"]) .pixel-adjust-field select {
   border: 1px solid var(--line-strong);
   border-radius: var(--r-sm);
   background: var(--surface-2);
   color: var(--ink);
 }
 
-html[data-ui-theme="classic"] .pixel-card-actions {
+html:is([data-ui-theme="classic"], [data-ui-theme="nebula"]) .pixel-card-actions {
   border-top: 1px solid var(--line);
 }
 
-html[data-ui-theme="classic"] .pixel-btn {
+html:is([data-ui-theme="classic"], [data-ui-theme="nebula"]) .pixel-btn {
   border-radius: 999px;
   border: 1px solid var(--line-strong);
   box-shadow: var(--shadow-sm);
@@ -504,32 +504,32 @@ html[data-ui-theme="classic"] .pixel-btn {
   padding: 8px 16px;
 }
 
-html[data-ui-theme="classic"] .pixel-btn:hover {
+html:is([data-ui-theme="classic"], [data-ui-theme="nebula"]) .pixel-btn:hover {
   transform: translateY(-1px);
   box-shadow: var(--shadow-md);
 }
 
-html[data-ui-theme="classic"] .pixel-btn:active {
+html:is([data-ui-theme="classic"], [data-ui-theme="nebula"]) .pixel-btn:active {
   transform: translateY(0);
   box-shadow: var(--shadow-sm);
 }
 
-html[data-ui-theme="classic"] .pixel-btn.is-confirm {
+html:is([data-ui-theme="classic"], [data-ui-theme="nebula"]) .pixel-btn.is-confirm {
   background: var(--accent);
   color: var(--accent-text);
   border-color: var(--accent);
 }
 
-html[data-ui-theme="classic"] .pixel-btn.is-adjust {
+html:is([data-ui-theme="classic"], [data-ui-theme="nebula"]) .pixel-btn.is-adjust {
   background: var(--surface-2);
   color: var(--ink);
 }
 
-html[data-ui-theme="classic"] .pixel-btn-link {
+html:is([data-ui-theme="classic"], [data-ui-theme="nebula"]) .pixel-btn-link {
   color: var(--muted);
 }
 
-html[data-ui-theme="classic"] .pixel-radar-toast {
+html:is([data-ui-theme="classic"], [data-ui-theme="nebula"]) .pixel-radar-toast {
   border-radius: var(--r-md);
   background: var(--surface);
   color: var(--ink);
@@ -537,7 +537,7 @@ html[data-ui-theme="classic"] .pixel-radar-toast {
   box-shadow: var(--shadow-lg);
 }
 
-html[data-ui-theme="classic"] .pixel-radar-toast button {
+html:is([data-ui-theme="classic"], [data-ui-theme="nebula"]) .pixel-radar-toast button {
   border-radius: 999px;
   border: 0;
   background: var(--accent);

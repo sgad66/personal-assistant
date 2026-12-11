@@ -76,6 +76,12 @@ import {
   type SwitchConversationRequest,
   type SyncPairingChallengeView,
   type SyncStateView,
+  type ConnectorActionResult,
+  type ConnectorId,
+  type ConnectorsView,
+  type EmailConnectInput,
+  type FeishuConnectInput,
+  type FeedAddInput,
   type WebSettings,
   type WeekQuery
 } from '@shared/ipc-contracts'
@@ -307,7 +313,25 @@ const api: PaBridge = {
     remove: (screenshotId: string) =>
       ipcRenderer.invoke(IPC_CHANNELS.screenshotsDelete, screenshotId) as Promise<ScreenshotArchiveView>,
     openInFolder: (screenshotId: string) =>
-      ipcRenderer.invoke(IPC_CHANNELS.screenshotsOpenFolder, screenshotId) as Promise<{ readonly opened: boolean }>
+      ipcRenderer.invoke(IPC_CHANNELS.screenshotsOpenFolder, screenshotId) as Promise<{ readonly opened: boolean }>,
+    openArchiveFolder: () =>
+      ipcRenderer.invoke(IPC_CHANNELS.screenshotsOpenArchiveFolder) as Promise<{ readonly opened: boolean }>
+  },
+  connectors: {
+    getView: () => ipcRenderer.invoke(IPC_CHANNELS.connectorsGetView) as Promise<ConnectorsView>,
+    connectEmail: (input: EmailConnectInput) =>
+      ipcRenderer.invoke(IPC_CHANNELS.connectorsConnectEmail, input) as Promise<ConnectorActionResult>,
+    connectFeishu: (input: FeishuConnectInput) =>
+      ipcRenderer.invoke(IPC_CHANNELS.connectorsConnectFeishu, input) as Promise<ConnectorActionResult>,
+    addFeed: (input: FeedAddInput) =>
+      ipcRenderer.invoke(IPC_CHANNELS.connectorsAddFeed, input) as Promise<ConnectorActionResult>,
+    removeFeed: (feedId: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.connectorsRemoveFeed, feedId) as Promise<ConnectorActionResult>,
+    checkFeeds: () => ipcRenderer.invoke(IPC_CHANNELS.connectorsCheckFeeds) as Promise<ConnectorActionResult>,
+    disconnect: (id: ConnectorId) =>
+      ipcRenderer.invoke(IPC_CHANNELS.connectorsDisconnect, id) as Promise<ConnectorActionResult>,
+    onChanged: (callback: (view: ConnectorsView) => void) =>
+      subscribe<ConnectorsView>(IPC_CHANNELS.connectorsChanged, callback)
   },
   localAi: {
     getStatus: () => ipcRenderer.invoke(IPC_CHANNELS.localAiGetStatus) as Promise<LocalAiStatusView>,

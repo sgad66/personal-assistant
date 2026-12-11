@@ -1,15 +1,15 @@
 /* =========================================================
    Classic (简约暖纸) · Visual & Interaction Polish
-   Scoped to html[data-ui-theme="classic"] so Pixel16 stays untouched.
+   Applies to Classic and to Nebula (which reuses Classic components); Pixel16 stays untouched.
    ========================================================= */
 
 /* 1. Top dock · sliding active indicator */
-html[data-ui-theme="classic"] .dock-nav {
+html:is([data-ui-theme="classic"], [data-ui-theme="nebula"]) .dock-nav {
   position: relative;
   isolation: isolate;
 }
 
-html[data-ui-theme="classic"] .dock-indicator {
+html:is([data-ui-theme="classic"], [data-ui-theme="nebula"]) .dock-indicator {
   position: absolute;
   top: 4px;
   bottom: 4px;
@@ -23,66 +23,66 @@ html[data-ui-theme="classic"] .dock-indicator {
     width 320ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-html[data-ui-theme="classic"] .dock-nav.has-indicator .dock-tab.is-active {
+html:is([data-ui-theme="classic"], [data-ui-theme="nebula"]) .dock-nav.has-indicator .dock-tab.is-active {
   background: transparent;
 }
 
-html[data-ui-theme="classic"] .dock-tab:not(.is-active):hover {
+html:is([data-ui-theme="classic"], [data-ui-theme="nebula"]) .dock-tab:not(.is-active):hover {
   background: color-mix(in srgb, var(--ink) 5%, transparent);
 }
 
-html[data-ui-theme="classic"] .dock-tab:active {
+html:is([data-ui-theme="classic"], [data-ui-theme="nebula"]) .dock-tab:active {
   transform: scale(0.96);
 }
 
-html[data-ui-theme="classic"] .dock-tab {
+html:is([data-ui-theme="classic"], [data-ui-theme="nebula"]) .dock-tab {
   transition:
     background 180ms cubic-bezier(0.22, 0.8, 0.3, 1),
     color 220ms ease,
     transform 120ms ease;
 }
 
-html[data-ui-theme="classic"] .dock-tool:active,
-html[data-ui-theme="classic"] .dock-back:active {
+html:is([data-ui-theme="classic"], [data-ui-theme="nebula"]) .dock-tool:active,
+html:is([data-ui-theme="classic"], [data-ui-theme="nebula"]) .dock-back:active {
   transform: scale(0.92);
 }
 
 /* 2. Focus & scrollbars · quieter, but still clearly visible */
-html[data-ui-theme="classic"] :focus-visible {
+html:is([data-ui-theme="classic"], [data-ui-theme="nebula"]) :focus-visible {
   outline: 2px solid color-mix(in srgb, var(--accent) 70%, transparent);
   outline-offset: 2px;
 }
 
-html[data-ui-theme="classic"] ::-webkit-scrollbar {
+html:is([data-ui-theme="classic"], [data-ui-theme="nebula"]) ::-webkit-scrollbar {
   width: 8px;
   height: 8px;
 }
 
-html[data-ui-theme="classic"] ::-webkit-scrollbar-thumb {
+html:is([data-ui-theme="classic"], [data-ui-theme="nebula"]) ::-webkit-scrollbar-thumb {
   background: color-mix(in srgb, var(--ink) 12%, transparent);
   border: 2px solid transparent;
   background-clip: content-box;
 }
 
-html[data-ui-theme="classic"] ::-webkit-scrollbar-thumb:hover {
+html:is([data-ui-theme="classic"], [data-ui-theme="nebula"]) ::-webkit-scrollbar-thumb:hover {
   background: color-mix(in srgb, var(--ink) 28%, transparent);
   background-clip: content-box;
 }
 
 /* 3. Agent page · soft fade where messages scroll under the header */
-html[data-ui-theme="classic"] .agent-scroll {
+html:is([data-ui-theme="classic"], [data-ui-theme="nebula"]) .agent-scroll {
   -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 24px, #000 calc(100% - 12px), transparent 100%);
   mask-image: linear-gradient(to bottom, transparent 0, #000 24px, #000 calc(100% - 12px), transparent 100%);
   padding-top: 16px;
 }
 
 /* 4. Week timeline · one continuous canvas instead of seven boxed columns */
-html[data-ui-theme="classic"] .timeline-canvas {
+html:is([data-ui-theme="classic"], [data-ui-theme="nebula"]) .timeline-canvas {
   gap: 0;
   padding: 0 0 10px;
 }
 
-html[data-ui-theme="classic"] .timeline-col {
+html:is([data-ui-theme="classic"], [data-ui-theme="nebula"]) .timeline-col {
   border: 0;
   border-left: 1px solid var(--line);
   border-radius: 0;
@@ -90,7 +90,7 @@ html[data-ui-theme="classic"] .timeline-col {
   transition: background 180ms ease;
 }
 
-html[data-ui-theme="classic"] .timeline-col-head {
+html:is([data-ui-theme="classic"], [data-ui-theme="nebula"]) .timeline-col-head {
   border-radius: 0;
   background: var(--surface);
   height: 58px;
@@ -98,25 +98,25 @@ html[data-ui-theme="classic"] .timeline-col-head {
   padding: 8px 10px;
 }
 
-html[data-ui-theme="classic"] .timeline-col.is-today,
-html[data-ui-theme="classic"] .timeline-col.is-today .timeline-col-head {
+html:is([data-ui-theme="classic"], [data-ui-theme="nebula"]) .timeline-col.is-today,
+html:is([data-ui-theme="classic"], [data-ui-theme="nebula"]) .timeline-col.is-today .timeline-col-head {
   background: color-mix(in srgb, var(--accent) 4%, var(--surface));
 }
 
-html[data-ui-theme="classic"] .timeline-col.is-today .timeline-col-head {
+html:is([data-ui-theme="classic"], [data-ui-theme="nebula"]) .timeline-col.is-today .timeline-col-head {
   box-shadow: inset 0 2px 0 var(--accent);
 }
 
-html[data-ui-theme="classic"] .timeline-col:not(.is-today):hover,
-html[data-ui-theme="classic"] .timeline-col:not(.is-today):hover .timeline-col-head {
+html:is([data-ui-theme="classic"], [data-ui-theme="nebula"]) .timeline-col:not(.is-today):hover,
+html:is([data-ui-theme="classic"], [data-ui-theme="nebula"]) .timeline-col:not(.is-today):hover .timeline-col-head {
   background: color-mix(in srgb, var(--ink) 1.5%, var(--surface));
 }
 
-html[data-ui-theme="classic"] .timeline-col-body {
+html:is([data-ui-theme="classic"], [data-ui-theme="nebula"]) .timeline-col-body {
   margin: 0 4px 4px;
 }
 
-html[data-ui-theme="classic"] .timeline-event {
+html:is([data-ui-theme="classic"], [data-ui-theme="nebula"]) .timeline-event {
   border-radius: 7px;
   transition:
     background 160ms ease,
@@ -124,22 +124,22 @@ html[data-ui-theme="classic"] .timeline-event {
     transform 160ms cubic-bezier(0.22, 0.8, 0.3, 1);
 }
 
-html[data-ui-theme="classic"] .timeline-event:hover {
+html:is([data-ui-theme="classic"], [data-ui-theme="nebula"]) .timeline-event:hover {
   transform: translateY(-1px);
   box-shadow: var(--shadow-md);
 }
 
 /* 5. Cards & list rows · gentle press feedback */
-html[data-ui-theme="classic"] .goal-card:active,
-html[data-ui-theme="classic"] .overview-day:active,
-html[data-ui-theme="classic"] .zen-starter-chip:active,
-html[data-ui-theme="classic"] .zen-next-pill:active,
-html[data-ui-theme="classic"] .zen-kickoff-pill:active {
+html:is([data-ui-theme="classic"], [data-ui-theme="nebula"]) .goal-card:active,
+html:is([data-ui-theme="classic"], [data-ui-theme="nebula"]) .overview-day:active,
+html:is([data-ui-theme="classic"], [data-ui-theme="nebula"]) .zen-starter-chip:active,
+html:is([data-ui-theme="classic"], [data-ui-theme="nebula"]) .zen-next-pill:active,
+html:is([data-ui-theme="classic"], [data-ui-theme="nebula"]) .zen-kickoff-pill:active {
   transform: scale(0.98);
 }
 
 @media (prefers-reduced-motion: reduce) {
-  html[data-ui-theme="classic"] .dock-indicator {
+  html:is([data-ui-theme="classic"], [data-ui-theme="nebula"]) .dock-indicator {
     transition: none;
   }
 }

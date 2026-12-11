@@ -2,7 +2,7 @@ import React, { useId, useMemo, useRef } from 'react'
 import type { WeekItem } from '@shared/domain/types'
 import { DAY_MS, formatRange, formatTime, startOfDay } from '@shared/time-kit'
 import { monthLabel, weekdayLong } from '../../ui-text'
-import { usePreferencesStore } from '../../stores/preferences-store'
+import { usePreferencesStore, usesClassicComponents } from '../../stores/preferences-store'
 import { usePixelStore } from '../../pixel/pixel-store'
 import { formatMinutesClock, skyPhaseLabelOfHour } from '../../pixel/sky-math'
 
@@ -90,7 +90,7 @@ export default function DayArc({ now, items, onSelect }: DayArcProps): React.Rea
     ? skyPhaseLabelOfHour(minutesOfDay / 60).replace('拖拽日晷', '双击复位')
     : skyPhaseLabelOfHour(minutesOfDay / 60)
 
-  if (uiStyle === 'classic') {
+  if (usesClassicComponents(uiStyle)) {
     const gradId = `dayArcGrad-${uid}`
     const progress = Math.max(0.015, Math.min(0.985, (now - dayStart) / DAY_MS))
     const classicSun = classicPolar(progress)

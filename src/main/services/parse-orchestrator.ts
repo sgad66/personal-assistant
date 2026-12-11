@@ -52,6 +52,7 @@ export interface ParsedCandidateResolved {
 }
 
 export interface ParseOutcome {
+  readonly extractedText?: string
   readonly usedLocalRules?: boolean
   readonly description: string
   readonly intentKind: 'schedule' | 'modify' | 'cancel' | 'goal' | 'chitchat' | 'unknown'
@@ -856,6 +857,7 @@ export class ParseOrchestrator {
     if (result.intentKind === 'chitchat' || result.intentKind === 'unknown' || result.intentKind === 'goal') {
       return {
         description,
+        ...(ocrText ? { extractedText: ocrText } : {}),
         intentKind: result.intentKind,
         replyText: result.replyText,
         ...(result.companionReply ? { companionReply: result.companionReply } : {}),
@@ -878,6 +880,7 @@ export class ParseOrchestrator {
     )
     return {
       description,
+      ...(ocrText ? { extractedText: ocrText } : {}),
       intentKind: result.intentKind,
       replyText: result.replyText,
       ...(result.companionReply ? { companionReply: result.companionReply } : {}),

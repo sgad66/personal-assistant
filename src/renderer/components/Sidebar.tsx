@@ -26,6 +26,13 @@ const NAV_ITEMS: readonly { page: Page; label: string; glyph: string; icon: Icon
 
 const SECONDARY_PAGES: readonly Page[] = ['board', 'darkroom', 'settings']
 
+const NEBULA_LINKS: readonly { page: Page; label: string; shortcut: string }[] = [
+  { page: 'home', label: '今日', shortcut: 'Ctrl+1' },
+  { page: 'agent', label: '对话', shortcut: 'Ctrl+2' },
+  { page: 'week', label: '本周', shortcut: 'Ctrl+3' },
+  { page: 'goals', label: '目标', shortcut: 'Ctrl+4' }
+]
+
 interface IndicatorBox {
   readonly left: number
   readonly width: number
@@ -72,6 +79,47 @@ export default function Sidebar({
   const navRef = useRef<HTMLElement>(null)
   const activeNavPage = SECONDARY_PAGES.includes(page) ? 'more' : page
   const indicator = useNavIndicator(navRef, activeNavPage, uiStyle === 'classic')
+
+  if (uiStyle === 'nebula') {
+    return (
+      <header className="sidebar nebula-topbar">
+        <button type="button" className="nebula-brand" onClick={() => onNavigate('home')} aria-label="回到今日">
+          <span className="nebula-brand-mark" aria-hidden="true" />
+          AI 日程 <em>Nebula</em>
+        </button>
+        <nav className="nebula-links" aria-label="主导航">
+          {NEBULA_LINKS.map((item) => {
+            const active = page === item.page
+            return (
+              <button
+                key={item.page}
+                type="button"
+                data-page={item.page}
+                className={active ? 'is-active' : ''}
+                aria-current={active ? 'page' : undefined}
+                title={`${item.label}（${item.shortcut}）`}
+                onClick={() => onNavigate(item.page)}
+              >
+                {item.label}
+              </button>
+            )
+          })}
+          <button
+            type="button"
+            data-page="more"
+            className={`nebula-more ${page === 'more' || SECONDARY_PAGES.includes(page) ? 'is-active' : ''}`}
+            aria-label={`更多与设置 · AI ${aiStatusLabel(aiStatus)}`}
+            title="更多与设置（Ctrl+5）"
+            onClick={() => onNavigate('more')}
+          >
+            <span aria-hidden="true" />
+            <span aria-hidden="true" />
+            <span aria-hidden="true" />
+          </button>
+        </nav>
+      </header>
+    )
+  }
 
   if (uiStyle === 'classic') {
     return (

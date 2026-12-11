@@ -16,11 +16,12 @@ import OnboardingTour from './components/onboarding/OnboardingTour'
 import RescueNoteOverlay from './components/mind/RescueNoteOverlay'
 import ClipboardUfoRadar from './components/radar/ClipboardUfoRadar'
 import PixelWorldCanvas from './pixel/PixelWorldCanvas'
+import NebulaHome from './nebula/NebulaHome'
 import { useNavigationStore } from './stores/navigation-store'
 import { useReminderStore } from './stores/reminder-store'
 import { useScheduleStore } from './stores/schedule-store'
 import { useAppStore } from './stores/app-store'
-import { usePreferencesStore } from './stores/preferences-store'
+import { usePreferencesStore, usesClassicComponents } from './stores/preferences-store'
 import { useAgentStore } from './stores/agent-store'
 import { useGoalStore } from './stores/goal-store'
 import { useMemoryStore } from './stores/memory-store'
@@ -97,18 +98,21 @@ export default function App(): React.ReactElement {
     if (bodyRef.current) bodyRef.current.inert = settingsOpen || detailOpen || tourOpen
   }, [settingsOpen, detailOpen, tourOpen])
 
+  // Nebula is always a night sky; the main process (splash, mini window) renders it as dark classic.
+  const effectiveTheme = uiStyle === 'nebula' ? 'dark' : theme
+
   useEffect(() => {
-    document.documentElement.dataset.theme = theme
-    void window.pa.desktop?.setTheme?.(theme)
-  }, [theme])
+    document.documentElement.dataset.theme = effectiveTheme
+    void window.pa.desktop?.setTheme?.(effectiveTheme)
+  }, [effectiveTheme])
 
   useEffect(() => {
     document.documentElement.dataset.uiTheme = uiStyle
-    if (uiStyle === 'classic') {
+    if (usesClassicComponents(uiStyle)) {
       delete document.documentElement.dataset.skyMode
       document.body.classList.remove('crt-on', 'hover-animal', 'mouse-down')
     }
-    void window.pa.desktop?.setUiStyle?.(uiStyle)
+    void window.pa.desktop?.setUiStyle?.(uiStyle === 'pixel16' ? 'pixel16' : 'classic')
   }, [uiStyle])
 
   useEffect(() => {
@@ -289,7 +293,7 @@ export default function App(): React.ReactElement {
             onShowMini={() => void window.pa.desktop.showMini()}
           />
           <div className="app-main">
-            {page === 'home' && <HomePage />}
+            {page === 'home' && (uiStyle === 'nebula' ? <NebulaHome /> : <HomePage />)}
             {page === 'agent' && <AgentPage onOpenSettings={() => setSettingsOpen(true)} />}
             {page === 'week' && <WeekPage />}
             {page === 'goals' && <GoalsPage />}

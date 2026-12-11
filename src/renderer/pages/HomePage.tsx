@@ -8,7 +8,7 @@ import { useGoalStore } from '../stores/goal-store'
 import { useMemoryStore } from '../stores/memory-store'
 import { useAgentStore } from '../stores/agent-store'
 import { useMindStore } from '../stores/mind-store'
-import { usePreferencesStore } from '../stores/preferences-store'
+import { usePreferencesStore, usesClassicComponents } from '../stores/preferences-store'
 import { busyMinutesOf, formatCountdown, formatDuration, focusOf, freeBlocksOf } from '../schedule-insights'
 import { pixelEvents, usePixelStore } from '../pixel/pixel-store'
 import { greetingOfMinutes } from '../pixel/sky-math'
@@ -155,7 +155,7 @@ export default function HomePage(): React.ReactElement {
     latestKickoff && !latestKickoff.acknowledgedAt && now - latestKickoff.generatedAt < 36 * 60 * MINUTE_MS
   )
 
-  if (uiStyle === 'classic') {
+  if (usesClassicComponents(uiStyle)) {
     const hour = new Date(now).getHours()
     const sleepy = hour >= 22 || hour < 7
     return (

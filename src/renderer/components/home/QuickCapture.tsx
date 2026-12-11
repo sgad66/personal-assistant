@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react'
 import type { VoicePart } from '@shared/ipc-contracts'
 import { useNavigationStore } from '../../stores/navigation-store'
 import { useAgentStore } from '../../stores/agent-store'
-import { usePreferencesStore } from '../../stores/preferences-store'
+import { usePreferencesStore, usesClassicComponents } from '../../stores/preferences-store'
 import { DOCUMENT_ACCEPT, IMAGE_ACCEPT, readChatAttachment } from '../../chat-attachment'
 import { LIMITS } from '@shared/schemas'
 import { transcodeAudioBlobToWav } from '../../audio-wav'
@@ -254,7 +254,7 @@ export default function QuickCapture({
     void sendParts(parts, attachmentMeta ? { attachment: attachmentMeta } : undefined)
   }
 
-  if (uiStyle === 'classic') {
+  if (usesClassicComponents(uiStyle)) {
     return (
       <div className="quick-capture-block">
         {attachment && (

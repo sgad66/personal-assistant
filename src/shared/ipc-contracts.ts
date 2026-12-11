@@ -68,6 +68,31 @@ import type { TimeoutPreferences } from './ai/timeout-policy'
 import type { AiErrorDto, UiAction } from './ai/failure'
 import type { AiChannelKind, PresetId, PresetSummary } from './ai/preset-catalog'
 import type { LocalAiSettings, LocalAiStatusView, LocalAiTier, LocalVisionMode } from './ai/local-ai'
+import type {
+  ConnectorActionResult,
+  ConnectorId,
+  ConnectorStatusView,
+  ConnectorsView,
+  EmailConnectInput,
+  EmailProviderId,
+  EmailProviderPreset,
+  FeishuConnectInput,
+  FeedAddInput,
+  FeedStatusView
+} from './connectors'
+
+export type {
+  ConnectorActionResult,
+  ConnectorId,
+  ConnectorStatusView,
+  ConnectorsView,
+  EmailConnectInput,
+  EmailProviderId,
+  EmailProviderPreset,
+  FeishuConnectInput,
+  FeedAddInput,
+  FeedStatusView
+}
 
 export type {
   DesktopMonitorSettings,
@@ -248,6 +273,15 @@ export const IPC_CHANNELS = {
   screenshotsPrune: 'screenshots:prune',
   screenshotsDelete: 'screenshots:delete',
   screenshotsOpenFolder: 'screenshots:open-folder',
+  screenshotsOpenArchiveFolder: 'screenshots:open-archive-folder',
+  connectorsGetView: 'connectors:get-view',
+  connectorsConnectEmail: 'connectors:connect-email',
+  connectorsConnectFeishu: 'connectors:connect-feishu',
+  connectorsAddFeed: 'connectors:add-feed',
+  connectorsRemoveFeed: 'connectors:remove-feed',
+  connectorsCheckFeeds: 'connectors:check-feeds',
+  connectorsDisconnect: 'connectors:disconnect',
+  connectorsChanged: 'event:connectors-changed',
   localAiGetStatus: 'local-ai:get-status',
   localAiUpdateSettings: 'local-ai:update-settings',
   localAiDownloadModel: 'local-ai:download-model',
@@ -868,6 +902,17 @@ export interface PaBridge {
     pruneNow(): Promise<{ readonly view: ScreenshotArchiveView; readonly result: ScreenshotPruneResult }>
     remove(screenshotId: string): Promise<ScreenshotArchiveView>
     openInFolder(screenshotId: string): Promise<{ readonly opened: boolean }>
+    openArchiveFolder(): Promise<{ readonly opened: boolean }>
+  }
+  connectors: {
+    getView(): Promise<ConnectorsView>
+    connectEmail(input: EmailConnectInput): Promise<ConnectorActionResult>
+    connectFeishu(input: FeishuConnectInput): Promise<ConnectorActionResult>
+    addFeed(input: FeedAddInput): Promise<ConnectorActionResult>
+    removeFeed(feedId: string): Promise<ConnectorActionResult>
+    checkFeeds(): Promise<ConnectorActionResult>
+    disconnect(id: ConnectorId): Promise<ConnectorActionResult>
+    onChanged(callback: (view: ConnectorsView) => void): () => void
   }
   monitor: {
     getState(): Promise<MonitorViewDto>

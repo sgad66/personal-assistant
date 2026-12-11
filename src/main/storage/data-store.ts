@@ -27,6 +27,8 @@ import {
 import type { SyncState } from '@shared/sync/types'
 import { recalcConflictFlags } from '@shared/schedule-conflicts'
 
+import { normalizeConcierge, type ConciergeState } from '../concierge/inbox'
+
 export const SCHEMA_VERSION = 3
 
 export interface DbShape {
@@ -44,6 +46,7 @@ export interface DbShape {
   careSettings: CareSettings
   careState: CareState
   sync?: SyncState
+  concierge?: ConciergeState
 }
 
 export function createSession(now: number): ConversationSession {
@@ -102,6 +105,7 @@ function normalizeDb(raw: unknown, now: number): DbShape {
     schemaVersion: SCHEMA_VERSION,
     revision: typeof value.revision === 'number' ? value.revision : 0,
     events,
+    ...(value.concierge ? { concierge: normalizeConcierge(value.concierge) } : {}),
     messages: Array.isArray(value.messages) ? value.messages : [],
     ...(activeConversationId ? { activeConversationId } : {}),
     conversations,

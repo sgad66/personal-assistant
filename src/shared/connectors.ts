@@ -1,0 +1,122 @@
+/**
+ * 消息接入（连接中心）的共享契约：渲染层与主进程共用。
+ * 目标是把「自己去写脚本、POST Webhook」变成应用内的「点连接 → 按提示授权 → 自动收消息」。
+ */
+
+export type ConnectorId = 'email' | 'feishu' | 'feed' | 'wechat' | 'qq'
+
+export type ConnectorState = 'off' | 'connecting' | 'on' | 'error'
+
+export interface ConnectorStatusView {
+  readonly id: ConnectorId
+  readonly name: string
+  readonly state: ConnectorState
+  readonly account?: string
+  readonly detail: string
+  readonly lastSyncAt?: number
+  readonly lastError?: string
+  /** 本次连接后成功送进收件箱的消息数 */
+  readonly received: number
+  /** 是否由应用内授权流程直连（false 表示只能借助桌面监听等本机能力） */
+  readonly canConnect: boolean
+}
+
+export type EmailProviderId = 'qq' | '163' | '126' | 'gmail' | 'custom'
+
+export interface EmailProviderPreset {
+  readonly id: EmailProviderId
+  readonly name: string
+  readonly host: string
+  readonly port: number
+  /** 授权码从哪里拿 */
+  readonly hint: string
+  readonly custom?: boolean
+}
+
+export const EMAIL_PRESETS: readonly EmailProviderPreset[] = [
+  {
+    id: 'qq',
+    name: 'QQ 邮箱',
+    host: 'imap.qq.com',
+    port: 993,
+    hint: 'QQ 邮箱 → 设置 → 账号与安全 → 开启 IMAP，并生成「授权码」，这里填授权码而不是 QQ 密码。'
+  },
+  {
+    id: '163',
+    name: '网易 163 邮箱',
+    host: 'imap.163.com',
+    port: 993,
+    hint: '163 邮箱 → 设置 → POP3/SMTP/IMAP → 开启 IMAP，新增「授权码」，这里填授权码。'
+  },
+  {
+    id: '126',
+    name: '网易 126 邮箱',
+    host: 'imap.126.com',
+    port: 993,
+    hint: '126 邮箱 → 设置 → POP3/SMTP/IMAP → 开启 IMAP，新增「授权码」，这里填授权码。'
+  },
+  {
+    id: 'gmail',
+    name: 'Gmail',
+    host: 'imap.gmail.com',
+    port: 993,
+    hint: '先开启两步验证，再在「应用专用密码」里生成 16 位密码填到这里；普通密码无法登录。'
+  },
+  {
+    id: 'custom',
+    name: '自定义 / 学校邮箱',
+    host: '',
+    port: 993,
+    hint: '填写学校或公司邮箱的 IMAP 服务器地址与端口（一般 993 为加密端口），密码按学校说明填写。',
+    custom: true
+  }
+]
+
+export interface EmailConnectInput {
+  readonly provider: EmailProviderId
+  readonly email: string
+  readonly password: string
+  readonly host?: string
+  readonly port?: number
+}
+
+export interface FeishuConnectInput {
+  readonly appId: string
+  readonly appSecret: string
+}
+
+export interface ConnectorsView {
+  readonly items: readonly ConnectorStatusView[]
+  readonly emailPresets: readonly EmailProviderPreset[]
+  readonly feeds: readonly FeedStatusView[]
+}
+
+export interface FeedStatusView {
+  readonly id: string
+  readonly url: string
+  readonly name: string
+  readonly keywords: readonly string[]
+  readonly received: number
+  readonly lastSyncAt?: number
+  readonly lastError?: string
+}
+
+export interface FeedAddInput {
+  readonly url: string
+  readonly name?: string
+  readonly keywords?: string
+}
+
+export interface ConnectorActionResult {
+  readonly ok: boolean
+  readonly message: string
+  readonly view: ConnectorsView
+}
+
+export const CONNECTOR_NAMES: Readonly<Record<ConnectorId, string>> = {
+  email: '邮件',
+  feishu: '飞书',
+  feed: '订阅源',
+  wechat: '微信',
+  qq: 'QQ'
+}

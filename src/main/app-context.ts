@@ -50,8 +50,12 @@ import { ProactiveService } from './proactive/proactive-service'
 import { ScreenshotArchiveService } from './services/screenshot-archive'
 import { WebAccessService } from './web/web-service'
 import { ChatMediaStore } from './services/chat-media-store'
+import { ConnectorService, type SecretBox } from './connectors/connector-service'
+
+import { ConciergeService } from './concierge/service'
 
 export interface AppContext {
+  readonly concierge: ConciergeService
   readonly store: DataStore
   readonly conversationRepo: ConversationRepository
   readonly reminderRepo: ReminderRepository
@@ -86,6 +90,7 @@ export interface AppContext {
   readonly mindScheduler: MindScheduler
   readonly proactive: ProactiveService
   readonly web: WebAccessService
+  readonly connectors: ConnectorService
   loadAiConfig(): AiConfigLoadOutcome
   saveAiConfig(input: unknown): Promise<AiConfigSaveOutcome>
   testAiConnection(request: AiConnectionTestRequest): Promise<AiConnectionTestResult>
@@ -105,6 +110,7 @@ export interface AppContextOptions {
   readonly openExternalUrl?: (url: string) => Promise<void> | void
   readonly openFileInFolder?: (filePath: string) => void
   readonly resizeImage?: LocalImageResizeFn
+  readonly secretBox?: SecretBox
 }
 
 export function createAppContext(options: AppContextOptions): AppContext {
@@ -270,7 +276,16 @@ export function createAppContext(options: AppContextOptions): AppContext {
     defaultEnabled: options.webFetcher !== undefined ? true : !process.env.VITEST
   })
 
+  const concierge = new ConciergeService(store, scheduleService, notice => events.emit('concierge-notice', notice))
+  const connectors = new ConnectorService({
+    userDataDir: options.userDataDir,
+    ingest: (message, receiptId) => concierge.ingest(message, receiptId),
+    clock,
+    ...(options.secretBox ? { secretBox: options.secretBox } : {}),
+    onChanged: () => events.emit('connectors-changed', connectors.view())
+  })
   const conversation = new ConversationOrchestrator({
+    concierge,
     store,
     conversation: conversationRepo,
     schedule: scheduleService,
@@ -317,6 +332,7 @@ export function createAppContext(options: AppContextOptions): AppContext {
     conversationRepo,
     reminderRepo,
     scheduleService,
+    concierge,
     recommendations: new RecommendationService(store, scheduleService, () => registry.current()),
     conversation,
     parser,
@@ -330,6 +346,7 @@ export function createAppContext(options: AppContextOptions): AppContext {
     mindScheduler,
     proactive,
     web,
+    connectors,
     logger,
     tempFiles,
     chatMedia,

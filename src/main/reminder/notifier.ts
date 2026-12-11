@@ -80,6 +80,10 @@ export class Notifier {
     this.presentSystem(title, body, targetPage)
   }
 
+  presentConcierge(title: string, body: string, urgent: boolean): void {
+    this.presentSystem(title, body, 'agent', urgent)
+  }
+
   presentMind(title: string, body: string, targetPage: 'darkroom' | 'home' = 'darkroom'): void {
     this.presentSystem(title, body, targetPage)
   }
@@ -87,19 +91,20 @@ export class Notifier {
   private presentSystem(
     title: string,
     body: string,
-    targetPage?: 'agent' | 'week' | 'darkroom' | 'home'
+    targetPage?: 'agent' | 'week' | 'darkroom' | 'home',
+    urgent = false
   ): void {
     const window = this.getWindow()
     if (window && !window.isDestroyed() && window.isVisible() && window.isFocused()) return
     if (!Notification.isSupported()) return
     const now = this.options?.clock ? this.options.clock() : Date.now()
-    if (this.lastSystemNotifyAt > 0 && now - this.lastSystemNotifyAt < SYSTEM_NOTIFY_FLOOR_MS) {
+    if (!urgent && this.lastSystemNotifyAt > 0 && now - this.lastSystemNotifyAt < SYSTEM_NOTIFY_FLOOR_MS) {
       return
     }
     this.lastSystemNotifyAt = now
     const silent = this.options?.isSilentBackground ? this.options.isSilentBackground() : true
     try {
-      const notification = new Notification({ title, body, silent })
+      const notification = new Notification({ title, body, silent: urgent ? false : silent })
       notification.on('click', () => {
         const current = this.getWindow()
         if (!current || current.isDestroyed()) return

@@ -1,5 +1,5 @@
 import { extractDocument } from '../providers/local-media'
-import { ipcMain, Notification } from 'electron'
+import { ipcMain, Notification, shell } from 'electron'
 import type {
 
   AiConnectionTestRequest,
@@ -554,6 +554,41 @@ export function registerIpcHandlers(ctx: AppContext): void {
     if (!filePath || !ctx.openFileInFolder) return { opened: false }
     ctx.openFileInFolder(filePath)
     return { opened: true }
+  })
+
+  ipcMain.handle(IPC_CHANNELS.screenshotsOpenArchiveFolder, async () => {
+    const dir = ctx.screenshots.dirPath()
+    try {
+      const error = await shell.openPath(dir)
+      return { opened: !error }
+    } catch {
+      return { opened: false }
+    }
+  })
+
+  ipcMain.handle(IPC_CHANNELS.connectorsGetView, () => ctx.connectors.view())
+
+  ipcMain.handle(IPC_CHANNELS.connectorsConnectEmail, (_event, input: unknown) =>
+    ctx.connectors.connectEmail(input)
+  )
+
+  ipcMain.handle(IPC_CHANNELS.connectorsConnectFeishu, (_event, input: unknown) =>
+    ctx.connectors.connectFeishu(input)
+  )
+
+  ipcMain.handle(IPC_CHANNELS.connectorsAddFeed, (_event, input: unknown) => ctx.connectors.addFeed(input))
+
+  ipcMain.handle(IPC_CHANNELS.connectorsRemoveFeed, (_event, feedId: unknown) =>
+    ctx.connectors.removeFeed(feedId)
+  )
+
+  ipcMain.handle(IPC_CHANNELS.connectorsCheckFeeds, () => ctx.connectors.checkFeeds())
+
+  ipcMain.handle(IPC_CHANNELS.connectorsDisconnect, (_event, id: unknown) => {
+    if (typeof id !== 'string' || !['email', 'feishu', 'wechat', 'qq'].includes(id)) {
+      throwWith('未知的连接类型')
+    }
+    return ctx.connectors.disconnect(id as 'email' | 'feishu' | 'wechat' | 'qq')
   })
 
   ipcMain.handle(IPC_CHANNELS.localAiGetStatus, () => ctx.localAi.getStatusView())

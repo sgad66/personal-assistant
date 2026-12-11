@@ -22,6 +22,14 @@ import { z } from 'zod'
 import type { AppContext } from '../app-context'
 import type { SyncHttpRequest, SyncHttpResponse } from './server'
 
+const inboxMessageSchema = z.object({
+  source: z.enum(['微信', 'QQ', '钉钉', '飞书', '邮件']),
+  sender: z.string().trim().min(1).max(120),
+  body: z.string().trim().min(1).max(16000),
+  messageId: z.string().trim().min(1).max(180),
+  group: z.boolean().default(false)
+})
+
 const mobileAttachmentSchema = z.object({
   kind: z.enum(['image', 'voice']),
   mimeType: z.string().min(1).max(100),
@@ -68,7 +76,7 @@ function normalizeImageMime(mimeType: string): 'image/png' | 'image/jpeg' | 'ima
 export class MobileApi {
   constructor(private readonly ctx: AppContext) {}
 
-  async dispatch(req: SyncHttpRequest, _deviceId: string): Promise<SyncHttpResponse> {
+  async dispatch(req: SyncHttpRequest, deviceId: string): Promise<SyncHttpResponse> {
     const path = req.path
     const method = req.method.toUpperCase()
 
@@ -96,6 +104,13 @@ export class MobileApi {
     }
 
     switch (path) {
+      case '/api/v1/inbox/receive': {
+        const parsed = inboxMessageSchema.safeParse(body)
+        if (!parsed.success) return apiError(400, '消息格式有误')
+        const m = parsed.data
+        this.ctx.concierge.ingest(m, JSON.stringify([deviceId, m.source, m.messageId]))
+        return { status: 200, body: { received: true } }
+      }
       case '/api/v1/agent/submit':
         return this.agentSubmit(body)
       case '/api/v1/agent/resolve':

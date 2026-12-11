@@ -470,6 +470,12 @@ export class ScreenshotArchiveService {
     return existsSync(filePath) ? filePath : null
   }
 
+  /** 存档目录本身：给「查看已保存截图」按钮打开资源管理器用。 */
+  dirPath(): string {
+    if (!existsSync(this.options.dir)) mkdirSync(this.options.dir, { recursive: true })
+    return this.options.dir
+  }
+
   delete(screenshotId: string): boolean {
     const idx = this.records.findIndex((r) => r.screenshotId === screenshotId)
     if (idx < 0) return false

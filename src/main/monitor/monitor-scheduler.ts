@@ -28,6 +28,7 @@ export class MonitorScheduler {
   }
 
   async tick(): Promise<void> {
+    this.monitor.pollConcierge()
     if (this.busy) return
     this.busy = true
     try {

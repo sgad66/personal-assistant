@@ -70,6 +70,14 @@ describe('MobileApi 与局域网鉴权集成测试', () => {
         'content-type': 'application/json'
       }
 
+      const inboxUrl = baseUrl + '/api/v1/inbox/receive'
+      const inboxBody = JSON.stringify({ source: '飞书', sender: '导师', body: '请确认开题报告', messageId: 'msg-1' })
+      expect((await fetch(inboxUrl, { method: 'POST', body: inboxBody })).status).toBe(401)
+      for (let retry = 0; retry < 2; retry++) {
+        expect((await fetch(inboxUrl, { method: 'POST', headers: authHeaders, body: inboxBody })).status).toBe(200)
+      }
+      expect(ctx.store.snapshot().messages.filter(m => m.content.includes('[P0 紧急穿透]'))).toHaveLength(1)
+
       // 3. 不带 Bearer 访问 snapshot 返回 401
       const unauthResp = await fetch(`${baseUrl}/api/v1/snapshot`, {
         headers: { 'x-pa-device': 'android-dev-1' }

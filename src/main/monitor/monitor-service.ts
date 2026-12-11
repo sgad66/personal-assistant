@@ -45,6 +45,7 @@ const MAX_TRACKED_FINGERPRINTS = 200
 const TEXT_DEDUP_WINDOW_MS = 180 * MINUTE_MS
 const DESKTOP_SCAN_HINTS = [
   '这是一次电脑桌面截图扫描，请忽略「AI 日程助手」自身窗口界面以及微信/通讯软件左侧列表的纯消息时间戳（如 14:30、昨天 17:59）。',
+  '若画面明确显示聊天或邮件，请在 extractedText 首行写可见的平台名与冒号，每条消息按“实际发件人：原文”分行，保留紧急请求和普通通知。不要猜测发件人或平台。',
   '重点提取聊天正文、群公告或网页中需要用户后续完成的未来事项，包括会议、活动、作业、考试、报名、问卷填写或教学评价等截止提醒（如“请同学们于12月18日前完成问卷填写”）。',
   '只要识别到具体待办或截止日期，就必须将 intentKind 设为 "schedule"，在 title 中写明简明事项（如“填写AI基础与应用教学评价问卷”），在 note 中尽量保留画面里可见的完整详细内容、平台/链接、操作步骤、提交要求与注意事项，并在 startExpression 原样保留截止表达（如“12月18日前”，不要省略“前”或“截止”）。'
 ] as const
@@ -188,6 +189,29 @@ export class DesktopMonitorService {
     }
   }
 
+  pollConcierge(): void {
+    try {
+      this.options.ctx.concierge.poll()
+    } catch {
+      this.options.ctx.logger.failure('schedule.write_failed', 'E_STORE_WRITE_FAIL', 0)
+    }
+  }
+
+  private routeInbox(
+    text: string,
+    hash: string,
+    now: number,
+    skipChatAppend?: boolean,
+    quiet = false
+  ): MonitorScanResult | undefined {
+    const summary = this.options.ctx.concierge.receive(text, !skipChatAppend, quiet)
+    if (!summary) return undefined
+    this.state = { ...this.state, lastScanAt: now, lastImageHash: hash, lastTextHash: hashText(text),
+      lastTextHashAt: now, lastScanSummary: summary, lastStatus: 'watching' }
+    this.persist()
+    return { status: 'detected', summary, createdCount: 0 }
+  }
+
   pruneScreenshots(): void {
     this.options.ctx.screenshots.prune(
       this.options.ctx.store.snapshot().events,
@@ -256,6 +280,7 @@ export class DesktopMonitorService {
       let rawCandidates: PendingIntent[] | undefined
       let dedupText = ''
       let resolvedViaSingleHop = false
+      let routedResult: MonitorScanResult | undefined
 
       if (typeof ocrProvider.understandImage === 'function') {
         const directRes = await ocrProvider.understandImage(tempFilePath, capture.mimeType, {
@@ -266,10 +291,10 @@ export class DesktopMonitorService {
           contextHints: [...DESKTOP_SCAN_HINTS]
         })
         if (directRes.ok) {
-          dedupText = (
+          dedupText = sanitizeScreenText(
             directRes.data.extractedText ||
-            directRes.data.candidates.map((c) => `${c.title ?? ''} ${c.startExpression ?? ''}`).join('\n') ||
-            directRes.data.replyText
+              directRes.data.candidates.map((c) => `${c.title ?? ''} ${c.startExpression ?? ''}`).join('\n') ||
+              directRes.data.replyText
           ).trim()
           const textDigest = dedupText.length >= 4 ? hashText(dedupText) : undefined
           const recentlySameText =
@@ -289,7 +314,19 @@ export class DesktopMonitorService {
             this.persist()
             return { status: 'unchanged', summary, createdCount: 0 }
           }
-          if (directRes.data.intentKind === 'schedule' && directRes.data.candidates.length > 0) {
+          const hasSchedule = directRes.data.intentKind === 'schedule' && directRes.data.candidates.length > 0
+          // 自动安排开启时静默入箱，避免同一段群消息既出简报又出日程。
+          routedResult = this.routeInbox(
+            dedupText,
+            capture.hash,
+            now,
+            opts.skipChatAppend,
+            hasSchedule && this.settings.autoSchedule
+          )
+          // 专注盾牌期间只暂存，不擅自写日程。
+          if (routedResult?.summary.startsWith('[专注暂存]')) return routedResult
+          if (routedResult && !this.settings.autoSchedule) return routedResult
+          if (hasSchedule) {
             rawCandidates = normalizeMonitorCandidates(directRes.data.candidates, dedupText, now)
             resolvedViaSingleHop = true
             this.state = {
@@ -318,7 +355,7 @@ export class DesktopMonitorService {
           return { status: 'no_schedule', summary, createdCount: 0 }
         }
 
-        const extractedText = ocrResult.data.text.trim()
+        const extractedText = sanitizeScreenText(ocrResult.data.text).trim()
         if (extractedText.length < 4) {
           const summary = '桌面未检测到有效文字'
           this.state = {
@@ -350,6 +387,9 @@ export class DesktopMonitorService {
           return { status: 'unchanged', summary, createdCount: 0 }
         }
 
+        routedResult = this.routeInbox(extractedText, capture.hash, now, opts.skipChatAppend)
+        if (routedResult?.summary.startsWith('[专注暂存]')) return routedResult
+        if (routedResult && !this.settings.autoSchedule) return routedResult
         const snippet = extractedText.slice(0, 2400)
         const parseResult = await this.options.ctx.parser.parse(
           {
@@ -390,6 +430,7 @@ export class DesktopMonitorService {
           }
           this.state = { ...this.state, lastScanSummary: summary }
           this.persist()
+          if (routedResult) return routedResult
           return {
             status: 'no_schedule',
             summary,
@@ -411,6 +452,10 @@ export class DesktopMonitorService {
       )
 
       if (qualified.length === 0) {
+        // 候选被过滤掉（已存在/时间不明确）时，仍把这段群消息收进管家收件箱，避免信息丢失。
+        if (!routedResult && dedupText.length >= 4) {
+          routedResult = this.routeInbox(dedupText, capture.hash, now, opts.skipChatAppend)
+        }
         const summary = '已扫描桌面，发现的事项已存在或缺少明确未来时间'
         let fallbackShot: MessageMediaAttachment | undefined
         if (opts.force && dedupText.length >= 4) {
@@ -427,6 +472,7 @@ export class DesktopMonitorService {
         }
         this.state = { ...this.state, lastScanSummary: summary }
         this.persist()
+        if (routedResult) return routedResult
         return {
           status: 'no_schedule',
           summary,
@@ -790,4 +836,19 @@ function enrichDateOnlyCandidates(
       confidence: Math.max(candidate.confidence, 0.85)
     }
   })
+}
+
+/**
+ * 清理视觉模型抄写界面时的杂讯：
+ * 微信未读角标/引用编号常被识别进正文，例如「24：#5 00」「#4 🔴 对于…」，
+ * 会直接把截止时间拆坏，导致解析不到日期。
+ */
+export function sanitizeScreenText(text: string): string {
+  if (!text) return ''
+  return text
+    .replace(/(\d{1,2})\s*[:：]\s*#\d+\s*(\d{2})/g, '$1:$2')
+    .replace(/(^|[\s：:（(【])\s*#\d+\s*/g, '$1')
+    .replace(/\s+#\d+(?=\s|$)/g, ' ')
+    .replace(/[ \t]{2,}/g, ' ')
+    .trim()
 }

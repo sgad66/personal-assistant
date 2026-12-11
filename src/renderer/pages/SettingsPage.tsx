@@ -36,6 +36,7 @@ import { aiStatusLabel } from '../ui-text'
 import Icon from '../components/Icon'
 import Mascot from '../components/Mascot'
 import LocalAiSection from '../components/LocalAiSection'
+import ConnectorsSection from '../components/ConnectorsSection'
 
 const KIND_LABELS: Readonly<Record<MemoryKind, string>> = {
   profile: '个人信息',
@@ -513,7 +514,7 @@ export default function SettingsPage({ onOpenAiSettings }: SettingsPageProps): R
           <div className="settings-row settings-row-theme">
             <div className="settings-row-copy">
               <strong>界面主题</strong>
-              <p>可在简约暖纸经典主题与 16-Bit 像素 RPG 主题之间随时切换，全部功能均已适配。</p>
+              <p>可在简约暖纸、16-Bit 像素 RPG 与星云轨道三套主题之间随时切换，全部功能均已适配。</p>
             </div>
             <div className="theme-style-grid" role="radiogroup" aria-label="界面主题">
               <button
@@ -556,6 +557,26 @@ export default function SettingsPage({ onOpenAiSettings }: SettingsPageProps): R
                   <span>昼夜天空 · 像素小动物</span>
                 </span>
               </button>
+              <button
+                type="button"
+                role="radio"
+                aria-checked={uiStyle === 'nebula'}
+                className={`theme-style-card ${uiStyle === 'nebula' ? 'is-active' : ''}`}
+                onClick={() => setUiStyle('nebula')}
+              >
+                <span className="theme-style-swatch is-nebula" aria-hidden="true">
+                  <i className="swatch-dot is-a" />
+                  <i className="swatch-dot is-b" />
+                  <i className="swatch-bar" />
+                </span>
+                <span className="theme-style-meta">
+                  <strong>
+                    星云轨道
+                    {uiStyle === 'nebula' && <span className="theme-style-tag">当前</span>}
+                  </strong>
+                  <span>今天是一条行星轨道 · 可旋转的 3D 星云</span>
+                </span>
+              </button>
             </div>
           </div>
           <div className="settings-row">
@@ -564,10 +585,12 @@ export default function SettingsPage({ onOpenAiSettings }: SettingsPageProps): R
               <p>
                 {uiStyle === 'pixel16'
                   ? '像素主题默认跟随昼夜天空自动切换，也可在顶栏手动切换日夜。'
-                  : '夜间使用更柔和，配色与浅色模式一一对应。'}
+                  : uiStyle === 'nebula'
+                    ? '星云主题始终是夜空，切回其它主题后此开关生效。'
+                    : '夜间使用更柔和，配色与浅色模式一一对应。'}
               </p>
             </div>
-            <Toggle on={theme === 'dark'} label="切换深色模式" onClick={toggleTheme} />
+            <Toggle on={uiStyle === 'nebula' || theme === 'dark'} label="切换深色模式" onClick={toggleTheme} />
           </div>
           <div className="settings-row">
             <div className="settings-row-copy">
@@ -1034,31 +1057,43 @@ export default function SettingsPage({ onOpenAiSettings }: SettingsPageProps): R
                   : '当前没有保留中的原始截图'}
               </p>
             </div>
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm"
-              disabled={shotBusy}
-              onClick={async () => {
-                setShotBusy(true)
-                setShotTip(undefined)
-                try {
-                  const res = await window.pa.screenshots?.pruneNow?.()
-                  if (res) {
-                    setShotView(res.view)
-                    const total = res.result.removedExpired + res.result.removedDuplicate + res.result.removedOrphanFiles
-                    setShotTip(
-                      total > 0
-                        ? `已清理 ${res.result.removedExpired} 张过期截图、${res.result.removedDuplicate} 张重复截图`
-                        : '暂无过期或重复截图需要清理'
-                    )
+            <div className="settings-row-actions">
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={async () => {
+                  const res = await window.pa.screenshots?.openArchiveFolder?.()
+                  if (!res?.opened) setShotTip('暂时打不开存档文件夹，请稍后再试')
+                }}
+              >
+                查看已保存截图
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                disabled={shotBusy}
+                onClick={async () => {
+                  setShotBusy(true)
+                  setShotTip(undefined)
+                  try {
+                    const res = await window.pa.screenshots?.pruneNow?.()
+                    if (res) {
+                      setShotView(res.view)
+                      const total = res.result.removedExpired + res.result.removedDuplicate + res.result.removedOrphanFiles
+                      setShotTip(
+                        total > 0
+                          ? `已清理 ${res.result.removedExpired} 张过期截图、${res.result.removedDuplicate} 张重复截图`
+                          : '暂无过期或重复截图需要清理'
+                      )
+                    }
+                  } finally {
+                    setShotBusy(false)
                   }
-                } finally {
-                  setShotBusy(false)
-                }
-              }}
-            >
-              清理过期与重复
-            </button>
+                }}
+              >
+                清理过期与重复
+              </button>
+            </div>
           </div>
 
           {shotTip && <p className="settings-note">{shotTip}</p>}
@@ -1199,6 +1234,8 @@ export default function SettingsPage({ onOpenAiSettings }: SettingsPageProps): R
 
           {mindTip && <p className="settings-note">{mindTip}</p>}
         </section>
+
+        <ConnectorsSection />
 
         <section className="settings-card">
           <header className="settings-head">

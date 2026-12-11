@@ -15,12 +15,14 @@ import './styles/pixel-radar.css'
 import './styles/classic-adapt.css'
 import './styles/classic-polish.css'
 import './styles/pixel-polish.css'
+import './styles/nebula.css'
 import './styles/onboarding.css'
 
 const savedTheme = localStorage.getItem('pa-theme-v2')
 document.documentElement.dataset.theme = savedTheme === 'dark' ? 'dark' : 'light'
 const savedUiStyle = localStorage.getItem('pa-ui-style-v1')
-document.documentElement.dataset.uiTheme = savedUiStyle === 'classic' ? 'classic' : 'pixel16'
+document.documentElement.dataset.uiTheme =
+  savedUiStyle === 'classic' || savedUiStyle === 'nebula' ? savedUiStyle : 'pixel16'
 
 const container = document.getElementById('root')
 if (container) {
