@@ -47,8 +47,12 @@ let miniDragState: {
   width: number
   height: number
 } | null = null
-let currentUiStyle: 'pixel16' | 'classic' = 'pixel16'
+let currentUiStyle: 'pixel16' | 'classic' | 'nebula' = 'pixel16'
 let currentTheme: 'light' | 'dark' = 'light'
+
+function normalizeUiStyle(value: unknown): 'pixel16' | 'classic' | 'nebula' {
+  return value === 'classic' || value === 'nebula' ? value : 'pixel16'
+}
 let tray: Tray | null = null
 let isQuitting = false
 let closeToTray = true
@@ -711,8 +715,11 @@ function loadInitialUiPrefs(): void {
   for (const file of candidates) {
     try {
       if (!existsSync(file)) continue
-      const parsed = JSON.parse(readFileSync(file, 'utf-8')) as { uiStyle?: unknown; theme?: unknown }
-      currentUiStyle = parsed.uiStyle === 'classic' ? 'classic' : 'pixel16'
+      const parsed = JSON.parse(readFileSync(file, 'utf-8').replace(/^\uFEFF/, '')) as {
+        uiStyle?: unknown
+        theme?: unknown
+      }
+      currentUiStyle = normalizeUiStyle(parsed.uiStyle)
       currentTheme = parsed.theme === 'dark' ? 'dark' : 'light'
       return
     } catch {
@@ -779,10 +786,38 @@ function extractWakeAckPath(argv: readonly string[]): string | undefined {
   return undefined
 }
 
+function extractProgressPath(argv: readonly string[]): string | undefined {
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i] ?? ''
+    if (arg.startsWith('--progress-file=')) {
+      const target = arg.slice('--progress-file='.length).trim()
+      if (target.length > 0) return target
+    }
+    if (arg === '--progress-file' && argv[i + 1]) {
+      const target = argv[i + 1]!.trim()
+      if (target.length > 0) return target
+    }
+  }
+  return undefined
+}
+
 function writeWakeAck(argv: readonly string[]): void {
   const ackPath = extractWakeAckPath(argv)
-  if (!ackPath) return
-  writeJsonAtomic(ackPath, { ok: true, mainPid: process.pid, wokenAt: Date.now() })
+  if (ackPath) {
+    writeJsonAtomic(ackPath, { ok: true, mainPid: process.pid, wokenAt: Date.now() })
+  }
+  const remoteProgress = extractProgressPath(argv)
+  if (remoteProgress) {
+    writeJsonAtomic(remoteProgress, {
+      percent: 100,
+      stage: '已唤起窗口',
+      detail: '正在切换到 AI 日程助手…',
+      stepIndex: 3,
+      status: 'done',
+      mainPid: process.pid,
+      updatedAt: Date.now()
+    })
+  }
 }
 
 loadInitialUiPrefs()
@@ -810,13 +845,13 @@ function createSplashWindow(): void {
     height: 320,
     frame: false,
     resizable: false,
-    minimizable: false,
+    minimizable: true,
     maximizable: false,
     fullscreenable: false,
     show: false,
     center: true,
     skipTaskbar: false,
-    alwaysOnTop: true,
+    alwaysOnTop: false,
     title: 'PA_SPLASH_LOADER',
     backgroundColor: splashBackgroundColor(currentUiStyle, currentTheme),
     webPreferences: {
@@ -838,8 +873,21 @@ function createSplashWindow(): void {
 function revealWindow(window: BrowserWindow): void {
   reportStartupProgress(100, '启动完成', '正在进入 AI 日程助手…', 'done')
   writeWakeAck(process.argv)
+  if (!app.isPackaged) {
+    writeJsonAtomic(join(projectRoot, '.launcher', 'state', 'launch-state.json'), {
+      schemaVersion: 1,
+      state: 'running',
+      pid: process.pid,
+      devServerPid: 0,
+      startedAt: Date.now(),
+      mode: process.env.ELECTRON_RENDERER_URL ? 'dev' : 'prod',
+      port: 5173,
+      fallbackUsed: false,
+      launcherVersion: '1.0.0'
+    })
+  }
   const override = Number.parseInt(process.env.PA_SPLASH_MS ?? '', 10)
-  const minimum = externalSplash ? 0 : Number.isFinite(override) && override > 0 ? override : 700
+  const minimum = externalSplash ? 0 : Number.isFinite(override) && override > 0 ? override : 0
   const wait = Math.max(0, minimum - (Date.now() - splashStartedAt))
   setTimeout(() => {
     if (splashWindow && !splashWindow.isDestroyed()) {
@@ -880,7 +928,8 @@ function createWindow(options?: { readonly silent?: boolean }): BrowserWindow {
       revealWindow(window)
     }
     window.once('ready-to-show', reveal)
-    setTimeout(reveal, 8_000)
+    window.webContents.once('did-finish-load', reveal)
+    setTimeout(reveal, 3_000)
   }
 
   window.on('focus', () => {
@@ -1036,15 +1085,16 @@ function createMiniWindow(): BrowserWindow {
       miniOrbHovered = false
     }
   })
-  void win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(buildMiniHtml(currentUiStyle)))
+  const overlayStyle: 'pixel16' | 'classic' = currentUiStyle === 'pixel16' ? 'pixel16' : 'classic'
+  void win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(buildMiniHtml(overlayStyle)))
   return win
 }
 
 function buildTrayMenu(): Menu {
   const captureLabel =
-    currentUiStyle === 'classic'
-      ? '✦ 素笺摘录剪贴板 (Ctrl+Shift+V / Alt+V)'
-      : '🛸 UFO 捕获剪贴板 (Ctrl+Shift+V / Alt+V)'
+    currentUiStyle === 'pixel16'
+      ? '🛸 UFO 捕获剪贴板 (Ctrl+Shift+V / Alt+V)'
+      : '✦ 素笺摘录剪贴板 (Ctrl+Shift+V / Alt+V)'
   return Menu.buildFromTemplate([
     { label: '打开主窗口', click: () => showMainWindow() },
     { label: captureLabel, click: () => { void triggerGlobalUfoCapture() } },
@@ -1099,7 +1149,7 @@ function hideToTray(): void {
 
 function syncMiniTheme(): void {
   if (!miniWindow || miniWindow.isDestroyed()) return
-  const style = currentUiStyle
+  const style: 'pixel16' | 'classic' = currentUiStyle === 'pixel16' ? 'pixel16' : 'classic'
   void miniWindow.webContents
     .executeJavaScript(`window.__applyMiniTheme && window.__applyMiniTheme(${JSON.stringify(style)})`)
     .catch(() => undefined)
@@ -1212,7 +1262,7 @@ async function triggerGlobalUfoCapture(): Promise<void> {
   const cursor = screen.getCursorScreenPoint()
   const display = screen.getDisplayNearestPoint(cursor)
   const payload = readSystemClipboard()
-  const style = currentUiStyle
+  const style: 'pixel16' | 'classic' = currentUiStyle === 'pixel16' ? 'pixel16' : 'classic'
   const isClassic = style === 'classic'
 
   if (payload.kind === 'empty') {
@@ -1497,7 +1547,7 @@ function bootstrapApp(): void {
   })
 
   ipcMain.handle(IPC_CHANNELS.desktopSetUiStyle, (_event, style: unknown) => {
-    currentUiStyle = style === 'classic' ? 'classic' : 'pixel16'
+    currentUiStyle = normalizeUiStyle(style)
     persistUiPrefs()
     syncMiniTheme()
     refreshTrayMenu()
@@ -1726,6 +1776,7 @@ function bootstrapApp(): void {
 
 app.whenReady()
   .then(() => {
+    if (!gotLock) return
     Menu.setApplicationMenu(null)
     // 固定 AppUserModelID，首次运行时任务栏/托盘图标也能稳定归属到本应用。
     app.setAppUserModelId('com.personalassistant.app')

@@ -905,7 +905,7 @@ export interface PaBridge {
     setMiniOrbHover(hovered: boolean): Promise<void>
     miniDrag(phase: 'start' | 'move' | 'end'): Promise<void>
     showMain(): Promise<void>
-    setUiStyle(style: 'pixel16' | 'classic'): Promise<void>
+    setUiStyle(style: 'pixel16' | 'classic' | 'nebula'): Promise<void>
     setTheme(theme: 'light' | 'dark'): Promise<void>
     getAutoLaunch(): Promise<AutoLaunchSettings>
     setAutoLaunch(patch: AutoLaunchPatch): Promise<AutoLaunchSettings>

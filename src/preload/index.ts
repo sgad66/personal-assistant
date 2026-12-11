@@ -214,7 +214,7 @@ const api: PaBridge = {
     miniDrag: (phase: 'start' | 'move' | 'end') =>
       ipcRenderer.invoke(IPC_CHANNELS.desktopMiniDrag, phase) as Promise<void>,
     showMain: () => ipcRenderer.invoke(IPC_CHANNELS.desktopShowMain) as Promise<void>,
-    setUiStyle: (style: 'pixel16' | 'classic') =>
+    setUiStyle: (style: 'pixel16' | 'classic' | 'nebula') =>
       ipcRenderer.invoke(IPC_CHANNELS.desktopSetUiStyle, style) as Promise<void>,
     setTheme: (theme: 'light' | 'dark') =>
       ipcRenderer.invoke(IPC_CHANNELS.desktopSetTheme, theme) as Promise<void>,

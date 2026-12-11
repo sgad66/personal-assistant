@@ -6,7 +6,7 @@ const path = require('node:path')
 const { LAUNCHER_DIR } = require('./messages.cjs')
 
 /**
- * @typedef {'pixel16' | 'classic'} SplashThemeStyle
+ * @typedef {'pixel16' | 'classic' | 'nebula'} SplashThemeStyle
  * @typedef {'light' | 'dark'} SplashColorTheme
  * @typedef {'day' | 'dusk' | 'night'} SplashSkyMode
  */
@@ -59,9 +59,10 @@ function readUiPrefs(root) {
   for (const file of candidates) {
     try {
       if (!fs.existsSync(file)) continue
-      const parsed = JSON.parse(fs.readFileSync(file, 'utf-8'))
+      const parsed = JSON.parse(fs.readFileSync(file, 'utf-8').replace(/^\uFEFF/, ''))
       if (parsed && typeof parsed === 'object') {
-        const uiStyle = parsed.uiStyle === 'classic' ? 'classic' : 'pixel16'
+        const uiStyle =
+          parsed.uiStyle === 'nebula' ? 'nebula' : parsed.uiStyle === 'classic' ? 'classic' : 'pixel16'
         const theme = parsed.theme === 'dark' ? 'dark' : 'light'
         return { uiStyle, theme }
       }
@@ -91,6 +92,7 @@ function resolveSkyMode(theme, hour = new Date().getHours()) {
  * @returns {string}
  */
 function splashBackgroundColor(uiStyle, theme, skyMode = resolveSkyMode(theme)) {
+  if (uiStyle === 'nebula') return '#060918'
   if (uiStyle === 'classic') {
     return theme === 'dark' ? '#1b1915' : '#f6f2e9'
   }
@@ -118,7 +120,8 @@ function escapeHtml(value) {
  */
 function buildSplashHtml(options) {
   /** @type {SplashThemeStyle} */
-  const uiStyle = options && options.uiStyle === 'classic' ? 'classic' : 'pixel16'
+  const uiStyle =
+    options && options.uiStyle === 'nebula' ? 'nebula' : options && options.uiStyle === 'classic' ? 'classic' : 'pixel16'
   /** @type {SplashColorTheme} */
   const theme = options && options.theme === 'dark' ? 'dark' : 'light'
   /** @type {SplashSkyMode} */
@@ -180,8 +183,9 @@ function buildSplashHtml(options) {
     border: 1px solid rgba(27, 25, 21, 0.08);
   }
   html[data-ui-theme="classic"][data-theme="dark"] .card {
-    background: linear-gradient(155deg, #211e19 0%, #171511 100%);
-    border: 1px solid rgba(244, 239, 228, 0.12);
+    background: linear-gradient(155deg, #191714 0%, #13110f 100%);
+    border: 1px solid rgba(244, 239, 228, 0.11);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
   }
 
   .classic-halo {
@@ -198,6 +202,8 @@ function buildSplashHtml(options) {
     background: radial-gradient(circle, rgba(224, 122, 77, 0.24), transparent 68%);
   }
 
+  .nb-sky,
+  .nb-badge,
   .px-sky,
   .px-scanlines,
   .px-corners,
@@ -297,7 +303,8 @@ function buildSplashHtml(options) {
   }
 
   .bar-classic {
-    height: 7px;
+    position: relative;
+    height: 6px;
     width: 100%;
     border-radius: 999px;
     background: rgba(27, 25, 21, 0.09);
@@ -307,11 +314,21 @@ function buildSplashHtml(options) {
     background: rgba(244, 239, 228, 0.11);
   }
   .bar-classic-fill {
+    position: relative;
     height: 100%;
     width: ${percent}%;
     border-radius: 999px;
+    overflow: hidden;
     background: linear-gradient(90deg, #b64a2a 0%, #dd6e45 100%);
     transition: width 240ms cubic-bezier(0.22, 0.8, 0.3, 1);
+  }
+  .bar-classic-fill::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    width: 45%;
+    background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.42), transparent);
+    animation: barShimmer 1.8s ease-in-out infinite;
   }
   html[data-ui-theme="classic"][data-theme="dark"] .bar-classic-fill {
     background: linear-gradient(90deg, #cf5b38 0%, #f19a6e 100%);
@@ -367,6 +384,7 @@ function buildSplashHtml(options) {
   }
   .step-pill.is-active i {
     box-shadow: 0 0 0 3px rgba(182, 74, 42, 0.18);
+    animation: stepPulse 1.8s ease-in-out infinite;
   }
 
   .foot {
@@ -437,6 +455,151 @@ function buildSplashHtml(options) {
   @keyframes floatSmooth {
     0%, 100% { transform: translateY(0); }
     50% { transform: translateY(-3px); }
+  }
+  @keyframes barShimmer {
+    0% { transform: translateX(-120%); }
+    100% { transform: translateX(260%); }
+  }
+  @keyframes stepPulse {
+    0%, 100% { transform: scale(0.92); opacity: 0.78; }
+    50% { transform: scale(1.18); opacity: 1; }
+  }
+  @keyframes nbSpin {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
+  }
+  @keyframes nbSpinRev {
+    from { transform: rotate(360deg); }
+    to { transform: rotate(0deg); }
+  }
+  @keyframes nbStarPulse {
+    0%, 100% { opacity: 0.32; transform: scale(0.84); }
+    50% { opacity: 0.96; transform: scale(1.15); }
+  }
+
+  /* ==================== Nebula Cosmic Astrolabe Splash ==================== */
+  html[data-ui-theme="nebula"] body {
+    background: #060918;
+    color: #f4f7ff;
+  }
+  html[data-ui-theme="nebula"] .classic-halo { display: none; }
+  html[data-ui-theme="nebula"] .nb-sky {
+    display: block;
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    overflow: hidden;
+  }
+  html[data-ui-theme="nebula"] .nb-glow-a,
+  html[data-ui-theme="nebula"] .nb-glow-b {
+    position: absolute;
+    border-radius: 50%;
+    pointer-events: none;
+  }
+  html[data-ui-theme="nebula"] .nb-glow-a {
+    right: -54px;
+    top: -64px;
+    width: 240px;
+    height: 240px;
+    background: radial-gradient(circle, rgba(94, 152, 255, 0.24), transparent 68%);
+  }
+  html[data-ui-theme="nebula"] .nb-glow-b {
+    left: -60px;
+    bottom: -76px;
+    width: 220px;
+    height: 220px;
+    background: radial-gradient(circle, rgba(164, 124, 255, 0.2), transparent 68%);
+  }
+  html[data-ui-theme="nebula"] .nb-orbit {
+    position: absolute;
+    right: -40px;
+    top: -32px;
+    width: 256px;
+    height: 256px;
+    opacity: 0.88;
+  }
+  html[data-ui-theme="nebula"] .nb-spin {
+    transform-origin: 128px 128px;
+    animation: nbSpin 12s linear infinite;
+  }
+  html[data-ui-theme="nebula"] .nb-spin-rev {
+    transform-origin: 128px 128px;
+    animation: nbSpinRev 18s linear infinite;
+  }
+  html[data-ui-theme="nebula"] .nb-star {
+    position: absolute;
+    width: 3px;
+    height: 3px;
+    border-radius: 50%;
+    background: #eef5ff;
+    box-shadow: 0 0 8px rgba(176, 214, 255, 0.85);
+    animation: nbStarPulse 2.8s ease-in-out infinite;
+  }
+  html[data-ui-theme="nebula"] .card {
+    background:
+      radial-gradient(85% 75% at 78% 20%, rgba(56, 86, 196, 0.28), transparent 64%),
+      radial-gradient(65% 60% at 15% 88%, rgba(120, 74, 194, 0.22), transparent 65%),
+      linear-gradient(155deg, #0b1128 0%, #060918 60%, #040612 100%);
+    border: 1px solid rgba(206, 222, 255, 0.16);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  }
+  html[data-ui-theme="nebula"] .mascot-box {
+    background: rgba(16, 23, 56, 0.72);
+    border-color: rgba(206, 222, 255, 0.18);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 8px 24px rgba(4, 8, 28, 0.55);
+  }
+  html[data-ui-theme="nebula"] .mascot-classic {
+    filter: drop-shadow(0 0 8px rgba(146, 184, 255, 0.55));
+  }
+  html[data-ui-theme="nebula"] .nb-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 7px;
+    border-radius: 999px;
+    font-size: 9px;
+    font-weight: 600;
+    letter-spacing: 0.14em;
+    color: #cfe2ff;
+    background: rgba(110, 168, 255, 0.14);
+    border: 1px solid rgba(179, 206, 255, 0.28);
+  }
+  html[data-ui-theme="nebula"] .brand { color: #f4f7ff; }
+  html[data-ui-theme="nebula"] .sub { color: #8c9bc8; }
+  html[data-ui-theme="nebula"] .quote {
+    background: linear-gradient(180deg, #ffffff 0%, #dceaff 58%, #b4c8f6 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    letter-spacing: 0.01em;
+  }
+  html[data-ui-theme="nebula"] .stage-text { color: #b7ddff; }
+  html[data-ui-theme="nebula"] .pct { color: #f5c98f; }
+  html[data-ui-theme="nebula"] .bar-classic {
+    height: 5px;
+    background: rgba(196, 216, 255, 0.11);
+  }
+  html[data-ui-theme="nebula"] .bar-classic-fill {
+    background: linear-gradient(90deg, #6ea8ff 0%, #b396ff 62%, #f5b971 100%);
+    box-shadow: 0 0 14px rgba(126, 168, 255, 0.45);
+  }
+  html[data-ui-theme="nebula"] .detail-text { color: #93a1cc; }
+  html[data-ui-theme="nebula"] .step-pill { color: #6c79a6; }
+  html[data-ui-theme="nebula"] .step-pill.is-done { color: #5ce1b8; }
+  html[data-ui-theme="nebula"] .step-pill.is-active { color: #8dc4ff; }
+  html[data-ui-theme="nebula"] .step-pill.is-active i {
+    box-shadow: 0 0 0 3px rgba(141, 196, 255, 0.22);
+  }
+  html[data-ui-theme="nebula"] .foot { color: #7b89b8; }
+  html[data-ui-theme="nebula"] #footRight { color: #8dc4ff; }
+  html[data-ui-theme="nebula"] .error-panel {
+    background: rgba(255, 123, 156, 0.12);
+    border-color: rgba(255, 123, 156, 0.34);
+  }
+  html[data-ui-theme="nebula"] .error-title { color: #ff9fb8; }
+  html[data-ui-theme="nebula"] .err-btn {
+    background: rgba(206, 222, 255, 0.12);
+    color: #f4f7ff;
+    border-color: rgba(206, 222, 255, 0.24);
   }
 
   /* ==================== 16-Bit Pixel RPG Splash ==================== */
@@ -693,6 +856,28 @@ function buildSplashHtml(options) {
 </head>
 <body>
   <div class="card">
+    <div class="nb-sky" aria-hidden="true">
+      <div class="nb-glow-a"></div>
+      <div class="nb-glow-b"></div>
+      <svg class="nb-orbit" viewBox="0 0 256 256" fill="none">
+        <circle cx="128" cy="128" r="102" stroke="rgba(164, 198, 255, 0.14)" stroke-width="0.9"/>
+        <circle cx="128" cy="128" r="88" stroke="rgba(141, 215, 234, 0.2)" stroke-width="0.9" stroke-dasharray="2 6"/>
+        <circle cx="128" cy="128" r="66" stroke="rgba(196, 218, 255, 0.14)" stroke-width="0.8"/>
+        <g class="nb-spin">
+          <circle cx="128" cy="26" r="6.5" fill="rgba(110, 168, 255, 0.24)"/>
+          <circle cx="128" cy="26" r="3.4" fill="#dceaff"/>
+          <circle cx="128" cy="26" r="1.4" fill="#ffffff"/>
+        </g>
+        <g class="nb-spin-rev">
+          <polygon points="216,123 220,128 216,133 212,128" fill="#5ce1b8"/>
+        </g>
+      </svg>
+      <span class="nb-star" style="left:16%;top:22%;animation-delay:0s"></span>
+      <span class="nb-star" style="left:44%;top:12%;animation-delay:.7s"></span>
+      <span class="nb-star" style="left:62%;top:28%;animation-delay:1.3s"></span>
+      <span class="nb-star" style="left:28%;top:76%;animation-delay:.4s"></span>
+      <span class="nb-star" style="left:82%;top:64%;animation-delay:1.8s"></span>
+    </div>
     <div class="classic-halo"></div>
     <div class="px-sky">
       <span class="px-star" style="left:14%;top:18%;animation-delay:0s"></span>
@@ -737,6 +922,7 @@ function buildSplashHtml(options) {
         <div class="brand-line">
           <div class="brand">AI 日程助手</div>
           <span class="px-badge">16-BIT</span>
+          <span class="nb-badge">NEBULA</span>
         </div>
         <div class="sub">PERSONAL ASSISTANT</div>
       </div>
@@ -757,7 +943,7 @@ function buildSplashHtml(options) {
     </div>
 
     <div class="mid mid-normal">
-      <div class="quote">${uiStyle === 'pixel16' ? '冒险者日历准备中…' : '把要记住的事，交给今天。'}</div>
+      <div class="quote">${uiStyle === 'pixel16' ? '冒险者日历准备中…' : uiStyle === 'nebula' ? '星轨正在校准，把今天交给此刻。' : '把要记住的事，交给今天。'}</div>
       <div class="stage-row">
         <span class="stage-text" id="stageText">${stage}</span>
         <span class="pct" id="pctText">${percent}%</span>
@@ -783,7 +969,7 @@ function buildSplashHtml(options) {
 
     <div class="foot">
       <span id="footLeft">本机存储 · 智能跟进</span>
-      <span id="footRight">${uiStyle === 'pixel16' ? '[ LOADING... ]' : '正在启动'}</span>
+      <span id="footRight">${uiStyle === 'pixel16' ? '[ LOADING... ]' : uiStyle === 'nebula' ? '星轨同步中' : '正在启动'}</span>
     </div>
   </div>
 
@@ -850,7 +1036,8 @@ function buildSplashHtml(options) {
           }
         }
         if (payload.status === 'done' && footRightEl) {
-          footRightEl.textContent = document.documentElement.dataset.uiTheme === 'pixel16' ? '[ 就绪 ]' : '就绪';
+          var themeName = document.documentElement.dataset.uiTheme;
+          footRightEl.textContent = themeName === 'pixel16' ? '[ 就绪 ]' : themeName === 'nebula' ? '星轨就绪' : '就绪';
         }
       }
 

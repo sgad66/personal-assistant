@@ -98,7 +98,7 @@ export default function App(): React.ReactElement {
     if (bodyRef.current) bodyRef.current.inert = settingsOpen || detailOpen || tourOpen
   }, [settingsOpen, detailOpen, tourOpen])
 
-  // Nebula is always a night sky; the main process (splash, mini window) renders it as dark classic.
+  // Nebula is always a night sky; mini window renders it as dark classic while splash and main window use 'nebula'.
   const effectiveTheme = uiStyle === 'nebula' ? 'dark' : theme
 
   useEffect(() => {
@@ -112,7 +112,7 @@ export default function App(): React.ReactElement {
       delete document.documentElement.dataset.skyMode
       document.body.classList.remove('crt-on', 'hover-animal', 'mouse-down')
     }
-    void window.pa.desktop?.setUiStyle?.(uiStyle === 'pixel16' ? 'pixel16' : 'classic')
+    void window.pa.desktop?.setUiStyle?.(uiStyle)
   }, [uiStyle])
 
   useEffect(() => {
@@ -293,7 +293,7 @@ export default function App(): React.ReactElement {
             onShowMini={() => void window.pa.desktop.showMini()}
           />
           <div className="app-main">
-            {page === 'home' && (uiStyle === 'nebula' ? <NebulaHome /> : <HomePage />)}
+            {page === 'home' && (uiStyle === 'nebula' ? <NebulaHome onOpenSettings={() => setSettingsOpen(true)} /> : <HomePage />)}
             {page === 'agent' && <AgentPage onOpenSettings={() => setSettingsOpen(true)} />}
             {page === 'week' && <WeekPage />}
             {page === 'goals' && <GoalsPage />}
