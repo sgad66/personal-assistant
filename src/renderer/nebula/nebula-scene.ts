@@ -197,7 +197,6 @@ const FLIGHT_MS = 520
 const CAPTURE_MS = 640
 const ARRIVAL_MS = 900
 const SAT_PERIOD_S = 44
-const ORBIT_FLOW_SPEED = 0.32
 const ASTEROID_ORBIT_SPEED = 0.14
 const BELT_RING_SPEED = 0.055
 const WAVE_MS = 1_350
@@ -1162,8 +1161,8 @@ export class NebulaScene {
         height * 0.48,
         Math.hypot(width, height) * 0.62
       )
-      grad.addColorStop(0, 'rgba(4, 2, 14, 0)')
-      grad.addColorStop(1, 'rgba(4, 2, 14, 0.62)')
+      grad.addColorStop(0, 'rgba(3, 5, 16, 0)')
+      grad.addColorStop(1, 'rgba(3, 5, 16, 0.72)')
       g.fillStyle = grad
       g.fillRect(0, 0, width, height)
     }
@@ -1253,11 +1252,11 @@ export class NebulaScene {
         0.26,
         0.5,
         [
-          ['70, 22, 96', '52, 20, 110'],
-          ['16, 48, 104', '24, 34, 110'],
-          ['46, 24, 108']
+          ['22, 42, 108', '32, 34, 96'],
+          ['16, 62, 106', '24, 44, 112'],
+          ['44, 34, 102']
         ],
-        0.38,
+        0.36,
         0.6,
         4
       ),
@@ -1266,11 +1265,11 @@ export class NebulaScene {
         0.1,
         0.26,
         [
-          ['200, 58, 150', '150, 52, 206', '224, 70, 120'],
-          ['40, 160, 206', '64, 104, 230', '50, 190, 200'],
-          ['110, 70, 220', '150, 60, 190']
+          ['68, 92, 196', '104, 72, 186', '152, 86, 152'],
+          ['38, 134, 178', '58, 104, 212', '56, 162, 182'],
+          ['94, 76, 198', '128, 86, 182']
         ],
-        0.15,
+        0.13,
         1.4,
         9
       ),
@@ -1279,11 +1278,11 @@ export class NebulaScene {
         0.03,
         0.1,
         [
-          ['255, 120, 186', '255, 90, 140', '255, 196, 230'],
-          ['100, 226, 240', '140, 190, 255', '200, 250, 255'],
-          ['180, 140, 255', '230, 170, 255']
+          ['196, 164, 255', '224, 162, 204', '245, 214, 184'],
+          ['136, 216, 246', '172, 204, 255', '214, 244, 255'],
+          ['186, 172, 255', '228, 202, 255']
         ],
-        0.1,
+        0.075,
         2.6,
         0
       )
@@ -1293,7 +1292,7 @@ export class NebulaScene {
   private buildStars(width: number, height: number): void {
     const rand = mulberry32(7331)
     const count = Math.round(clamp((width * height) / 4500, 100, 320))
-    const tints = ['255, 255, 255', '214, 226, 255', '255, 222, 240', '206, 255, 250']
+    const tints = ['255, 255, 255', '206, 226, 255', '255, 234, 204', '244, 218, 242', '198, 244, 255']
     this.stars = Array.from({ length: count }, (_, i) => ({
       x: rand(),
       y: rand(),
@@ -1304,7 +1303,7 @@ export class NebulaScene {
       tint: tints[Math.floor(rand() * tints.length)]!,
       flare: false
     }))
-    for (let i = 0; i < Math.min(7, this.stars.length); i += 1) {
+    for (let i = 0; i < Math.min(11, this.stars.length); i += 1) {
       const star = this.stars[Math.floor(rand() * this.stars.length)]!
       star.flare = true
       star.r = 1.3 + rand() * 0.8
@@ -1377,7 +1376,6 @@ export class NebulaScene {
     this.drawDust(cam, vp, fogOf)
     this.drawAsteroidBeltRing(cam, vp, fogOf, t)
     this.drawOrbitPath(cam, vp, fogOf)
-    this.drawOrbitFlow(cam, vp, fogOf, t)
     if (
       this.dragAsteroid?.moved ||
       this.hoverAsteroid !== null ||
@@ -1560,7 +1558,23 @@ export class NebulaScene {
       drawables.push({
         depth: p.depth,
         draw: () =>
-          this.drawAsteroid(ast, projected, r, fog, hovered, selected, faded, t, cam, vp, phase, orbitRadius, bobPhase, speedFactor)
+          this.drawAsteroid(
+            ast,
+            projected,
+            r,
+            originP,
+            fog,
+            hovered,
+            selected,
+            faded,
+            t,
+            cam,
+            vp,
+            phase,
+            orbitRadius,
+            bobPhase,
+            speedFactor
+          )
       })
     }
 
@@ -1658,14 +1672,28 @@ export class NebulaScene {
         ctx.fill()
       }
       if (star.flare) {
-        const len = 5 + star.r * 5 * twinkle
-        ctx.strokeStyle = `rgba(${star.tint}, ${0.35 * twinkle})`
-        ctx.lineWidth = 0.8
+        const glowR = star.r * 3.8
+        const halo = ctx.createRadialGradient(x, y, 0, x, y, glowR)
+        halo.addColorStop(0, `rgba(${star.tint}, ${0.18 * twinkle})`)
+        halo.addColorStop(1, `rgba(${star.tint}, 0)`)
+        ctx.fillStyle = halo
+        ctx.beginPath()
+        ctx.arc(x, y, glowR, 0, TAU)
+        ctx.fill()
+
+        const len = 5.5 + star.r * 5.2 * twinkle
+        const diag = len * 0.35
+        ctx.strokeStyle = `rgba(${star.tint}, ${0.42 * twinkle})`
+        ctx.lineWidth = 0.75
         ctx.beginPath()
         ctx.moveTo(x - len, y)
         ctx.lineTo(x + len, y)
         ctx.moveTo(x, y - len)
         ctx.lineTo(x, y + len)
+        ctx.moveTo(x - diag, y - diag)
+        ctx.lineTo(x + diag, y + diag)
+        ctx.moveTo(x - diag, y + diag)
+        ctx.lineTo(x + diag, y - diag)
         ctx.stroke()
       }
     }
@@ -1678,14 +1706,31 @@ export class NebulaScene {
     if (pts.some((p) => !p.visible)) return
     const radius = Math.max(...pts.map((p) => Math.hypot(p.x - originP.x, p.y - originP.y)))
     const g = ctx.createRadialGradient(originP.x, originP.y, 0, originP.x, originP.y, radius)
-    g.addColorStop(0, 'rgba(150, 120, 255, 0.10)')
-    g.addColorStop(0.55, 'rgba(120, 90, 220, 0.045)')
-    g.addColorStop(1, 'rgba(90, 60, 200, 0)')
+    g.addColorStop(0, 'rgba(104, 138, 245, 0.085)')
+    g.addColorStop(0.55, 'rgba(82, 104, 210, 0.032)')
+    g.addColorStop(1, 'rgba(60, 82, 180, 0)')
     ctx.fillStyle = g
     ctx.beginPath()
     pts.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)))
     ctx.closePath()
     ctx.fill()
+
+    // Inner astrolabe frame subtly enclosing the central clock zone
+    ctx.save()
+    ctx.strokeStyle = 'rgba(196, 216, 255, 0.11)'
+    ctx.lineWidth = 0.7
+    let prev = project(orbitPoint(0, 0.46), cam, vp)
+    ctx.beginPath()
+    for (let i = 1; i <= 64; i += 1) {
+      const pt = project(orbitPoint((i / 64) * TAU, 0.46), cam, vp)
+      if (pt.visible && prev.visible) {
+        ctx.moveTo(prev.x, prev.y)
+        ctx.lineTo(pt.x, pt.y)
+      }
+      prev = pt
+    }
+    ctx.stroke()
+    ctx.restore()
   }
 
   private drawDust(cam: Camera, vp: Viewport, fogOf: (depth: number) => number): void {
@@ -1707,8 +1752,26 @@ export class NebulaScene {
     const elapsed = this.reducedMotion ? 0 : t * 0.001
     const ringOffset = elapsed * BELT_RING_SPEED
     ctx.save()
-    ctx.setLineDash([2, 7])
     ctx.lineCap = 'round'
+
+    for (const boundaryR of [1.225, 1.335]) {
+      let prevB = project(orbitPoint(0, boundaryR), cam, vp)
+      for (let i = 1; i <= steps; i += 1) {
+        const p = project(orbitPoint((i / steps) * TAU, boundaryR), cam, vp)
+        if (p.visible && prevB.visible) {
+          const fog = fogOf((p.depth + prevB.depth) / 2)
+          ctx.strokeStyle = `rgba(156, 216, 255, ${lerp(0.12, 0.03, fog)})`
+          ctx.lineWidth = 0.6
+          ctx.beginPath()
+          ctx.moveTo(prevB.x, prevB.y)
+          ctx.lineTo(p.x, p.y)
+          ctx.stroke()
+        }
+        prevB = p
+      }
+    }
+
+    ctx.setLineDash([2, 7])
     let prev = project(orbitPoint(ringOffset, 1.28), cam, vp)
     for (let i = 1; i <= steps; i += 1) {
       const p = project(orbitPoint(ringOffset + (i / steps) * TAU, 1.28), cam, vp)
@@ -1743,8 +1806,49 @@ export class NebulaScene {
     const ctx = this.ctx
     const steps = 72
     const nowAngle = this.data.isToday ? this.nowAngle() : this.data.dayStart < Date.now() ? TAU : 0
-    let prev = project(orbitPoint(0), cam, vp)
+
+    ctx.save()
     ctx.lineCap = 'round'
+
+    // Concentric inner precision hairline
+    let prevInner = project(orbitPoint(0, 0.945), cam, vp)
+    for (let i = 1; i <= steps; i += 1) {
+      const p = project(orbitPoint((i / steps) * TAU, 0.945), cam, vp)
+      if (p.visible && prevInner.visible) {
+        const fog = fogOf((p.depth + prevInner.depth) / 2)
+        ctx.strokeStyle = `rgba(196, 216, 255, ${lerp(0.16, 0.04, fog)})`
+        ctx.lineWidth = 0.6
+        ctx.beginPath()
+        ctx.moveTo(prevInner.x, prevInner.y)
+        ctx.lineTo(p.x, p.y)
+        ctx.stroke()
+      }
+      prevInner = p
+    }
+
+    // Pass 1: subtle atmospheric bloom underglow
+    ctx.globalCompositeOperation = 'lighter'
+    let prevBloom = project(orbitPoint(0), cam, vp)
+    for (let i = 1; i <= steps; i += 1) {
+      const angle = (i / steps) * TAU
+      const p = project(orbitPoint(angle), cam, vp)
+      if (p.visible && prevBloom.visible) {
+        const fog = fogOf((p.depth + prevBloom.depth) / 2)
+        const passed = angle <= nowAngle
+        const bloomAlpha = lerp(0.11, 0.025, fog)
+        ctx.strokeStyle = passed ? `rgba(236, 188, 216, ${bloomAlpha * 0.8})` : `rgba(198, 218, 255, ${bloomAlpha})`
+        ctx.lineWidth = lerp(4.8, 2.0, fog)
+        ctx.beginPath()
+        ctx.moveTo(prevBloom.x, prevBloom.y)
+        ctx.lineTo(p.x, p.y)
+        ctx.stroke()
+      }
+      prevBloom = p
+    }
+
+    // Pass 2: crisp core orbital track
+    ctx.globalCompositeOperation = 'source-over'
+    let prev = project(orbitPoint(0), cam, vp)
     for (let i = 1; i <= steps; i += 1) {
       const angle = (i / steps) * TAU
       const p = project(orbitPoint(angle), cam, vp)
@@ -1752,63 +1856,14 @@ export class NebulaScene {
         const fog = fogOf((p.depth + prev.depth) / 2)
         const passed = angle <= nowAngle
         const alpha = lerp(0.62, 0.14, fog)
-        ctx.strokeStyle = passed ? `rgba(255, 176, 222, ${alpha * 0.72})` : `rgba(206, 192, 255, ${alpha})`
-        ctx.lineWidth = lerp(1.65, 0.75, fog)
+        ctx.strokeStyle = passed ? `rgba(236, 188, 216, ${alpha * 0.78})` : `rgba(198, 218, 255, ${alpha})`
+        ctx.lineWidth = lerp(1.55, 0.75, fog)
         ctx.beginPath()
         ctx.moveTo(prev.x, prev.y)
         ctx.lineTo(p.x, p.y)
         ctx.stroke()
       }
       prev = p
-    }
-  }
-
-  private drawOrbitFlow(cam: Camera, vp: Viewport, fogOf: (depth: number) => number, t: number): void {
-    if (this.reducedMotion) return
-    const ctx = this.ctx
-    const headA = ((t * 0.001) * ORBIT_FLOW_SPEED) % TAU
-    const headB = (headA + Math.PI) % TAU
-    const arcSpan = 0.44
-    const steps = 22
-    const ribbons: readonly { head: number; strength: number }[] = [
-      { head: headA, strength: 1 },
-      { head: headB, strength: 0.52 }
-    ]
-
-    ctx.save()
-    ctx.globalCompositeOperation = 'lighter'
-    ctx.lineCap = 'round'
-    for (const ribbon of ribbons) {
-      let prev = project(orbitPoint(ribbon.head - arcSpan), cam, vp)
-      for (let i = 1; i <= steps; i += 1) {
-        const k = i / steps
-        const angle = ribbon.head - arcSpan * (1 - k)
-        const p = project(orbitPoint(angle), cam, vp)
-        if (p.visible && prev.visible) {
-          const fog = fogOf((p.depth + prev.depth) / 2)
-          const r = Math.round(lerp(168, 226, k))
-          const g = Math.round(lerp(198, 248, k))
-          const alpha = k * k * ribbon.strength * lerp(0.72, 0.2, fog)
-          ctx.strokeStyle = `rgba(${r}, ${g}, 255, ${alpha})`
-          ctx.lineWidth = lerp(0.8, 3.4, k) * lerp(1, 0.55, fog)
-          ctx.beginPath()
-          ctx.moveTo(prev.x, prev.y)
-          ctx.lineTo(p.x, p.y)
-          ctx.stroke()
-        }
-        prev = p
-      }
-      if (prev.visible) {
-        const fog = fogOf(prev.depth)
-        const haloR = 10 * ribbon.strength
-        const grad = ctx.createRadialGradient(prev.x, prev.y, 0, prev.x, prev.y, haloR)
-        grad.addColorStop(0, `rgba(232, 250, 255, ${0.78 * ribbon.strength * lerp(1, 0.35, fog)})`)
-        grad.addColorStop(1, 'rgba(180, 226, 255, 0)')
-        ctx.fillStyle = grad
-        ctx.beginPath()
-        ctx.arc(prev.x, prev.y, haloR, 0, TAU)
-        ctx.fill()
-      }
     }
     ctx.restore()
   }
@@ -1849,22 +1904,35 @@ export class NebulaScene {
     ctx.textBaseline = 'middle'
     for (let h = 0; h < 24; h += 1) {
       const angle = (h / 24) * TAU
-      const p = project(orbitPoint(angle), cam, vp)
-      if (!p.visible) continue
-      const fog = fogOf(p.depth)
       const major = h % 6 === 0
-      ctx.fillStyle = `rgba(226, 216, 255, ${lerp(major ? 0.9 : 0.5, 0.15, fog)})`
-      ctx.beginPath()
-      ctx.arc(p.x, p.y, major ? 1.9 : 1.1, 0, TAU)
-      ctx.fill()
+      const pInner = project(orbitPoint(angle, major ? 0.945 : 0.97), cam, vp)
+      const pOuter = project(orbitPoint(angle, major ? 1.032 : 1.0), cam, vp)
+      if (pInner.visible && pOuter.visible) {
+        const fog = fogOf((pInner.depth + pOuter.depth) / 2)
+        ctx.strokeStyle = `rgba(218, 228, 255, ${lerp(major ? 0.78 : 0.36, 0.12, fog)})`
+        ctx.lineWidth = major ? 1.15 : 0.75
+        ctx.beginPath()
+        ctx.moveTo(pInner.x, pInner.y)
+        ctx.lineTo(pOuter.x, pOuter.y)
+        ctx.stroke()
+      }
       if (!major) continue
-      const lp = project(orbitPoint(angle, 1.13), cam, vp)
+      const p = project(orbitPoint(angle), cam, vp)
+      if (p.visible) {
+        const fog = fogOf(p.depth)
+        ctx.fillStyle = `rgba(236, 244, 255, ${lerp(0.92, 0.25, fog)})`
+        ctx.beginPath()
+        ctx.arc(p.x, p.y, 1.8, 0, TAU)
+        ctx.fill()
+      }
+      const lp = project(orbitPoint(angle, 1.12), cam, vp)
       if (!lp.visible) continue
+      const fog = fogOf(lp.depth)
       const box = { x: lp.x - 16, y: lp.y - 8, w: 32, h: 16 }
       if (box.x < 4 || box.y < 4 || box.x + box.w > vp.width - 4 || box.y + box.h > vp.height - 4) continue
       if (reserved.some((area) => rectsOverlap(box, area.rect, 2))) continue
       ctx.font = `500 ${Math.round(lerp(11, 9, fog))}px "Cormorant Garamond", "Noto Serif SC", Georgia, serif`
-      ctx.fillStyle = `rgba(226, 216, 255, ${lerp(0.7, 0.22, fog)})`
+      ctx.fillStyle = `rgba(218, 228, 255, ${lerp(0.74, 0.22, fog)})`
       ctx.fillText(`${String(h).padStart(2, '0')}:00`, lp.x, lp.y)
     }
   }
@@ -1877,9 +1945,9 @@ export class NebulaScene {
     const pulse = this.reducedMotion ? 1 : 1 + Math.sin(t * 0.0012) * 0.06
     const r = Math.max(30, 0.32 * p.scale) * pulse
     const g = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, r)
-    g.addColorStop(0, 'rgba(255, 244, 252, 0.34)')
-    g.addColorStop(0.3, 'rgba(214, 176, 255, 0.16)')
-    g.addColorStop(1, 'rgba(140, 100, 255, 0)')
+    g.addColorStop(0, 'rgba(235, 244, 255, 0.26)')
+    g.addColorStop(0.32, 'rgba(148, 176, 255, 0.12)')
+    g.addColorStop(1, 'rgba(110, 140, 235, 0)')
     ctx.globalCompositeOperation = 'lighter'
     ctx.fillStyle = g
     ctx.beginPath()
@@ -1938,17 +2006,19 @@ export class NebulaScene {
   ): void {
     const centerDepth = project(world, cam, vp).depth
     const node = (hashString(planet.title) % 314) / 100
-    const inner = this.tiltedSegments(world, planet.size * 1.62, planet.ringTilt, node, cam, vp, centerDepth)
-    const outer = this.tiltedSegments(world, planet.size * 2.04, planet.ringTilt, node, cam, vp, centerDepth)
+    const inner = this.tiltedSegments(world, planet.size * 1.56, planet.ringTilt, node, cam, vp, centerDepth)
+    const mid = this.tiltedSegments(world, planet.size * 1.82, planet.ringTilt, node, cam, vp, centerDepth)
+    const outer = this.tiltedSegments(world, planet.size * 2.08, planet.ringTilt, node, cam, vp, centerDepth)
     const dim = (planet.state === 'past' ? 0.45 : 1) * (1 - fog * 0.6) * (faded ? 0.3 : 1)
-    const width = clamp(screenR * 0.15, 1, 3.2)
+    const width = clamp(screenR * 0.14, 0.9, 3.0)
     const isGoal = planet.ringKind === 'goal'
     const shimmer = isGoal && !this.reducedMotion ? 0.85 + Math.sin(t * 0.0025) * 0.15 : 1
-    const innerColor = isGoal ? '255, 214, 146' : hexToRgb(planet.hue.light)
-    const outerColor = isGoal ? '244, 138, 198' : planet.hue.glow
+    const innerColor = isGoal ? '248, 214, 152' : hexToRgb(planet.hue.light)
+    const outerColor = isGoal ? '236, 174, 214' : planet.hue.glow
     const draw = (part: 'back' | 'front'): void => {
-      this.strokeSegments(inner[part], `rgba(${innerColor}, ${0.65 * dim * shimmer})`, width)
-      this.strokeSegments(outer[part], `rgba(${outerColor}, ${0.36 * dim * shimmer})`, width * 0.65)
+      this.strokeSegments(mid[part], `rgba(${outerColor}, ${0.22 * dim * shimmer})`, width * 1.6)
+      this.strokeSegments(inner[part], `rgba(${innerColor}, ${0.68 * dim * shimmer})`, width)
+      this.strokeSegments(outer[part], `rgba(${outerColor}, ${0.42 * dim * shimmer})`, width * 0.55)
     }
     drawables.push({ depth: centerDepth + 1e-4, draw: () => draw('back') })
     drawables.push({ depth: centerDepth - 1e-4, draw: () => draw('front') })
@@ -2044,29 +2114,60 @@ export class NebulaScene {
     ctx.arc(p.x, p.y, r, 0, TAU)
     ctx.clip()
     const body = ctx.createRadialGradient(
-      p.x + lx * r * 0.45,
-      p.y + ly * r * 0.45,
+      p.x + lx * r * 0.44,
+      p.y + ly * r * 0.44,
       r * 0.05,
-      p.x + lx * r * 0.15,
-      p.y + ly * r * 0.15,
-      r * 1.2
+      p.x + lx * r * 0.14,
+      p.y + ly * r * 0.14,
+      r * 1.24
     )
     body.addColorStop(0, hue.light)
     body.addColorStop(0.32, hue.base)
     body.addColorStop(0.82, hue.deep)
-    body.addColorStop(1, '#0B0520')
+    body.addColorStop(1, '#060918')
     ctx.fillStyle = body
     ctx.fillRect(p.x - r, p.y - r, r * 2, r * 2)
 
+    // Subtle glassy latitude atmospheric bands
+    const bandTilt = (hashString(planet.key) % 314) / 100
+    ctx.save()
+    ctx.translate(p.x, p.y)
+    ctx.rotate(bandTilt)
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.08)'
+    ctx.beginPath()
+    ctx.ellipse(0, -r * 0.22, r * 1.05, r * 0.18, 0, 0, TAU)
+    ctx.fill()
+    ctx.fillStyle = `rgba(${hue.glow}, 0.14)`
+    ctx.beginPath()
+    ctx.ellipse(0, r * 0.2, r * 1.08, r * 0.22, 0, 0, TAU)
+    ctx.fill()
+    ctx.restore()
+
+    // Night-side terminator crescent shadow
+    const terminator = ctx.createRadialGradient(
+      p.x - lx * r * 0.55,
+      p.y - ly * r * 0.55,
+      r * 0.1,
+      p.x - lx * r * 0.55,
+      p.y - ly * r * 0.55,
+      r * 1.15
+    )
+    terminator.addColorStop(0, 'rgba(4, 7, 22, 0.52)')
+    terminator.addColorStop(0.65, 'rgba(4, 7, 22, 0.2)')
+    terminator.addColorStop(1, 'rgba(4, 7, 22, 0)')
+    ctx.fillStyle = terminator
+    ctx.fillRect(p.x - r, p.y - r, r * 2, r * 2)
+
+    // Subsurface caustic glow on the lower-opposite rim
     const caustic = ctx.createRadialGradient(
       p.x - lx * r * 0.5,
       p.y - ly * r * 0.5,
       0,
       p.x - lx * r * 0.5,
       p.y - ly * r * 0.5,
-      r * 0.7
+      r * 0.72
     )
-    caustic.addColorStop(0, `rgba(${hue.glow}, 0.42)`)
+    caustic.addColorStop(0, `rgba(${hue.glow}, 0.34)`)
     caustic.addColorStop(1, `rgba(${hue.glow}, 0)`)
     ctx.globalCompositeOperation = 'lighter'
     ctx.fillStyle = caustic
@@ -2075,28 +2176,43 @@ export class NebulaScene {
 
     const veil = fog * 0.42 + (past ? 0.32 : 0)
     if (veil > 0.01) {
-      ctx.fillStyle = `rgba(28, 18, 66, ${veil})`
+      ctx.fillStyle = `rgba(18, 22, 54, ${veil})`
       ctx.fillRect(p.x - r, p.y - r, r * 2, r * 2)
     }
     ctx.restore()
 
-    // rim light & specular glint
+    // Two-layered Fresnel sunlit rim & dual-stage specular glint
     const lightAngle = Math.atan2(ly, lx)
     ctx.save()
     ctx.globalAlpha = alpha
-    ctx.strokeStyle = `rgba(255, 255, 255, ${past ? 0.25 : 0.6})`
-    ctx.lineWidth = Math.max(0.8, r * 0.06)
+    ctx.lineCap = 'round'
+    ctx.strokeStyle = `rgba(${hue.glow}, ${past ? 0.22 : 0.45})`
+    ctx.lineWidth = Math.max(1.6, r * 0.14)
     ctx.beginPath()
-    ctx.arc(p.x, p.y, r - ctx.lineWidth / 2, lightAngle - 1.15, lightAngle + 1.15)
+    ctx.arc(p.x, p.y, r - ctx.lineWidth * 0.45, lightAngle - 1.22, lightAngle + 1.22)
     ctx.stroke()
+
+    ctx.strokeStyle = `rgba(255, 255, 255, ${past ? 0.28 : 0.72})`
+    ctx.lineWidth = Math.max(0.8, r * 0.055)
+    ctx.beginPath()
+    ctx.arc(p.x, p.y, r - ctx.lineWidth / 2, lightAngle - 1.08, lightAngle + 1.08)
+    ctx.stroke()
+
     const sx = p.x + lx * r * 0.42
     const sy = p.y + ly * r * 0.42
-    const spec = ctx.createRadialGradient(sx, sy, 0, sx, sy, r * 0.3)
-    spec.addColorStop(0, `rgba(255, 255, 255, ${past ? 0.35 : 0.85})`)
+    const spec = ctx.createRadialGradient(sx, sy, 0, sx, sy, r * 0.34)
+    spec.addColorStop(0, `rgba(255, 255, 255, ${past ? 0.32 : 0.78})`)
     spec.addColorStop(1, 'rgba(255, 255, 255, 0)')
     ctx.fillStyle = spec
     ctx.beginPath()
-    ctx.arc(sx, sy, r * 0.3, 0, TAU)
+    ctx.arc(sx, sy, r * 0.34, 0, TAU)
+    ctx.fill()
+
+    const px = p.x + lx * r * 0.46
+    const py = p.y + ly * r * 0.46
+    ctx.fillStyle = `rgba(255, 255, 255, ${past ? 0.38 : 0.92})`
+    ctx.beginPath()
+    ctx.arc(px, py, Math.max(0.8, r * 0.08), 0, TAU)
     ctx.fill()
     ctx.restore()
 
@@ -2181,6 +2297,7 @@ export class NebulaScene {
     ast: SceneAsteroid,
     p: Projected,
     r: number,
+    originP: Projected,
     fog: number,
     hovered: boolean,
     selected: boolean,
@@ -2247,27 +2364,131 @@ export class NebulaScene {
     ctx.fill()
     ctx.restore()
 
-    const sides = 5 + (seed % 2)
+    let lx = originP.visible ? originP.x - p.x : -0.6
+    let ly = originP.visible ? originP.y - p.y : -0.8
+    const len = Math.hypot(lx, ly)
+    if (len < 1) {
+      lx = -0.6
+      ly = -0.8
+    } else {
+      lx /= len
+      ly /= len
+    }
+    const cosNeg = Math.cos(-rot)
+    const sinNeg = Math.sin(-rot)
+    const localLx = lx * cosNeg - ly * sinNeg
+    const localLy = lx * sinNeg + ly * cosNeg
+
+    const sides = 6 + (seed % 2)
+    const verts: { x: number; y: number }[] = []
+    for (let i = 0; i < sides; i += 1) {
+      const a = (i / sides) * TAU
+      const rad = r * (0.76 + (((seed >> (i * 3)) & 7) / 7) * 0.38)
+      verts.push({ x: Math.cos(a) * rad, y: Math.sin(a) * rad })
+    }
+
     ctx.save()
     ctx.globalAlpha = alpha
     ctx.translate(p.x, p.y)
     ctx.rotate(rot)
     ctx.beginPath()
-    for (let i = 0; i < sides; i += 1) {
-      const a = (i / sides) * TAU
-      const rad = r * (0.78 + (((seed >> (i * 3)) & 7) / 7) * 0.36)
-      const vx = Math.cos(a) * rad
-      const vy = Math.sin(a) * rad
-      if (i === 0) ctx.moveTo(vx, vy)
-      else ctx.lineTo(vx, vy)
-    }
+    verts.forEach((v, i) => {
+      if (i === 0) ctx.moveTo(v.x, v.y)
+      else ctx.lineTo(v.x, v.y)
+    })
     ctx.closePath()
-    ctx.fillStyle = hue.light
+    const bodyGrad = ctx.createRadialGradient(
+      localLx * r * 0.35,
+      localLy * r * 0.35,
+      r * 0.04,
+      0,
+      0,
+      r * 1.15
+    )
+    bodyGrad.addColorStop(0, '#FFFFFF')
+    bodyGrad.addColorStop(0.24, hue.light)
+    bodyGrad.addColorStop(0.68, hue.base)
+    bodyGrad.addColorStop(1, hue.deep)
+    ctx.fillStyle = bodyGrad
     ctx.fill()
-    ctx.strokeStyle = active ? '#FFFFFF' : hue.base
-    ctx.lineWidth = active ? 1.6 : 1.1
+
+    // Internal crystalline facets
+    const apex = { x: localLx * r * 0.2, y: localLy * r * 0.2 }
+    const v0 = verts[0]!
+    const v1 = verts[1]!
+    const v3 = verts[3 % sides]!
+    const v4 = verts[4 % sides]!
+
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.24)'
+    ctx.beginPath()
+    ctx.moveTo(apex.x, apex.y)
+    ctx.lineTo(v0.x, v0.y)
+    ctx.lineTo(v1.x, v1.y)
+    ctx.closePath()
+    ctx.fill()
+
+    ctx.fillStyle = 'rgba(6, 10, 28, 0.30)'
+    ctx.beginPath()
+    ctx.moveTo(apex.x, apex.y)
+    ctx.lineTo(v3.x, v3.y)
+    ctx.lineTo(v4.x, v4.y)
+    ctx.closePath()
+    ctx.fill()
+
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)'
+    ctx.lineWidth = 0.65
+    ctx.beginPath()
+    for (let i = 0; i < sides; i += 2) {
+      const v = verts[i]!
+      ctx.moveTo(apex.x, apex.y)
+      ctx.lineTo(v.x, v.y)
+    }
     ctx.stroke()
+
+    ctx.beginPath()
+    verts.forEach((v, i) => {
+      if (i === 0) ctx.moveTo(v.x, v.y)
+      else ctx.lineTo(v.x, v.y)
+    })
+    ctx.closePath()
+    ctx.strokeStyle = hue.base
+    ctx.lineWidth = active ? 1.8 : 1.2
+    ctx.stroke()
+    ctx.strokeStyle = active ? '#FFFFFF' : 'rgba(235, 246, 255, 0.58)'
+    ctx.lineWidth = active ? 1.0 : 0.75
+    ctx.stroke()
+
+    // Subtle starlight glint on brightest sunlit vertex
+    let glint = v0
+    let bestDot = -Infinity
+    for (const v of verts) {
+      const dot = v.x * localLx + v.y * localLy
+      if (dot > bestDot) {
+        bestDot = dot
+        glint = v
+      }
+    }
     ctx.restore()
+
+    // Render crisp screen-aligned 4-point sparkle on the sunlit crystal corner
+    if (!faded) {
+      const cosR = Math.cos(rot)
+      const sinR = Math.sin(rot)
+      const gx = p.x + glint.x * cosR - glint.y * sinR
+      const gy = p.y + glint.x * sinR + glint.y * cosR
+      const glintR = active ? 3.8 : 2.6
+      ctx.save()
+      ctx.globalAlpha = alpha * (active ? 0.95 : 0.68)
+      ctx.strokeStyle = '#FFFFFF'
+      ctx.lineWidth = 0.7
+      ctx.beginPath()
+      ctx.moveTo(gx - glintR, gy)
+      ctx.lineTo(gx + glintR, gy)
+      ctx.moveTo(gx, gy - glintR)
+      ctx.lineTo(gx, gy + glintR)
+      ctx.stroke()
+      ctx.restore()
+    }
 
     if (selected) {
       const pulse = this.reducedMotion ? 0 : Math.sin(t * 0.005) * 1.5
@@ -2389,8 +2610,10 @@ export class NebulaScene {
       const p = i === 0 ? head : project(orbitPoint(angle - i * 0.009), cam, vp)
       if (p.visible && prev.visible) {
         const k = 1 - i / tail
-        ctx.strokeStyle = `rgba(190, 240, 255, ${0.42 * k * k})`
-        ctx.lineWidth = 0.6 + k * 2.6
+        const r = Math.round(lerp(182, 240, k))
+        const g = Math.round(lerp(222, 248, k))
+        ctx.strokeStyle = `rgba(${r}, ${g}, 255, ${0.46 * k * k})`
+        ctx.lineWidth = 0.6 + k * 2.5
         ctx.beginPath()
         ctx.moveTo(prev.x, prev.y)
         ctx.lineTo(p.x, p.y)
@@ -2398,20 +2621,32 @@ export class NebulaScene {
       }
       prev = p
     }
-    const pulse = this.reducedMotion ? 1 : 1 + Math.sin(t * 0.004) * 0.18
-    const glowR = 15 * pulse
+    const pulse = this.reducedMotion ? 1 : 1 + Math.sin(t * 0.004) * 0.16
+    const glowR = 16 * pulse
     const g = ctx.createRadialGradient(head.x, head.y, 0, head.x, head.y, glowR)
-    g.addColorStop(0, 'rgba(220, 250, 255, 0.95)')
-    g.addColorStop(0.25, 'rgba(120, 226, 255, 0.45)')
-    g.addColorStop(1, 'rgba(120, 226, 255, 0)')
+    g.addColorStop(0, 'rgba(236, 250, 255, 0.96)')
+    g.addColorStop(0.28, 'rgba(148, 224, 255, 0.48)')
+    g.addColorStop(1, 'rgba(148, 224, 255, 0)')
     ctx.fillStyle = g
     ctx.beginPath()
     ctx.arc(head.x, head.y, glowR, 0, TAU)
     ctx.fill()
+
+    // Crisp 4-point star flare pointer
+    const flareR = 8 * (this.reducedMotion ? 1 : 0.94 + Math.sin(t * 0.004) * 0.06)
+    ctx.strokeStyle = 'rgba(232, 248, 255, 0.88)'
+    ctx.lineWidth = 0.85
+    ctx.beginPath()
+    ctx.moveTo(head.x - flareR, head.y)
+    ctx.lineTo(head.x + flareR, head.y)
+    ctx.moveTo(head.x, head.y - flareR)
+    ctx.lineTo(head.x, head.y + flareR)
+    ctx.stroke()
+
     ctx.globalCompositeOperation = 'source-over'
     ctx.fillStyle = '#FFFFFF'
     ctx.beginPath()
-    ctx.arc(head.x, head.y, 2.6, 0, TAU)
+    ctx.arc(head.x, head.y, 2.5, 0, TAU)
     ctx.fill()
   }
 

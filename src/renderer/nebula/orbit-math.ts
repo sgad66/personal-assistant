@@ -243,11 +243,11 @@ export interface GemHue {
 }
 
 export const CATEGORY_HUES: Readonly<Record<PlanetCategory, GemHue>> = {
-  work: { name: 'sapphire', base: '#5EA2FF', light: '#DCEBFF', deep: '#122E6E', glow: '94, 162, 255' },
-  study: { name: 'amethyst', base: '#A77BFF', light: '#E9DDFF', deep: '#3A1A78', glow: '167, 123, 255' },
-  life: { name: 'topaz', base: '#FFB56B', light: '#FFF0DC', deep: '#6E3610', glow: '255, 181, 107' },
-  play: { name: 'emerald', base: '#4EF2B0', light: '#D8FFF0', deep: '#0C523A', glow: '78, 242, 176' },
-  other: { name: 'aqua', base: '#6CE6E8', light: '#E0FFFE', deep: '#0F4D5E', glow: '108, 230, 232' }
+  work: { name: 'sapphire', base: '#6EA8FF', light: '#E8F2FF', deep: '#152D63', glow: '110, 168, 255' },
+  study: { name: 'amethyst', base: '#B396FF', light: '#F0E9FF', deep: '#32216B', glow: '179, 150, 255' },
+  life: { name: 'topaz', base: '#F5B971', light: '#FFF3DF', deep: '#5E3415', glow: '245, 185, 113' },
+  play: { name: 'emerald', base: '#5CE1B8', light: '#E2FFF5', deep: '#114A3B', glow: '92, 225, 184' },
+  other: { name: 'aqua', base: '#8DD7EA', light: '#ECF9FF', deep: '#1B465A', glow: '141, 215, 234' }
 }
 
 export const CATEGORY_META: Readonly<Record<PlanetCategory, { readonly label: string; readonly hue: GemHue }>> = {
@@ -260,11 +260,11 @@ export const CATEGORY_META: Readonly<Record<PlanetCategory, { readonly label: st
 
 export const GEM_HUES: readonly GemHue[] = [
   CATEGORY_HUES.study,
-  { name: 'rose', base: '#FF7EB8', light: '#FFE0EF', deep: '#6E1544', glow: '255, 126, 184' },
+  { name: 'rose', base: '#EDA2CE', light: '#FFE8F5', deep: '#5C1C45', glow: '237, 162, 206' },
   CATEGORY_HUES.other,
   CATEGORY_HUES.work,
   CATEGORY_HUES.life,
-  { name: 'magenta', base: '#E065FF', light: '#F8DDFF', deep: '#561070', glow: '224, 101, 255' },
+  { name: 'magenta', base: '#CC8CFF', light: '#F5E6FF', deep: '#461D6E', glow: '204, 140, 255' },
   CATEGORY_HUES.play
 ]
 

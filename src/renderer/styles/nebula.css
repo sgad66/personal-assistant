@@ -5,61 +5,61 @@
    ========================================================= */
 
 html[data-ui-theme="nebula"] {
-  --paper: #0A0720;
-  --paper-2: #110C2B;
-  --surface: #191338;
-  --surface-2: #201945;
-  --ink: #F3EEFF;
-  --ink-2: #D2C8F0;
-  --muted: #A096C8;
-  --muted-2: #716899;
-  --line: rgba(206, 188, 255, 0.10);
-  --line-strong: rgba(206, 188, 255, 0.20);
-  --accent: #F48AC6;
-  --accent-2: #B99BFF;
-  --accent-soft: rgba(244, 138, 198, 0.15);
+  --paper: #060918;
+  --paper-2: #0B1026;
+  --surface: #121834;
+  --surface-2: #1A2246;
+  --ink: #F4F7FF;
+  --ink-2: #CFD9F5;
+  --muted: #93A1CC;
+  --muted-2: #64719E;
+  --line: rgba(196, 214, 255, 0.11);
+  --line-strong: rgba(206, 224, 255, 0.22);
+  --accent: #C7A4FF;
+  --accent-2: #7FB2FF;
+  --accent-soft: rgba(179, 150, 255, 0.15);
   --accent-text: #1A0E2E;
-  --selection-bg: rgba(185, 155, 255, 0.42);
+  --selection-bg: rgba(127, 178, 255, 0.42);
   --selection-ink: #FFFFFF;
-  --sage: #72E6C4;
-  --sage-soft: rgba(114, 230, 196, 0.13);
-  --warn: #FFC683;
-  --warn-soft: rgba(255, 198, 131, 0.14);
-  --danger: #FF7D9C;
-  --danger-soft: rgba(255, 125, 156, 0.14);
+  --sage: #5CE1B8;
+  --sage-soft: rgba(92, 225, 184, 0.13);
+  --warn: #F5B971;
+  --warn-soft: rgba(245, 185, 113, 0.14);
+  --danger: #FF7B9C;
+  --danger-soft: rgba(255, 123, 156, 0.14);
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
-  --shadow-md: 0 10px 30px rgba(4, 2, 16, 0.5);
-  --shadow-lg: 0 24px 60px rgba(4, 2, 16, 0.6);
-  --card-dark: #251C4F;
-  --card-dark-text: #F3EEFF;
-  --lav: #2B2156;
-  --butter: #3A2E24;
-  --mint: #18383A;
-  --sky: #1A2A52;
-  --peach: #3D2234;
-  --pink: #3E1F3D;
+  --shadow-md: 0 10px 30px rgba(2, 4, 16, 0.52);
+  --shadow-lg: 0 24px 60px rgba(2, 4, 16, 0.64);
+  --card-dark: #1E254D;
+  --card-dark-text: #F4F7FF;
+  --lav: #242958;
+  --butter: #362C22;
+  --mint: #14363A;
+  --sky: #162952;
+  --peach: #382236;
+  --pink: #351E3D;
   --nebula-serif: "Noto Serif SC", "Source Han Serif SC", "Songti SC", "STSong", Georgia, serif;
   --nebula-display: "Segoe UI Variable Display", "SF Pro Display", "HarmonyOS Sans SC", "MiSans", "Microsoft YaHei UI", sans-serif;
-  --nebula-glass: rgba(22, 14, 52, 0.56);
-  --nebula-glass-strong: rgba(20, 13, 46, 0.78);
-  --nebula-edge: rgba(226, 210, 255, 0.14);
-  --nebula-glow: 0 0 0 1px rgba(255, 255, 255, 0.04) inset, 0 18px 50px rgba(5, 2, 20, 0.55);
+  --nebula-glass: rgba(10, 15, 36, 0.66);
+  --nebula-glass-strong: rgba(10, 14, 34, 0.86);
+  --nebula-edge: rgba(206, 222, 255, 0.14);
+  --nebula-glow: 0 1px 0 rgba(255, 255, 255, 0.08) inset, 0 20px 54px rgba(2, 4, 16, 0.64);
   color-scheme: dark;
 }
 
 html[data-ui-theme="nebula"] body {
-  background: #07051A;
+  background: #050816;
   color: var(--ink);
 }
 
 /* A painted, static nebula for the secondary pages (Home draws a live one on canvas). */
 html[data-ui-theme="nebula"] .app-shell {
   background:
-    radial-gradient(60% 50% at 18% 22%, rgba(122, 52, 196, 0.34), transparent 70%),
-    radial-gradient(45% 40% at 82% 18%, rgba(46, 150, 204, 0.22), transparent 72%),
-    radial-gradient(55% 45% at 72% 82%, rgba(214, 64, 150, 0.24), transparent 70%),
-    radial-gradient(40% 35% at 30% 86%, rgba(80, 60, 220, 0.22), transparent 72%),
-    radial-gradient(120% 90% at 50% 50%, #120B30 0%, #090619 60%, #05030F 100%);
+    radial-gradient(60% 50% at 18% 22%, rgba(66, 92, 196, 0.28), transparent 70%),
+    radial-gradient(45% 40% at 82% 18%, rgba(44, 150, 196, 0.2), transparent 72%),
+    radial-gradient(55% 45% at 72% 82%, rgba(138, 88, 196, 0.2), transparent 70%),
+    radial-gradient(40% 35% at 30% 86%, rgba(56, 78, 210, 0.2), transparent 72%),
+    radial-gradient(120% 90% at 50% 50%, #0E1536 0%, #070B1E 60%, #040612 100%);
 }
 
 html[data-ui-theme="nebula"] .app-shell::before {
@@ -135,7 +135,7 @@ html[data-ui-theme="nebula"] .sidebar.nebula-topbar {
   font-style: italic;
   font-weight: 400;
   letter-spacing: 0.08em;
-  color: rgba(244, 138, 198, 0.9);
+  color: rgba(224, 198, 255, 0.9);
 }
 
 .nebula-brand-mark {
@@ -143,8 +143,8 @@ html[data-ui-theme="nebula"] .sidebar.nebula-topbar {
   width: 10px;
   height: 10px;
   border-radius: 50%;
-  background: radial-gradient(circle at 35% 35%, #fff, #c9a8ff 45%, #6d43d8 100%);
-  box-shadow: 0 0 12px rgba(201, 168, 255, 0.8);
+  background: radial-gradient(circle at 35% 35%, #fff, #b8d2ff 48%, #4d70cc 100%);
+  box-shadow: 0 0 12px rgba(154, 194, 255, 0.8);
 }
 
 .nebula-brand-mark::after {
@@ -152,7 +152,7 @@ html[data-ui-theme="nebula"] .sidebar.nebula-topbar {
   position: absolute;
   inset: -5px -8px;
   border-radius: 50%;
-  border: 1px solid rgba(232, 214, 255, 0.45);
+  border: 1px solid rgba(206, 224, 255, 0.45);
   transform: rotate(-18deg) scaleY(0.38);
 }
 
@@ -167,7 +167,7 @@ html[data-ui-theme="nebula"] .sidebar.nebula-topbar {
   padding: 6px 0;
   font-size: 13px;
   letter-spacing: 0.14em;
-  color: rgba(214, 204, 246, 0.62);
+  color: rgba(208, 218, 248, 0.62);
   transition: color 220ms ease;
 }
 
@@ -182,8 +182,8 @@ html[data-ui-theme="nebula"] .sidebar.nebula-topbar {
   bottom: -2px;
   width: 0;
   height: 1px;
-  background: linear-gradient(90deg, transparent, #f7c6ff, transparent);
-  box-shadow: 0 0 8px rgba(247, 198, 255, 0.9);
+  background: linear-gradient(90deg, transparent, #c8e0ff, #b396ff, transparent);
+  box-shadow: 0 0 8px rgba(186, 212, 255, 0.85);
   transform: translateX(-50%);
   transition: width 320ms cubic-bezier(0.22, 1, 0.36, 1);
 }
@@ -221,7 +221,7 @@ html[data-ui-theme="nebula"] .sidebar.nebula-topbar {
   padding: 0 !important;
   isolation: isolate;
   background:
-    radial-gradient(70% 60% at 50% 46%, #150D38 0%, #0B0722 55%, #05030F 100%);
+    radial-gradient(70% 60% at 50% 46%, #0E1636 0%, #070C20 56%, #040612 100%);
   animation: nebula-fade-in 900ms ease both;
 }
 
@@ -263,8 +263,11 @@ html[data-ui-theme="nebula"] .sidebar.nebula-topbar {
   gap: 7px;
   padding: 4px 11px 4px 9px;
   border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  background: rgba(14, 8, 36, 0.64);
+  border: 1px solid rgba(206, 222, 255, 0.14);
+  background: rgba(9, 14, 34, 0.72);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.07),
+    0 6px 18px rgba(2, 4, 16, 0.45);
   color: var(--ink);
   font-size: 12px;
   white-space: nowrap;
@@ -313,8 +316,8 @@ html[data-ui-theme="nebula"] .sidebar.nebula-topbar {
 
 .nebula-label[data-hover="true"],
 .nebula-label:hover {
-  border-color: rgba(255, 255, 255, 0.4);
-  background: rgba(30, 18, 70, 0.86);
+  border-color: color-mix(in srgb, var(--gem) 58%, rgba(255, 255, 255, 0.45));
+  background: rgba(16, 24, 58, 0.9);
 }
 
 .nebula-tooltip {
@@ -357,10 +360,10 @@ html[data-ui-theme="nebula"] .sidebar.nebula-topbar {
   max-width: 210px;
   padding: 5px 11px 5px 9px;
   border-radius: 999px;
-  border: 1px solid color-mix(in srgb, var(--gem) 42%, rgba(255, 255, 255, 0.16));
-  background: rgba(16, 10, 42, 0.82);
+  border: 1px solid color-mix(in srgb, var(--gem) 42%, rgba(206, 222, 255, 0.18));
+  background: rgba(9, 14, 34, 0.82);
   backdrop-filter: blur(12px);
-  color: #f6f2ff;
+  color: #f4f7ff;
   font-size: 12px;
   white-space: nowrap;
   overflow: hidden;
@@ -368,13 +371,15 @@ html[data-ui-theme="nebula"] .sidebar.nebula-topbar {
   pointer-events: auto;
   visibility: hidden;
   opacity: 0;
-  box-shadow: 0 6px 20px rgba(4, 2, 18, 0.45);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.07),
+    0 6px 20px rgba(2, 4, 16, 0.5);
   transition: opacity 240ms ease, border-color 180ms ease, background 180ms ease;
 }
 
 .nebula-sat-chip:hover {
-  border-color: rgba(255, 255, 255, 0.6);
-  background: rgba(36, 22, 82, 0.94);
+  border-color: color-mix(in srgb, var(--gem) 70%, #fff);
+  background: rgba(18, 26, 62, 0.94);
 }
 
 .nebula-sat-dot {
@@ -408,9 +413,12 @@ html[data-ui-theme="nebula"] .sidebar.nebula-topbar {
   max-width: 152px;
   padding: 2px 9px 2px 7px;
   border-radius: 999px;
-  border: 1px solid color-mix(in srgb, var(--gem) 26%, rgba(255, 255, 255, 0.1));
-  background: rgba(14, 10, 38, 0.56);
-  color: rgba(232, 228, 255, 0.88);
+  border: 1px solid color-mix(in srgb, var(--gem) 28%, rgba(206, 222, 255, 0.12));
+  background: rgba(9, 14, 34, 0.72);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.07),
+    0 4px 14px rgba(2, 4, 16, 0.42);
+  color: rgba(232, 238, 255, 0.9);
   font-size: 11px;
   line-height: 1.4;
   white-space: nowrap;
@@ -440,8 +448,8 @@ html[data-ui-theme="nebula"] .sidebar.nebula-topbar {
 
 .nebula-ast-label:hover,
 .nebula-ast-label[data-active="true"] {
-  border-color: color-mix(in srgb, var(--gem) 68%, #fff);
-  background: rgba(24, 18, 62, 0.88);
+  border-color: color-mix(in srgb, var(--gem) 70%, #fff);
+  background: rgba(16, 24, 58, 0.92);
   color: #fff;
 }
 
@@ -464,18 +472,19 @@ html[data-ui-theme="nebula"] .sidebar.nebula-topbar {
   height: 30px;
   padding: 0 12px;
   border-radius: 999px;
-  border: 1px solid rgba(148, 220, 255, 0.24);
-  background: rgba(16, 12, 44, 0.64);
+  border: 1px solid rgba(141, 215, 234, 0.24);
+  background: var(--nebula-glass);
   backdrop-filter: blur(14px);
-  color: rgba(236, 232, 255, 0.92);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  color: rgba(236, 242, 255, 0.92);
   font-size: 12px;
   transition: border-color 180ms ease, background 180ms ease, transform 140ms ease;
 }
 
 .nebula-belt-toggle:hover,
 .nebula-belt-toggle.is-open {
-  border-color: rgba(148, 220, 255, 0.58);
-  background: rgba(26, 20, 68, 0.84);
+  border-color: rgba(141, 215, 234, 0.58);
+  background: rgba(18, 26, 62, 0.86);
 }
 
 .nebula-belt-toggle strong {
@@ -688,7 +697,7 @@ html[data-ui-theme="nebula"] .sidebar.nebula-topbar {
   inset: -34px -48px;
   z-index: -1;
   border-radius: 50%;
-  background: radial-gradient(closest-side, rgba(8, 4, 26, 0.62), rgba(8, 4, 26, 0.28) 62%, transparent);
+  background: radial-gradient(closest-side, rgba(6, 9, 24, 0.66), rgba(6, 9, 24, 0.3) 62%, transparent);
 }
 
 .nebula-core[data-hidden="true"] {
@@ -719,11 +728,11 @@ html[data-ui-theme="nebula"] .sidebar.nebula-topbar {
   line-height: 1;
   letter-spacing: -0.02em;
   font-variant-numeric: tabular-nums;
-  background: linear-gradient(180deg, #ffffff 0%, #efe4ff 55%, #c9b2ff 100%);
+  background: linear-gradient(180deg, #ffffff 0%, #e7f0ff 56%, #b4c8f6 100%);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
-  filter: drop-shadow(0 0 22px rgba(190, 160, 255, 0.35));
+  filter: drop-shadow(0 0 22px rgba(146, 184, 255, 0.34));
 }
 
 /* Children of a background-clip:text parent need their own fill. */
@@ -731,8 +740,8 @@ html[data-ui-theme="nebula"] .sidebar.nebula-topbar {
   display: inline-block;
   margin: 0 0.04em;
   transform: translateY(-0.06em);
-  color: #e9dcff;
-  -webkit-text-fill-color: #e9dcff;
+  color: #dce9ff;
+  -webkit-text-fill-color: #dce9ff;
   opacity: 0.75;
 }
 
@@ -744,7 +753,7 @@ html[data-ui-theme="nebula"] .sidebar.nebula-topbar {
   font-weight: 400;
   vertical-align: top;
   letter-spacing: 0.04em;
-  background: linear-gradient(180deg, #ffd9ee, #f48ac6);
+  background: linear-gradient(180deg, #fff0d4, #f0b67f);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
@@ -804,8 +813,9 @@ html[data-ui-theme="nebula"] .sidebar.nebula-topbar {
   padding: 7px 15px;
   border-radius: 999px;
   border: 1px solid var(--nebula-edge);
-  background: rgba(20, 12, 50, 0.52);
-  backdrop-filter: blur(10px);
+  background: var(--nebula-glass);
+  backdrop-filter: blur(12px);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
   color: var(--ink);
   font-size: 12.5px;
   pointer-events: auto;
@@ -813,25 +823,25 @@ html[data-ui-theme="nebula"] .sidebar.nebula-topbar {
 }
 
 .nebula-next.is-demo-cta {
-  border-color: rgba(244, 138, 198, 0.42);
-  background: rgba(34, 18, 72, 0.62);
+  border-color: rgba(179, 150, 255, 0.42);
+  background: rgba(20, 26, 62, 0.72);
 }
 
 .nebula-next-demo {
-  color: #ffd6ed;
+  color: #e7ddff;
   font-weight: 500;
 }
 
 .nebula-next:not(:disabled):hover {
-  border-color: rgba(255, 255, 255, 0.34);
-  background: rgba(34, 20, 78, 0.62);
+  border-color: rgba(206, 224, 255, 0.38);
+  background: rgba(18, 26, 62, 0.8);
   transform: translateY(-1px);
 }
 
 .nebula-next-label {
   font-family: var(--nebula-serif);
   font-size: 12px;
-  color: #b9e9ff;
+  color: #b9e4ff;
 }
 
 .nebula-next-title {
@@ -845,7 +855,7 @@ html[data-ui-theme="nebula"] .sidebar.nebula-topbar {
   font-family: var(--nebula-display);
   font-weight: 300;
   font-variant-numeric: tabular-nums;
-  color: #ffd2ea;
+  color: #f6d5a9;
   letter-spacing: 0.04em;
 }
 
@@ -900,14 +910,14 @@ html[data-ui-theme="nebula"] .sidebar.nebula-topbar {
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: #f7c6ff;
-  box-shadow: 0 0 10px #f48ac6;
+  background: #d8e6ff;
+  box-shadow: 0 0 10px #7fb2ff;
   transform: translateY(-50%);
 }
 
 .nebula-views button.is-reset {
   margin-top: 6px;
-  color: #a4f8df;
+  color: #9ff4db;
   font-size: 11.5px;
 }
 
@@ -915,17 +925,17 @@ html[data-ui-theme="nebula"] .sidebar.nebula-topbar {
   margin-top: 8px;
   padding: 4px 10px;
   border-radius: 999px;
-  border: 1px solid rgba(244, 138, 198, 0.36);
-  background: rgba(244, 138, 198, 0.12);
-  color: #ffd6ed;
+  border: 1px solid rgba(179, 150, 255, 0.36);
+  background: rgba(179, 150, 255, 0.12);
+  color: #e6dcff;
   font-size: 11.5px;
   letter-spacing: 0.08em;
 }
 
 .nebula-views button.is-demo:hover,
 .nebula-views button.is-demo.is-active {
-  border-color: rgba(244, 138, 198, 0.72);
-  background: rgba(244, 138, 198, 0.24);
+  border-color: rgba(179, 150, 255, 0.72);
+  background: rgba(179, 150, 255, 0.24);
   color: #fff;
 }
 
@@ -942,23 +952,23 @@ html[data-ui-theme="nebula"] .sidebar.nebula-topbar {
   height: 54px;
   padding: 0 7px 0 22px;
   border-radius: 999px;
-  border: 1px solid rgba(232, 216, 255, 0.16);
-  background: rgba(20, 12, 48, 0.58);
+  border: 1px solid rgba(206, 222, 255, 0.16);
+  background: var(--nebula-glass);
   backdrop-filter: blur(20px) saturate(140%);
   box-shadow:
-    0 0 0 1px rgba(255, 255, 255, 0.03) inset,
-    0 14px 44px rgba(4, 2, 18, 0.6),
-    0 0 40px rgba(150, 110, 255, 0.12);
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 14px 44px rgba(2, 4, 16, 0.62),
+    0 0 40px rgba(126, 168, 255, 0.12);
   transform: translateX(-50%);
   transition: border-color 240ms ease, box-shadow 240ms ease;
 }
 
 .nebula-capsule:focus-within {
-  border-color: rgba(244, 170, 220, 0.45);
+  border-color: rgba(179, 198, 255, 0.45);
   box-shadow:
-    0 0 0 1px rgba(255, 255, 255, 0.05) inset,
-    0 14px 44px rgba(4, 2, 18, 0.6),
-    0 0 46px rgba(244, 138, 198, 0.24);
+    inset 0 1px 0 rgba(255, 255, 255, 0.1),
+    0 14px 44px rgba(2, 4, 16, 0.62),
+    0 0 46px rgba(146, 178, 255, 0.24);
 }
 
 .nebula-capsule input {
@@ -1014,8 +1024,10 @@ html[data-ui-theme="nebula"] .nebula-add-chore input:focus-visible {
   flex-shrink: 0;
   border-radius: 50%;
   color: #fff;
-  background: linear-gradient(135deg, #f48ac6 0%, #a77bff 60%, #6f8dff 100%);
-  box-shadow: 0 0 18px rgba(244, 138, 198, 0.45);
+  background: linear-gradient(135deg, #7ea8ff 0%, #b396ff 56%, #e8a8d4 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.26),
+    0 0 18px rgba(126, 168, 255, 0.42);
   transition: opacity 200ms ease, box-shadow 200ms ease, transform 140ms ease;
 }
 
@@ -1582,25 +1594,25 @@ html[data-ui-theme="nebula"] .bubble.assistant {
 }
 
 html[data-ui-theme="nebula"] .goals-empty {
-  background: rgba(22, 14, 52, 0.4);
+  background: rgba(12, 18, 44, 0.48);
   border-color: var(--nebula-edge);
 }
 
 html[data-ui-theme="nebula"] .bubble.user {
-  background: linear-gradient(135deg, #8a68ff 0%, #c86ad8 60%, #f48ac6 100%);
+  background: linear-gradient(135deg, #7ea8ff 0%, #b396ff 56%, #e8a8d4 100%);
   color: #fff;
   border: 0;
-  box-shadow: 0 8px 26px rgba(168, 110, 255, 0.28);
+  box-shadow: 0 8px 26px rgba(126, 168, 255, 0.28);
 }
 
 html[data-ui-theme="nebula"] .btn-primary {
-  background: linear-gradient(135deg, #f48ac6 0%, #a77bff 70%);
+  background: linear-gradient(135deg, #7ea8ff 0%, #b396ff 60%, #e8a8d4 100%);
   color: #fff;
 }
 
 html[data-ui-theme="nebula"] .btn-primary:hover:not(:disabled) {
-  background: linear-gradient(135deg, #f79ad0 0%, #b590ff 70%);
-  box-shadow: 0 0 22px rgba(244, 138, 198, 0.35);
+  background: linear-gradient(135deg, #92b6ff 0%, #c0a6ff 60%, #eeb7dc 100%);
+  box-shadow: 0 0 22px rgba(146, 182, 255, 0.35);
 }
 
 html[data-ui-theme="nebula"] .btn-ghost {
