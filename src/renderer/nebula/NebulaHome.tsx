@@ -17,6 +17,7 @@ import {
   buildPlanets,
   CATEGORY_HUES,
   CATEGORY_META,
+  clamp,
   computeOrbitGaps,
   DAY_MS,
   dayRatio,
@@ -125,6 +126,12 @@ function NebulaClockCore({
   onOpenDemo
 }: ClockCoreProps): React.ReactElement {
   const [now, setNow] = useState(() => Date.now())
+  const prevDayOffsetRef = useRef(dayOffset)
+  const dayDirRef = useRef<'next' | 'prev' | 'none'>('none')
+  if (dayOffset !== prevDayOffsetRef.current) {
+    dayDirRef.current = dayOffset > prevDayOffsetRef.current ? 'next' : 'prev'
+    prevDayOffsetRef.current = dayOffset
+  }
 
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 1000)
@@ -133,6 +140,8 @@ function NebulaClockCore({
 
   const d = new Date(now)
   const hours = d.getHours()
+  const mins = d.getMinutes()
+  const secs = d.getSeconds()
   const mood: MascotMood = hours >= 23 || hours < 6 ? 'sleepy' : nextPlanet?.state === 'current' ? 'thinking' : 'happy'
   const remainingPlanets = planets.filter((planet) => planet.state !== 'past').length
 
@@ -146,6 +155,11 @@ function NebulaClockCore({
         : hours >= 20
           ? `晚间 · 已清 ${doneToday} 项 · 余 ${remainingPlanets} 颗行星`
           : `余 ${remainingPlanets} 颗行星 · ${openSats} 颗卫星 · ${openAsteroids} 颗小行星`
+
+  const isLive = dayOffset === 0 && nextPlanet?.state === 'current'
+  const liveProgress = isLive && nextPlanet
+    ? clamp((now - nextPlanet.startAt) / Math.max(1, nextPlanet.endAt - nextPlanet.startAt), 0, 1)
+    : 0
 
   let nextLine: React.ReactNode
   if (!nextPlanet) {
@@ -165,6 +179,7 @@ function NebulaClockCore({
   } else if (nextPlanet.state === 'current') {
     nextLine = (
       <>
+        <span className="nebula-live-dot" aria-hidden="true" />
         <span className="nebula-next-label">进行中</span>
         <span className="nebula-next-title">{nextPlanet.title}</span>
         <strong className="nebula-countdown">还剩 {countdown(nextPlanet.endAt - now)}</strong>
@@ -183,19 +198,21 @@ function NebulaClockCore({
   return (
     <section ref={coreRef} className="nebula-core" data-hidden={hidden ? 'true' : 'false'} aria-label="此刻">
       <div className="nebula-mascot">
-        <Mascot mood={mood} size={40} label="团子" />
+        <span className="nebula-mascot-bob">
+          <Mascot mood={mood} size={40} label="团子" />
+        </span>
       </div>
       <div className="nebula-clock" aria-label={`现在 ${formatTime(now)}`}>
-        {pad(hours)}
+        <span className="nebula-clock-hm">{pad(hours)}</span>
         <span className="nebula-colon">:</span>
-        {pad(d.getMinutes())}
-        <span className="nebula-seconds">{pad(d.getSeconds())}</span>
+        <span key={mins} className="nebula-clock-min">{pad(mins)}</span>
+        <span key={secs} className="nebula-seconds">{pad(secs)}</span>
       </div>
       <div className="nebula-date-row">
         <button type="button" className="nebula-date-btn" onClick={onPrevDay} aria-label="前一天" title="前一天">
           <Icon name="chevronLeft" size={13} />
         </button>
-        <div className="nebula-date">
+        <div key={dayOffset} className="nebula-date" data-dir={dayDirRef.current}>
           {dayLabel}
           {displayDate.getMonth() + 1}月{displayDate.getDate()}日 · {WEEKDAYS[displayDate.getDay()]}
         </div>
@@ -210,7 +227,8 @@ function NebulaClockCore({
       </div>
       <button
         type="button"
-        className={`nebula-next ${!nextPlanet && canOpenDemo ? 'is-demo-cta' : ''}`}
+        className={`nebula-next ${!nextPlanet && canOpenDemo ? 'is-demo-cta' : ''} ${isLive ? 'is-live' : ''}`}
+        style={isLive ? { ['--live-progress' as string]: `${(liveProgress * 100).toFixed(1)}%` } : undefined}
         onClick={nextPlanet ? onFlyToNext : canOpenDemo ? onOpenDemo : undefined}
         disabled={!nextPlanet && !canOpenDemo}
       >
@@ -861,10 +879,12 @@ export default function NebulaHome({ onOpenSettings }: NebulaHomeProps): React.R
     }
     sceneRef.current = scene
     scene.setTooltipElement(tooltipRef.current)
+    scene.setCoreElement(coreRef.current)
     for (const [key, el] of labelEls.current) scene.setLabelElement(key, el)
     for (const [id, el] of astLabelEls.current) scene.setAsteroidLabelElement(id, el)
     for (const [id, el] of satLabelEls.current) scene.setSatLabelElement(id, el)
     return () => {
+      scene.setCoreElement(null)
       scene.destroy()
       sceneRef.current = null
     }

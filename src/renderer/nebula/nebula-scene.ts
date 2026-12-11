@@ -1,6 +1,7 @@
 import {
   CATEGORY_HUES,
   DAY_MS,
+  DEFAULT_DISTANCE,
   ORIGIN,
   angleFromOrbitXZ,
   angleOfRatio,
@@ -297,6 +298,9 @@ export class NebulaScene {
   private satLabelEls = new Map<string, HTMLElement>()
   private satLabelStyle = new Map<string, string>()
   private tooltipEl: HTMLElement | null = null
+  private coreEl: HTMLElement | null = null
+  private lastCoreSig = ''
+  private lastAngleMode: 'default' | 'top' | 'side' | '' = ''
   private reservedCache: { at: number; areas: readonly ReservedArea[] } = { at: -Infinity, areas: [] }
 
   private raf = 0
@@ -437,6 +441,13 @@ export class NebulaScene {
 
   setTooltipElement(el: HTMLElement | null): void {
     this.tooltipEl = el
+  }
+
+  setCoreElement(el: HTMLElement | null): void {
+    this.coreEl = el
+    this.lastCoreSig = ''
+    this.lastAngleMode = ''
+    this.dirty = true
   }
 
   remeasureLabels(): void {
@@ -1027,6 +1038,53 @@ export class NebulaScene {
     }
   }
 
+  private syncCorePerspective(cam: Camera): void {
+    const el = this.coreEl
+    if (!el) return
+    const angleMode: 'default' | 'top' | 'side' = cam.pitch < 0.28 ? 'side' : cam.pitch > 0.92 ? 'top' : 'default'
+    if (this.lastAngleMode !== angleMode) {
+      this.lastAngleMode = angleMode
+      el.dataset.angleMode = angleMode
+    }
+    if (this.reducedMotion || this.focusKey) {
+      if (this.lastCoreSig !== 'neutral') {
+        this.lastCoreSig = 'neutral'
+        el.style.setProperty('--cam-rx', '0deg')
+        el.style.setProperty('--cam-ry', '0deg')
+        el.style.setProperty('--cam-shift-x', '0px')
+        el.style.setProperty('--cam-shift-y', '0px')
+        el.style.setProperty('--cam-scale', '1')
+        el.style.setProperty('--cam-yaw', '0')
+        el.style.setProperty('--cam-sheen', '50%')
+      }
+      return
+    }
+    const pitchNorm = clamp((cam.pitch - 0.14) / (1.24 - 0.14), 0, 1)
+    const baseYaw = this.nowAngle() + 0.32
+    const deltaYaw = Math.atan2(Math.sin(cam.yaw - baseYaw), Math.cos(cam.yaw - baseYaw))
+    const yawTilt = Math.sin(deltaYaw)
+    const zoomScale = clamp(Math.pow(DEFAULT_DISTANCE / Math.max(1.2, cam.distance), 0.32), 0.84, 1.14)
+    const pitchDelta = pitchNorm - 0.327
+    const rx = pitchDelta >= 0 ? pitchDelta * 26 : pitchDelta * 22
+    const ry = -yawTilt * 14
+    const shiftX = -yawTilt * 10
+    const sideFactor = clamp((0.33 - pitchNorm) / 0.33, 0, 1)
+    const topFactor = clamp((pitchNorm - 0.33) / 0.67, 0, 1)
+    const shiftY = -sideFactor * 36 + topFactor * 6
+    const sheen = clamp(50 + yawTilt * 44 + (pitchNorm - 0.33) * 28, 6, 94)
+    const scale = zoomScale * (1 - topFactor * 0.12 + sideFactor * 0.03)
+    const sig = `${rx.toFixed(1)},${ry.toFixed(1)},${shiftX.toFixed(1)},${shiftY.toFixed(1)},${scale.toFixed(3)},${sheen.toFixed(1)},${yawTilt.toFixed(2)}`
+    if (sig === this.lastCoreSig) return
+    this.lastCoreSig = sig
+    el.style.setProperty('--cam-rx', `${rx.toFixed(1)}deg`)
+    el.style.setProperty('--cam-ry', `${ry.toFixed(1)}deg`)
+    el.style.setProperty('--cam-shift-x', `${shiftX.toFixed(1)}px`)
+    el.style.setProperty('--cam-shift-y', `${shiftY.toFixed(1)}px`)
+    el.style.setProperty('--cam-scale', scale.toFixed(3))
+    el.style.setProperty('--cam-yaw', yawTilt.toFixed(3))
+    el.style.setProperty('--cam-sheen', `${sheen.toFixed(1)}%`)
+  }
+
   // ---------------------------------------------------------------- world helpers
 
   private planetByKey(key: string): PlanetModel | undefined {
@@ -1354,6 +1412,7 @@ export class NebulaScene {
     this.mouse.sy += (this.mouse.y - this.mouse.sy) * ease
 
     const cam = this.updateCamera(t, dt)
+    this.syncCorePerspective(cam)
     const baseVp = this.viewport
     const targetFocusOffset = this.focusKey && baseVp.width >= 760 ? -Math.min(140, baseVp.width * 0.12) : 0
     this.focusOffsetX = reduced ? targetFocusOffset : lerp(this.focusOffsetX, targetFocusOffset, 1 - Math.exp(-dt * 10))
