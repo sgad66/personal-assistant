@@ -2,6 +2,7 @@ import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 're
 import type { FocusSourceKind, FocusWord } from '@shared/focus-words'
 import { usePreferencesStore, usesClassicComponents } from '../../stores/preferences-store'
 import { layoutFocusCloud } from './focus-cloud-layout'
+import Icon from '../Icon'
 import '../../styles/focus-cloud.css'
 
 interface FocusCloudProps {
@@ -9,6 +10,7 @@ interface FocusCloudProps {
   readonly recordCount: number
   readonly onPick: (word: string) => void
   readonly onQuickPrompt?: (prompt: string) => void
+  readonly onOpenWeek: () => void
 }
 
 interface WordBox {
@@ -76,7 +78,7 @@ function ribbonLimitForSize(width: number, height: number): number {
   return narrow ? 6 : 11
 }
 
-function ClassicFocusCloud({ words, recordCount, onPick, onQuickPrompt }: FocusCloudProps): React.ReactElement {
+function ClassicFocusCloud({ words, recordCount, onPick, onQuickPrompt, onOpenWeek }: FocusCloudProps): React.ReactElement {
   const visible = words.length >= MIN_VISIBLE_WORDS
   const hostRef = useRef<HTMLElement | null>(null)
   const [stageSize, setStageSize] = useState<{ width: number; height: number }>({ width: 0, height: 0 })
@@ -131,40 +133,42 @@ function ClassicFocusCloud({ words, recordCount, onPick, onQuickPrompt }: FocusC
 
   return (
     <section className="focus-cloud focus-board" ref={hostRef} aria-labelledby="focus-cloud-title">
-      {visible && (
-        <header className="focus-cloud-head focus-board-head">
-          <div className="focus-cloud-label">
-            <h2 id="focus-cloud-title">近期焦点</h2>
-            {availableKinds.length >= 2 && (
-              <div className="focus-kind-tabs" role="tablist" aria-label="按来源筛选焦点">
+      <header className="focus-cloud-head focus-board-head">
+        <div className="focus-cloud-label">
+          <h2 id="focus-cloud-title">近期焦点</h2>
+          <button type="button" className="btn btn-quiet btn-sm focus-week-button" onClick={onOpenWeek}>
+            <Icon name="calendar" size={14} />
+            周日程
+          </button>
+          {visible && availableKinds.length >= 2 && (
+            <div className="focus-kind-tabs" role="tablist" aria-label="按来源筛选焦点">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={effectiveKind === 'all'}
+                className={`focus-kind-tab ${effectiveKind === 'all' ? 'is-active' : ''}`}
+                onClick={() => setActiveKind('all')}
+              >
+                全部
+              </button>
+              {availableKinds.map((kind) => (
                 <button
+                  key={kind}
                   type="button"
                   role="tab"
-                  aria-selected={effectiveKind === 'all'}
-                  className={`focus-kind-tab ${effectiveKind === 'all' ? 'is-active' : ''}`}
-                  onClick={() => setActiveKind('all')}
+                  aria-selected={effectiveKind === kind}
+                  className={`focus-kind-tab ${effectiveKind === kind ? 'is-active' : ''}`}
+                  onClick={() => setActiveKind(kind)}
                 >
-                  全部
+                  <span className={`focus-kind-dot kind-${kind}`} aria-hidden="true" />
+                  {KIND_LABEL[kind]}
                 </button>
-                {availableKinds.map((kind) => (
-                  <button
-                    key={kind}
-                    type="button"
-                    role="tab"
-                    aria-selected={effectiveKind === kind}
-                    className={`focus-kind-tab ${effectiveKind === kind ? 'is-active' : ''}`}
-                    onClick={() => setActiveKind(kind)}
-                  >
-                    <span className={`focus-kind-dot kind-${kind}`} aria-hidden="true" />
-                    {KIND_LABEL[kind]}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-          <span className="focus-cloud-meta">近 14 天 · {recordCount} 条记录</span>
-        </header>
-      )}
+              ))}
+            </div>
+          )}
+        </div>
+        {visible && <span className="focus-cloud-meta">近 14 天 · {recordCount} 条记录</span>}
+      </header>
 
       {visible ? (
         <div className="focus-board-surface">
@@ -312,7 +316,8 @@ function PixelFocusCloud({
   words,
   recordCount,
   onPick,
-  onQuickPrompt
+  onQuickPrompt,
+  onOpenWeek
 }: FocusCloudProps): React.ReactElement {
   const visible = words.length >= MIN_VISIBLE_WORDS
   const stageRef = useRef<HTMLDivElement | null>(null)
@@ -547,6 +552,10 @@ function PixelFocusCloud({
           <h2 id="focus-cloud-title" className="pixel-text-shadow">
             近期焦点
           </h2>
+          <button type="button" className="pixel-btn px-reset-btn focus-week-button" onClick={onOpenWeek}>
+            <Icon name="calendar" size={14} />
+            周日程
+          </button>
           <span className="px-cloud-badge pixel-panel">
             {visible ? '拖动词牌自由排布 · 点击查看档案' : '快捷像素起点'}
           </span>
