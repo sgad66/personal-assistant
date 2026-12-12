@@ -1,6 +1,8 @@
 // Nebula (星云轨道) theme: clipboard capture is swallowed by a black hole that opens beside the text.
 // Choreography: birth & growth -> tidal compression -> spaghettification into the horizon -> shrink & vanish.
 
+import { BLACK_HOLE_LENS_SCRIPT } from './blackhole-lens'
+
 export const NEBULA_OVERLAY_DURATION_MS = 3700
 
 export const NEBULA_OVERLAY_HTML = `<!doctype html>
@@ -19,6 +21,8 @@ export const NEBULA_OVERLAY_HTML = `<!doctype html>
     user-select: none;
   }
   canvas {
+    position: absolute;
+    inset: 0;
     display: block;
     width: 100%;
     height: 100%;
@@ -135,7 +139,9 @@ export const NEBULA_OVERLAY_HTML = `<!doctype html>
     return c;
   }
 
-  window.__startBlackHole = function (input) {
+  ${BLACK_HOLE_LENS_SCRIPT}
+
+  window.__prepareBlackHole = async function (input) {
     var scene = input.scene;
     var W = scene.width;
     var H = scene.height;
@@ -146,41 +152,46 @@ export const NEBULA_OVERLAY_HTML = `<!doctype html>
     ctx.imageSmoothingEnabled = true;
 
     var img = null;
-    var started = false;
+    if (input.imageDataUrl) {
+      img = new Image();
+      img.src = input.imageDataUrl;
+      try { await img.decode(); } catch { img = null; }
+    }
 
-    function launch() {
-      if (started) return;
-      started = true;
+    var src = buildSource(scene, img);
+    var hot = buildHot(src.canvas);
+    var boxW = src.w;
+    var boxH = src.h;
+    var boxLeft = Math.round(scene.targetX - boxW / 2);
+    var boxTop = Math.round(scene.targetY - boxH / 2);
+    var textCY = boxTop + boxH / 2;
 
-      var src = buildSource(scene, img);
-      var hot = buildHot(src.canvas);
-      var boxW = src.w;
-      var boxH = src.h;
-      var boxLeft = Math.round(scene.targetX - boxW / 2);
-      var boxTop = Math.round(scene.targetY - boxH / 2);
-      var textCY = boxTop + boxH / 2;
-
-      // Black hole geometry
-      var R = Math.max(24, Math.min(38, boxH * 0.5));
-      var DISK_IN = R * 1.55;
-      var DISK_OUT = R * 3.1;
-      var FLAT = 0.26;
-      var TILT = -0.16;
-      var gap = R * 3.1 + 14;
-      var side = 1;
-      var hx = boxLeft + boxW + gap;
-      if (hx + R * 3.3 > W - 8) {
-        side = -1;
-        hx = boxLeft - gap;
-        if (hx - R * 3.3 < 8) {
-          side = 1;
-          hx = Math.min(W - R * 3.3 - 8, boxLeft + boxW + gap);
-        }
+    // Black hole geometry
+    var R = Math.max(24, Math.min(38, boxH * 0.5));
+    var DISK_IN = R * 1.55;
+    var DISK_OUT = R * 3.1;
+    var FLAT = 0.26;
+    var TILT = -0.16;
+    var gap = R * 3.1 + 14;
+    var side = 1;
+    var hx = boxLeft + boxW + gap;
+    if (hx + R * 3.3 > W - 8) {
+      side = -1;
+      hx = boxLeft - gap;
+      if (hx - R * 3.3 < 8) {
+        side = 1;
+        hx = Math.min(W - R * 3.3 - 8, boxLeft + boxW + gap);
       }
-      var hy = textCY - 4;
+    }
+    var hy = textCY - 4;
 
-      // Spin direction: matter on the text side swings upward on its way in
-      var SPIN = side > 0 ? 1 : -1;
+    // Spin direction: matter on the text side swings upward on its way in
+    var SPIN = side > 0 ? 1 : -1;
+    var lens = { x: hx, y: hy, radius: Math.round(R * 7.5) };
+
+    window.__startBlackHole = function (patch) {
+      var drawLens = null;
+      try { drawLens = createLens(lens, patch, dpr, SPIN); } catch { /* Keep the 2D animation. */ }
 
       // Accretion disk streaks
       var streaks = [];
@@ -464,6 +475,12 @@ export const NEBULA_OVERLAY_HTML = `<!doctype html>
         var pulse = Math.max(0, 1 - (elapsed - lastPulseAt) / 220);
         energy = Math.min(1, energy * 0.6 + pulse * 0.5) * (1 - shrinkP);
 
+        if (drawLens) {
+          var capture = easeInOutCubic(clamp01((elapsed - T.compressStart) / (T.stretchSpread + T.stretchDur)));
+          var mass = easeOutCubic(grow) * (1 - easeInOutCubic(shrinkP));
+          drawLens(now, mass * (0.14 + 0.13 * capture + 0.025 * energy), mass * (0.18 + 0.42 * capture));
+        }
+
         // Dust motion (accelerates while the hole collapses)
         var dustSpeed = 1 + shrinkP * 4 + energy;
         for (var d = 0; d < dust.length; d++) {
@@ -633,16 +650,8 @@ export const NEBULA_OVERLAY_HTML = `<!doctype html>
       }
 
       requestAnimationFrame(frame);
-    }
-
-    if (input.imageDataUrl) {
-      img = new Image();
-      img.onload = launch;
-      img.onerror = launch;
-      img.src = input.imageDataUrl;
-    } else {
-      launch();
-    }
+    };
+    return lens;
   };
 })();
 </script>
