@@ -1,6 +1,8 @@
 import type { WeekItem } from '@shared/domain/types'
+import { freeBlocksOf } from '@shared/free-blocks'
 
 export const DAY_MS = 86_400_000
+export const MINUTE_MS = 60_000
 export const ORBIT_RADIUS = 1
 const TAU = Math.PI * 2
 
@@ -43,7 +45,7 @@ export interface Rect {
 }
 
 export const ORIGIN: Vec3 = { x: 0, y: 0, z: 0 }
-export const DEFAULT_DISTANCE = 3
+export const DEFAULT_DISTANCE = 3.55
 const NEAR_PLANE = 0.12
 
 export function clamp(value: number, min: number, max: number): number {
@@ -69,10 +71,8 @@ export function isCompactViewport(width: number): boolean {
 
 export function makeViewport(width: number, height: number): Viewport {
   const compact = isCompactViewport(width)
-  const cy = height * (compact ? 0.5 : 0.48)
-  // Orbit radius on screen ≈ focal / DEFAULT_DISTANCE at the default camera.
-  // Compact: leave room for the outer lane and a planet inside the screen edge.
-  const screenRadius = compact ? Math.min(width * 0.41, height * 0.3) : Math.min(width * 0.35, height * 0.6)
+  const cy = height * (compact ? 0.48 : 0.46)
+  const screenRadius = compact ? Math.min(width * 0.34, height * 0.25) : Math.min(width * 0.31, height * 0.44)
   return { width, height, cx: width / 2, cy, focal: screenRadius * DEFAULT_DISTANCE }
 }
 
@@ -100,6 +100,55 @@ export function project(point: Vec3, camera: Camera, viewport: Viewport): Projec
     scale,
     visible: true
   }
+}
+
+/**
+ * Cast a screen point onto the y = 0 orbital plane. Exact inverse of `project()`.
+ * Returns null if the ray is nearly parallel to the plane or points behind the camera.
+ */
+export function screenToOrbitPlane(sx: number, sy: number, camera: Camera, viewport: Viewport): Vec3 | null {
+  if (viewport.focal <= 0) return null
+  const nx = (sx - viewport.cx) / viewport.focal
+  const ny = -(sy - viewport.cy) / viewport.focal
+  const cosY = Math.cos(camera.yaw)
+  const sinY = Math.sin(camera.yaw)
+  const cosP = Math.cos(camera.pitch)
+  const sinP = Math.sin(camera.pitch)
+
+  const eyeVy = camera.distance * sinP
+  const eyeZ1 = camera.distance * cosP
+  const eyeX = camera.target.x + eyeZ1 * sinY
+  const eyeY = camera.target.y + eyeVy
+  const eyeZ = camera.target.z + eyeZ1 * cosY
+
+  const dirVy = ny * cosP - sinP
+  if (Math.abs(dirVy) < 1e-4) return null
+  const depth = -eyeY / dirVy
+  if (depth <= NEAR_PLANE) return null
+
+  const dirZ1 = -ny * sinP - cosP
+  const dirVx = nx * cosY + dirZ1 * sinY
+  const dirVz = -nx * sinY + dirZ1 * cosY
+
+  return {
+    x: eyeX + depth * dirVx,
+    y: 0,
+    z: eyeZ + depth * dirVz
+  }
+}
+
+export function angleFromOrbitXZ(x: number, z: number): number {
+  let angle = Math.atan2(x, z)
+  if (angle < 0) angle += TAU
+  return angle
+}
+
+export function angleToDayTimestamp(angle: number, dayStart: number, snapMinutes = 15): number {
+  const norm = ((angle % TAU) + TAU) % TAU
+  const rawMinutes = (norm / TAU) * 1440
+  const maxMinutes = Math.max(0, 1440 - snapMinutes)
+  const snapped = clamp(Math.round(rawMinutes / snapMinutes) * snapMinutes, 0, maxMinutes)
+  return dayStart + snapped * MINUTE_MS
 }
 
 /** Point on a tilted circle of `radius` around `center` (used for satellites and planet rings). */
@@ -155,6 +204,10 @@ export function easeOutCubic(t: number): number {
   return 1 - Math.pow(1 - t, 3)
 }
 
+export function easeOutQuint(t: number): number {
+  return 1 - Math.pow(1 - t, 5)
+}
+
 export function easeInCubic(t: number): number {
   return t * t * t
 }
@@ -163,42 +216,23 @@ export type CameraPreset = 'default' | 'top' | 'side' | 'next'
 
 export function presetCamera(preset: Exclude<CameraPreset, 'next'>, nowAngle: number): Camera {
   const yaw = nowAngle + 0.32
-  if (preset === 'top') return { yaw, pitch: 1.24, distance: 3.25, target: ORIGIN }
-  if (preset === 'side') return { yaw, pitch: 0.1, distance: 3.35, target: ORIGIN }
-  return { yaw, pitch: 0.43, distance: DEFAULT_DISTANCE, target: ORIGIN }
+  if (preset === 'top') return { yaw, pitch: 1.24, distance: 3.65, target: ORIGIN }
+  if (preset === 'side') return { yaw, pitch: 0.14, distance: 3.7, target: ORIGIN }
+  return { yaw, pitch: 0.5, distance: DEFAULT_DISTANCE, target: ORIGIN }
 }
 
 /** Camera that sits just outside the orbit, looking at the planet with the core behind it. */
 export function closeUpCamera(planetAngle: number, radius = ORBIT_RADIUS): Camera {
-  return { yaw: planetAngle + 0.18, pitch: 0.3, distance: 0.9, target: orbitPoint(planetAngle, radius) }
+  return { yaw: planetAngle + 0.16, pitch: 0.32, distance: 1.08, target: orbitPoint(planetAngle, radius) }
 }
 
 // ---------------------------------------------------------------------------
-// Planets
+// Semantic categories & planets
 // ---------------------------------------------------------------------------
 
+export type PlanetCategory = 'work' | 'study' | 'life' | 'play' | 'other'
+export type PlanetRingKind = 'goal' | 'recurring' | 'none'
 export type PlanetState = 'past' | 'current' | 'next' | 'future'
-
-export interface PlanetSource {
-  readonly key: string
-  readonly title: string
-  readonly startAt: number
-  readonly endAt: number
-  readonly location?: string
-  readonly sample?: boolean
-}
-
-export interface PlanetModel extends PlanetSource {
-  readonly angle: number
-  /** Distance from the core; planets that would collide are pushed onto an inner/outer lane. */
-  readonly orbitRadius: number
-  /** World-space radius, from duration. */
-  readonly size: number
-  readonly state: PlanetState
-  readonly hue: GemHue
-  readonly ringTilt: number
-  readonly hasRing: boolean
-}
 
 export interface GemHue {
   readonly name: string
@@ -208,15 +242,76 @@ export interface GemHue {
   readonly glow: string
 }
 
+export const CATEGORY_HUES: Readonly<Record<PlanetCategory, GemHue>> = {
+  work: { name: 'sapphire', base: '#6EA8FF', light: '#E8F2FF', deep: '#152D63', glow: '110, 168, 255' },
+  study: { name: 'amethyst', base: '#B396FF', light: '#F0E9FF', deep: '#32216B', glow: '179, 150, 255' },
+  life: { name: 'topaz', base: '#F5B971', light: '#FFF3DF', deep: '#5E3415', glow: '245, 185, 113' },
+  play: { name: 'emerald', base: '#5CE1B8', light: '#E2FFF5', deep: '#114A3B', glow: '92, 225, 184' },
+  other: { name: 'aqua', base: '#8DD7EA', light: '#ECF9FF', deep: '#1B465A', glow: '141, 215, 234' }
+}
+
+export const CATEGORY_META: Readonly<Record<PlanetCategory, { readonly label: string; readonly hue: GemHue }>> = {
+  work: { label: '工作', hue: CATEGORY_HUES.work },
+  study: { label: '学习', hue: CATEGORY_HUES.study },
+  life: { label: '生活', hue: CATEGORY_HUES.life },
+  play: { label: '娱乐', hue: CATEGORY_HUES.play },
+  other: { label: '其他', hue: CATEGORY_HUES.other }
+}
+
 export const GEM_HUES: readonly GemHue[] = [
-  { name: 'amethyst', base: '#A77BFF', light: '#E7D9FF', deep: '#3A1A78', glow: '167, 123, 255' },
-  { name: 'rose', base: '#FF7EB8', light: '#FFE0EF', deep: '#6E1544', glow: '255, 126, 184' },
-  { name: 'aqua', base: '#55E3E0', light: '#DDFFFC', deep: '#0E4B5E', glow: '85, 227, 224' },
-  { name: 'sapphire', base: '#6F8DFF', light: '#DCE4FF', deep: '#16246E', glow: '111, 141, 255' },
-  { name: 'topaz', base: '#FFC47E', light: '#FFF1DC', deep: '#6E3A12', glow: '255, 196, 126' },
-  { name: 'magenta', base: '#E065FF', light: '#F8DDFF', deep: '#561070', glow: '224, 101, 255' },
-  { name: 'jade', base: '#6FEAAE', light: '#E0FFEE', deep: '#0F5A3C', glow: '111, 234, 174' }
+  CATEGORY_HUES.study,
+  { name: 'rose', base: '#EDA2CE', light: '#FFE8F5', deep: '#5C1C45', glow: '237, 162, 206' },
+  CATEGORY_HUES.other,
+  CATEGORY_HUES.work,
+  CATEGORY_HUES.life,
+  { name: 'magenta', base: '#CC8CFF', light: '#F5E6FF', deep: '#461D6E', glow: '204, 140, 255' },
+  CATEGORY_HUES.play
 ]
+
+const PLAY_KEYWORDS =
+  /(绝区零|原神|崩铁|星铁|鸣潮|王者|吃鸡|steam|switch|ps5|xbox|游戏|开黑|打球|电影|影院|追剧|番剧|动漫|剧本杀|密室|ktv|唱k|聚餐|约饭|逛街|桌游|演唱会|漫展|livehouse|休闲|摸鱼)/i
+const WORK_KEYWORDS =
+  /(周会|例会|晨会|站会|评审|需求|方案|汇报|面试|出差|客户|上线|发布|排期|对齐|开发|代码|bug|prd|ppt|项目|工作|加班|值班|合同|报销|客户|商务|复试|实习)/i
+const STUDY_KEYWORDS =
+  /(课程|数据结构|算法|高数|线代|实验|作业|论文|开题|组会|复习|预习|自习|图书馆|考试|测验|答辩|讲座|选课|教务|背单词|单词|刷题|阅读|读书|学习|英语|数学|物理|化学|复盘|笔记|教资|考研)/i
+const LIFE_KEYWORDS =
+  /(跑步|健身|运动|瑜伽|游泳|散步|操场|早饭|早餐|午饭|午餐|晚饭|晚餐|吃饭|食堂|外卖|医院|体检|看病|牙科|理发|买菜|购物|快递|取件|寄件|家务|打扫|洗衣服|睡觉|午休|喝水|洗澡|通勤|接送|打车|地铁|高铁|航班)/i
+
+export function classifyCategory(title: string, location?: string): PlanetCategory {
+  const combined = `${title} ${location ?? ''}`.trim()
+  if (!combined) return 'other'
+  if (PLAY_KEYWORDS.test(combined)) return 'play'
+  if (WORK_KEYWORDS.test(combined)) return 'work'
+  if (STUDY_KEYWORDS.test(combined)) return 'study'
+  if (LIFE_KEYWORDS.test(combined)) return 'life'
+  return 'other'
+}
+
+export interface PlanetSource {
+  readonly key: string
+  readonly title: string
+  readonly startAt: number
+  readonly endAt: number
+  readonly location?: string
+  readonly sample?: boolean
+  readonly category?: PlanetCategory
+  readonly isRecurring?: boolean
+  readonly linkedGoalTitle?: string
+}
+
+export interface PlanetModel extends PlanetSource {
+  readonly angle: number
+  /** Distance from the core; planets that would collide are pushed onto an inner/outer lane. */
+  readonly orbitRadius: number
+  /** World-space radius, from duration. */
+  readonly size: number
+  readonly state: PlanetState
+  readonly category: PlanetCategory
+  readonly hue: GemHue
+  readonly ringTilt: number
+  readonly ringKind: PlanetRingKind
+  readonly hasRing: boolean
+}
 
 export function hashString(text: string): number {
   let h = 2166136261
@@ -240,35 +335,60 @@ export function planetStateOf(startAt: number, endAt: number, now: number, nextK
 
 const MIN_LANE_GAP = 0.2
 
-export function buildPlanets(sources: readonly PlanetSource[], dayStart: number, now: number): PlanetModel[] {
+export function buildPlanets(
+  sources: readonly PlanetSource[],
+  dayStart: number,
+  now: number,
+  isToday = true
+): PlanetModel[] {
   const sorted = [...sources].sort((a, b) => a.startAt - b.startAt || a.key.localeCompare(b.key))
-  const nextStart = sorted.find((item) => item.startAt > now)?.startAt
+  const todayStart = startOfDayOf(now)
+  const isPastDay = !isToday && dayStart < todayStart
+  const isFutureDay = !isToday && dayStart > todayStart
+  const nextStart = isFutureDay
+    ? sorted[0]?.startAt
+    : isPastDay
+      ? undefined
+      : sorted.find((item) => item.startAt > now)?.startAt
   const used: number[] = []
-  const lanes = [0, 0.13, -0.13, 0.24, -0.24]
-  const usedHues = new Set<number>()
+  const lanes = [0, 0.09, -0.09, 0.17, -0.17]
+
   return sorted.map((item) => {
     const angle = angleOfRatio(dayRatio(Math.max(item.startAt, dayStart), dayStart))
     const crowded = used.filter((other) => Math.abs(wrapAngle(other - angle)) < MIN_LANE_GAP).length
     used.push(angle)
     const lane = lanes[Math.min(crowded, lanes.length - 1)] ?? 0
     const seed = hashString(item.key + item.title)
-    let hueIndex = seed % GEM_HUES.length
-    for (let i = 0; i < GEM_HUES.length && usedHues.has(hueIndex) && usedHues.size < GEM_HUES.length; i += 1) {
-      hueIndex = (hueIndex + 1) % GEM_HUES.length
-    }
-    usedHues.add(hueIndex)
-    const duration = Math.max(15 * 60_000, item.endAt - item.startAt)
+    const duration = Math.max(15 * MINUTE_MS, item.endAt - item.startAt)
+    const category = item.category ?? classifyCategory(item.title, item.location)
+    const ringKind: PlanetRingKind = item.linkedGoalTitle ? 'goal' : item.isRecurring ? 'recurring' : 'none'
+    const state: PlanetState = isPastDay
+      ? 'past'
+      : isFutureDay
+        ? nextStart !== undefined && item.startAt === nextStart
+          ? 'next'
+          : 'future'
+        : planetStateOf(item.startAt, item.endAt, now, nextStart)
+
     return {
       ...item,
       angle,
       orbitRadius: ORBIT_RADIUS + lane,
       size: planetSizeOf(duration),
-      state: planetStateOf(item.startAt, item.endAt, now, nextStart),
-      hue: GEM_HUES[hueIndex]!,
+      state,
+      category,
+      hue: CATEGORY_HUES[category],
       ringTilt: 0.35 + ((seed >> 8) % 100) / 220,
-      hasRing: duration >= 75 * 60_000 || seed % 3 === 0
+      ringKind,
+      hasRing: ringKind !== 'none'
     }
   })
+}
+
+function startOfDayOf(ts: number): number {
+  const d = new Date(ts)
+  d.setHours(0, 0, 0, 0)
+  return d.getTime()
 }
 
 export function planetSourcesFromItems(items: readonly WeekItem[], dayStart: number): PlanetSource[] {
@@ -295,6 +415,42 @@ export function anchorPlanetKey(planets: readonly PlanetModel[]): string | undef
 }
 
 // ---------------------------------------------------------------------------
+// Orbit gaps (free windows for asteroid capture / auto-scheduling)
+// ---------------------------------------------------------------------------
+
+export interface OrbitGap {
+  readonly startAt: number
+  readonly endAt: number
+  readonly startAngle: number
+  readonly endAngle: number
+  readonly minutes: number
+}
+
+export function computeOrbitGaps(
+  planets: readonly Pick<PlanetSource, 'startAt' | 'endAt'>[],
+  dayStart: number,
+  now: number,
+  isToday: boolean,
+  minMinutes = 25
+): OrbitGap[] {
+  const todayStart = startOfDayOf(now)
+  if (!isToday && dayStart < todayStart) return []
+  const effectiveNow = isToday
+    ? Math.ceil(now / (15 * MINUTE_MS)) * (15 * MINUTE_MS)
+    : dayStart
+  const blocks = freeBlocksOf(planets, effectiveNow, 8, 24, minMinutes)
+  return blocks
+    .filter((b) => b.endAt > b.startAt)
+    .map((b) => ({
+      startAt: b.startAt,
+      endAt: b.endAt,
+      startAngle: angleOfRatio(dayRatio(b.startAt, dayStart)),
+      endAngle: angleOfRatio(dayRatio(b.endAt, dayStart)),
+      minutes: Math.floor((b.endAt - b.startAt) / MINUTE_MS)
+    }))
+}
+
+// ---------------------------------------------------------------------------
 // Label layout
 // ---------------------------------------------------------------------------
 
@@ -315,6 +471,7 @@ export interface LabelPlacement {
   readonly x: number
   readonly y: number
   readonly visible: boolean
+  readonly dirIndex: number
 }
 
 export function rectsOverlap(a: Rect, b: Rect, pad = 0): boolean {
@@ -322,28 +479,38 @@ export function rectsOverlap(a: Rect, b: Rect, pad = 0): boolean {
 }
 
 /**
- * Greedy placement: try right, left, below, above the anchor; keep the label fully on screen,
- * away from reserved areas (clock, input, header) and from labels already placed.
+ * Greedy placement with direction hysteresis: try previous direction first,
+ * then right, left, below, above the anchor. Keeps labels on screen and away
+ * from reserved areas and already placed labels.
  */
 export function placeLabels(
   requests: readonly LabelRequest[],
   bounds: Rect,
   reserved: readonly Rect[],
-  margin = 6
+  margin = 6,
+  preferredDirs?: ReadonlyMap<string, number>
 ): LabelPlacement[] {
   const placed: Rect[] = []
   const result: LabelPlacement[] = []
   const ordered = [...requests].sort((a, b) => a.priority - b.priority)
   for (const req of ordered) {
     const { anchorX: ax, anchorY: ay, gap, width: w, height: h } = req
-    const candidates: Rect[] = [
+    const candidates: readonly Rect[] = [
       { x: ax + gap + 8, y: ay - h / 2, w, h },
       { x: ax - gap - 8 - w, y: ay - h / 2, w, h },
       { x: ax - w / 2, y: ay + gap + 6, w, h },
       { x: ax - w / 2, y: ay - gap - 6 - h, w, h }
     ]
+    const prev = preferredDirs?.get(req.key)
+    const order =
+      prev !== undefined && prev >= 0 && prev < 4
+        ? [prev, 0, 1, 2, 3].filter((v, idx, arr) => arr.indexOf(v) === idx)
+        : [0, 1, 2, 3]
+
     let chosen: Rect | undefined
-    for (const raw of candidates) {
+    let chosenDir = 0
+    for (const dirIndex of order) {
+      const raw = candidates[dirIndex]!
       const rect: Rect = {
         x: clamp(raw.x, bounds.x + margin, bounds.x + bounds.w - w - margin),
         y: clamp(raw.y, bounds.y + margin, bounds.y + bounds.h - h - margin),
@@ -354,14 +521,15 @@ export function placeLabels(
         reserved.some((area) => rectsOverlap(rect, area, 4)) || placed.some((other) => rectsOverlap(rect, other, 4))
       if (!blocked) {
         chosen = rect
+        chosenDir = dirIndex
         break
       }
     }
     if (chosen) {
       placed.push(chosen)
-      result.push({ key: req.key, x: chosen.x, y: chosen.y, visible: true })
+      result.push({ key: req.key, x: chosen.x, y: chosen.y, visible: true, dirIndex: chosenDir })
     } else {
-      result.push({ key: req.key, x: ax, y: ay, visible: false })
+      result.push({ key: req.key, x: ax, y: ay, visible: false, dirIndex: prev ?? 0 })
     }
   }
   return result
