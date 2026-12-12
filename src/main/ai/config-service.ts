@@ -51,7 +51,7 @@ export interface AiConfigServiceDeps {
 }
 
 export class AiConfigService {
-  private pending: Promise<AiConfigSaveOutcome> | null = null
+  private saveQueue: Promise<void> = Promise.resolve()
   private warnings: readonly AiConfigWarning[] = []
 
   constructor(private readonly deps: AiConfigServiceDeps) {}
@@ -88,13 +88,9 @@ export class AiConfigService {
   }
 
   async save(raw: unknown): Promise<AiConfigSaveOutcome> {
-    if (this.pending) return this.pending
-    this.pending = this.doSave(raw)
-    try {
-      return await this.pending
-    } finally {
-      this.pending = null
-    }
+    const next = this.saveQueue.then(() => this.doSave(raw))
+    this.saveQueue = next.then(() => undefined, () => undefined)
+    return next
   }
 
   private async doSave(raw: unknown): Promise<AiConfigSaveOutcome> {

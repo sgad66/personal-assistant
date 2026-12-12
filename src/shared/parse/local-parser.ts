@@ -8,6 +8,11 @@ import type {
 import { LIMITS } from '@shared/schemas'
 import {
   addDays,
+  CLOCK_SOURCE,
+  DOT_DATE_PATTERN,
+  clockMatches,
+  clockRange,
+  extractEndFragment,
   formatDateLabel,
   formatTime,
   normalizeExpression,
@@ -17,22 +22,19 @@ import {
 } from '@shared/time-kit'
 
 const TIME_WORD_PATTERN =
-  /(今天|今日|今晚|今早|明天|明日|明早|明晚|后天|大后天|昨天|昨日|次日|第二天|本?月底|(?:本|这|这个)(?:周|星期|礼拜)[一二三四五六日天]|下(?:个)?(?:周|星期|礼拜)[一二三四五六日天]|(?:周|星期|礼拜)[一二三四五六日天]|\d{4}[-/.年]\d{1,2}[-/.月]\d{1,2}[日号]?|\d{1,2}月\d{1,2}[日号]?|(?<!\d)\d{1,2}\/\d{1,2}(?!\d)|(?<![\d:.：])\d{1,2}-\d{1,2}(?![\d:.：]))/
+  /(今天|今日|今晚|今早|明天|明日|明早|明晚|后天|大后天|昨天|昨日|次日|第二天|本?月底|(?:本|这|这个)(?:周|星期|礼拜)[一二三四五六日天]|下(?:个)?(?:周|星期|礼拜)[一二三四五六日天]|(?:周|星期|礼拜)[一二三四五六日天]|\d{4}[-/.年]\d{1,2}[-/.月]\d{1,2}[日号]?|下(?:个)?月\s*\d{1,2}[日号]|\d{1,2}月\d{1,2}[日号]?|(?<!\d)\d{1,2}[日号](?![\d楼线座桌位窗口病房])|(?:\d{1,4}|[一二两三四五六七八九十]{1,3})\s*天后|(?<!\d)\d{1,2}\/\d{1,2}(?!\d)|(?<![\d:.：])\d{1,2}-\d{1,2}(?![\d:.：]))/
 
 const RELATIVE_TIME_PATTERN =
   /(?:(?:\d+|[一二两三四五六七八九十]{1,2})\s*(?:个)?(?:小时|钟头)\s*(?:\d+|[一二两三四五六七八九十]{1,2})\s*分钟?后|(?:\d+|[一二两三四五六七八九十]{1,2})\s*个?半\s*(?:小时|钟头)后|(?:\d+(?:\.\d+)?|半|[一二两三四五六七八九十]{1,3})\s*(?:个)?\s*(?:小时|钟头|分钟)后|过\s*(?:\d+(?:\.\d+)?|半|[一二两三四五六七八九十]{1,3})\s*(?:个)?\s*(?:小时|钟头|分钟))/
-
-const CLOCK_PATTERN =
-  /(凌晨|早上|早晨|上午|中午|下午|傍晚|晚上|夜里|晚间)?\s*(?:\d{1,2}\s*[:：]\s*[0-5]\d|(?<![\d.])\d{1,2}\s*[.．。]\s*[0-5]\d(?![\d.]|\s*(?:个)?(?:小时|钟头|分钟|年|月|日|号))|[零一二两三四五六七八九十\d]{1,3}\s*[点時时]\s*(?:半|一刻|三刻|整|零?[零一二两三四五六七八九十\d]{1,2}\s*分?)?)/
 
 const DURATION_PATTERN =
   /(?:(\d+(?:\.\d+)?|半|[一二两三四五六七八九十]{1,2})\s*(?:个)?\s*半?\s*(?:小时|钟头)|(\d+|[一二两三四五六七八九十]{1,3})\s*分钟|(\d+|[一二两三四五六七八九十]{1,2})\s*节(?:大|小)?课?|一刻钟|三刻钟)/
 
 const GREETING_PATTERN = /^(你好|您好|hi|hello|哈喽|嗨|在吗|谢谢|多谢|早上好|下午好|晚上好)[！!。.~～\s]*$/i
-const CANCEL_PATTERN = /(?<![别不要勿没])(取消|删掉|删除|不用了|不去了)/
-const MODIFY_PATTERN = /(改到|改成|改一下|修改|调整|推迟|提前|换个时间|换到)/
-const GOAL_HINT_PATTERN = /(跟踪|跟进|盯着|盯一下|检查|复盘|汇报|推进|坚持|打卡|别忘|提醒我)/
-const GOAL_FREQUENCY_PATTERN = /(每天|每日|每周|每个工作日|工作日|每隔)/
+const CANCEL_PATTERN = /^(?:(?:请|麻烦|帮我|把|将)\s*)*(?:取消|删掉|删除)(?=.{0,50}(?:日程|会|安排|预约|那条|最近|事项|提醒)|\s*$)|^(?:不用了|不去了)[。！!]?$|^(?:明天|今天|后天|最近|刚才|那条).{0,24}(?:会议|日程|安排|预约)(?:取消|删掉|删除)(?:了|吧)?[。！!]?$/
+const MODIFY_PATTERN = /^(?:(?:请|麻烦|帮我|把|将)\s*)*(?:改到|改成|改一下|换个时间|换到|(?:修改|调整|推迟|提前)(?=.{0,40}(?:日程|会|安排|预约|那条|最近|事项|提醒|到|至)))|^(?:把|将|刚才|那条|最近).{0,35}(?:改到|改成|推迟到|提前到|换到)/
+const GOAL_FREQUENCY_PATTERN = /每天|每日|每周|每个工作日|工作日|每隔/
+const CONTINUING_GOAL_PATTERN = /^(?:(?:请|帮我|长期|持续|定期)\s*)+(?:跟踪|跟进|盯着|盯一下|监督)|^(?:跟踪|跟进|盯着|盯一下|监督).*(?:进度|进展|目标|坚持)/
 const GOAL_INTERVAL_PATTERN = /每隔\s*([\d一二两三四五六七八九十]+)\s*(小时|钟头|分钟)/
 const GOAL_WEEKDAY_PATTERN = /每?(?:周|星期|礼拜)([一二三四五六日天])/
 
@@ -60,10 +62,7 @@ const CAPABILITY_REPLY =
   '我可以帮你记录和查询日程（文字、语音、图片截图都可以）、检测时间冲突并提前提醒，还能持续跟进每日目标或打卡习惯。直接说“明天下午三点开会”就行！'
 
 function localGoal(text: string, referenceTime: number): ParseResult | undefined {
-  if (!GOAL_HINT_PATTERN.test(text)) return undefined
-  const hasFrequency = GOAL_FREQUENCY_PATTERN.test(text)
-  const hasScheduleTime = TIME_WORD_PATTERN.test(text) && CLOCK_PATTERN.test(text)
-  if (!hasFrequency && hasScheduleTime) return undefined
+  if (!GOAL_FREQUENCY_PATTERN.test(text) && !CONTINUING_GOAL_PATTERN.test(text)) return undefined
 
   const intervalMatch = GOAL_INTERVAL_PATTERN.exec(text)
   const weekdayMatch = GOAL_WEEKDAY_PATTERN.exec(text)
@@ -124,13 +123,13 @@ const MEMORY_STATEMENT_PATTERN =
   /(请记住|帮我记住|记住|我(?:更|最)?(?:喜欢|偏好|习惯|讨厌|不喜欢)|我住在|我的生日|我是.{0,10}(?:工程师|设计师|老师|学生|医生|产品经理|程序员))/
 
 function isMemoryStatement(text: string): boolean {
-  return MEMORY_STATEMENT_PATTERN.test(text) && !CLOCK_PATTERN.test(text) && !RELATIVE_TIME_PATTERN.test(text)
+  return MEMORY_STATEMENT_PATTERN.test(text) && clockMatches(text).length === 0 && !RELATIVE_TIME_PATTERN.test(text)
 }
 
 function isSmallTalk(text: string): boolean {
   const trimmed = text.trim()
-  if (trimmed.length < 2 || trimmed.length > 36) return false
-  if (CLOCK_PATTERN.test(trimmed) || RELATIVE_TIME_PATTERN.test(trimmed)) return false
+  if (trimmed.length < 2 || trimmed.includes('\n')) return false
+  if (clockMatches(trimmed).length > 0 || RELATIVE_TIME_PATTERN.test(trimmed)) return false
   if (TIME_WORD_PATTERN.test(trimmed) || /(?<!\d)\d{1,2}\s*[日号]\s*(?:之前|前|截止|截至)/.test(trimmed)) return false
   if (QUESTION_LIKE_PATTERN.test(trimmed)) return true
   if (ACTION_PATTERN.test(trimmed)) return false
@@ -143,6 +142,7 @@ function isQuestionClause(clause: string): boolean {
   if (CAPABILITY_QUERY_PATTERN.test(trimmed) || CURRENT_TIME_QUERY_PATTERN.test(trimmed) || SCHEDULE_QUERY_PATTERN.test(trimmed)) {
     return true
   }
+  if (/[?？]$/.test(trimmed) && !/(?:提醒我|帮我.{0,8}(?:安排|记录|添加|预约)|(?:创建|添加|写入)日程)/.test(trimmed)) return true
   const hasTime = Boolean(extractTimeExpression(trimmed))
   if (hasTime) return false
   if (/[?？]\s*$/.test(trimmed)) return true
@@ -208,6 +208,11 @@ function answerNonScheduleClause(
   return undefined
 }
 
+function stripClockRange(text: string): string {
+  const range = clockRange(text)
+  return range ? text.slice(0, range.index) + ' ' + text.slice(range.endIndex) : text
+}
+
 export function stripSchedulePhrases(input: string): string {
   let text = input
   text = text.replace(/帮我|帮忙|请|麻烦/g, ' ')
@@ -216,8 +221,14 @@ export function stripSchedulePhrases(input: string): string {
   text = text.replace(/有个|有一场|有一项|一场|一项/g, ' ')
   text = text.replace(/(?:记得|别忘了|别忘|不要忘|顺便)/g, ' ')
   text = text.replace(new RegExp(RELATIVE_TIME_PATTERN.source, 'g'), ' ')
+  text = stripClockRange(text)
+  text = text.replace(new RegExp(DOT_DATE_PATTERN.source, 'gi'), ' ')
+  for (const match of clockMatches(text).reverse()) {
+    const index = match.index ?? 0
+    text = text.slice(0, index) + ' ' + text.slice(index + match[0].length)
+  }
   text = text.replace(new RegExp(TIME_WORD_PATTERN.source, 'g'), ' ')
-  text = text.replace(new RegExp(CLOCK_PATTERN.source, 'g'), ' ')
+  text = text.replace(/(?:凌晨|早上|早晨|上午|中午|下午|傍晚|晚上|夜里|晚间)(?=\s|$)/g, ' ')
   text = text.replace(new RegExp(DURATION_PATTERN.source, 'g'), ' ')
   text = text.replace(/(?<![A-Za-z0-9])(?:到|至|~|—|-)(?![A-Za-z0-9])/g, ' ')
   text = text.replace(/大概|大约|左右|前后/g, ' ')
@@ -227,7 +238,7 @@ export function stripSchedulePhrases(input: string): string {
 }
 
 function extractTitle(text: string, description: string): string {
-  const withoutLocation = stripLocationPhrases(text)
+  const withoutLocation = stripLocationPhrases(stripClockRange(text))
   const stripped = stripSchedulePhrases(withoutLocation)
   const fallbackStripped = stripSchedulePhrases(text)
   const summary =
@@ -247,8 +258,9 @@ const LOCATION_PATTERNS: readonly RegExp[] = [
 ]
 
 function extractLocation(text: string): string | undefined {
+  const withoutRange = stripClockRange(text)
   for (const pattern of LOCATION_PATTERNS) {
-    const match = pattern.exec(text)
+    const match = pattern.exec(withoutRange)
     const found = match?.[1]?.trim()
     if (found && found.length >= 2) return found
   }
@@ -268,29 +280,20 @@ function extractTimeExpression(text: string): string | undefined {
   if (relMatch) {
     return relMatch[0].trim()
   }
-  const clockPattern = new RegExp(CLOCK_PATTERN.source, 'g')
-  const clockMatches = Array.from(text.matchAll(clockPattern))
-  const dateMatch = TIME_WORD_PATTERN.exec(text)
-  if (clockMatches.length === 0) {
-    if (dateMatch) {
-      const after = text.slice(dateMatch.index + dateMatch[0].length)
-      const suffix = /^(?:之前|前|截止|截至|凌晨|早上|早晨|上午|中午|下午|傍晚|晚上|夜里|晚间)/.exec(after)?.[0]
-      return `${dateMatch[0]}${suffix ?? ''}`
-    }
-    const bareDayDeadline = /(?<!\d)\d{1,2}\s*[日号]\s*(?:之前|前|截止|截至)/.exec(text)
-    return bareDayDeadline ? bareDayDeadline[0].trim() : undefined
+  const dateMatch = TIME_WORD_PATTERN.exec(text) ?? DOT_DATE_PATTERN.exec(text)
+  const firstClock = clockMatches(text)[0]
+  if (!firstClock) {
+    if (!dateMatch) return undefined
+    const after = text.slice(dateMatch.index + dateMatch[0].length)
+    const suffix = /^\s*(?:之前|前|截止|截至|凌晨|早上|早晨|上午|中午|下午|傍晚|晚上|夜里|晚间)/.exec(after)?.[0]
+    return dateMatch[0] + (suffix ?? '')
   }
-  const firstClock = clockMatches[0]
-  if (!firstClock || firstClock.index === undefined) return undefined
-  const start = Math.min(dateMatch?.index ?? firstClock.index, firstClock.index)
-  let end = firstClock.index + firstClock[0].length
-  const second = clockMatches[1]
-  if (second && second.index !== undefined) {
-    const between = text.slice(firstClock.index + firstClock[0].length, second.index)
-    if (/(?:到|至|~|—|-)/.test(between)) {
-      end = second.index + second[0].length
-    }
-  }
+  const index = firstClock.index ?? 0
+  const start = Math.min(dateMatch?.index ?? index, index)
+  const range = clockRange(text)
+  let end = range?.index === index ? range.endIndex : index + firstClock[0].length
+  const suffix = /^\s*(?:之前|前(?=提交|完成|交|确认|回复|截止|$)|截止|截至)/.exec(text.slice(end))?.[0]
+  if (suffix) end += suffix.length
   return text.slice(start, end).trim()
 }
 
@@ -314,13 +317,38 @@ function splitIntoClauses(text: string): string[] {
     })
 
   const rawParts = masked
-    .split(/(?:[\r\n]+|[？?！!。；;]+|\s+(?:然后|另外|还有|顺便)\s+)/)
+    .split(/(?:[\r\n]+|(?<=[？?])\s*|[！!。；;]+|[，,、]\s*(?:然后|另外|还有|顺便)\s*|\s+(?:然后|另外|还有|顺便)\s*)/)
     .map((part) =>
       part.replace(/\u0000P(\d+)\u0000/g, (_all, i) => placeholders[Number(i)] ?? '').trim()
     )
     .filter((part) => part.length > 0)
 
-  return rawParts
+  return rawParts.flatMap(part => {
+    const clauses = part.split(/[，,、]/)
+    const combined: string[] = []
+    for (const clause of clauses) {
+      const previous = combined.at(-1)
+      const startsWithTime = new RegExp('^(?:' + TIME_WORD_PATTERN.source + '\\s*)?(?:' + CLOCK_SOURCE + ')', 'i').test(clause.trim())
+      if (previous && !(startsWithTime && clockMatches(previous).length > 0 &&
+        !/(?:下课|结束|下班|散场|放学|完毕)\s*$/.test(clause))) {
+        combined[combined.length - 1] += '，' + clause
+      } else combined.push(clause)
+    }
+    let date: string | undefined
+    return combined.map(clause => {
+      const ownDate = (TIME_WORD_PATTERN.exec(clause) ?? DOT_DATE_PATTERN.exec(clause))?.[0]
+      const inherited = !ownDate && date && clockMatches(clause).length && !isQuestionClause(clause)
+      date = ownDate ?? date
+      return inherited ? date + ' ' + clause : clause
+    })
+  }).reduce<string[]>((clauses, clause, index, all) => {
+    const previous = all[index - 1]
+    const date = previous && (TIME_WORD_PATTERN.exec(previous) ?? DOT_DATE_PATTERN.exec(previous))?.[0]
+    const joinsPrevious = date && !/[\n\r]/.test(text) && !isQuestionClause(previous) &&
+      !TIME_WORD_PATTERN.test(clause) && !DOT_DATE_PATTERN.test(clause) && clockMatches(clause).length && !isQuestionClause(clause)
+    clauses.push(joinsPrevious ? date + ' ' + clause : clause)
+    return clauses
+  }, [])
 }
 
 function parseStructuredNotificationCard(lines: readonly string[], referenceTime: number): ParsedCandidate | undefined {
@@ -342,9 +370,11 @@ function parseStructuredNotificationCard(lines: readonly string[], referenceTime
     if (!val) continue
 
     if (/^(?:主题|标题|名称|活动|会议|课程|日程|事项)$/.test(key)) {
+      if (title) return undefined
       title = val.slice(0, 50)
       matchedFields += 1
     } else if (/^(?:时间|日期|开始时间|起止时间|截止时间|ddl)$/i.test(key)) {
+      if (timeExpr) return undefined
       timeExpr = val
       matchedFields += 1
     } else if (/^(?:地点|地址|教室|会议室|场地|位置)$/.test(key)) {
@@ -364,31 +394,23 @@ function parseStructuredNotificationCard(lines: readonly string[], referenceTime
     startExpression: extractedTime,
     ...(location ? { location } : {}),
     ...(note.length > 0 ? { note } : {}),
-    ...(normalized.explicitEnd && timeExpr.includes('到')
-      ? { endExpression: timeExpr.slice(timeExpr.indexOf('到') + 1, timeExpr.indexOf('到') + 20) }
-      : {})
+    ...(normalized.explicitEnd ? { endExpression: extractEndFragment(timeExpr) } : {})
   }
 }
 
 export function parseLocalAttachment(request: ParseRequest): ParseResult {
   const question = request.attachment?.question?.trim() ?? ''
-  const lines = request.description
-    .split(/\n+/)
-    .filter(
-      (line) =>
-        (CLOCK_PATTERN.test(line) || TIME_WORD_PATTERN.test(line)) &&
-        !/^(?:DTSTART|DTEND|RRULE|SUMMARY|DESCRIPTION|LOCATION)[;:]/i.test(line)
-    )
-  const askingToSchedule = /(?:加入|添加|导入|记入|记录|创建|帮我安排|安排到).{0,12}(?:日程|行程|安排|会议|活动)?/.test(
-    question
+  const lines = request.description.split(/\r?\n/).map(line => line.trim()).filter(line =>
+    line.length > 0 && !/^(?:BEGIN|END|VERSION|PRODID|UID|DTSTAMP|DTSTART|DTEND|RRULE|SUMMARY|DESCRIPTION|LOCATION)[;:]/i.test(line)
   )
-  if (lines.length && (!question || askingToSchedule)) {
+  const askingToSchedule = /加入|添加|导入|记入|记录|创建|帮我安排|安排到/.test(question)
+  if (lines.some(line => extractTimeExpression(line)) && (!question || askingToSchedule)) {
     const parsed = localParse(lines.join('\n'), request.referenceTime, request.conversationContext)
-    if (parsed.intentKind === 'schedule') return parsed
+    if (parsed.intentKind === 'schedule' && parsed.candidates.some(candidate => candidate.startExpression)) return parsed
   }
   const excerpt = request.description.slice(0, 800)
   const text = question
-    ? '本地模式已提取附件文字。需要解读或回答问题时，可切换到 DeepSeek 模式。'
+    ? '本地模式已提取附件文字。需要解读或回答问题时，可使用本地 AI 或云端 AI 模式。'
     : '已提取附件文字：'
   return { intentKind: 'chitchat', candidates: [], replyText: text + '\n' + excerpt, confidence: 1 }
 }
@@ -421,10 +443,14 @@ function buildScheduleCandidate(line: string, referenceTime: number, extraNote?:
   const inline = extractInlineDetail(line)
   const working = inline.cleanLine
   const timeExpr = extractTimeExpression(working) ?? extractTimeExpression(line)
-  const title = extractTitle(working, line)
-  const location = extractLocation(working) ?? extractLocation(line)
+  const normalized = normalizeExpression(line, referenceTime)
+  const contextLines = extraNote?.split('\n') ?? []
+  const location = extractLocation(working) ?? extractLocation(line) ?? contextLines.map(extractLocation).find(Boolean)
+  const contextTitle = contextLines.find(value => /^(?:主题|标题)[:：]/.test(value))?.replace(/^[^：:]+[：:]\s*/, '')
+  const contextHeading = contextLines.find(value => value.length <= 35 && !/[:：]|^\d[.、]|https?/i.test(value))
+  const timeOnly = !stripSchedulePhrases(working.replace(/^(?:时间|日期)[:：]\s*/, ''))
+  const title = contextTitle ?? (timeOnly ? contextHeading : undefined) ?? extractTitle(working, line)
   const startExpression = timeExpr
-  const normalized = timeExpr ? normalizeExpression(timeExpr, referenceTime) : undefined
   const combinedNote = [inline.note, extraNote]
     .filter((part): part is string => typeof part === 'string' && part.trim().length > 0)
     .join('\n')
@@ -434,9 +460,8 @@ function buildScheduleCandidate(line: string, referenceTime: number, extraNote?:
     ...(startExpression ? { startExpression } : {}),
     ...(location ? { location } : {}),
     ...(combinedNote.length > 0 ? { note: combinedNote } : {}),
-    ...(normalized?.explicitEnd && working.includes('到')
-      ? { endExpression: working.slice(working.indexOf('到') + 1, working.indexOf('到') + 20) }
-      : {})
+    ...(normalized.explicitEnd ? { endExpression: extractEndFragment(working) } : {}),
+    sourceText: line
   }
 }
 
@@ -507,7 +532,7 @@ export function localParse(
     }
   }
 
-  if (isSmallTalk(text)) {
+  if ((hasSingleClause && isQuestionClause(text)) || isSmallTalk(text)) {
     if (/(?:教程|教学)[？?。！!]*$/.test(text)) {
       return {
         intentKind: 'chitchat',
@@ -596,7 +621,23 @@ export function localParse(
   } else if (scheduleClauses.length === 1 && detailClauses.length > 0 && lines.length > 1) {
     candidates = [buildScheduleCandidate(scheduleClauses[0]!, referenceTime, detailClauses.join('\n'))]
   } else if (scheduleClauses.length > 0) {
-    candidates = scheduleClauses.map((clause) => buildScheduleCandidate(clause, referenceTime))
+    const attachedDetails = new Map<string, string>()
+    if (lines.length > 1 && timedLines.length === scheduleClauses.length) {
+      for (const line of timedLines) {
+        const index = lines.indexOf(line)
+        const semanticFields = /^(?:主题|标题|地点|地址|教室|备注|说明)\s*[:：]/
+        const previous = lines[index - 1]
+        const following: string[] = []
+        for (let next = index + 1; next < lines.length && semanticFields.test(lines[next]); next++) {
+          if (/^(?:主题|标题)\s*[:：]/.test(lines[next])) break
+          following.push(lines[next])
+        }
+        const heading = previous && !extractTimeExpression(previous) &&
+          (/^(?:主题|标题)\s*[:：]/.test(previous) || !semanticFields.test(previous))
+        if (heading || following.length) attachedDetails.set(line, [...(heading ? [previous] : []), ...following].join('\n'))
+      }
+    }
+    candidates = scheduleClauses.map(clause => buildScheduleCandidate(clause, referenceTime, attachedDetails.get(clause)))
   } else {
     const candidateLines = lines.length > 1 ? lines.filter((line) => !isQuestionClause(line)) : [detailClauses.join(' ')]
     candidates = (candidateLines.length > 0 ? candidateLines : [text]).map((line) =>
@@ -613,7 +654,7 @@ export function localParse(
   if (!timeFound) {
     replyText = '这件事安排在什么时间？顺便告诉我大概多长时间。'
   } else if (firstTimed?.startExpression) {
-    const normalized = normalizeExpression(firstTimed.startExpression, referenceTime)
+    const normalized = normalizeExpression(firstTimed.sourceText ?? firstTimed.startExpression, referenceTime)
     if (normalized.startAt !== undefined && normalized.endAt !== undefined) {
       replyText = `我理解的是：${firstTimed.title ?? '这件事'}，${formatDateLabel(normalized.startAt)} ${formatTime(
         normalized.startAt

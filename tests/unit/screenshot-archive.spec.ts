@@ -76,23 +76,22 @@ describe('ScreenshotArchiveService', () => {
     expect(savedExact.duplicateReason).toBe('exact_image')
     expect(savedExact.record.screenshotId).toBe(saved1.record.screenshotId)
 
-    // 2. Different bytes (higher-res) with same content at a later clock -> replaces old file & deletes old duplicate
+    // 2. A clearer copy replaces the bytes under the existing chat attachment ID.
     const rawClearer = Uint8Array.from([255, 216, 255, 224, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0, 99, 88])
     now += 20 * 60_000
     const savedSameContent = archive.save({
       bytes: rawClearer,
-      mimeType: 'image/jpeg',
-      fileName: 'wechat-2.jpg',
+      mimeType: 'image/png',
+      fileName: 'wechat-2.png',
       source: 'scan',
       contentText: '14:25 AI基础与应用教学评价问卷已在QMPlus平台开放，请同学们于12月18日前完成问卷填写',
       now
     })
     expect(savedSameContent.deduplicated).toBe(true)
     expect(savedSameContent.duplicateReason).toBe('same_content')
-    expect(archive.read(saved1.record.screenshotId)).toBeNull()
-    expect(Array.from(archive.read(savedSameContent.record.screenshotId)!.bytes)).toEqual(
-      Array.from(rawClearer)
-    )
+    expect(savedSameContent.record.screenshotId).toBe(saved1.attachment.mediaId)
+    const reloaded = new ScreenshotArchiveService({ dir, clock: () => now })
+    expect(reloaded.read(saved1.attachment.mediaId)).toEqual({ mimeType: 'image/png', bytes: rawClearer })
 
     // 3. Different date content must NOT be falsely merged as duplicate
     const rawOtherDate = Uint8Array.from([255, 216, 255, 224, 42, 43, 44, 45])
@@ -227,7 +226,30 @@ describe('ScreenshotArchiveService', () => {
 
     expect(collapse.canonicalId).toBe(first.record.screenshotId)
     expect(collapse.removedDuplicateId).toBe(second.record.screenshotId)
-    expect(archive.read(second.record.screenshotId)).toBeNull()
-    expect(archive.read(first.record.screenshotId)).not.toBeNull()
+    expect(existsSync(join(dir, second.record.screenshotId))).toBe(false)
+    const reloaded = new ScreenshotArchiveService({ dir, clock: () => now })
+    expect(reloaded.read(second.attachment.mediaId)).toEqual(reloaded.read(first.attachment.mediaId))
+    expect(reloaded.read(second.attachment.mediaId)).not.toBeNull()
+    reloaded.delete(first.record.screenshotId)
+    expect(reloaded.read(second.attachment.mediaId)).toBeNull()
+  })
+
+  it('keeps historical attachment IDs resolvable when pruning duplicates', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'pa-shots-prune-'))
+    dirs.push(dir)
+    const now = at(2026, 12, 9, 15, 0)
+    const archive = new ScreenshotArchiveService({ dir, clock: () => now })
+    const first = archive.save({ bytes: Uint8Array.of(1), mimeType: 'image/png', fileName: 'a.png', source: 'chat' })
+    const clearer = Uint8Array.of(2, 3)
+    const second = archive.save({ bytes: clearer, mimeType: 'image/png', fileName: 'b.png', source: 'chat' })
+    const contentText = '软件工程评审会通知'
+    writeFileSync(join(dir, 'index.json'), JSON.stringify({
+      records: [first.record, second.record].map((record) => ({ ...record, contentText, contentHash: 'same-content' }))
+    }))
+    const loaded = new ScreenshotArchiveService({ dir, clock: () => now })
+    expect(loaded.prune([])).toMatchObject({ removedDuplicate: 1, remaining: 1 })
+    const reloaded = new ScreenshotArchiveService({ dir, clock: () => now })
+    expect(reloaded.read(first.attachment.mediaId)?.bytes).toEqual(clearer)
+    expect(reloaded.read(second.attachment.mediaId)?.bytes).toEqual(clearer)
   })
 })

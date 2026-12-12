@@ -68,14 +68,18 @@ describe('设备注册表', () => {
     expect(revoked.ok).toBe(true)
     if (!revoked.ok) return
     expect(revoked.data.devices[0]?.status).toBe('revoked')
-    const verify = verifyDevice(revoked.data, 'a', 'secret-a')
+    const vault = new FileDeviceSecretVault(join(tempDir(), 'secrets.json'))
+    const verify = verifyDevice(revoked.data.devices, vault, 'a', 'secret-a')
     expect(verify.ok).toBe(false)
     if (!verify.ok) expect(verify.error.code).toBe('E_M_REVOKED')
   })
 
-  it('凭证错误返回授权失效', () => {
+  it('校验使用凭证库内的完整 Token', () => {
     const state = registerThree()
-    const verify = verifyDevice(state, 'a', 'wrong-secret')
+    const vault = new FileDeviceSecretVault(join(tempDir(), 'secrets.json'))
+    vault.put('a', 'secret-b')
+    expect(verifyDevice(state.devices, vault, 'a', 'secret-b').ok).toBe(true)
+    const verify = verifyDevice(state.devices, vault, 'a', 'secret-a')
     expect(verify.ok).toBe(false)
     if (!verify.ok) expect(verify.error.code).toBe('E_M_AUTH_EXPIRED')
   })

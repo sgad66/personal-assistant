@@ -6,7 +6,7 @@ export const MESSAGES: Readonly<Record<string, string>> = {
   'error.entryLoadFail': '页面加载异常，请重试',
   'error.inputTooLarge': '输入超出限制（文字 ≤500 字，语音 ≤60 秒，图片 ≤10 MB）',
   'error.asrFail': '没听清，请再说一次或改用文字输入',
-  'error.ocrNoText': '未从图片中识别到日程信息，可换一张或直接描述',
+  'error.ocrNoText': '未从图片中识别到可读内容，可换一张清晰的图片或用文字描述',
   'error.missingStartTime': '请告诉我这件事安排在什么时间',
   'error.timeInPast': '这个时间已经过去了，是要补记还是改到其他时间？',
   'error.aiUnavailable': '智能识别暂时不可用，请重试',

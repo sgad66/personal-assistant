@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { dateKey } from '@shared/care/schedule'
+import { errorText } from '@shared/message-catalog'
 import {
   RESCUE_COOLDOWN_MS,
   buildLocalKickoffPack,
@@ -155,19 +156,23 @@ export class MindService {
     readonly fragment: MindFragment
     readonly emitted: readonly MindEventNotice[]
   }> {
+    const { tempFilePath } = input
+    if (tempFilePath !== undefined && !this.options.ctx.tempFiles.isManagedPath(tempFilePath)) {
+      throw new Error(errorText('E_VALIDATION_FAILED'))
+    }
     const now = this.options.ctx.clock()
     let rawText = (input.text ?? '').trim()
     let modalityHint: 'image' | 'voice' | undefined
 
     try {
-      if (input.tempFilePath) {
+      if (tempFilePath) {
         const mime = input.mimeType ?? ''
         const access = this.options.ctx.aiAccess()
         if (mime.startsWith('image/')) {
           modalityHint = 'image'
           if (access.vision.kind === 'ready') {
             const visionProvider = access.vision.provider as IImageToTextProvider
-            const ocr = await visionProvider.extract(input.tempFilePath, mime)
+            const ocr = await visionProvider.extract(tempFilePath, mime)
             if (ocr.ok && ocr.data.text.trim().length > 0) {
               rawText = rawText ? `${rawText}\n${ocr.data.text.trim()}` : ocr.data.text.trim()
             }
@@ -177,7 +182,7 @@ export class MindService {
           modalityHint = 'voice'
           if (access.asr.kind === 'ready') {
             const asrProvider = access.asr.provider as ISpeechToTextProvider
-            const tr = await asrProvider.transcribe(input.tempFilePath, input.durationMs ?? 5_000)
+            const tr = await asrProvider.transcribe(tempFilePath, input.durationMs ?? 5_000)
             if (tr.ok && tr.data.text.trim().length > 0) {
               rawText = rawText ? `${rawText}\n${tr.data.text.trim()}` : tr.data.text.trim()
             }
@@ -186,11 +191,11 @@ export class MindService {
         }
       } else if (input.imageDataUrl) {
         modalityHint = 'image'
-        if (!rawText) rawText = '随手贴进暗房的画面'
+        if (!rawText) rawText = '随手贴进来的画面'
       }
     } finally {
-      if (input.tempFilePath) {
-        this.options.ctx.tempFiles.release(input.tempFilePath)
+      if (tempFilePath) {
+        this.options.ctx.tempFiles.release(tempFilePath)
       }
     }
 
@@ -228,8 +233,15 @@ export class MindService {
     }
 
     // Immediate incremental serendipity / crystallization check
-    const sweepNotices = await this.evaluateCollisions(false, now)
-    emitted.push(...sweepNotices)
+    if (!this.sweeping) {
+      this.sweeping = true
+      try {
+        const sweepNotices = await this.evaluateCollisions(false, now)
+        emitted.push(...sweepNotices)
+      } finally {
+        this.sweeping = false
+      }
+    }
 
     this.persist()
     for (const notice of emitted) {
@@ -442,7 +454,7 @@ export class MindService {
           }
           emitted.push({
             kind: 'crystal',
-            title: `暗房显影 · ${finalCard.title}`,
+            title: `灵感显影 · ${finalCard.title}`,
             body: finalCard.synthesis,
             at: now,
             crystal: finalCard
@@ -472,6 +484,10 @@ export class MindService {
   }
 
   async generateKickoffNow(): Promise<{ readonly view: MindView; readonly pack: KickoffPack }> {
+    const view = this.view()
+    if (this.kickingOff && view.latestKickoff) {
+      return { view, pack: view.latestKickoff }
+    }
     const now = this.options.ctx.clock()
     const pack = await this.buildAndStoreKickoff(now, false)
     return { view: this.view(), pack }

@@ -56,7 +56,7 @@ def _reconstruct_ocr_lines(items) -> str:
     for item in entries:
         x1, x2, cy, height, clean = item
         placed = False
-        for row in rows:
+        for row in reversed(rows[-3:]):
             avg_cy = sum(it[2] for it in row) / len(row)
             avg_h = sum(it[3] for it in row) / len(row)
             if abs(cy - avg_cy) <= max(height, avg_h) * 0.55:
@@ -69,30 +69,59 @@ def _reconstruct_ocr_lines(items) -> str:
     lines = []
     for row in rows:
         row.sort(key=lambda it: it[0])
-        lines.append(" ".join(it[4] for it in row))
+        words = []
+        right = None
+        for x1, x2, _, height, text in row:
+            if right is not None and x1 - right > max(45, height * 3.5):
+                lines.append(" ".join(words))
+                words = []
+            words.append(text)
+            right = x2
+        lines.append(" ".join(words))
     return "\n".join(lines)
 
 
-def _prepare_ocr_variants(path: str):
-    import cv2
-    import numpy as np
+def _ocr_tiles(path: str):
     from PIL import Image, ImageOps
 
-    with Image.open(path) as img:
-        img = ImageOps.exif_transpose(img).convert("RGB")
-        rgb = np.array(img)
+    with Image.open(path) as image:
+        img = ImageOps.exif_transpose(image)
+        if img.mode in ("RGBA", "LA") or "transparency" in img.info:
+            rgba = img.convert("RGBA")
+            img = Image.new("RGB", rgba.size, "white")
+            img.paste(rgba, mask=rgba.getchannel("A"))
+        else:
+            img = img.convert("RGB")
 
-    h, w = rgb.shape[:2]
-    short_edge = min(h, w)
-    long_edge = max(h, w)
-    if short_edge > 0 and short_edge < 900:
-        scale = min(1200.0 / short_edge, 2200.0 / long_edge)
-        if scale > 1.05:
-            rgb = cv2.resize(rgb, (int(round(w * scale)), int(round(h * scale))), interpolation=cv2.INTER_CUBIC)
-    elif long_edge > 2200:
-        scale = 2200.0 / long_edge
-        rgb = cv2.resize(rgb, (int(round(w * scale)), int(round(h * scale))), interpolation=cv2.INTER_AREA)
+    w, h = img.size
+    short, long = min(w, h), max(w, h)
+    tiled = long > 2200 and long / short > 2.2
+    scale = min(1, 1400 / short) if tiled else min(2200 / long, 1200 / short if short < 900 else 1)
+    if scale < 1 or scale > 1.05:
+        size = (max(1, round(w * scale)), max(1, round(h * scale)))
+        img = img.resize(size, Image.Resampling.LANCZOS)
 
+    w, h = img.size
+    if not tiled:
+        yield img, 0, 0
+        return
+
+    vertical = h >= w
+    length = max(w, h)
+    tile_size = min(1600, max(960, min(w, h)))
+    for start in range(0, length, tile_size - 144):
+        end = min(length, start + tile_size)
+        box = (0, start, w, end) if vertical else (start, 0, end, h)
+        yield img.crop(box), box[0], box[1]
+        if end == length:
+            break
+
+
+def _prepare_ocr_variants(img):
+    import cv2
+    import numpy as np
+
+    rgb = np.asarray(img)
     bgr = cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
     gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
     mean_luma = float(np.mean(gray))
@@ -114,23 +143,33 @@ def recognize_image(path):
     from rapidocr_onnxruntime import RapidOCR
 
     ocr = RapidOCR(intra_op_num_threads=2, inter_op_num_threads=2)
-    try:
-        variants = _prepare_ocr_variants(path)
-    except Exception:
-        variants = [path]
+    merged = []
+    for tile, offset_x, offset_y in _ocr_tiles(path):
+        results = [ocr(img)[0] or [] for img in _prepare_ocr_variants(tile)]
+        previous = len(merged)
+        for box, text, confidence in max(results, key=_ocr_score):
+            shifted = [[x + offset_x, y + offset_y] for x, y in box]
+            candidate = (shifted, text, confidence)
+            duplicate = next((i for i in range(previous - 1, -1, -1)
+                              if _overlapping_box(shifted, merged[i][0])), None)
+            if duplicate is None:
+                merged.append(candidate)
+            elif _ocr_score([candidate]) > _ocr_score([merged[duplicate]]):
+                merged[duplicate] = candidate
+    return _reconstruct_ocr_lines(merged)
 
-    best_items = None
-    best_score = -1.0
-    for idx, img in enumerate(variants):
-        items, _ = ocr(img)
-        score = _ocr_score(items)
-        if score > best_score:
-            best_score = score
-            best_items = items
-        if idx == 0 and len(variants) == 1:
-            break
 
-    return _reconstruct_ocr_lines(best_items)
+def _overlapping_box(a, b):
+    def bounds(box):
+        x, y = zip(*box)
+        return min(x), min(y), max(x), max(y)
+
+    ax, ay, ar, ab = bounds(a)
+    bx, by, br, bb = bounds(b)
+    width = max(0, min(ar, br) - max(ax, bx))
+    height = max(0, min(ab, bb) - max(ay, by))
+    smaller = min((ar - ax) * (ab - ay), (br - bx) * (bb - by))
+    return smaller > 0 and width * height / smaller >= 0.65
 
 
 def _decode_audio_pcm(path: str):
@@ -269,7 +308,23 @@ def document_text(kind):
             if archive.getinfo("word/document.xml").file_size > 32 * 1024 * 1024:
                 raise ValueError("Document too large")
             root = ElementTree.fromstring(archive.read("word/document.xml"))
-        lines = ("".join(t.text or "" for t in p.iter(ns + "t")) for p in root.iter(ns + "p"))
+        def paragraph(node):
+            tokens = {ns + "tab": " ", ns + "br": "\n", ns + "cr": "\n"}
+            return "".join((part.text or "") if part.tag == ns + "t" else tokens.get(part.tag, "")
+                           for part in node.iter())
+
+        def body_lines(node):
+            if node.tag == ns + "p":
+                yield paragraph(node)
+            elif node.tag == ns + "tr":
+                cells = [" ".join(paragraph(p) for p in cell.iter(ns + "p"))
+                         for cell in node.findall(ns + "tc")]
+                yield " ".join(cells)
+            else:
+                for child in node:
+                    yield from body_lines(child)
+
+        lines = body_lines(root)
     chunks = []
     total = 0
     for line in lines:

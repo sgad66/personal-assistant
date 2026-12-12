@@ -193,3 +193,21 @@ describe('日程写入校验链与冲突处理', () => {
     expect(afterCancel.ok).toBe(false)
   })
 })
+it('仅更新开始时间会平移截止时间和最终提醒', () => {
+  const h = createHarness(at(2026, 11, 9, 8))
+  const first = h.schedule.createEvent({
+    title: '提交材料',
+    startAt: at(2026, 11, 10, 15),
+    endAt: at(2026, 11, 10, 16),
+    deadlineAt: at(2026, 11, 10, 16),
+    isDeadlineOnly: true,
+    deadlineReminderIntervalHours: 0,
+    sourceModality: 'text'
+  })
+  if (!first.ok) throw new Error(first.error.code)
+  const endAt = at(2026, 11, 11, 16)
+  const result = h.schedule.updateEvent(first.data.eventId, { startAt: at(2026, 11, 11, 15) })
+  expect(result).toMatchObject({ ok: true, data: { event: { endAt, deadlineAt: endAt } } })
+  expect(h.store.snapshot().reminders.filter((record) => !record.handled))
+    .toMatchObject([{ plannedAt: endAt - 10 * 60_000 }])
+})

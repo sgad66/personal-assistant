@@ -482,8 +482,8 @@ function GoalComposer({ onCreate, onCancel }: GoalComposerProps): React.ReactEle
               <span>每隔</span>
               <input
                 type="number"
-                min={15}
-                max={1440}
+                min={intervalUnit === '小时' ? 1 : 15}
+                max={intervalUnit === '小时' ? 24 : 1440}
                 value={intervalValue}
                 onChange={(event) => setIntervalValue(event.target.value)}
               />

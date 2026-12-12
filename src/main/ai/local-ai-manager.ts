@@ -15,6 +15,8 @@ import {
   writeFileSync
 } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
+import { Readable } from 'node:stream'
+import { pipeline } from 'node:stream/promises'
 import { promisify } from 'node:util'
 import {
   DEFAULT_LOCAL_AI_SETTINGS,
@@ -69,6 +71,8 @@ interface DownloadTracker {
   controller?: AbortController
 }
 
+type DownloadProgress = (downloaded: number, total: number) => void
+
 export class LocalAiManager {
   private readonly settingsPath: string
   private readonly runtimeDir: string
@@ -87,9 +91,16 @@ export class LocalAiManager {
   private idleTimer: ReturnType<typeof setTimeout> | null = null
   private idleDeadlineAt: number | undefined = undefined
   private lastError: string | undefined = undefined
-  private startPromise: Promise<number> | null = null
-  private startPromiseTier: LocalAiTier | null = null
+  private engineOperations: Promise<void> = Promise.resolve()
+  private onEngineIdle?: () => void
+  private shuttingDown = false
   private lastEmitAt = 0
+  private readonly downloadTasks: Partial<Record<LocalAiTier, Promise<void>>> = {}
+  private runtimeDownload?: {
+    readonly task: Promise<void>
+    readonly controller: AbortController
+    readonly listeners: Set<DownloadProgress>
+  }
 
   private readonly downloads: Record<LocalAiTier, DownloadTracker> = {
     lite: { status: 'not_installed', downloadedBytes: 0, totalBytes: 0, progressPercent: 0 },
@@ -236,60 +247,76 @@ export class LocalAiManager {
     fn: (port: number) => Promise<T>,
     onProgress?: (stage: string) => void
   ): Promise<T> {
-    this.clearIdleTimer()
-    this.activeRequests += 1
+    const port = await this.queueEngineOperation(async () => {
+      const port = await this.ensureRunningLocked(tier, onProgress)
+      this.clearIdleTimer()
+      this.activeRequests += 1
+      return port
+    })
     try {
-      const port = await this.ensureRunning(tier, onProgress)
       return await fn(port)
     } finally {
-      this.activeRequests = Math.max(0, this.activeRequests - 1)
-      if (this.activeRequests === 0 && this.engineStatus === 'running') {
-        this.scheduleIdleUnload()
+      this.activeRequests -= 1
+      if (this.activeRequests === 0) {
+        this.onEngineIdle?.()
+        this.onEngineIdle = undefined
+        if (!this.shuttingDown && this.engineStatus === 'running') this.scheduleIdleUnload()
       }
       this.emitChanged(true)
     }
   }
 
-  async ensureRunning(tier: LocalAiTier, onProgress?: (stage: string) => void): Promise<number> {
-    if (!this.isReadyFor(tier)) {
+  ensureRunning(tier: LocalAiTier, onProgress?: (stage: string) => void): Promise<number> {
+    return this.queueEngineOperation(() => this.ensureRunningLocked(tier, onProgress))
+  }
+
+  private queueEngineOperation<T>(operation: () => Promise<T>): Promise<T> {
+    const result = this.engineOperations.then(operation)
+    this.engineOperations = result.then(() => undefined, () => undefined)
+    return result
+  }
+
+  private async waitForEngineIdle(): Promise<void> {
+    if (this.activeRequests === 0) return
+    await new Promise<void>((resolve) => { this.onEngineIdle = resolve })
+  }
+
+  private async ensureRunningLocked(tier: LocalAiTier, onProgress?: (stage: string) => void): Promise<number> {
+    if (this.shuttingDown || !this.isReadyFor(tier)) {
       throw new Error('本地内置 AI 模型尚未安装或已关闭')
     }
 
+    const child = this.activeChild
+    const port = this.activePort
     if (
       this.engineStatus === 'running' &&
       this.activeTier === tier &&
-      this.activePort !== undefined &&
-      this.activeChild &&
-      !this.activeChild.killed
+      port !== undefined &&
+      child &&
+      !child.killed
     ) {
-      if (await this.healthCheckFn(this.activePort)) {
-        return this.activePort
-      }
-      await this.unloadNow()
+      if (await this.healthCheckFn(port) && this.activeChild === child && this.settings.enabled) return port
     }
 
-    if (this.startPromise && this.startPromiseTier === tier) {
-      return this.startPromise
-    }
-
+    await this.waitForEngineIdle()
     if (this.engineStatus !== 'stopped' || this.activeChild) {
-      await this.unloadNow()
+      await this.stopEngine()
     }
-
-    const promise = this.startEngine(tier, onProgress)
-    this.startPromise = promise
-    this.startPromiseTier = tier
-    try {
-      return await promise
-    } finally {
-      if (this.startPromise === promise) {
-        this.startPromise = null
-        this.startPromiseTier = null
-      }
+    if (this.shuttingDown || !this.isReadyFor(tier)) {
+      throw new Error('本地内置 AI 模型尚未安装或已关闭')
     }
+    return this.startEngine(tier, onProgress)
   }
 
   async unloadNow(): Promise<LocalAiStatusView> {
+    return this.queueEngineOperation(async () => {
+      await this.waitForEngineIdle()
+      await this.stopEngine()
+      return this.getStatusView()
+    })
+  }
+
+  private async stopEngine(): Promise<void> {
     this.clearIdleTimer()
     const child = this.activeChild
     this.activeChild = null
@@ -301,11 +328,12 @@ export class LocalAiManager {
       await terminateProcess(child)
     }
     this.emitChanged(true)
-    return this.getStatusView()
   }
 
   shutdown(): void {
+    this.shuttingDown = true
     this.clearIdleTimer()
+    this.runtimeDownload?.controller.abort()
     for (const tier of ['lite', 'vl'] as const) {
       this.downloads[tier].controller?.abort()
     }
@@ -336,7 +364,7 @@ export class LocalAiManager {
 
   async downloadModel(tier: LocalAiTier): Promise<LocalAiStatusView> {
     const tracker = this.downloads[tier]
-    if (tracker.status === 'downloading') {
+    if (this.shuttingDown || tracker.status === 'downloading') {
       return this.getStatusView()
     }
     const controller = new AbortController()
@@ -347,9 +375,11 @@ export class LocalAiManager {
     tracker.stageText = '准备下载环境…'
     tracker.errorText = undefined
     tracker.controller = controller
+    // 同一档位重试前，等上一任务关闭 .part 写入流。
+    const previous = this.downloadTasks[tier] ?? Promise.resolve()
+    this.downloadTasks[tier] = previous.then(() => this.runDownload(tier, controller)).catch(() => undefined)
     this.emitChanged(true)
 
-    void this.runDownload(tier, controller).catch(() => undefined)
     return this.getStatusView()
   }
 
@@ -357,6 +387,9 @@ export class LocalAiManager {
     const tracker = this.downloads[tier]
     tracker.controller?.abort()
     tracker.controller = undefined
+    if (!this.downloads.lite.controller && !this.downloads.vl.controller) {
+      this.runtimeDownload?.controller.abort()
+    }
     tracker.status = this.isModelInstalled(tier) ? 'installed' : 'not_installed'
     tracker.stageText = undefined
     tracker.errorText = undefined
@@ -369,6 +402,7 @@ export class LocalAiManager {
     if (this.downloads[tier].status === 'downloading') {
       await this.cancelDownload(tier)
     }
+    await this.downloadTasks[tier]
     if (this.activeTier === tier && this.engineStatus !== 'stopped') {
       await this.unloadNow()
     }
@@ -422,6 +456,7 @@ export class LocalAiManager {
     onProgress?.(tier === 'vl' ? '正在按需唤醒深度识图引擎…' : '正在按需唤醒本地 AI 引擎…')
 
     const port = await findFreePort()
+    if (this.shuttingDown || !this.settings.enabled) throw new Error('本地内置 AI 已关闭')
     const args: string[] = [
       '--host',
       '127.0.0.1',
@@ -446,7 +481,7 @@ export class LocalAiManager {
       child = this.spawnFn(this.runtimeExePath, args, {
         cwd: this.runtimeDir,
         windowsHide: true,
-        stdio: ['ignore', 'pipe', 'pipe']
+        stdio: ['ignore', 'ignore', 'pipe']
       })
     } catch (err) {
       const reason = err instanceof Error ? err.message : '无法启动本地引擎进程'
@@ -470,9 +505,9 @@ export class LocalAiManager {
       stderrTail = (stderrTail + chunk.toString('utf-8')).slice(-800)
     })
 
-    let exitedEarly = false
+    let spawnError: Error | undefined
+    child.on('error', (error) => { spawnError = error })
     child.once('exit', (code) => {
-      exitedEarly = true
       if (this.activeChild === child) {
         this.activeChild = null
         this.activePort = undefined
@@ -490,8 +525,13 @@ export class LocalAiManager {
 
     const deadline = this.clock() + 60_000
     while (this.clock() < deadline) {
-      if (exitedEarly || this.activeChild !== child) {
-        const msg = stderrTail.trim() || '本地引擎启动后意外退出'
+      if (this.shuttingDown || !this.settings.enabled) {
+        await this.stopEngine()
+        throw new Error('本地内置 AI 已关闭')
+      }
+      if (spawnError || this.activeChild !== child) {
+        const msg = spawnError?.message || stderrTail.trim() || '本地引擎启动后意外退出'
+        if (this.activeChild === child) await this.stopEngine()
         this.engineStatus = 'error'
         this.activeTier = null
         this.activePort = undefined
@@ -499,7 +539,7 @@ export class LocalAiManager {
         this.emitChanged(true)
         throw new Error(this.lastError)
       }
-      if (await this.healthCheckFn(port)) {
+      if (await this.healthCheckFn(port) && !spawnError && this.activeChild === child && this.settings.enabled) {
         this.engineStatus = 'running'
         this.lastError = undefined
         this.emitChanged(true)
@@ -508,7 +548,7 @@ export class LocalAiManager {
       await sleep(250)
     }
 
-    await this.unloadNow()
+    await this.stopEngine()
     this.engineStatus = 'error'
     this.lastError = '本地引擎启动超时'
     this.emitChanged(true)
@@ -519,13 +559,12 @@ export class LocalAiManager {
     this.clearIdleTimer()
     const delayMs = this.settings.idleUnloadMinutes * 60_000
     this.idleDeadlineAt = this.clock() + delayMs
-    this.idleTimer = setTimeout(() => {
-      this.idleTimer = null
-      this.idleDeadlineAt = undefined
-      if (this.activeRequests === 0) {
-        void this.unloadNow()
-      }
+    const timer = setTimeout(() => {
+      void this.queueEngineOperation(async () => {
+        if (this.idleTimer === timer && this.activeRequests === 0) await this.stopEngine()
+      })
     }, delayMs)
+    this.idleTimer = timer
     if (typeof this.idleTimer.unref === 'function') {
       this.idleTimer.unref()
     }
@@ -543,19 +582,22 @@ export class LocalAiManager {
     const tracker = this.downloads[tier]
     const entry = LOCAL_AI_CATALOG[tier]
     const modelDir = join(this.options.modelsDir, entry.subDir)
-    mkdirSync(modelDir, { recursive: true })
 
     try {
+      controller.signal.throwIfAborted()
+      mkdirSync(modelDir, { recursive: true })
       if (!this.isRuntimeInstalled()) {
         tracker.stageText = '正在下载 llama.cpp 推理运行时…'
         this.emitChanged(true)
         await this.ensureRuntimeDownloaded(controller.signal, (dl, tot) => {
+          if (tracker.controller !== controller || controller.signal.aborted) return
           tracker.downloadedBytes = dl
           tracker.totalBytes = tot || 30 * 1024 * 1024
           tracker.progressPercent = tot > 0 ? Math.min(95, Math.max(1, Math.round((dl / tot) * 15))) : 5
           this.emitChanged(false)
         })
       }
+      controller.signal.throwIfAborted()
 
       const files = entry.files
       const totalApprox = files.reduce((sum, f) => sum + f.approxBytes, 0)
@@ -577,6 +619,7 @@ export class LocalAiManager {
           spec.minBytes,
           controller.signal,
           (fileDl, fileTotal) => {
+            if (tracker.controller !== controller || controller.signal.aborted) return
             const denom = Math.max(totalApprox, completedBytes + (fileTotal || spec.approxBytes))
             const overallDl = completedBytes + fileDl
             tracker.downloadedBytes = overallDl
@@ -588,6 +631,7 @@ export class LocalAiManager {
         completedBytes += existsSync(destPath) ? statSync(destPath).size : spec.approxBytes
       }
 
+      if (tracker.controller !== controller || controller.signal.aborted) return
       tracker.status = 'installed'
       tracker.progressPercent = 100
       tracker.downloadedBytes = this.measureModelBytes(tier)
@@ -597,6 +641,7 @@ export class LocalAiManager {
       tracker.controller = undefined
       this.emitChanged(true)
     } catch (err) {
+      if (tracker.controller !== controller) return
       if (controller.signal.aborted) {
         tracker.status = this.isModelInstalled(tier) ? 'installed' : 'not_installed'
         tracker.stageText = undefined
@@ -619,8 +664,33 @@ export class LocalAiManager {
 
   private async ensureRuntimeDownloaded(
     signal: AbortSignal,
-    onProgress: (downloaded: number, total: number) => void
+    onProgress: DownloadProgress
   ): Promise<void> {
+    signal.throwIfAborted()
+    while (this.runtimeDownload?.controller.signal.aborted) {
+      await this.runtimeDownload.task.catch(() => undefined)
+      signal.throwIfAborted()
+    }
+    if (this.isRuntimeInstalled()) return
+
+    if (!this.runtimeDownload) {
+      const controller = new AbortController()
+      const listeners = new Set<DownloadProgress>()
+      const task = Promise.resolve().then(() => this.installRuntime(controller.signal, (downloaded, total) => {
+        for (const listener of listeners) listener(downloaded, total)
+      })).finally(() => { this.runtimeDownload = undefined })
+      this.runtimeDownload = { task, controller, listeners }
+    }
+    const { task, listeners } = this.runtimeDownload
+    listeners.add(onProgress)
+    try {
+      await task
+    } finally {
+      listeners.delete(onProgress)
+    }
+  }
+
+  private async installRuntime(signal: AbortSignal, onProgress: DownloadProgress): Promise<void> {
     mkdirSync(this.runtimeDir, { recursive: true })
     const tmpZip = join(this.options.modelsDir, 'runtime', 'llama-win-cpu-x64.zip')
     const urls = await this.resolveLlamaReleaseUrls(signal)
@@ -640,6 +710,7 @@ export class LocalAiManager {
       { windowsHide: true, timeout: 60_000 }
     )
 
+    signal.throwIfAborted()
     const exeFound = findFileRecursive(extractDir, 'llama-server.exe')
     if (!exeFound) {
       throw new Error('压缩包中未找到 llama-server.exe')
@@ -706,19 +777,25 @@ export class LocalAiManager {
     for (const url of urls) {
       if (signal.aborted) throw new Error('下载已取消')
       try {
-        const existingBytes = existsSync(partPath) ? statSync(partPath).size : 0
-        const headers: Record<string, string> = { 'User-Agent': 'PersonalAssistant/1.0' }
-        if (existingBytes > 0) {
-          headers.Range = `bytes=${existingBytes}-`
+        let existingBytes = existsSync(partPath) ? statSync(partPath).size : 0
+        const headers = { 'User-Agent': 'PersonalAssistant/1.0' }
+        const resumeHeaders = existingBytes > 0 ? { ...headers, Range: `bytes=${existingBytes}-` } : headers
+        let res = await this.fetchFn(url, { headers: resumeHeaders, signal, redirect: 'follow' })
+        if (res.status === 416 && existingBytes > 0) {
+          await res.body?.cancel().catch(() => undefined)
+          rmSync(partPath, { force: true })
+          existingBytes = 0
+          res = await this.fetchFn(url, { headers, signal, redirect: 'follow' })
         }
-        const res = await this.fetchFn(url, { headers, signal, redirect: 'follow' })
-        if (!res.ok && res.status !== 206) {
+        if (!res.ok) {
           lastError = `HTTP ${res.status}`
+          await res.body?.cancel().catch(() => undefined)
           continue
         }
         const contentType = (res.headers.get('content-type') ?? '').toLowerCase()
         if (contentType.includes('text/html')) {
           lastError = '源返回了网页而非模型文件'
+          await res.body?.cancel().catch(() => undefined)
           continue
         }
 
@@ -730,29 +807,26 @@ export class LocalAiManager {
         const lenHeader = Number(res.headers.get('content-length') ?? '0')
         const totalBytes = lenHeader > 0 ? baseOffset + lenHeader : 0
 
-        if (!res.body) {
+        const body = res.body
+        if (!body) {
           lastError = '空响应流'
           continue
         }
 
         let downloaded = baseOffset
-        const reader = res.body.getReader()
-        const out = createWriteStream(partPath, { flags: isAppend ? 'a' : 'w' })
-
-        try {
-          while (true) {
-            const { done, value } = await reader.read()
-            if (done) break
-            if (signal.aborted) throw new Error('下载已取消')
-            if (value && value.byteLength > 0) {
-              await writeChunk(out, value)
-              downloaded += value.byteLength
+        await pipeline(
+          Readable.fromWeb(body),
+          async function* (chunks: AsyncIterable<Buffer>) {
+            for await (const chunk of chunks) {
+              downloaded += chunk.byteLength
               onProgress(downloaded, totalBytes)
+              yield chunk
             }
-          }
-        } finally {
-          await new Promise<void>((resolve) => out.end(resolve))
-        }
+          },
+          createWriteStream(partPath, { flags: isAppend ? 'a' : 'w' }),
+          { signal }
+        )
+        signal.throwIfAborted()
 
         const finalSize = existsSync(partPath) ? statSync(partPath).size : 0
         if (finalSize < minBytes) {
@@ -832,17 +906,6 @@ function findFreePort(): Promise<number> {
   })
 }
 
-function writeChunk(stream: ReturnType<typeof createWriteStream>, chunk: Uint8Array): Promise<void> {
-  return new Promise((resolve, reject) => {
-    if (stream.write(chunk)) {
-      resolve()
-    } else {
-      stream.once('drain', resolve)
-      stream.once('error', reject)
-    }
-  })
-}
-
 function findFileRecursive(dir: string, targetName: string): string | undefined {
   for (const entry of readdirSync(dir)) {
     const full = join(dir, entry)
@@ -858,17 +921,13 @@ function findFileRecursive(dir: string, targetName: string): string | undefined 
 }
 
 async function terminateProcess(child: ChildProcess): Promise<void> {
-  try {
-    child.kill('SIGTERM')
-  } catch {
-    return
-  }
   await new Promise<void>((resolve) => {
     let settled = false
     const done = (): void => {
       if (settled) return
       settled = true
       clearTimeout(timer)
+      child.off('exit', done)
       resolve()
     }
     const timer = setTimeout(() => {
@@ -892,6 +951,11 @@ async function terminateProcess(child: ChildProcess): Promise<void> {
       done()
     }, 1800)
     child.once('exit', done)
+    try {
+      child.kill('SIGTERM')
+    } catch {
+      done()
+    }
   })
 }
 

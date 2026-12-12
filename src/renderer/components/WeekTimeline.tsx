@@ -12,7 +12,6 @@ import Icon from './Icon'
 interface WeekTimelineProps {
   readonly days: readonly DayColumn[]
   readonly empty?: boolean
-  readonly hourHeight?: number
   readonly onSelect: (eventId: string) => void
   readonly onCreate: (date: number) => void
   readonly focusTodaySignal?: number
@@ -22,7 +21,6 @@ interface WeekTimelineProps {
 export default function WeekTimeline({
   days,
   empty = false,
-  hourHeight = HOUR_HEIGHT,
   onSelect,
   onCreate,
   focusTodaySignal,
@@ -37,7 +35,7 @@ export default function WeekTimeline({
       : theme
   const [now, setNow] = useState(() => Date.now())
   const scrollRef = useRef<HTMLDivElement | null>(null)
-  const layout = buildWeekTimeline(days, hourHeight)
+  const layout = buildWeekTimeline(days)
   const hours = Array.from(
     { length: layout.rangeEndHour - layout.rangeStartHour + 1 },
     (_unused, index) => layout.rangeStartHour + index
@@ -68,11 +66,11 @@ export default function WeekTimeline({
     }
     const today = days.find((day) => day.isToday)
     if (!today) return
-    const currentLayout = buildWeekTimeline(days, hourHeight)
-    const top = nowLineTop(today, Date.now(), currentLayout.rangeStartHour, currentLayout.totalHeight, hourHeight)
+    const currentLayout = buildWeekTimeline(days)
+    const top = nowLineTop(today, Date.now(), currentLayout.rangeStartHour, currentLayout.totalHeight)
     if (top === undefined) return
     node.scrollTop = Math.max(0, top - 140)
-  }, [days, empty, hourHeight])
+  }, [days, empty])
 
   return (
     <div className="timeline-week">
@@ -99,7 +97,7 @@ export default function WeekTimeline({
                 <span
                   key={hour}
                   className="timeline-hour-label"
-                  style={{ top: (hour - layout.rangeStartHour) * hourHeight }}
+                  style={{ top: (hour - layout.rangeStartHour) * HOUR_HEIGHT }}
                 >
                   {String(hour).padStart(2, '0')}:00
                 </span>
@@ -108,7 +106,7 @@ export default function WeekTimeline({
           </div>
 
           {layout.days.map(({ day, segments, pending }) => {
-            const nowTop = nowLineTop(day, now, layout.rangeStartHour, layout.totalHeight, hourHeight)
+            const nowTop = nowLineTop(day, now, layout.rangeStartHour, layout.totalHeight)
             return (
               <section key={day.date} className={`timeline-col ${day.isToday ? 'is-today' : ''}`}>
                 <header className="timeline-col-head">
@@ -139,10 +137,7 @@ export default function WeekTimeline({
                   )}
                 </header>
 
-                <div
-                  className="timeline-col-body"
-                  style={{ height: layout.totalHeight, backgroundSize: `100% ${hourHeight}px` }}
-                >
+                <div className="timeline-col-body" style={{ height: layout.totalHeight }}>
                   {groupSegments(segments).map((cluster) => {
                     const first = cluster[0]
                     if (!first) return null

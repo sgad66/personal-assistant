@@ -91,9 +91,43 @@ function findPendingRecord(
     if (record.eventId !== eventId) continue
     if (record.firedAt === undefined) continue
     if (record.plannedAt === plannedAt && record.response === undefined) return record
-    return undefined
   }
   return undefined
+}
+
+function wasSnoozed(record: ReminderRecord, reminders: readonly ReminderRecord[]): boolean {
+  return record.isSnooze ?? reminders.some((previous) =>
+    previous.eventId === record.eventId && previous.response === 'snooze' &&
+    previous.respondedAt !== undefined &&
+    truncateToMinute(previous.respondedAt + SNOOZE_DELAY_MS) === record.plannedAt
+  )
+}
+
+function scheduleDeadlineFollowUp(
+  reminders: ReminderRecord[],
+  event: ScheduleEvent,
+  now: number,
+  config: DeadlineReminderConfig,
+  lastFiredAt: number
+): ReminderRecord | undefined {
+  voidEventReminders(reminders, event.eventId, true)
+  const plannedAt = computeNextDeadlineReminderAt({
+    deadlineAt: event.deadlineAt ?? event.endAt,
+    intervalHours: event.deadlineReminderIntervalHours ?? config.intervalHours,
+    anchorTime: config.anchorTime,
+    now,
+    lastFiredAt
+  })
+  if (plannedAt === undefined) return undefined
+  const record: ReminderRecord = {
+    reminderId: `rem_${event.eventId}_${plannedAt}`,
+    eventId: event.eventId,
+    plannedAt,
+    channel: 'in_app',
+    handled: false
+  }
+  reminders.push(record)
+  return record
 }
 
 export class ReminderRepository {
@@ -164,26 +198,8 @@ export class ReminderRepository {
       if (event) {
         event.updatedAt = now
         if (event.isDeadlineOnly && event.status === 'active') {
-          const cfg = this.deadlineConfig()
-          const nextAt = computeNextDeadlineReminderAt({
-            deadlineAt: event.deadlineAt ?? event.endAt,
-            intervalHours: event.deadlineReminderIntervalHours ?? cfg.intervalHours,
-            anchorTime: cfg.anchorTime,
-            now,
-            lastFiredAt: now
-          })
-          if (
-            nextAt !== undefined &&
-            !draft.reminders.some((r) => r.eventId === eventId && !r.handled && r.plannedAt === nextAt)
-          ) {
-            draft.reminders.push({
-              reminderId: `rem_${eventId}_${nextAt}`,
-              eventId,
-              plannedAt: nextAt,
-              channel: 'in_app',
-              handled: false
-            })
-          }
+          if (!wasSnoozed(record, draft.reminders)) event.snoozeCount = 0
+          scheduleDeadlineFollowUp(draft.reminders, event, now, this.deadlineConfig(), now)
         }
       }
     })
@@ -206,41 +222,24 @@ export class ReminderRepository {
       if (action === 'snooze') event.snoozeCount += 1
       if (action === 'snooze' && event.snoozeCount < 3) {
         const nextPlannedAt = truncateToMinute(now + SNOOZE_DELAY_MS)
+        if (event.isDeadlineOnly) voidEventReminders(draft.reminders, eventId, true)
         event.reminderStatus = 'not_reminded'
         draft.reminders.push({
           reminderId: `rem_${eventId}_${nextPlannedAt}`,
           eventId,
           plannedAt: nextPlannedAt,
           channel: 'in_app',
-          handled: false
+          handled: false,
+          isSnooze: true
         })
         return { eventId, reminderStatus: event.reminderStatus, snoozeCount: event.snoozeCount, nextPlannedAt }
       }
       if (action === 'acknowledge') {
         if (event.isDeadlineOnly) {
-          let nextFuture = draft.reminders.find(
+          event.snoozeCount = 0
+          const nextFuture = draft.reminders.find(
             (r) => r.eventId === eventId && !r.handled && r.plannedAt > now
-          )
-          if (!nextFuture) {
-            const cfg = this.deadlineConfig()
-            const nextAt = computeNextDeadlineReminderAt({
-              deadlineAt: event.deadlineAt ?? event.endAt,
-              intervalHours: event.deadlineReminderIntervalHours ?? cfg.intervalHours,
-              anchorTime: cfg.anchorTime,
-              now,
-              lastFiredAt: record.firedAt ?? now
-            })
-            if (nextAt !== undefined) {
-              nextFuture = {
-                reminderId: `rem_${eventId}_${nextAt}`,
-                eventId,
-                plannedAt: nextAt,
-                channel: 'in_app',
-                handled: false
-              }
-              draft.reminders.push(nextFuture)
-            }
-          }
+          ) ?? scheduleDeadlineFollowUp(draft.reminders, event, now, this.deadlineConfig(), record.firedAt ?? now)
           if (nextFuture) {
             event.reminderStatus = 'not_reminded'
             return {
@@ -279,7 +278,7 @@ export class ReminderRepository {
         if (event.status !== 'active' || !event.isDeadlineOnly || event.reminderStatus === 'ignored') {
           continue
         }
-        scheduleEventReminder(draft.reminders, event, now, cfg)
+        scheduleEventReminder(draft.reminders, event, now, cfg, true)
         updated += 1
       }
       return updated

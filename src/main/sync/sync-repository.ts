@@ -42,7 +42,11 @@ export class SyncRepository {
   }
 
   devicesOf(): readonly TrustedDevice[] {
-    return this.readSync()?.devices ?? []
+    return this.store.snapshotSyncDevices()
+  }
+
+  noteDeviceSeen(deviceId: string): void {
+    this.store.noteSyncDeviceSeen(deviceId, this.clock())
   }
 
   conflictsOf(): readonly ConflictRecord[] {

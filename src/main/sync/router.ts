@@ -2,6 +2,7 @@ import type { SyncErrorCode } from '@shared/sync/errors'
 import { syncFail, type SyncResult } from '@shared/sync/errors'
 import { SYNC_LIMITS, SYNC_PATHS, SYNC_PROTOCOL_MAX, SYNC_PROTOCOL_MIN, SYNC_PROTOCOL_VERSION } from '@shared/sync/protocol'
 import { verifyDevice, type DeviceSecretVault } from './device-registry'
+import type { TrustedDevice } from '@shared/sync/types'
 import type { MobileApi } from './mobile-api'
 import type { PairingService } from './pairing-service'
 import type { SyncHttpRequest, SyncHttpResponse } from './server'
@@ -84,12 +85,19 @@ function toResponse<T>(result: SyncResult<T>, successStatus = 200): SyncHttpResp
 export class SyncRouter {
   constructor(private readonly deps: SyncRouterDeps) {}
 
+  authenticate(headers: SyncHttpRequest['headers']): SyncResult<TrustedDevice> {
+    const id = headers['x-pa-device']
+    const auth = headers.authorization
+    const token = auth?.startsWith('Bearer ') ? auth.slice(7).trim() : ''
+    if (!id || !token) return syncFail('E_M_AUTH_EXPIRED')
+    return verifyDevice(this.deps.repo.devicesOf(), this.deps.vault, id, token)
+  }
+
   async dispatch(request: SyncHttpRequest): Promise<SyncHttpResponse> {
     const path = request.path
 
     if (path === SYNC_PATHS.health) {
       if (!this.deps.enabled()) return failure(404, 'E_M_NOT_ENABLED')
-      const state = this.deps.repo.stateOf()
       return {
         status: 200,
         body: {
@@ -100,7 +108,7 @@ export class SyncRouter {
           serverFingerprintShort: this.deps.serverFingerprintShort ?? '0000',
           serverTime: this.deps.clock(),
           pairingAvailable: this.deps.pairing.pairingActive,
-          deviceCount: state.devices.filter((device) => device.status === 'trusted').length,
+          deviceCount: this.deps.repo.devicesOf().filter((device) => device.status === 'trusted').length,
           maxDevices: SYNC_LIMITS.maxDevices
         }
       }
@@ -116,23 +124,10 @@ export class SyncRouter {
       return failure(404, 'E_M_NOT_ENABLED')
     }
 
-    const deviceId = request.headers['x-pa-device']
-    if (deviceId === undefined || deviceId.length === 0) return failure(401, 'E_M_AUTH_EXPIRED')
-
-    const authHeader = request.headers['authorization']
-    const token = authHeader?.startsWith('Bearer ') ? authHeader.slice(7).trim() : ''
-    if (token.length === 0) return failure(401, 'E_M_AUTH_EXPIRED')
-
-    const state = this.deps.repo.stateOf()
-    if (this.deps.vault.get(deviceId) === undefined) return failure(401, 'E_M_AUTH_EXPIRED')
-    const verified = verifyDevice(state, deviceId, token)
+    const verified = this.authenticate(request.headers)
     if (!verified.ok) return failure(HTTP_STATUS_OF_SYNC_ERROR[verified.error.code], verified.error.code)
-
-    this.deps.repo.updateSync((draft) => {
-      draft.devices = draft.devices.map((device) =>
-        device.deviceId === deviceId ? { ...device, lastSeenAt: this.deps.clock() } : device
-      )
-    })
+    const { deviceId } = verified.data
+    this.deps.repo.noteDeviceSeen(deviceId)
 
     if (isMobileApi) {
       if (!this.deps.mobileApi) return failure(501, 'E_M_NOT_ENABLED')
@@ -206,8 +201,6 @@ export function verifySecretOf(
   vault: DeviceSecretVault,
   deviceId: string
 ): SyncResult<void> {
-  const secret = vault.get(deviceId)
-  if (secret === undefined) return syncFail('E_M_AUTH_EXPIRED')
-  const verified = verifyDevice(repo.stateOf(), deviceId, secret)
+  const verified = verifyDevice(repo.devicesOf(), vault, deviceId)
   return verified.ok ? { ok: true, data: undefined } : syncFail(verified.error.code)
 }

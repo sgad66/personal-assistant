@@ -1,5 +1,6 @@
 import type {
   ConversationMessage,
+  ConversationSession,
   ConversationState,
   InputModality,
   MessageMediaAttachment,
@@ -25,7 +26,7 @@ import { messageKeyOf } from '@shared/error-catalog'
 import { errorText, translate } from '@shared/message-catalog'
 import { goalCadenceLabel } from '@shared/goals/schedule'
 import { fail, ok, type Result } from '@shared/result'
-import { formatDateLabel, formatRange, formatTime, truncateToMinute } from '@shared/time-kit'
+import { formatDateLabel, formatRange, formatTime, normalizeExpression, truncateToMinute } from '@shared/time-kit'
 import { formatDeadlineIntervalLabel } from '@shared/reminder/deadline-reminder'
 import { presentFailure } from '@shared/ai/failure-text'
 import { judgeNextStep } from '@shared/conversation/rules'
@@ -39,7 +40,7 @@ import { stripImportHeader } from '@shared/import/header'
 import type { ConversationRepository } from '../storage/conversation-repository'
 import type { DataStore } from '../storage/data-store'
 import type { ParseOrchestrator, ParseLastFailure, ParseOutcome } from './parse-orchestrator'
-import type { ScheduleService } from './schedule-service'
+import { updatedEventInterval, type ScheduleService } from './schedule-service'
 import type { GoalService } from './goal-service'
 import type { ContextAssembler } from './context-assembler'
 import type { ConversationSummaryService } from './conversation-summary-service'
@@ -122,6 +123,7 @@ export class ConversationOrchestrator {
     | undefined = undefined
   private screenScanner: ScreenScanFn | undefined = undefined
   private chain: Promise<void> = Promise.resolve()
+  private readonly pendingSubmissions = new Map<string, Promise<Result<ConversationTurn>>>()
 
   constructor(private readonly deps: ConversationDeps) {}
 
@@ -131,11 +133,13 @@ export class ConversationOrchestrator {
 
   async submit(envelope: SubmitEnvelope, hooks?: SubmitHooks): Promise<Result<ConversationTurn>> {
     const now = this.deps.clock()
-    if (envelope.parts.length === 0) {
+    if (envelope.parts.length === 0 || !this.deps.parser.hasManagedMedia(envelope)) {
       return fail('E_VALIDATION_FAILED', messageKeyOf('E_VALIDATION_FAILED'))
     }
 
-    if (this.deps.conversation.lastClientMessageId() === envelope.clientMessageId) {
+    const pending = this.pendingSubmissions.get(envelope.clientMessageId)
+    if (pending) return pending
+    if (this.pendingSubmissions.size === 0 && this.deps.conversation.lastClientMessageId() === envelope.clientMessageId) {
       const cached = this.lastTurnOf()
       if (cached) return ok(cached)
     }
@@ -144,24 +148,45 @@ export class ConversationOrchestrator {
     const media = collectMessageMedia(envelope, this.deps.chatMedia, this.deps.screenshots, now)
     const userMessage = this.appendUserMessage(placeholder, envelope.modality, now, envelope.quotes, media)
     const turnImageMediaId = media.find((item) => item.kind === 'image')?.mediaId
-    this.setSession({ state: 'parsing', lastClientMessageId: envelope.clientMessageId }, now)
+    const run = this.chain.then(() => this.submitNow(envelope, userMessage, now, hooks, turnImageMediaId))
+      .finally(() => { this.pendingSubmissions.delete(envelope.clientMessageId) })
+    this.pendingSubmissions.set(envelope.clientMessageId, run)
+    this.chain = run.then(() => undefined, () => undefined)
     this.deps.logger.log({ eventType: 'input.submitted', resultStatus: 'success', durationMs: 0 })
     hooks?.onAccepted?.(toDto(userMessage))
-
-    const run = this.chain.then(() => this.runSubmit(envelope, userMessage, now, hooks, turnImageMediaId))
-    this.chain = run.then(
-      () => undefined,
-      () => undefined
-    )
-    void run.then(
-      (result) => {
-        if (result.ok && result.data.assistantMessage.status !== 'failed') {
-          this.afterTurn(userMessage.content, now)
-        }
-      },
-      () => undefined
-    )
     return run
+  }
+
+  private async submitNow(
+    envelope: SubmitEnvelope,
+    userMessage: ConversationMessage,
+    now: number,
+    hooks?: SubmitHooks,
+    turnImageMediaId?: string
+  ): Promise<Result<ConversationTurn>> {
+    const session = this.deps.store.session
+    if (session.state === 'clarifying' && session.pendingConflictIds && session.pendingIntent &&
+        envelope.modality === 'text' && !envelope.attachment) {
+      this.setSession({ lastClientMessageId: envelope.clientMessageId }, now)
+      return ok(this.rescheduleConflict(session, session.pendingIntent, userMessage.content, userMessage, now))
+    }
+    const pendingEnd = session.state === 'clarifying' && !session.pendingConflictIds &&
+      session.pendingIntent?.missingFields.includes('endAt')
+    this.setSession({
+      state: 'parsing',
+      lastClientMessageId: envelope.clientMessageId,
+      pendingIntent: pendingEnd ? session.pendingIntent : undefined,
+      pendingInput: undefined,
+      pendingCandidates: undefined,
+      pendingConflictIds: undefined,
+      pendingConflictCandidates: undefined,
+      pendingModification: undefined,
+      importContext: pendingEnd ? session.importContext : undefined
+    }, now)
+
+    const result = await this.runSubmit(envelope, userMessage, now, hooks, turnImageMediaId)
+    if (result.ok && result.data.assistantMessage.status !== 'failed') this.afterTurn(userMessage.content, now)
+    return result
   }
 
   private async runSubmit(
@@ -169,7 +194,8 @@ export class ConversationOrchestrator {
     userMessage: ConversationMessage,
     now: number,
     hooks?: SubmitHooks,
-    turnImageMediaId?: string
+    turnImageMediaId?: string,
+    preserveUserText = false
   ): Promise<Result<ConversationTurn>> {
     this.activeQuotes = envelope.quotes
     this.activeWebBundle = undefined
@@ -317,7 +343,8 @@ export class ConversationOrchestrator {
       const modality: InputModality = envelope.modality
 
       if (!parsed.ok) {
-        this.updateMessage(userMessage.messageId, buildPlaceholder(envelope), 'failed', now)
+        const pendingInput = buildPlaceholder(envelope)
+        this.updateMessage(userMessage.messageId, preserveUserText ? userMessage.content : pendingInput, 'failed', now)
         this.activeTrace = this.deps.parser.lastSourceTrace()
         this.activeImportLabel = this.deps.parser.lastImportSource()?.label
         const failureInfo = this.deps.parser.lastFailure()
@@ -330,7 +357,7 @@ export class ConversationOrchestrator {
           undefined,
           this.activeImportLabel ?? failure?.sourceLabel
         )
-        this.setSession({ state: 'failed' }, now)
+        this.setSession({ state: 'failed', pendingInput }, now)
         return ok(
           this.turn('failed', userMessage, assistant, {
             errorCode: parsed.error.code,
@@ -374,15 +401,16 @@ export class ConversationOrchestrator {
         now
       )
       if (!envelope.attachment && outcome.description.length > 0) {
-        this.updateMessage(userMessage.messageId, outcome.description, 'parsed', now)
+        this.updateMessage(userMessage.messageId, preserveUserText ? userMessage.content : outcome.description, 'parsed', now)
       }
       if (this.deps.concierge && !envelope.attachment?.question) {
         const hasQuestion = envelope.parts.some(p => p.kind === 'text' && p.text.trim())
         const hasImage = envelope.parts.some(p => p.kind === 'image')
         let reply: string | undefined
         if (hasImage && !hasQuestion && outcome.extractedText) {
-          reply = this.deps.concierge.receive(outcome.extractedText, false) ??
-            this.deps.concierge.receive('截图文字：' + outcome.extractedText, false)
+          if (outcome.candidates.length <= 1) {
+            reply = this.deps.concierge.receive(outcome.extractedText, false)
+          }
         } else if (!hasImage && envelope.modality === 'voice' && outcome.description) {
           reply = this.deps.concierge.handle(outcome.description)
         }
@@ -433,6 +461,8 @@ export class ConversationOrchestrator {
       hooks?.onProgress?.('正在整理结果…')
       return this.handleOutcome(outcome, userMessage, modality, now)
     } finally {
+      this.activeImportLabel = undefined
+      this.activeTrace = undefined
       this.activeQuotes = undefined
       this.activeWebBundle = undefined
       this.activeSourceMediaId = undefined
@@ -466,6 +496,9 @@ export class ConversationOrchestrator {
       if (session.state !== 'clarifying' && session.state !== 'failed') {
         return this.stateMismatch(userMessage, now)
       }
+      if (session.state === 'clarifying' && session.pendingConflictIds && session.pendingIntent) {
+        return ok(this.rescheduleConflict(session, session.pendingIntent, command.text, userMessage, now))
+      }
       if (
         session.state === 'clarifying' &&
         session.pendingIntent &&
@@ -481,18 +514,18 @@ export class ConversationOrchestrator {
           /(?:明天|后天|下周|今天).{0,6}(?:点|[:：.]\d{2})/.test(command.text.trim())
         if (looksLikeNewTopic) {
           this.setSession({ state: 'idle', pendingIntent: undefined }, now)
-          const resumedTopic = await this.resumeText(command.text.trim(), now)
+          const resumedTopic = await this.resumeText(command.text.trim(), userMessage, now)
           if (!resumedTopic.ok) {
             const assistant = this.appendAssistant(errorText(resumedTopic.error.code), 'failed', now)
             this.setSession({ state: 'failed' }, now)
             return ok(this.turn('failed', userMessage, assistant, { errorCode: resumedTopic.error.code }))
           }
-          return ok({ ...resumedTopic.data, userMessage: toDto(userMessage) })
+          return resumedTopic
         }
       }
       const base = session.pendingIntent?.originalText ?? session.pendingInput ?? ''
       const merged = `${base}${base.length > 0 ? '，' : ''}${command.text}`.trim()
-      const resumed = await this.resumeText(merged, now)
+      const resumed = await this.resumeText(merged, userMessage, now)
       if (!resumed.ok) {
         this.activeTrace = this.deps.parser.lastSourceTrace()
         const failureInfo = this.deps.parser.lastFailure()
@@ -519,13 +552,13 @@ export class ConversationOrchestrator {
           })
         )
       }
-      return ok({ ...resumed.data, userMessage: toDto(userMessage) })
+      return resumed
     }
 
     if (command.kind === 'confirm_candidates') {
       if (session.state !== 'candidate_select') return this.stateMismatch(userMessage, now)
       const candidates = session.pendingCandidates ?? []
-      const selected = command.selectedIndexes
+      const selected = [...new Set(command.selectedIndexes)]
         .filter((index) => index >= 0 && index < candidates.length)
         .map((index) => candidates[index])
         .filter((item): item is PendingIntent => item !== undefined)
@@ -534,8 +567,8 @@ export class ConversationOrchestrator {
         const assistant = this.appendAssistant('已取消本次识别，未写入任何安排。', 'parsed', now)
         return ok(this.turn('idle', userMessage, assistant))
       }
-      const createdIds: string[] = []
-      const conflicts: ConflictItem[] = []
+      const createdItems: PendingIntent[] = []
+      let lastEventId = session.lastEventId
       const conflictingCandidates: PendingIntent[] = []
       let lastError: string | undefined
       const lines: string[] = []
@@ -544,11 +577,11 @@ export class ConversationOrchestrator {
       for (const candidate of selected) {
         const result = this.writeCandidate(candidate, false, now)
         if (result.ok) {
-          createdIds.push(result.data.eventId)
+          createdItems.push(candidate)
+          lastEventId = result.data.eventId
           if (importContext) lines.push(`已安排：${describeIntent(candidate)}`)
         } else if (result.error.code === 'E_CONFLICT_EXISTS') {
           conflictingCandidates.push(candidate)
-          conflicts.push(...this.deps.schedule.detectConflict(intervalOf(candidate)))
           if (importContext) lines.push(`时间冲突未决：${describeIntent(candidate)}`)
         } else if (result.error.code === 'E_DUPLICATE_EVENT') {
           if (importContext) lines.push(`已存在：${describeIntent(candidate)}`)
@@ -557,62 +590,59 @@ export class ConversationOrchestrator {
           if (importContext) lines.push(`保存失败：${describeIntent(candidate)}`)
         }
       }
-      if (conflicts.length > 0) {
-        this.setSession({ state: 'conflict', pendingIntent: conflictingCandidates[0], lastEventId: createdIds.at(-1) ?? session.lastEventId }, now)
-        const assistant = this.appendAssistant(
-          `有 ${conflictingCandidates.length} 项与已有安排冲突。请处理《${conflictingCandidates[0]?.title}》。`,
-          'parsed',
-          now
-        )
-        return ok(this.turn('conflict', userMessage, assistant, { conflicts }))
+      const remaining = importContext?.keepRemainder
+        ? candidates.filter((_candidate, index) => !command.selectedIndexes.includes(index))
+        : []
+      const [firstConflict, ...otherConflicts] = conflictingCandidates
+      if (firstConflict) {
+        this.setSession({ pendingCandidates: remaining, lastEventId }, now)
+        const message = `已安排 ${createdItems.length} 项，有 ${conflictingCandidates.length} 项时间冲突。`
+        return ok(this.nextConflictTurn(firstConflict, otherConflicts, userMessage, now, message))
       }
 
-      if (importContext?.keepRemainder) {
-        const remaining = candidates.filter((_candidate, index) => !command.selectedIndexes.includes(index))
-        if (remaining.length > 0) {
+      if (remaining.length > 0) {
           this.setSession(
             {
               state: 'candidate_select',
               pendingCandidates: remaining,
               pendingIntent: undefined,
-              lastEventId: createdIds.at(-1) ?? session.lastEventId
+              lastEventId
             },
             now
           )
           const assistant = this.appendAssistant(
             `${lines.join('\n')}\n${translate('import.remainder', {
-              ok: createdIds.length,
+              ok: createdItems.length,
               missed: remaining.length
             })}`.trim(),
             lastError ? 'failed' : 'parsed',
             now
           )
           return ok(
-            this.turn(lastError ? 'failed' : 'candidate_select', userMessage, assistant, {
+            this.turn('candidate_select', userMessage, assistant, {
               candidates: remaining.map(previewOf),
               ...(lastError ? { errorCode: lastError } : {})
             })
           )
-        }
       }
 
       const contents = importContext
         ? [
             ...lines,
             translate('import.batchResult', {
-              ok: createdIds.length,
-              missed: selected.length - createdIds.length
+              ok: createdItems.length,
+              missed: selected.length - createdItems.length
             })
           ].join('\n')
-        : createdIds.length > 0
-          ? [`已安排 ${createdIds.length} 项：`, ...selected.map((item) => describeIntent(item))].join('\n')
+        : createdItems.length > 0
+          ? [`已安排 ${createdItems.length} 项：`, ...createdItems.map((item) => describeIntent(item))].join('\n')
           : '未写入任何安排。'
       this.setSession(
         {
-          state: 'idle',
+          state: lastError ? 'failed' : 'idle',
           pendingCandidates: undefined,
           importContext: undefined,
-          lastEventId: createdIds.at(-1) ?? session.lastEventId
+          lastEventId
         },
         now
       )
@@ -646,25 +676,32 @@ export class ConversationOrchestrator {
         const assistant = this.appendAssistant('请重新描述要安排的事情。', 'parsed', now)
         return ok(this.turn('idle', userMessage, assistant))
       }
-      const resumed = await this.resumeText(text, now)
+      const resumed = await this.resumeText(text, userMessage, now)
       if (!resumed.ok) {
         const assistant = this.appendAssistant(errorText(resumed.error.code), 'failed', now)
+        this.setSession({ state: 'failed', pendingInput: text }, now)
         return ok(this.turn('failed', userMessage, assistant, { errorCode: resumed.error.code }))
       }
-      return ok({ ...resumed.data, userMessage: toDto(userMessage) })
+      return resumed
     }
 
     if (command.kind === 'conflict_decision') {
       if (session.state !== 'conflict' || !session.pendingIntent) return this.stateMismatch(userMessage, now)
       if (command.choice === 'abandon') {
+        const message = '好的，已放弃本次安排。'
+        const next = this.continueCandidateReview(userMessage, now, message)
+        if (next) return ok(next)
         this.setSession({ state: 'idle', pendingIntent: undefined, pendingConflictIds: undefined }, now)
         const assistant = this.appendAssistant('好的，已放弃本次安排，没有写入任何数据。', 'parsed', now)
         return ok(this.turn('idle', userMessage, assistant))
       }
       if (command.choice === 'reschedule') {
-        this.setSession({ state: 'clarifying' }, now)
+        this.setSession({ state: 'clarifying', pendingConflictIds: session.pendingConflictIds ?? [] }, now)
         const assistant = this.appendAssistant('请告诉我新的时间，例如“改到明天下午四点”。', 'clarifying', now)
         return ok(this.turn('clarifying', userMessage, assistant))
+      }
+      if (session.pendingModification) {
+        return ok(this.writeModification(session.pendingModification, session.pendingIntent, userMessage, now, true))
       }
       return ok(this.writeCandidateTurn(session.pendingIntent, userMessage, true, now))
     }
@@ -747,14 +784,13 @@ export class ConversationOrchestrator {
     return run
   }
 
-  private async resumeText(text: string, now: number): Promise<Result<ConversationTurn>> {
+  private async resumeText(text: string, userMessage: ConversationMessage, now: number): Promise<Result<ConversationTurn>> {
     const envelope: SubmitEnvelope = {
       clientMessageId: crypto.randomUUID(),
       modality: 'text',
       parts: [{ kind: 'text', text }]
     }
-    const userMessage = this.appendUserMessage(text, 'text', now)
-    return this.runSubmit(envelope, userMessage, now)
+    return this.runSubmit(envelope, userMessage, now, undefined, undefined, true)
   }
 
   private contextHintsOf(excludeMessageId: string): string[] {
@@ -1024,7 +1060,7 @@ export class ConversationOrchestrator {
     }
     const cancelled = this.deps.schedule.cancelEvent(lastEventId, now)
     if (!cancelled.ok) {
-      this.setSession({ state: 'idle' }, now)
+      this.setSession({ state: 'failed' }, now)
       const assistant = this.appendAssistant(errorText(cancelled.error.code), 'failed', now)
       return ok(this.turn('failed', userMessage, assistant, { errorCode: cancelled.error.code }))
     }
@@ -1045,39 +1081,55 @@ export class ConversationOrchestrator {
       const assistant = this.appendAssistant('还没有可以修改的安排，请先创建一条。', 'parsed', now)
       return ok(this.turn('idle', userMessage, assistant))
     }
-    const hasTimePatch = candidate?.startAt !== undefined
-    const hasMetadataPatch =
-      candidate !== undefined &&
-      (Boolean(candidate.note?.trim()) ||
-        Boolean(candidate.location?.trim()) ||
-        (Boolean(candidate.title?.trim()) && candidate.title !== userMessage.content.trim().slice(0, 50)))
-    if (!candidate || (!hasTimePatch && !hasMetadataPatch)) {
-      this.setSession({ state: 'clarifying' }, now)
+    const title = candidate?.title.trim()
+    const titlePatch = title && title !== outcome.description.trim().slice(0, 50) &&
+      title !== userMessage.content.trim().slice(0, 50) ? title : undefined
+    const patch = {
+      ...(titlePatch ? { title: titlePatch } : {}),
+      ...(candidate?.startAt !== undefined ? { startAt: candidate.startAt } : {}),
+      ...(candidate?.endAt !== undefined ? { endAt: candidate.endAt } : {}),
+      ...(candidate?.location?.trim() ? { location: candidate.location.trim() } : {}),
+      ...(candidate?.note?.trim() ? { note: candidate.note.trim() } : {})
+    }
+    if (!candidate || Object.keys(patch).length === 0) {
+      this.setSession({ state: 'clarifying', pendingIntent: undefined, pendingInput: outcome.description }, now)
       const assistant = this.appendAssistant('请告诉我需要调整的时间或备注内容，例如“改到明天下午四点”。', 'clarifying', now)
       return ok(this.turn('clarifying', userMessage, assistant))
     }
-    const updated = this.deps.schedule.updateEvent(lastEventId, {
-      ...(candidate.startAt !== undefined ? { startAt: candidate.startAt } : {}),
-      ...(candidate.endAt !== undefined ? { endAt: candidate.endAt } : {}),
-      ...(candidate.location?.trim() ? { location: candidate.location.trim() } : {}),
-      ...(candidate.note?.trim() ? { note: candidate.note.trim() } : {})
-    })
+    return ok(this.writeModification({ eventId: lastEventId, patch }, candidate, userMessage, now))
+  }
+
+  private writeModification(
+    modification: NonNullable<ConversationSession['pendingModification']>,
+    candidate: PendingIntent,
+    userMessage: ConversationMessage,
+    now: number,
+    allowConflict = false
+  ): ConversationTurn {
+    const { eventId, patch } = modification
+    const updated = this.deps.schedule.updateEvent(eventId, patch, { now, allowConflict })
     if (!updated.ok) {
       if (updated.error.code === 'E_CONFLICT_EXISTS') {
-        const conflicts = this.deps.schedule.detectConflict(intervalOf(candidate), lastEventId)
-        this.setSession({ state: 'conflict', pendingIntent: candidate }, now)
+        const current = this.deps.schedule.findEvent(eventId)
+        const conflicts = current ? this.deps.schedule.detectConflict(updatedEventInterval(current, patch), eventId) : []
+        this.setSession({
+          state: 'conflict',
+          pendingIntent: candidate,
+          pendingConflictIds: conflicts.map((item) => item.eventId),
+          pendingModification: modification
+        }, now)
         const assistant = this.appendAssistant(
-          `与已有事项《${conflicts[0]?.title ?? ''}》时间冲突。请选择：改时间 / 仍然创建 / 放弃。`,
+          `与已有事项《${conflicts[0]?.title ?? ''}》时间冲突。请选择：改时间 / 仍然修改 / 放弃。`,
           'parsed',
           now
         )
-        return ok(this.turn('conflict', userMessage, assistant, { conflicts }))
+        return this.turn('conflict', userMessage, assistant, { conflicts })
       }
       this.setSession({ state: 'failed' }, now)
       const assistant = this.appendAssistant(errorText(updated.error.code), 'failed', now)
-      return ok(this.turn('failed', userMessage, assistant, { errorCode: updated.error.code }))
+      return this.turn('failed', userMessage, assistant, { errorCode: updated.error.code })
     }
-    this.setSession({ state: 'idle', lastEventId, pendingIntent: undefined }, now)
+    this.setSession({ state: 'idle', lastEventId: eventId }, now)
     const assistant = this.appendAssistant(
       `已修改：${updated.data.event.title}，${formatDateLabel(updated.data.event.startAt)} ${formatRange(
         updated.data.event.startAt,
@@ -1086,7 +1138,70 @@ export class ConversationOrchestrator {
       'parsed',
       now
     )
-    return ok(this.turn('idle', userMessage, assistant, { createdEventId: lastEventId }))
+    return this.turn('idle', userMessage, assistant, { createdEventId: eventId })
+  }
+
+  private rescheduleConflict(
+    session: ConversationSession,
+    candidate: PendingIntent,
+    text: string,
+    userMessage: ConversationMessage,
+    now: number
+  ): ConversationTurn {
+    const time = normalizeExpression(text, now)
+    if (time.startAt === undefined) {
+      const assistant = this.appendAssistant('请提供新的开始时间，例如“明天下午四点”。', 'clarifying', now)
+      return this.turn('clarifying', userMessage, assistant)
+    }
+    const before = session.pendingModification?.patch ?? candidate
+    const endAt = time.explicitEnd || time.durationFound
+      ? time.endAt
+      : before.endAt !== undefined && before.startAt !== undefined
+        ? time.startAt + (before.endAt - before.startAt)
+        : undefined
+    const revised = { ...candidate, startAt: time.startAt, endAt, deadlineAt: candidate.isDeadlineOnly ? endAt : undefined }
+    if (session.pendingModification) {
+      return this.writeModification({
+        eventId: session.pendingModification.eventId,
+        patch: { ...session.pendingModification.patch, startAt: time.startAt, endAt }
+      }, revised, userMessage, now)
+    }
+    return this.writeCandidateTurn(revised, userMessage, false, now)
+  }
+
+  private nextConflictTurn(
+    candidate: PendingIntent,
+    remaining: readonly PendingIntent[],
+    userMessage: ConversationMessage,
+    now: number,
+    message: string,
+    createdEventId?: string
+  ): ConversationTurn {
+    const conflicts = this.deps.schedule.detectConflict(intervalOf(candidate))
+    this.setSession({
+      state: 'conflict',
+      pendingIntent: candidate,
+      pendingConflictCandidates: [...remaining],
+      pendingConflictIds: conflicts.map((item) => item.eventId)
+    }, now)
+    const assistant = this.appendAssistant(`${message}\n请处理《${candidate.title}》的时间冲突。`, 'parsed', now, createdEventId)
+    return this.turn('conflict', userMessage, assistant, { conflicts, parsePreview: previewOf(candidate), createdEventId })
+  }
+
+  private continueCandidateReview(
+    userMessage: ConversationMessage,
+    now: number,
+    message: string,
+    createdEventId?: string
+  ): ConversationTurn | undefined {
+    const session = this.deps.store.session
+    const [next, ...remaining] = session.pendingConflictCandidates ?? []
+    if (next) return this.nextConflictTurn(next, remaining, userMessage, now, message, createdEventId)
+    const candidates = session.importContext?.keepRemainder ? session.pendingCandidates ?? [] : []
+    if (candidates.length === 0) return undefined
+    this.setSession({ state: 'candidate_select' }, now)
+    const assistant = this.appendAssistant(`${message}\n还有 ${candidates.length} 项待确认。`, 'parsed', now, createdEventId)
+    return this.turn('candidate_select', userMessage, assistant, { candidates: candidates.map(previewOf), createdEventId })
   }
 
   private completePendingEndTime(
@@ -1190,7 +1305,7 @@ export class ConversationOrchestrator {
     if (!result.ok) {
       if (result.error.code === 'E_CONFLICT_EXISTS') {
         const conflicts = this.deps.schedule.detectConflict(intervalOf(candidate))
-        this.setSession({ state: 'conflict', pendingIntent: candidate }, now)
+        this.setSession({ state: 'conflict', pendingIntent: candidate, pendingConflictIds: conflicts.map((item) => item.eventId) }, now)
         const assistant = this.appendAssistant(
           `与已有事项《${conflicts[0]?.title ?? ''}》时间冲突。请选择：改时间 / 仍然创建 / 放弃。`,
           'parsed',
@@ -1198,12 +1313,13 @@ export class ConversationOrchestrator {
         )
         return this.turn('conflict', userMessage, assistant, { conflicts, errorCode: 'E_CONFLICT_EXISTS' })
       }
+      const next = this.continueCandidateReview(userMessage, now, errorText(result.error.code))
+      if (next) return next
       this.setSession({ state: 'failed' }, now)
       const assistant = this.appendAssistant(errorText(result.error.code), 'failed', now)
       return this.turn('failed', userMessage, assistant, { errorCode: result.error.code })
     }
     const event = result.data.event
-    this.setSession({ state: 'idle', lastEventId: event.eventId, pendingIntent: undefined, pendingCandidates: undefined }, now)
     const baseReply = event.isDeadlineOnly
       ? (() => {
           const dl = event.deadlineAt ?? event.endAt
@@ -1216,6 +1332,10 @@ export class ConversationOrchestrator {
           event.location ? `，地点：${event.location}` : ''
         }`
     const replyBody = companionReply ? `${companionReply}\n\n${baseReply}` : baseReply
+    this.setSession({ lastEventId: event.eventId }, now)
+    const next = this.continueCandidateReview(userMessage, now, replyBody, event.eventId)
+    if (next) return next
+    this.setSession({ state: 'idle' }, now)
     const assistant = this.appendAssistant(
       replyBody,
       'parsed',
@@ -1266,7 +1386,7 @@ export class ConversationOrchestrator {
   }
 
   private stateMismatch(userMessage: ConversationMessage, now: number): Result<ConversationTurn> {
-    this.setSession({ state: 'idle' }, now)
+    this.setSession({ state: 'failed' }, now)
     const assistant = this.appendAssistant(errorText('E_SESSION_STATE_MISMATCH'), 'failed', now)
     return ok(
       this.turn('failed', userMessage, assistant, { errorCode: 'E_SESSION_STATE_MISMATCH' })
@@ -1353,8 +1473,21 @@ export class ConversationOrchestrator {
     })
   }
 
-  private setSession(patch: Partial<import('@shared/domain/types').ConversationSession>, now: number): void {
-    this.deps.conversation.saveSession(patch, now)
+  private setSession(patch: Partial<ConversationSession>, now: number): void {
+    const { state } = patch
+    const clearSelection = state === 'idle' || state === 'failed' || state === 'duplicate'
+    const clearIntent = clearSelection || state === 'candidate_select'
+    this.deps.conversation.saveSession({
+      ...(clearSelection ? { pendingCandidates: undefined, importContext: undefined } : {}),
+      ...(clearIntent ? {
+        pendingIntent: undefined,
+        pendingConflictIds: undefined,
+        pendingConflictCandidates: undefined,
+        pendingModification: undefined,
+        pendingInput: undefined
+      } : {}),
+      ...patch
+    }, now)
   }
 
   private turn(

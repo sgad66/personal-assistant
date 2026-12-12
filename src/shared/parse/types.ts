@@ -28,6 +28,7 @@ export interface ParseRequest {
 }
 
 export interface ParsedCandidate {
+  readonly sourceText?: string
   readonly title?: string
   readonly startExpression?: string
   readonly endExpression?: string

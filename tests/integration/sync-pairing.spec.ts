@@ -1,4 +1,5 @@
 import { mkdtempSync } from 'node:fs'
+import { request } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -22,7 +23,7 @@ interface Harness {
   stop: () => Promise<void>
 }
 
-async function createHarness(): Promise<Harness> {
+async function createHarness(ratePerMinute?: number): Promise<Harness> {
   let now = TEST_NOW
   const clock = (): number => now
   const store = memoryStore(clock)
@@ -45,7 +46,15 @@ async function createHarness(): Promise<Harness> {
     clock,
     serverFingerprintShort: 'abcd'
   })
-  const server = new SyncServer({ dispatcher: (request) => router.dispatch(request), clock })
+  const server = new SyncServer({
+    dispatcher: (request) => router.dispatch(request),
+    authenticatedDeviceId: (headers) => {
+      const result = router.authenticate(headers)
+      return result.ok ? result.data.deviceId : undefined
+    },
+    clock,
+    ratePerMinute
+  })
   const { port } = await server.start({ port: 0 })
   return {
     port,
@@ -222,6 +231,7 @@ describe('配对与传输（真实 HTTP）', () => {
         if (result.ok) draft.devices = result.data.devices
       })
       expect(revoked.ok).toBe(true)
+      harness.vault.remove('dev-a')
       const status = await call(
         harness.port,
         'POST',
@@ -265,6 +275,54 @@ describe('配对与传输（真实 HTTP）', () => {
       expect(body.errorCode).toBe('E_M_PAYLOAD_TOO_LARGE')
     } finally {
       await harness.stop()
+    }
+  })
+
+  it('同一 IP 的未授权请求共用额度，配对设备有独立额度', async () => {
+    const harness = await createHarness(2)
+    try {
+      const paired = await pairDevice(harness, 'dev-a')
+      for (const id of ['dev-a', 'other-device']) {
+        expect((await call(harness.port, 'POST', SYNC_PATHS.status, {}, {
+          'x-pa-device': id, authorization: 'Bearer invalid'
+        })).status).toBe(401)
+      }
+      expect((await call(harness.port, 'POST', SYNC_PATHS.status, {}, { 'x-pa-device': 'unknown-device' })).status).toBe(429)
+      const valid = await call(harness.port, 'POST', SYNC_PATHS.deviceProfile, { name: '手机' }, {
+        'x-pa-device': 'dev-a', authorization: 'Bearer ' + paired.json.deviceSecret
+      })
+      expect(valid.status).toBe(200)
+      harness.advance(60_000)
+      expect((await call(harness.port, 'POST', SYNC_PATHS.status, {})).status).toBe(401)
+    } finally {
+      await harness.stop()
+    }
+  })
+
+  it('客户端中途断开后仍可处理请求，停止服务时关闭正在等待请求体的连接', async () => {
+    let entered!: () => void
+    const server = new SyncServer({
+      dispatcher: async () => ({ status: 200, body: { ok: true } }),
+      authenticatedDeviceId: () => { entered(); return undefined }
+    })
+    const { port } = await server.start()
+    const partialRequest = async () => {
+      const received = new Promise<void>((resolve) => { entered = resolve })
+      const client = request({ host: '127.0.0.1', port, method: 'POST', path: SYNC_PATHS.status })
+      client.on('error', () => {})
+      client.write('{')
+      await received
+      return client
+    }
+
+    const interrupted = await partialRequest()
+    interrupted.destroy()
+    expect((await call(port, 'GET', SYNC_PATHS.health)).status).toBe(200)
+    const unfinished = await partialRequest()
+    try {
+      await server.stop()
+    } finally {
+      unfinished.destroy()
     }
   })
 })

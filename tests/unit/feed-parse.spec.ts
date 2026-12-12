@@ -72,4 +72,11 @@ describe('订阅源解析', () => {
     expect(parseFeedText('not a feed')).toEqual([])
     expect(parseFeedText('{bad json')).toEqual([])
   })
+
+  it('处理顶层数组中的有效条目和无效的 Unicode 数值实体', () => {
+    const items = parseFeedText(JSON.stringify([null, { id: 'a', title: '更新 &#x1f680; &#1114112; &#xD800;' }]))
+    expect(items).toHaveLength(1)
+    expect(items[0]?.title).toBe('更新 🚀 � �')
+    expect(parseFeedText('<item><title>通知 &#x110000;</title></item>')[0]?.title).toBe('通知 �')
+  })
 })

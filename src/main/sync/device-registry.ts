@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto'
+import { createHash, timingSafeEqual } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { syncFail, syncOk, type SyncResult } from '@shared/sync/errors'
@@ -156,13 +156,24 @@ export function listDevices(state: SyncState): readonly TrustedDevice[] {
   return state.devices
 }
 
-export function verifyDevice(state: SyncState, deviceId: string, deviceSecret?: string): SyncResult<TrustedDevice> {
-  const target = state.devices.find((device) => device.deviceId === deviceId)
+export function verifyDevice(
+  devices: readonly TrustedDevice[],
+  vault: DeviceSecretVault,
+  deviceId: string,
+  deviceSecret?: string
+): SyncResult<TrustedDevice> {
+  const target = devices.find((device) => device.deviceId === deviceId)
   if (!target) return syncFail('E_M_AUTH_EXPIRED')
   if (target.status === 'revoked') return syncFail('E_M_REVOKED')
   if (target.status !== 'trusted') return syncFail('E_M_AUTH_EXPIRED')
-  if (deviceSecret !== undefined && credentialFingerprintOf(deviceSecret) !== target.credentialFingerprint) {
-    return syncFail('E_M_AUTH_EXPIRED')
+  const secret = vault.get(deviceId)
+  if (!secret) return syncFail('E_M_AUTH_EXPIRED')
+  if (deviceSecret !== undefined) {
+    const supplied = Buffer.from(deviceSecret)
+    const expected = Buffer.from(secret)
+    if (supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) {
+      return syncFail('E_M_AUTH_EXPIRED')
+    }
   }
   return syncOk(target)
 }

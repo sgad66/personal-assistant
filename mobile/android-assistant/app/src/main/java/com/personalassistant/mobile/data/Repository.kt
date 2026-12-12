@@ -333,6 +333,9 @@ class Repository(private val context: Context) {
             if (cur.conn != ConnectionStatus.Standalone) {
                 return Result.failure(ApiErrorException("请先配对电脑或切换到独立模式"))
             }
+            if (attachments.isNotEmpty()) {
+                return Result.failure(ApiErrorException("请连接电脑后发送对话附件"))
+            }
             return handleStandaloneChat(trimmed)
         }
 

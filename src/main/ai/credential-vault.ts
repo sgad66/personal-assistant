@@ -66,6 +66,7 @@ export class PlainFileVault implements ICredentialVault {
   }
 
   open(record: Pick<SealedSecret, 'sealed' | 'vault'>): string | undefined {
+    if (record.vault === 'safe_storage') return undefined
     try {
       return Buffer.from(record.sealed, 'base64').toString('utf-8')
     } catch {

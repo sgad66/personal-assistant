@@ -1,6 +1,5 @@
 import type { ConversationMessage, ConversationSummary } from '@shared/domain/types'
 import { fail, type Result } from '@shared/result'
-import type { ConversationRepository } from '../storage/conversation-repository'
 import type { DataStore } from '../storage/data-store'
 import type { Logger } from '../observability/logger'
 import type { ResolvedAccess } from '../ai/provider-resolver'
@@ -12,7 +11,6 @@ const SUMMARY_MAX_CHARS = 1100
 
 export interface SummaryServiceDeps {
   readonly store: DataStore
-  readonly conversation: ConversationRepository
   readonly getAccess: () => ResolvedAccess
   readonly logger: Logger
   readonly clock: () => number
@@ -35,9 +33,8 @@ export class ConversationSummaryService {
     }
     this.running = true
     try {
-      const messages = this.pendingMessages()
+      const { messages, previous, activeConversationId } = this.pendingMessages()
       if (messages.length < SUMMARY_MIN_NEW_MESSAGES) return
-      const previous = this.summary()
       const now = this.deps.clock()
       const recent = messages.slice(-24)
       let text: string | undefined
@@ -63,22 +60,24 @@ export class ConversationSummaryService {
       if (!text) return
       const last = messages[messages.length - 1]
       if (!last) return
-      const stillInActive = this.deps.store.read((draft) =>
-        draft.messages.some((message) => message.messageId === last.messageId)
-      )
-      if (!stillInActive.ok || !stillInActive.data) return
-      let wroteSummary = false
-      this.deps.store.write((draft) => {
-        if (!draft.messages.some((message) => message.messageId === last.messageId)) return
+      const written = this.deps.store.write((draft) => {
+        if (draft.activeConversationId !== activeConversationId) return false
+        if (draft.summary?.coversUntil !== previous?.coversUntil ||
+            draft.summary?.messageCount !== previous?.messageCount) return false
+        const active = new Map(draft.messages.map((message) => [message.messageId, message]))
+        if (messages.some((message) => {
+          const current = active.get(message.messageId)
+          return current?.content !== message.content || current?.role !== message.role
+        })) return false
         draft.summary = {
           text,
           coversUntil: last.messageId,
-          messageCount: messages.length,
+          messageCount: (previous?.messageCount ?? 0) + messages.length,
           updatedAt: now
         }
-        wroteSummary = true
+        return true
       })
-      if (wroteSummary) {
+      if (written.ok && written.data) {
         this.deps.logger.success('summary.updated', 0)
       }
     } finally {
@@ -90,15 +89,14 @@ export class ConversationSummaryService {
     }
   }
 
-  private pendingMessages(): ConversationMessage[] {
-    const result = this.deps.conversation.listMessages(300)
-    if (!result.ok) return []
-    const messages = result.data
-    const summary = this.summary()
-    if (!summary) return messages
-    const coveredIndex = messages.findIndex((message) => message.messageId === summary.coversUntil)
-    if (coveredIndex < 0) return messages
-    return messages.slice(coveredIndex + 1)
+  private pendingMessages(): {
+    messages: ConversationMessage[]
+    previous: ConversationSummary | undefined
+    activeConversationId: string | undefined
+  } {
+    const { messages, summary: previous, activeConversationId } = this.deps.store.snapshot()
+    const coveredIndex = messages.findIndex((message) => message.messageId === previous?.coversUntil)
+    return { messages: messages.slice(coveredIndex + 1), previous, activeConversationId }
   }
 }
 

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { extractText } from '@shared/import/extract'
 
 describe('有限文本化', () => {
-  it('ICS 提取时间、标题与地点且标注 UTC', () => {
+  it('ICS 提取时间、标题与地点并将 UTC 转为本地时间', () => {
     const raw = [
       'BEGIN:VCALENDAR',
       'BEGIN:VEVENT',
@@ -14,9 +14,11 @@ describe('有限文本化', () => {
       'END:VCALENDAR'
     ].join('\r\n')
     const result = extractText('ics', raw)
-    expect(result.text.includes('11月20日')).toBe(true)
-    expect(result.text.includes('09:00')).toBe(true)
-    expect(result.text.includes('(UTC)')).toBe(true)
+    expect(result.text).toContain((new Date('2026-11-20T09:00:00Z').getMonth() + 1) + '月')
+    const local = new Date('2026-11-20T09:00:00Z')
+    const time = [local.getHours(), local.getMinutes()].map(n => String(n).padStart(2, '0')).join(':')
+    expect(result.text).toContain(time + ' - ')
+    expect(result.text).not.toContain('(UTC)')
     expect(result.text.includes('周会')).toBe(true)
     expect(result.text.includes('3F')).toBe(true)
   })

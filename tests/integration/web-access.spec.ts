@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { createAppContext } from '../../src/main/app-context'
+import { WebAccessService } from '../../src/main/web/web-service'
 import { at } from '../helpers/harness'
 
 describe('Desktop WebAccessService and Conversation integration', () => {
@@ -176,5 +177,44 @@ describe('Desktop WebAccessService and Conversation integration', () => {
     expect(response.ok && response.data.assistantMessage.content).toContain('局部多云，最低 -7°C，最高 1°C')
     expect(forecastUrl?.searchParams.get('latitude')).toBe('40.12')
     expect(forecastUrl?.searchParams.get('start_date')).toBe('2026-12-12')
+  })
+
+  it('validates each redirect and stops after five hops', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'pa-web-redirect-'))
+    dirs.push(dir)
+    const paths: string[] = []
+    const web = new WebAccessService({
+      userDataDir: dir,
+      fetcher: async (input, init) => {
+        expect(init?.redirect).toBe('manual')
+        const path = new URL(String(input)).pathname
+        paths.push(path)
+        if (path === '/start') return new Response(null, { status: 302, headers: { location: '/stop' } })
+        if (path === '/stop') return new Response(null, { status: 302, headers: { location: 'http://localhost./' } })
+        return new Response(null, { status: 302, headers: { location: '/loop' } })
+      }
+    })
+    expect(await web.fetchPage('https://example.com/start')).toBeUndefined()
+    expect(paths).toEqual(['/start', '/stop'])
+    paths.length = 0
+    expect(await web.fetchPage('https://example.com/loop')).toBeUndefined()
+    expect(paths).toHaveLength(6)
+  })
+
+  it('cancels an oversized HTML stream while keeping readable text from the start', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'pa-web-stream-'))
+    dirs.push(dir)
+    let cancelled = false
+    const web = new WebAccessService({
+      userDataDir: dir,
+      fetcher: async () => new Response(new ReadableStream({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode('<main>已保留的正文。</main>' + '字'.repeat(400_000)))
+        },
+        cancel() { cancelled = true }
+      }), { headers: { 'content-type': 'text/html' } })
+    })
+    expect((await web.fetchPage('https://example.com'))?.text).toContain('已保留的正文')
+    expect(cancelled).toBe(true)
   })
 })

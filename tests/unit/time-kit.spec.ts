@@ -178,3 +178,30 @@ describe('TimeKit 区间判定', () => {
     expect(tomorrow.startAt).toBe(at(2026, 12, 10, 9, 0))
   })
 })
+describe('本地时间表达回归', () => {
+  const ref = new Date(2026, 11, 11, 10).getTime()
+  it('识别今明早晚、午夜和 24:00', () => {
+    const cases: [string, number, number, number][] = [
+      ['今晚8点开会', 11, 20, 0], ['明晚7点半和朋友吃饭', 12, 19, 30],
+      ['明早5点赶飞机', 12, 5, 0], ['今早5点赶飞机', 11, 5, 0],
+      ['明天凌晨12点发布版本', 12, 0, 0], ['明天晚上12点截止提交', 12, 23, 59],
+      ['12月18日24:00前提交报告', 18, 23, 59], ['两天后下午3点面试', 13, 15, 0],
+      ['15号下午3点开会', 15, 15, 0], ['12.15 下午2点开会', 15, 14, 0]
+    ]
+    for (const [input, day, hour, minute] of cases) {
+      expect(normalizeExpression(input, ref).startAt, input).toBe(new Date(2026, 11, day, hour, minute).getTime())
+    }
+    expect(normalizeExpression('下个月5号上午10点答辩', ref).startAt).toBe(new Date(2027, 0, 5, 10).getTime())
+    for (const input of ['三天后交报告', '20号交作业', '明天买12.50元的咖啡']) {
+      expect(normalizeExpression(input, ref)).toMatchObject({ dateFound: true, timeFound: false })
+    }
+  })
+
+  it('只使用连接两个时刻的“到”，忽略金额和版本', () => {
+    const range = normalizeExpression('明天到公司开会，下午3点到5点', ref)
+    expect(range.startAt).toBe(new Date(2026, 11, 12, 15).getTime())
+    expect(range.endAt).toBe(new Date(2026, 11, 12, 17).getTime())
+    expect(normalizeExpression('明天下午3点讨论2.10版本发布', ref).explicitEnd).toBe(false)
+    expect(normalizeExpression('明天买 ￥12.50 咖啡', ref).timeFound).toBe(false)
+  })
+})

@@ -15,7 +15,6 @@ import {
   type AgentStreamEvent,
   type BootstrapRequest,
   type CareNotice,
-  type CampusNoticeState,
   type CareSettingsView,
   type ClipboardSnapshotDto,
   type ConversationChangeNotice,
@@ -52,8 +51,6 @@ import {
   type MindView,
   type MonitorNoticeDto,
   type MonitorScanResultDto,
-  type MonitorStationResult,
-  type MonitorStationSource,
   type MonitorViewDto,
   type PaBridge,
   type PresenceState,
@@ -122,7 +119,6 @@ const api: PaBridge = {
       ipcRenderer.invoke(IPC_CHANNELS.agentResolve, command) as Promise<ConversationTurn>,
     history: (query: HistoryQuery) =>
       ipcRenderer.invoke(IPC_CHANNELS.agentHistory, query) as Promise<ConversationMessageDto[]>,
-    generateFocusGraph: (thoughts) => ipcRenderer.invoke(IPC_CHANNELS.generateFocusGraph, thoughts),
     deleteMessage: (request: DeleteMessageRequest) =>
       ipcRenderer.invoke(IPC_CHANNELS.agentDeleteMessage, request) as Promise<DeleteMessageOutcome>,
     listConversations: () =>
@@ -212,7 +208,7 @@ const api: PaBridge = {
     showOrb: () => ipcRenderer.invoke(IPC_CHANNELS.desktopShowOrb) as Promise<void>,
     setMiniOrbHover: (hovered: boolean) =>
       ipcRenderer.invoke(IPC_CHANNELS.desktopSetMiniOrbHover, hovered) as Promise<void>,
-    miniDrag: (phase: 'start' | 'move' | 'end') =>
+    miniDrag: (phase: 'start' | 'end' | 'cancel') =>
       ipcRenderer.invoke(IPC_CHANNELS.desktopMiniDrag, phase) as Promise<void>,
     showMain: () => ipcRenderer.invoke(IPC_CHANNELS.desktopShowMain) as Promise<void>,
     setUiStyle: (style: 'pixel16' | 'classic' | 'nebula') =>
@@ -248,15 +244,6 @@ const api: PaBridge = {
     checkinNow: () => ipcRenderer.invoke(IPC_CHANNELS.monitorCheckinNow) as Promise<MonitorNoticeDto>,
     onNotice: (callback: (notice: MonitorNoticeDto) => void) =>
       subscribe<MonitorNoticeDto>(IPC_CHANNELS.monitorNotice, callback)
-  },
-  monitorStation: {
-    check: (source: MonitorStationSource) =>
-      ipcRenderer.invoke(IPC_CHANNELS.monitorStationCheck, source) as Promise<MonitorStationResult>,
-    campusState: () => ipcRenderer.invoke(IPC_CHANNELS.campusNoticeState),
-    checkCampus: () => ipcRenderer.invoke(IPC_CHANNELS.campusNoticeCheck),
-    loginCampus: () => ipcRenderer.invoke(IPC_CHANNELS.campusNoticeLogin),
-    openCampus: (url) => ipcRenderer.invoke(IPC_CHANNELS.campusNoticeOpen, url),
-    onCampusChanged: (callback) => subscribe<CampusNoticeState>(IPC_CHANNELS.campusNoticeChanged, callback)
   },
   mind: {
     getView: () => ipcRenderer.invoke(IPC_CHANNELS.mindGetView) as Promise<MindView>,

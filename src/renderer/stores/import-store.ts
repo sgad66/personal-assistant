@@ -5,6 +5,7 @@ import { sanitizeFileName } from '@shared/import/text'
 import type { ImportFailureKind, ImportTextExtension } from '@shared/import/limits'
 import {
   advanceAfterTurn,
+  nextImportAction,
   type ImportBatchState,
   type ImportDecisionFacts,
   type ImportFileResult
@@ -14,8 +15,7 @@ interface ImportStoreState {
   batch?: ImportBatchState
   highlightedEventId?: string
   highlightedUntil?: number
-  stageFiles: (files: readonly File[]) => void
-  enqueue: (plan: ImportBatchPlan) => void
+  enqueue: (plan: ImportBatchPlan<File>, files: readonly File[]) => void
   start: () => void
   markReading: (index: number) => void
   markFileResult: (index: number, patch: Partial<ImportFileResult>) => void
@@ -33,12 +33,7 @@ export const useImportStore = create<ImportStoreState>((set, get) => ({
   highlightedEventId: undefined,
   highlightedUntil: undefined,
 
-  stageFiles: (files) => {
-    stagedFiles.clear()
-    files.forEach((file, index) => stagedFiles.set(index, file))
-  },
-
-  enqueue: (plan) => {
+  enqueue: (plan, files) => {
     const accepted: ImportFileResult[] = plan.accepted.map((file) => ({
       fileName: sanitizeFileName(file.name),
       ext: detectFormat(file.name) as ImportTextExtension,
@@ -51,6 +46,12 @@ export const useImportStore = create<ImportStoreState>((set, get) => ({
       reasonKey: file.reasonKey,
       ...(file.ext ? { ext: file.ext as ImportTextExtension } : {})
     }))
+    stagedFiles.clear()
+    plan.accepted.forEach((file, index) => stagedFiles.set(index, file))
+    plan.rejected.forEach((entry, index) => {
+      const file = files[entry.sourceIndex]
+      if (file) stagedFiles.set(accepted.length + index, file)
+    })
     set({
       batch: { phase: 'idle', cursor: 0, files: [...accepted, ...rejected] }
     })
@@ -83,7 +84,8 @@ export const useImportStore = create<ImportStoreState>((set, get) => ({
       ...patch,
       ...(patch.reasonKey ? { reasonKey: escalateReason(patch.reasonKey) } : {})
     }
-    set({ batch: { ...batch, files } })
+    const nextBatch = { ...batch, files }
+    set({ batch: nextImportAction(nextBatch).kind === 'done' ? { ...nextBatch, phase: 'done' } : nextBatch })
   },
 
   applyTurn: (turn) => {

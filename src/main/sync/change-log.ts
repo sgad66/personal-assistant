@@ -41,25 +41,26 @@ export function trimChangeLog(
   now: number
 ): SyncState {
   const cutoff = now - SYNC_LIMITS.conflictRetentionMs
-  const minCursor = deviceCursors.length > 0 ? Math.min(...deviceCursors) : 0
-  const tailStart = Math.max(state.changeLog.length - SYNC_LIMITS.changeLogMinRetain, 0)
-  const keep: ChangeRecord[] = []
-
-  state.changeLog.forEach((record, index) => {
+  const minCursor = Math.min(...deviceCursors)
+  const ordered = [...state.changeLog].sort((left, right) => left.seq - right.seq)
+  const tailStart = Math.max(ordered.length - SYNC_LIMITS.changeLogMinRetain, 0)
+  const keep = ordered.filter((record, index) => {
     const fresh = record.at >= cutoff
     const recent = index >= tailStart
     const needed = record.seq > minCursor
-    if (fresh || recent || needed) keep.push(record)
+    return fresh || recent || needed
   })
 
   return {
     ...state,
-    changeLog: keep.sort((left, right) => left.seq - right.seq).slice(-SYNC_LIMITS.changeLogMinRetain)
+    changeLog: keep.filter((record, index) =>
+      index >= keep.length - SYNC_LIMITS.changeLogMinRetain || record.seq > minCursor
+    )
   }
 }
 
 export function isCursorExpired(state: SyncState, cursor: number): boolean {
   const first = state.changeLog[0]
-  if (!first) return false
+  if (!first) return cursor < state.changeSeq
   return cursor < first.seq - 1
 }

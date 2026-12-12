@@ -44,6 +44,12 @@ describe('启动模式判定', () => {
     expect(derived.reason).toContain('渲染产物缺失')
   })
 
+  it('开发端口全部被占时仍可启动已有生产产物', () => {
+    const port = item(7, 'blocked')
+    expect(probe.deriveMode(reportOf([item(6, 'pass'), port])).mode).toBe('prod')
+    expect(probe.deriveMode(reportOf([item(6, 'incomplete'), port])).mode).toBe('blocked')
+  })
+
   it('依赖缺失 → 需要修复', () => {
     const items = [item(1, 'pass'), item(2, 'pass'), item(3, 'pass'), item(4, 'missing'), item(5, 'pass'), item(6, 'pass'), item(7, 'pass')]
     expect(probe.deriveMode(reportOf(items)).mode).toBe('repair')

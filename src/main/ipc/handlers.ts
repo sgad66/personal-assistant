@@ -2,7 +2,6 @@ import { extractDocument } from '../providers/local-media'
 import { ipcMain, Notification, shell } from 'electron'
 import type {
 
-  AiConnectionTestRequest,
   AgentStreamEvent,
   BootstrapRequest,
   ConversationTurn,
@@ -19,6 +18,10 @@ import type {
 } from '@shared/ipc-contracts'
 import { CONTRACT_VERSION, IPC_CHANNELS } from '@shared/ipc-contracts'
 import {
+  LIMITS,
+  aiAccessConfigInputSchema,
+  aiConfigSchema,
+  aiConnectionTestRequestSchema,
   careKindSchema,
   careSettingsPatchSchema,
   conversationIdSchema,
@@ -46,18 +49,9 @@ import {
   weekQuerySchema
 } from '@shared/schemas'
 import { errorText } from '@shared/message-catalog'
-import { z } from 'zod'
-import { FOCUS_WINDOW_MS } from '@shared/focus-words'
 import { getWeekStart } from '@shared/time-kit'
 import type { AppContext } from '../app-context'
 import { resetLocalRecords } from '../services/reset-local-records'
-import { checkMonitorStation } from '../web/monitor-station'
-import type { ITextUnderstandingProvider } from '../providers/types'
-
-const focusThoughtsSchema = z.array(z.object({
-  text: z.string().trim().min(1).max(400),
-  updatedAt: z.number().finite()
-})).max(24)
 
 function throwWith(message: string): never {
   throw new Error(message)
@@ -65,32 +59,6 @@ function throwWith(message: string): never {
 
 export function registerIpcHandlers(ctx: AppContext): void {
   const presence: { value: PresenceState } = { value: 'foreground' }
-
-  ipcMain.handle(IPC_CHANNELS.generateFocusGraph, async (_event, request: unknown) => {
-    const thoughts = focusThoughtsSchema.safeParse(request)
-    if (!thoughts.success) return throwWith('随想数据无效，请重新打开首页。')
-    const cutoff = ctx.clock() - FOCUS_WINDOW_MS
-    const recent = ctx.store.read((db) => [...db.messages, ...(db.conversations ?? []).flatMap(({ messages }) => messages)]
-      .filter((message) => message.createdAt >= cutoff && message.content.trim())
-      .sort((a, b) => b.createdAt - a.createdAt)
-      .slice(0, 32)
-      .reverse()
-      .map(({ role, content }) => ({ role, text: content.trim().slice(0, 320) })))
-    if (!recent.ok) return throwWith('读取近期对话失败，请重试。')
-    const notes = thoughts.data.filter(({ updatedAt }) => updatedAt >= cutoff)
-    if (!recent.data.length && !notes.length) return { nodes: [], links: [] }
-
-    const channel = ctx.aiRegistry.current().text
-    const provider = channel.kind === 'ready' ? channel.provider as ITextUnderstandingProvider : undefined
-    if (!provider?.generateFocusGraph) return throwWith('请先在设置中配置可用的文字 AI。')
-    const local = channel.kind === 'ready' && channel.actualPresetId === 'local'
-    const result = await provider.generateFocusGraph(JSON.stringify({
-      conversations: local ? recent.data.slice(-8).map(({ role, text }) => ({ role, text: text.slice(0, 140) })) : recent.data,
-      thoughts: (local ? notes.slice(0, 6).map(({ text }) => text.slice(0, 140)) : notes.map(({ text }) => text))
-    }))
-    if (!result.ok) return throwWith(errorText(result.error.code))
-    return result.data
-  })
 
   ipcMain.handle(IPC_CHANNELS.bootstrap, async (_event, request: BootstrapRequest) => {
     if (ctx.store.loadFailed) {
@@ -131,6 +99,9 @@ export function registerIpcHandlers(ctx: AppContext): void {
       if (!sender.isDestroyed()) sender.send(IPC_CHANNELS.agentStream, payload)
     }
     try {
+      if (parsed.data.parts.some((part) => part.kind !== 'text' && !ctx.tempFiles.isManagedPath(part.tempFilePath))) {
+        throwWith(errorText('E_VALIDATION_FAILED'))
+      }
       const result = await ctx.conversation.submit(parsed.data, {
         onAccepted: (userMessage) => send({ kind: 'accepted', clientMessageId, userMessage }),
         onProgress: (stage) => send({ kind: 'progress', clientMessageId, stage }),
@@ -324,7 +295,8 @@ export function registerIpcHandlers(ctx: AppContext): void {
     const result = ctx.memories.add(
       parsed.data.content,
       parsed.data.kind ?? 'fact',
-      'user'
+      'user',
+      parsed.data.pinned
     )
     if (!result.ok) throwWith(errorText(result.error.code))
     return result.data
@@ -359,7 +331,9 @@ export function registerIpcHandlers(ctx: AppContext): void {
   ipcMain.handle(IPC_CHANNELS.memoryImportLegacy, (_event, input: unknown) => {
     const parsed = memoryImportLegacySchema.safeParse(input)
     if (!parsed.success) throwWith('请求参数有误')
-    return { imported: ctx.memories.importLegacy(parsed.data.memories) }
+    const result = ctx.memories.importLegacy(parsed.data.memories)
+    if (!result.ok) throwWith(errorText(result.error.code))
+    return { imported: result.data }
   })
 
   ipcMain.handle(IPC_CHANNELS.careGetSettings, () => ctx.care.settings())
@@ -375,8 +349,7 @@ export function registerIpcHandlers(ctx: AppContext): void {
   ipcMain.handle(IPC_CHANNELS.careRunNow, async (_event, kind: unknown) => {
     const parsed = careKindSchema.safeParse(kind)
     if (!parsed.success) throwWith('请求参数有误')
-    await ctx.care.run(parsed.data, ctx.clock())
-    return { ran: true }
+    return { ran: await ctx.care.run(parsed.data, ctx.clock()) }
   })
 
   ipcMain.handle(IPC_CHANNELS.desktopPresence, async (_event, state: PresenceState) => {
@@ -391,11 +364,17 @@ export function registerIpcHandlers(ctx: AppContext): void {
 
   ipcMain.handle(IPC_CHANNELS.aiConfigGet, async () => ctx.loadAiConfig())
 
-  ipcMain.handle(IPC_CHANNELS.aiConfigSet, async (_event, input: unknown) => ctx.saveAiConfig(input))
+  ipcMain.handle(IPC_CHANNELS.aiConfigSet, async (_event, input: unknown) => {
+    const parsed = aiAccessConfigInputSchema.or(aiConfigSchema).safeParse(input)
+    if (!parsed.success) throwWith('AI 配置参数有误')
+    return ctx.saveAiConfig(parsed.data)
+  })
 
-  ipcMain.handle(IPC_CHANNELS.aiTestConnection, async (_event, request: AiConnectionTestRequest) =>
-    ctx.testAiConnection(request)
-  )
+  ipcMain.handle(IPC_CHANNELS.aiTestConnection, async (_event, request: unknown) => {
+    const parsed = aiConnectionTestRequestSchema.safeParse(request)
+    if (!parsed.success) throwWith('AI 连接测试参数有误')
+    return ctx.testAiConnection(parsed.data)
+  })
 
   ipcMain.handle(IPC_CHANNELS.extractDocument, (_event, format: unknown, bytes: unknown) => {
     if ((format !== 'docx' && format !== 'pdf') || !(bytes instanceof ArrayBuffer) || !bytes.byteLength || bytes.byteLength > 10 * 1024 * 1024) {
@@ -411,7 +390,7 @@ export function registerIpcHandlers(ctx: AppContext): void {
     if (!isImage && !isAudio) throwWith('请求参数有误')
     const kind = isImage ? 'image' : 'voice'
     const bytes = new Uint8Array(parsed.data.bytes)
-    if (isImage && bytes.byteLength > 10 * 1024 * 1024) throwWith('输入超出限制')
+    if (bytes.byteLength > (isImage ? LIMITS.imageBytes : LIMITS.voiceBytes)) throwWith('输入超出限制')
     try {
       const tempFilePath = ctx.tempFiles.stageBytes(parsed.data.fileName, bytes, kind)
       return { tempFilePath }
@@ -478,24 +457,23 @@ export function registerIpcHandlers(ctx: AppContext): void {
     return ctx.monitor.runCheckinNow()
   })
 
-  ipcMain.handle(IPC_CHANNELS.monitorStationCheck, (_event, source: unknown) => {
-    if (source !== 'wechat' && source !== 'github') throwWith('监控目标无效')
-    return checkMonitorStation(source, ctx.web)
-  })
-
   ipcMain.handle(IPC_CHANNELS.mindGetView, () => {
     return ctx.mind.view()
   })
 
   ipcMain.handle(IPC_CHANNELS.mindUpdateSettings, (_event, patch: unknown) => {
     const parsed = mindSettingsPatchSchema.safeParse(patch)
-    if (!parsed.success) throwWith('暗房设置参数有误')
+    if (!parsed.success) throwWith('灵感设置参数有误')
     return ctx.mind.updateSettings(parsed.data)
   })
 
   ipcMain.handle(IPC_CHANNELS.mindDropFragment, async (_event, input: unknown) => {
     const parsed = mindDropSchema.safeParse(input)
     if (!parsed.success) throwWith('碎片输入格式有误')
+    const { tempFilePath } = parsed.data
+    if (tempFilePath !== undefined && !ctx.tempFiles.isManagedPath(tempFilePath)) {
+      throwWith(errorText('E_VALIDATION_FAILED'))
+    }
     return ctx.mind.dropFragment(parsed.data)
   })
 
@@ -538,8 +516,9 @@ export function registerIpcHandlers(ctx: AppContext): void {
 
   ipcMain.handle(IPC_CHANNELS.desktopOpenExternal, async (_event, payload: unknown) => {
     const parsed = openExternalSchema.safeParse(payload)
-    if (!parsed.success) return { ok: false, error: '网址格式无效' }
-    return ctx.web.openUrl(parsed.data.url)
+    if (!parsed.success) return { opened: false, error: '网址格式无效' }
+    const outcome = await ctx.web.openUrl(parsed.data.url)
+    return { opened: outcome.ok, url: outcome.url, error: outcome.error }
   })
 
   ipcMain.handle(IPC_CHANNELS.webGetSettings, () => {

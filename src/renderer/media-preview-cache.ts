@@ -3,7 +3,15 @@ const remoteMediaPromiseById = new Map<string, Promise<string | null>>()
 
 export function registerLocalMediaPreview(tempFilePath: string, objectUrl: string): void {
   if (!tempFilePath || !objectUrl) return
+  if (localPreviewByTempPath.get(tempFilePath) === objectUrl) return
+  releaseLocalMediaPreview(tempFilePath)
   localPreviewByTempPath.set(tempFilePath, objectUrl)
+}
+
+export function releaseLocalMediaPreview(tempFilePath: string): void {
+  const url = localPreviewByTempPath.get(tempFilePath)
+  localPreviewByTempPath.delete(tempFilePath)
+  if (url?.startsWith('blob:')) URL.revokeObjectURL(url)
 }
 
 export function getLocalMediaPreview(tempFilePath: string): string | undefined {
@@ -40,6 +48,10 @@ export function resolveMediaPreviewUrl(mediaId: string): Promise<string | null> 
 }
 
 export function invalidateMediaPreview(mediaId: string): void {
+  if (mediaId.startsWith('local:')) {
+    releaseLocalMediaPreview(mediaId.slice('local:'.length))
+    return
+  }
   const existing = remoteMediaPromiseById.get(mediaId)
   if (!existing) return
   remoteMediaPromiseById.delete(mediaId)
@@ -51,12 +63,9 @@ export function invalidateMediaPreview(mediaId: string): void {
 }
 
 export function clearAllMediaPreviews(): void {
-  for (const url of localPreviewByTempPath.values()) {
-    if (url.startsWith('blob:')) {
-      URL.revokeObjectURL(url)
-    }
+  for (const path of localPreviewByTempPath.keys()) {
+    releaseLocalMediaPreview(path)
   }
-  localPreviewByTempPath.clear()
 
   const pending = Array.from(remoteMediaPromiseById.values())
   remoteMediaPromiseById.clear()

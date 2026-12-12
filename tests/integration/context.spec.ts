@@ -8,7 +8,10 @@ function tick(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, 20))
 }
 
-function capturingAccess(capture: (request: ParseRequest) => void): ResolvedAccess {
+function capturingAccess(
+  capture: (request: ParseRequest) => void,
+  summarizeConversation?: () => Promise<Result<string>>
+): ResolvedAccess {
   return {
     revision: 1,
     status: 'custom',
@@ -20,6 +23,7 @@ function capturingAccess(capture: (request: ParseRequest) => void): ResolvedAcce
       endpoint: 'https://example.invalid',
       model: 'deepseek-chat',
       provider: {
+        ...(summarizeConversation ? { summarizeConversation } : {}),
         parse: async (request: ParseRequest): Promise<Result<ParseResult>> => {
           capture(request)
           return ok({
@@ -37,6 +41,33 @@ function capturingAccess(capture: (request: ParseRequest) => void): ResolvedAcce
 }
 
 describe('长上下文装配', () => {
+  it('生成摘要时删除中间消息会丢弃旧提纲，即使最后一条消息还在', async () => {
+    let finish!: (result: Result<string>) => void
+    const response = new Promise<Result<string>>((resolve) => { finish = resolve })
+    const harness = createHarness(at(2026, 11, 9, 10), {
+      access: capturingAccess(() => undefined, () => response)
+    })
+    harness.store.write((draft) => {
+      draft.messages = Array.from({ length: 6 }, (_, index) => ({
+        messageId: `summary-${index}`, role: 'user', content: `消息 ${index}`,
+        modality: 'text', status: 'parsed', createdAt: harness.now()
+      }))
+    })
+    const running = harness.summary.maybeUpdate()
+    expect(harness.conversation.removeMessage('summary-2').ok).toBe(true)
+    finish(ok('包括已删除消息的摘要'))
+    await running
+    expect(harness.summary.summary()).toBeUndefined()
+    expect(harness.conversation.history().at(-1)?.messageId).toBe('summary-5')
+  })
+
+  it('多次滚动摘要累计覆盖消息数', async () => {
+    const harness = createHarness(at(2026, 11, 9, 10))
+    for (let index = 0; index < 6; index += 1) {
+      await harness.submit(`你好${'！'.repeat(index + 1)}`)
+    }
+    expect(harness.summary.summary()?.messageCount).toBe(12)
+  })
   it('对话积累后生成滚动摘要', async () => {
     const harness = createHarness(at(2026, 11, 9, 10, 0))
     await harness.submit('你好')

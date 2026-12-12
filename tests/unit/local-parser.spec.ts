@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { localParse } from '@main/providers/local-parser'
+import { localParse, parseLocalAttachment } from '@main/providers/local-parser'
+
+import { normalizeExpression } from '@shared/time-kit'
 
 const REF = new Date(2026, 10, 9, 10, 0, 0, 0).getTime()
 
@@ -52,6 +54,15 @@ describe('本地规则解析器', () => {
     expect(result.candidates[0]?.title).toBe('上课')
     expect(result.candidates[0]?.startExpression).toBe('下午4.35')
     expect(result.candidates[0]?.note).toBeUndefined()
+  })
+
+  it('保留用“到”连接的时间范围，并只提取实际地点', () => {
+    const withoutLocation = localParse('后天上午9:00到10:00 技术评审会议', REF).candidates[0]
+    expect(withoutLocation).toMatchObject({ title: '技术评审会议', endExpression: '10:00' })
+    expect(withoutLocation?.location).toBeUndefined()
+
+    const withLocation = localParse('后天上午9:00到10:00 去302开会', REF).candidates[0]
+    expect(withLocation).toMatchObject({ title: '开会', location: '302', endExpression: '10:00' })
   })
 
   it('单行显式详情或链接自动拆入 note，保持标题简洁', () => {
@@ -121,5 +132,58 @@ describe('本地规则解析器', () => {
     expect(card.candidates[0]?.title).toBe('期中答辩')
     expect(card.candidates[0]?.location).toBe('主楼401')
     expect(card.candidates[0]?.note).toContain('带好纸质材料')
+  })
+})
+describe('本地解析回归', () => {
+  it('保留一次性安排，免于误触发修改、取消和循环目标', () => {
+    for (const input of [
+      '明天下午3点开会讨论取消旧接口', '明天上午10点提醒我删除临时文件',
+      '明天下午3点开会讨论需求修改', '后天上午10点项目进度调整会', '明天下午2点提前到场签到',
+      '明天去医院检查身体', '下午3点项目复盘会', '半小时后提醒我关火', '明天提醒我交电费',
+      '周五做项目复盘', '三天后交报告', '两天后下午3点面试', '15号下午3点开会',
+      '20号交作业', '下个月5号上午10点答辩', '12.15 下午2点开会'
+    ]) {
+      const result = localParse(input, REF)
+      expect(result.intentKind, input).toBe('schedule')
+      expect(result.candidates[0]?.startExpression, input).toBeDefined()
+    }
+    expect(localParse('每周五提醒我做项目复盘', REF).intentKind).toBe('goal')
+    expect(localParse('帮我持续跟进项目进度', REF).intentKind).toBe('goal')
+  })
+
+  it('切分同句的多个独立安排并继承日期', () => {
+    for (const input of [
+      '明天9:00-10:30 晨会，下午14:00-15:00 评审',
+      '明天下午3点半开会，然后5点去健身'
+    ]) {
+      const result = localParse(input, REF)
+      expect(result.candidates, input).toHaveLength(2)
+      const second = result.candidates[1]?.startExpression ?? ''
+      expect(second).toContain('明天')
+      expect(new Date(normalizeExpression(second, REF).startAt!).getDate()).toBe(10)
+    }
+  })
+
+  it('信息问句和长闲聊只回复，并保留金额、版本、时长和真实范围', () => {
+    for (const text of ['明天会下雨吗？', '今天是什么节日？', '周五电影院有什么新片上映？',
+      '很久没有这样宁静的感觉了，外面的微风轻轻吹过窗台，树影落在墙上，整个房间都十分安静']) {
+      expect(localParse(text, REF).intentKind, text).toBe('chitchat')
+    }
+    expect(localParse('明天买12.50元的咖啡', REF).candidates[0]?.title).toContain('12.50元')
+    expect(localParse('明天下午3点讨论2.10版本发布', REF).candidates[0]?.title).toContain('2.10版本')
+    expect(localParse('明天到公司开会，下午3点到5点', REF).candidates[0]?.endExpression).toBe('5点')
+    expect(localParse('明天下午3点开会，大概2小时', REF).replyText).toContain('15:00-17:00')
+  })
+
+  it('附件保留卡片字段与普通标题、地点和详情', () => {
+    const parse = (description: string, question?: string) => parseLocalAttachment({
+      description, referenceTime: REF, timeZone: 'Asia/Shanghai', attachment: { name: '通知.png', question }
+    })
+    const card = parse('主题：开题答辩\n时间：明天下午3点\n地点：A302\n备注：带纸质材料')
+    expect(card.candidates[0]).toMatchObject({ title: '开题答辩', location: 'A302', note: '备注：带纸质材料' })
+    const grouped = parse('例行评审\n明天 09:00\n地点：A302\n带纸质材料')
+    expect(grouped.candidates[0]).toMatchObject({ title: '例行评审', location: 'A302' })
+    expect(grouped.candidates[0]?.note).toContain('纸质材料')
+    expect(parse('例行评审\n明天 09:00', '讲了什么？').replyText).toContain('本地 AI 或云端 AI 模式')
   })
 })

@@ -238,7 +238,6 @@ export function createAppContext(options: AppContextOptions): AppContext {
   })
   const summary = new ConversationSummaryService({
     store,
-    conversation: conversationRepo,
     getAccess: () => registry.current(),
     logger,
     clock

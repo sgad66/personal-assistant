@@ -65,15 +65,13 @@ export const useMemoryStore = create<MemoryState>((set, get) => ({
     set({ initialized: true })
     if (localStorage.getItem(MIGRATED_KEY) !== '1') {
       const legacy = legacyTexts()
-      if (legacy.length > 0) {
-        try {
-          await window.pa.memory.importLegacy({ memories: legacy })
-        } catch {
-          // 迁移失败时保留旧数据，下次打开再试
-        }
+      try {
+        if (legacy.length > 0) await window.pa.memory.importLegacy({ memories: legacy })
+        localStorage.setItem(MIGRATED_KEY, '1')
+        localStorage.removeItem(LEGACY_KEY)
+      } catch {
+        set({ initialized: false })
       }
-      localStorage.setItem(MIGRATED_KEY, '1')
-      localStorage.removeItem(LEGACY_KEY)
     }
     await get().refresh()
   },

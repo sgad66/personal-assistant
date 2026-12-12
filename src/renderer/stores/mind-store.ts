@@ -17,17 +17,38 @@ interface MindStoreState {
   error?: string
   init(): Promise<void>
   refresh(): Promise<void>
-  updateSettings(patch: Partial<MindSettings>): Promise<void>
-  dropFragment(input: MindDropInput): Promise<MindEventNotice[]>
-  deleteFragment(fragmentId: string): Promise<void>
-  runSweep(): Promise<{ sparksAdded: number; crystalsAdded: number }>
+  updateSettings(patch: Partial<MindSettings>): Promise<boolean>
+  dropFragment(input: MindDropInput): Promise<MindEventNotice[] | undefined>
+  deleteFragment(fragmentId: string): Promise<boolean>
+  runSweep(): Promise<{ sparksAdded: number; crystalsAdded: number } | undefined>
   generateKickoff(): Promise<KickoffPack | undefined>
-  acknowledgeKickoff(packId: string): Promise<void>
-  archiveCrystal(crystalId: string): Promise<void>
-  dismissSpark(sparkId: string): Promise<void>
-  dismissRescue(rescueId: string): Promise<void>
+  acknowledgeKickoff(packId: string): Promise<boolean>
+  archiveCrystal(crystalId: string): Promise<boolean>
+  dismissSpark(sparkId: string): Promise<boolean>
+  dismissRescue(rescueId: string): Promise<boolean>
   previewRescue(): Promise<{ rescue?: RescueNote; reason?: string }>
   applyEvent(notice: MindEventNotice): void
+}
+
+function errorText(err: unknown, fallback: string): string {
+  return err instanceof Error
+    ? err.message.replace(/^Error invoking remote method '[^']+':\s*Error:\s*/, '') || fallback
+    : fallback
+}
+
+async function updateView(
+  load: () => Promise<MindView>,
+  fallback: string,
+  set: (state: Partial<MindStoreState>) => void
+): Promise<boolean> {
+  set({ error: undefined })
+  try {
+    set({ view: await load() })
+    return true
+  } catch (err) {
+    set({ error: errorText(err, fallback) })
+    return false
+  }
 }
 
 export const useMindStore = create<MindStoreState>((set, get) => ({
@@ -48,14 +69,11 @@ export const useMindStore = create<MindStoreState>((set, get) => ({
       const view = await window.pa.mind.getView()
       set({ view, loading: false })
     } catch (err) {
-      set({ loading: false, error: err instanceof Error ? err.message : '加载暗房失败' })
+      set({ loading: false, error: err instanceof Error ? err.message : '加载灵感失败' })
     }
   },
 
-  updateSettings: async (patch) => {
-    const view = await window.pa.mind.updateSettings(patch)
-    set({ view })
-  },
+  updateSettings: (patch) => updateView(() => window.pa.mind.updateSettings(patch), '设置保存失败', set),
 
   dropFragment: async (input) => {
     set({ dropping: true, error: undefined })
@@ -64,15 +82,12 @@ export const useMindStore = create<MindStoreState>((set, get) => ({
       set({ view: res.view, dropping: false })
       return [...res.emitted]
     } catch (err) {
-      set({ dropping: false, error: err instanceof Error ? err.message : '投入暗房失败' })
-      return []
+      set({ dropping: false, error: errorText(err, '投入灵感失败') })
+      return undefined
     }
   },
 
-  deleteFragment: async (fragmentId) => {
-    const view = await window.pa.mind.deleteFragment(fragmentId)
-    set({ view })
-  },
+  deleteFragment: (id) => updateView(() => window.pa.mind.deleteFragment(id), '碎片删除失败', set),
 
   runSweep: async () => {
     set({ sweeping: true, error: undefined })
@@ -81,47 +96,43 @@ export const useMindStore = create<MindStoreState>((set, get) => ({
       set({ view: res.view, sweeping: false })
       return { sparksAdded: res.sparksAdded, crystalsAdded: res.crystalsAdded }
     } catch (err) {
-      set({ sweeping: false, error: err instanceof Error ? err.message : '碰撞扫描失败' })
-      return { sparksAdded: 0, crystalsAdded: 0 }
-    }
-  },
-
-  generateKickoff: async () => {
-    set({ generatingKickoff: true })
-    try {
-      const res = await window.pa.mind.generateKickoff()
-      set({ view: res.view, generatingKickoff: false })
-      return res.pack
-    } catch {
-      set({ generatingKickoff: false })
+      set({ sweeping: false, error: errorText(err, '碰撞扫描失败') })
       return undefined
     }
   },
 
-  acknowledgeKickoff: async (packId) => {
-    const view = await window.pa.mind.acknowledgeKickoff(packId)
-    set({ view })
+  generateKickoff: async () => {
+    if (get().generatingKickoff) return undefined
+    set({ generatingKickoff: true, error: undefined })
+    try {
+      const res = await window.pa.mind.generateKickoff()
+      set({ view: res.view, generatingKickoff: false })
+      return res.pack
+    } catch (err) {
+      set({ generatingKickoff: false, error: errorText(err, '启动包生成失败') })
+      return undefined
+    }
   },
 
-  archiveCrystal: async (crystalId) => {
-    const view = await window.pa.mind.archiveCrystal(crystalId)
-    set({ view })
-  },
+  acknowledgeKickoff: (id) => updateView(() => window.pa.mind.acknowledgeKickoff(id), '启动包确认失败', set),
 
-  dismissSpark: async (sparkId) => {
-    const view = await window.pa.mind.dismissSpark(sparkId)
-    set({ view })
-  },
+  archiveCrystal: (id) => updateView(() => window.pa.mind.archiveCrystal(id), '卡片归档失败', set),
 
-  dismissRescue: async (rescueId) => {
-    const view = await window.pa.mind.dismissRescue(rescueId)
-    set({ view })
-  },
+  dismissSpark: (id) => updateView(() => window.pa.mind.dismissSpark(id), '火花关闭失败', set),
+
+  dismissRescue: (id) => updateView(() => window.pa.mind.dismissRescue(id), '便签关闭失败', set),
 
   previewRescue: async () => {
-    const res = await window.pa.mind.previewRescue()
-    set({ view: res.view })
-    return { rescue: res.rescue, reason: res.reason }
+    set({ error: undefined })
+    try {
+      const res = await window.pa.mind.previewRescue()
+      set({ view: res.view })
+      return { rescue: res.rescue, reason: res.reason }
+    } catch (err) {
+      const error = errorText(err, '便签预览失败')
+      set({ error })
+      return { reason: error }
+    }
   },
 
   applyEvent: (_notice) => {

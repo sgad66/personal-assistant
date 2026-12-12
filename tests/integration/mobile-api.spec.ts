@@ -1,8 +1,9 @@
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync, statSync, utimesSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { SYNC_PATHS } from '@shared/sync/protocol'
+import { LIMITS } from '@shared/schemas'
 import { createAppContext } from '../../src/main/app-context'
 import { FileDeviceSecretVault } from '../../src/main/sync/device-registry'
 import { MobileApi } from '../../src/main/sync/mobile-api'
@@ -14,7 +15,8 @@ import { SyncRepository } from '../../src/main/sync/sync-repository'
 describe('MobileApi 与局域网鉴权集成测试', () => {
   it('完成配对、Bearer 鉴权拦截、创建日程、文本对话并提升 revision', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'pa-mobile-api-'))
-    const ctx = createAppContext({ userDataDir: dir, modelsDir: join(dir, 'models') })
+    let clockOffset = 0
+    const ctx = createAppContext({ userDataDir: dir, modelsDir: join(dir, 'models'), clock: () => Date.now() + clockOffset })
     const repo = new SyncRepository(ctx.store, ctx.clock)
     const vault = new FileDeviceSecretVault(join(dir, 'sync-secrets.json'), ctx.clock)
     const pairing = new PairingService({
@@ -69,6 +71,42 @@ describe('MobileApi 与局域网鉴权集成测试', () => {
         authorization: `Bearer ${pairData.deviceSecret}`,
         'content-type': 'application/json'
       }
+
+      const dataPath = join(dir, 'data.json')
+      const oldTime = new Date(2025, 0, 1)
+      utimesSync(dataPath, oldTime, oldTime)
+      const beforePoll = ctx.store.revision
+      const presence = []
+      for (const elapsed of [0, 6_000, 60_000]) {
+        clockOffset = elapsed
+        const response = await fetch(`${baseUrl}/api/v1/revision`, { headers: authHeaders })
+        expect(response.status).toBe(200)
+        expect(await response.json()).toMatchObject({ revision: beforePoll })
+        expect(statSync(dataPath).mtimeMs).toBe(oldTime.getTime())
+        presence.push(repo.devicesOf()[0]?.lastSeenAt)
+      }
+      expect(presence[1]).toBe(presence[0])
+      expect(presence[2]).toBeGreaterThan(presence[0]!)
+      clockOffset = 0
+
+      const submitUrl = `${baseUrl}/api/v1/agent/submit`
+      const image = { kind: 'image', fileName: 'valid.png', mimeType: 'image/png', base64: 'AQID' }
+      const voice = { kind: 'voice', fileName: 'recording.webm', mimeType: 'audio/webm', base64: 'AQID', durationMs: 40_000 }
+      const submitInvalid = async (body: object, status: number): Promise<void> => {
+        const response = await fetch(submitUrl, {
+          method: 'POST',
+          headers: authHeaders,
+          body: JSON.stringify({ clientMessageId: 'invalid-message', ...body })
+        })
+        expect(response.status).toBe(status)
+        await response.json()
+        expect(ctx.tempFiles.isEmpty()).toBe(true)
+      }
+      await submitInvalid({ attachments: [image, { ...image, mimeType: 'image/gif' }] }, 400)
+      await submitInvalid({ attachments: [image, { ...voice, base64: 'A!QID' }] }, 400)
+      await submitInvalid({ attachments: [voice, voice] }, 400)
+      await submitInvalid({ text: '字'.repeat(LIMITS.textChars + 1), attachments: [image] }, 400)
+      await submitInvalid({ attachments: [image, { ...voice, base64: Buffer.alloc(LIMITS.voiceBytes + 1).toString('base64') }] }, 413)
 
       const inboxUrl = baseUrl + '/api/v1/inbox/receive'
       const inboxBody = JSON.stringify({ source: '飞书', sender: '导师', body: '请确认开题报告', messageId: 'msg-1' })

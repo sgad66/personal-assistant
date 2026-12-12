@@ -125,9 +125,7 @@ function wakeExisting(root, opts) {
   const exe = path.join(root, 'node_modules', 'electron', 'dist', 'electron.exe')
   const ackFile = opts && opts.ackFile ? opts.ackFile : ''
   const progressFile = opts && opts.progressFile ? opts.progressFile : ''
-  const args = [root]
-  if (ackFile) args.push(`--wake-ack=${ackFile}`)
-  if (progressFile) args.push(`--progress-file=${progressFile}`)
+  const args = ackFile ? [root, `--wake-ack=${ackFile}`] : [root]
   try {
     const child = spawn(exe, args, {
       cwd: root,

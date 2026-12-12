@@ -5,7 +5,7 @@ import { fail, ok, type Result } from '@shared/result'
 import { messageKeyOf } from '@shared/error-catalog'
 import { addDays, formatTime, startOfDay, startOfWeek } from '@shared/time-kit'
 import type { DataStore } from '../storage/data-store'
-import type { ConversationRepository } from '../storage/conversation-repository'
+import { appendMessageToDraft, type ConversationRepository } from '../storage/conversation-repository'
 import type { Logger } from '../observability/logger'
 import type { ResolvedAccess } from '../ai/provider-resolver'
 import type {
@@ -65,15 +65,20 @@ export class CareService {
     const kind = careDueKind(this.settings(), this.state(), now)
     if (!kind) return
     if (this.deps.proactive && !this.deps.proactive.tryConsume('care', now)) return
+    await this.run(kind, now)
+  }
+
+  async run(kind: CareNotice['kind'], now: number): Promise<boolean> {
+    if (this.running) return false
     this.running = true
     try {
-      await this.run(kind, now)
+      return await this.sendCare(kind, now)
     } finally {
       this.running = false
     }
   }
 
-  async run(kind: CareNotice['kind'], now: number): Promise<void> {
+  private async sendCare(kind: CareNotice['kind'], now: number): Promise<boolean> {
     const request = this.buildRequest(kind, now)
     const access = this.deps.getAccess()
     const provider = access.text.kind === 'ready' ? (access.text.provider as ITextUnderstandingProvider) : undefined
@@ -87,30 +92,7 @@ export class CareService {
       }
     }
     const text = (generated?.message ?? localCareMessage(kind, request, now)).trim().slice(0, CARE_MAX_MESSAGE)
-    if (text.length === 0) return
-    if (generated?.memoryCandidates.length) {
-      this.deps.memories.addMany(generated.memoryCandidates.slice(0, 2), 'ai')
-    }
-
-    const message = this.appendMessage(kind, text, now)
-    const key = dateKey(now)
-    const previous = this.state()
-    const sentToday = previous.sentDate === key ? previous.sentToday : 0
-    this.deps.store.write((draft) => {
-      draft.careState = {
-        sentDate: key,
-        sentToday: sentToday + 1,
-        ...(kind === 'morning' ? { lastMorningKey: key } : previous.lastMorningKey ? { lastMorningKey: previous.lastMorningKey } : {}),
-        ...(kind === 'evening' ? { lastEveningKey: key } : previous.lastEveningKey ? { lastEveningKey: previous.lastEveningKey } : {}),
-        ...(kind === 'weekly' ? { lastWeeklyKey: key } : previous.lastWeeklyKey ? { lastWeeklyKey: previous.lastWeeklyKey } : {}),
-        updatedAt: now
-      }
-    })
-    this.deps.logger.success('care.ran', 0)
-    this.deps.onRan?.({ kind, at: now, message })
-  }
-
-  private appendMessage(kind: CareNotice['kind'], text: string, now: number): CareNotice['message'] {
+    if (text.length === 0) return false
     const message = {
       messageId: `msg_care_${now.toString(36)}_${Math.random().toString(36).slice(2, 8)}`,
       role: 'assistant' as const,
@@ -120,8 +102,31 @@ export class CareService {
       status: 'parsed' as const,
       sourceLabel: careKindLabel(kind)
     }
-    this.deps.conversation.appendMessage(message)
-    return message
+    const key = dateKey(now)
+    const written = this.deps.store.write((draft) => {
+      appendMessageToDraft(draft, message)
+      const previous = draft.careState
+      const sentToday = previous.sentDate === key ? previous.sentToday : 0
+      draft.careState = {
+        ...previous,
+        sentDate: key,
+        sentToday: sentToday + 1,
+        ...(kind === 'morning' ? { lastMorningKey: key } : {}),
+        ...(kind === 'evening' ? { lastEveningKey: key } : {}),
+        ...(kind === 'weekly' ? { lastWeeklyKey: key } : {}),
+        updatedAt: now
+      }
+    })
+    if (!written.ok) {
+      this.deps.logger.failure('care.failed', written.error.code, 0)
+      return false
+    }
+    if (generated?.memoryCandidates.length) {
+      this.deps.memories.addMany(generated.memoryCandidates.slice(0, 2), 'ai')
+    }
+    this.deps.logger.success('care.ran', 0)
+    this.deps.onRan?.({ kind, at: now, message })
+    return true
   }
 
   private buildRequest(kind: CareNotice['kind'], now: number): CareRequest {

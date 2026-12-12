@@ -981,10 +981,56 @@
    Agent
    ========================================================= */
 .agent-page {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: 232px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   overflow: hidden;
   padding: 0;
+}
+
+.page.agent-page .agent-rail {
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: 18px;
+  height: 100%;
+  padding: 30px 20px 24px 28px;
+  border-right: 1px solid var(--line);
+  overflow-y: auto;
+}
+
+.agent-rail .page-top-copy {
+  flex: none;
+  width: 100%;
+}
+
+.agent-rail .page-top-actions {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  width: 100%;
+}
+
+.agent-rail .page-top-actions .btn {
+  justify-content: flex-start;
+  width: 100%;
+}
+
+.agent-rail .page-top-copy p {
+  align-items: flex-start;
+  line-height: 1.55;
+}
+
+.agent-rail .agent-history-count {
+  margin-left: auto;
+}
+
+.agent-body {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
 }
 
 .page-top {
@@ -1446,11 +1492,12 @@
 
 .agent-page .page-top-copy {
   min-width: 0;
-  flex: 1;
+  width: 100%;
 }
 
 .agent-page .page-top-actions {
   flex-shrink: 0;
+  width: 100%;
   gap: 6px;
 }
 
@@ -4412,6 +4459,7 @@
   position: relative;
   margin: 0 3px 3px;
   background-image: linear-gradient(to bottom, var(--line) 1px, transparent 1px);
+  background-size: 100% 56px;
   background-position: 0 0;
 }
 
@@ -4562,6 +4610,10 @@
 
   .page-top {
     padding: 26px 32px 12px;
+  }
+
+  .agent-page {
+    padding: 0;
   }
 
   .agent-scroll {

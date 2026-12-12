@@ -1,16 +1,58 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, truncateSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
+import { createRequire } from 'node:module'
+import { runInNewContext } from 'node:vm'
 import path from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 const ROOT = path.resolve(__dirname, '../..')
 const configMod = require(path.resolve(ROOT, 'scripts/launcher/lib/config.cjs'))
 const repairMod = require(path.resolve(ROOT, 'scripts/launcher/lib/repair.cjs'))
 const shortcutMod = require(path.resolve(ROOT, 'scripts/launcher/shortcut.cjs'))
+const shellLinks = require(path.resolve(ROOT, 'scripts/launcher/lib/shell-link.cjs'))
 
 const REQUIRED_PACKAGES = ['rapidocr_onnxruntime', 'sherpa_onnx', 'imageio_ffmpeg', 'numpy', 'pypdf']
 
 describe('启动器自动配置与批处理脚本', () => {
+  it('静默生产启动保留 Electron 的窗口显示能力', async () => {
+    const launcher = path.join(ROOT, 'scripts', 'launcher', 'launch.cjs')
+    const requireLauncher = createRequire(launcher)
+    const spawn = vi.fn().mockReturnValue({ pid: 12, unref: vi.fn() })
+    const module = {
+      exports: {} as {
+        startApplication: (
+          root: string,
+          mode: string,
+          port: number,
+          opts?: { readonly silent?: boolean }
+        ) => Promise<unknown>
+      }
+    }
+    runInNewContext(readFileSync(launcher, 'utf8'), {
+      __dirname: path.dirname(launcher), module,
+      require: (name: string) => {
+        if (name === 'node:child_process') return { spawn }
+        if (name === './lib/process-observe.cjs') return { snapshotElectronPids: () => ({ pids: [] }) }
+        if (name === './lib/logger.cjs') return { log: vi.fn() }
+        return requireLauncher(name)
+      }
+    })
+    await module.exports.startApplication(ROOT, 'prod', 5173, { silent: true })
+    expect(spawn).toHaveBeenCalledWith(expect.stringMatching(/electron\.exe$/), [ROOT, '--silent'],
+      expect.objectContaining({ windowsHide: false, env: expect.objectContaining({ PA_START_SILENT: '1' }) }))
+  })
+  it('快捷方式使用 WScript 并以带 BOM 的 Unicode 生成含中文路径的回退脚本', () => {
+    const root = path.join(ROOT, "中文目录 O'Brien")
+    const spec = shellLinks.projectShortcutSpec(root, 'AI 日程助手')
+    const lnk = path.join(root, '我的桌面快捷方式.lnk')
+    const script: Buffer = shellLinks.encodeShortcutScript(spec, lnk, spec.icon + ',0')
+    expect(path.basename(spec.target)).toBe('wscript.exe')
+    expect(spec.args).toBe('//nologo "' + path.join(root, 'scripts', 'launcher', 'launch-hidden.vbs') + '" --mode auto')
+    expect([...script.subarray(0, 2)]).toEqual([0xff, 0xfe])
+    expect(script.toString('utf16le')).toContain('Set link = shell.CreateShortcut("' + lnk + '")')
+    expect(script.toString('utf16le')).toContain('link.Arguments = "' + spec.args.replace(/"/g, '""') + '"')
+    expect(script.toString('utf16le')).toContain('link.Description = "AI 日程助手"')
+  })
   it('autoSetupMedia 默认为 true，并支持配置文件覆盖与非法值兜底', () => {
     const emptyRoot = mkdtempSync(path.join(tmpdir(), 'launcher-cfg-default-'))
     try {

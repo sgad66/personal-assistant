@@ -6,7 +6,7 @@ import GoalsPage from './pages/GoalsPage'
 import MorePage from './pages/MorePage'
 import WeekPage from './pages/WeekPage'
 import SettingsPage from './pages/SettingsPage'
-import DarkroomPage from './pages/DarkroomPage'
+import MemoryPage from './pages/MemoryPage'
 import Sidebar from './components/Sidebar'
 import EventDetail from './components/EventDetail'
 import ReminderCenter from './components/ReminderCenter'
@@ -35,7 +35,7 @@ interface ProactiveToast {
   readonly title: string
   readonly text: string
   readonly actionLabel: string
-  readonly target: 'agent' | 'darkroom' | 'home'
+  readonly target: 'agent' | 'home'
 }
 
 const PROACTIVE_TOAST_COOLDOWN_MS = 90_000
@@ -98,7 +98,7 @@ export default function App(): React.ReactElement {
     if (bodyRef.current) bodyRef.current.inert = settingsOpen || detailOpen || tourOpen
   }, [settingsOpen, detailOpen, tourOpen])
 
-  // Nebula is always a night sky; mini window renders it as dark classic while splash and main window use 'nebula'.
+  // Nebula is always a night sky; the main process (splash, mini window) renders it as dark classic.
   const effectiveTheme = uiStyle === 'nebula' ? 'dark' : theme
 
   useEffect(() => {
@@ -202,19 +202,19 @@ export default function App(): React.ReactElement {
       }
     })
     const offNavigate = window.pa.desktop.onNavigate((targetPage) => {
-      navigate(targetPage)
+      navigate(targetPage === 'darkroom' ? 'home' : targetPage)
     })
     const offMind = window.pa.mind.onEvent((notice) => {
       useMindStore.getState().applyEvent(notice)
       if (notice.kind === 'rescue' || notice.silent) return
       const current = useNavigationStore.getState().page
-      if (notice.kind === 'kickoff' || current !== 'darkroom') {
+      if (notice.kind === 'kickoff' || current !== 'home') {
         showProactiveToast({
           className: 'mind-toast',
           title: notice.title,
           text: notice.body,
-          actionLabel: notice.kind === 'kickoff' ? '查看启动包' : '进入暗房看看',
-          target: notice.kind === 'kickoff' ? 'home' : 'darkroom'
+          actionLabel: notice.kind === 'kickoff' ? '查看启动包' : '回到今天',
+          target: 'home'
         })
       }
     })
@@ -293,13 +293,13 @@ export default function App(): React.ReactElement {
             onShowMini={() => void window.pa.desktop.showMini()}
           />
           <div className="app-main">
-            {page === 'home' && (uiStyle === 'nebula' ? <NebulaHome onOpenSettings={() => setSettingsOpen(true)} /> : <HomePage />)}
+            {page === 'home' && (uiStyle === 'nebula' ? <NebulaHome /> : <HomePage />)}
             {page === 'agent' && <AgentPage onOpenSettings={() => setSettingsOpen(true)} />}
             {page === 'week' && <WeekPage />}
             {page === 'goals' && <GoalsPage />}
             {page === 'more' && <MorePage />}
             {page === 'board' && <BoardPage onOpenSettings={() => setSettingsOpen(true)} />}
-            {page === 'darkroom' && <DarkroomPage />}
+            {page === 'memory' && <MemoryPage />}
             {page === 'settings' && <SettingsPage onOpenAiSettings={() => setSettingsOpen(true)} />}
           </div>
         </div>

@@ -180,6 +180,18 @@ export class DataStore {
     return structuredClone(this.data)
   }
 
+  snapshotSyncDevices(): SyncState['devices'] {
+    return structuredClone(this.data.sync?.devices ?? [])
+  }
+
+  noteSyncDeviceSeen(deviceId: string, now: number): void {
+    const device = this.data.sync?.devices.find((item) => item.deviceId === deviceId)
+    if (device && (device.lastSeenAt === undefined || now - device.lastSeenAt >= 60_000)) {
+      // Presence is metadata. Persist it only alongside the next regular write.
+      device.lastSeenAt = now
+    }
+  }
+
   read<T>(work: (db: DbShape) => T): Result<T> {
     try {
       return ok(work(structuredClone(this.data)))

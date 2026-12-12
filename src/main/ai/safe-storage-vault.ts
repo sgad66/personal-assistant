@@ -47,8 +47,8 @@ export class SafeStorageVault implements ICredentialVault {
   open(record: Pick<SealedSecret, 'sealed' | 'vault'>): string | undefined {
     try {
       const buffer = Buffer.from(record.sealed, 'base64')
-      if (record.vault === 'safe_storage' && this.usable) {
-        return safeStorage.decryptString(buffer)
+      if (record.vault === 'safe_storage') {
+        return this.usable ? safeStorage.decryptString(buffer) : undefined
       }
       return buffer.toString('utf-8')
     } catch {

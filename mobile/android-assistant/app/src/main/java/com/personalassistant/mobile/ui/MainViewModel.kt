@@ -1,17 +1,20 @@
 package com.personalassistant.mobile.ui
 
 import android.app.Application
+import android.content.Intent
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.personalassistant.mobile.capture.CaptureContentClassifier
 import com.personalassistant.mobile.capture.FloatingCapsuleManager
+import com.personalassistant.mobile.capture.ShareIngestActivity
 import com.personalassistant.mobile.context.ContextMonitorService
 import com.personalassistant.mobile.context.ContextStateFile
 import com.personalassistant.mobile.context.ContextTriggerParser
 import com.personalassistant.mobile.context.ContextTriggerStore
 import com.personalassistant.mobile.context.PlaceAnchor
 import com.personalassistant.mobile.data.AppUiState
+import com.personalassistant.mobile.data.ConnectionStatus
 import com.personalassistant.mobile.data.MobileAttachmentPayload
 import com.personalassistant.mobile.data.Repository
 import com.personalassistant.mobile.focus.FlipFocusEngine
@@ -303,6 +306,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun sendImageUri(uri: Uri) {
         _selectedTab.value = 1
+        if (repository.state.value.conn == ConnectionStatus.Standalone) {
+            val app = getApplication<Application>()
+            app.startActivity(Intent(app, ShareIngestActivity::class.java).apply {
+                data = uri
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            })
+            return
+        }
         viewModelScope.launch {
             val payload = withContext(Dispatchers.IO) {
                 ImageHelper.encodeFromUri(getApplication(), uri)

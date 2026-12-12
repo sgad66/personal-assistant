@@ -19,6 +19,7 @@ export type SyncDispatcher = (request: SyncHttpRequest) => Promise<SyncHttpRespo
 
 export interface SyncServerOptions {
   dispatcher: SyncDispatcher
+  authenticatedDeviceId?: (headers: SyncHttpRequest['headers']) => string | undefined
   clock?: () => number
   ratePerMinute?: number
   pairRatePerMinute?: number
@@ -44,8 +45,8 @@ function readBody(request: IncomingMessage, limit: number): Promise<Buffer | 'to
     request.on('data', (chunk: Buffer) => {
       size += chunk.length
       if (size > limit) {
+        chunks.length = 0
         resolve('too_large')
-        request.resume()
         return
       }
       chunks.push(chunk)
@@ -64,6 +65,7 @@ export class SyncServer {
   private port = 0
   private readonly busy = new Set<string>()
   private readonly hits = new Map<string, RateEntry>()
+  private hitCleanupTimer: NodeJS.Timeout | undefined
   private readonly clock: () => number
   private readonly ratePerMinute: number
   private readonly pairRatePerMinute: number
@@ -98,6 +100,12 @@ export class SyncServer {
       })
     })
     this.server = server
+    this.hitCleanupTimer = setInterval(() => {
+      const now = this.clock()
+      for (const [key, entry] of this.hits) {
+        if (now - entry.windowStart >= WINDOW_MS) this.hits.delete(key)
+      }
+    }, WINDOW_MS).unref()
     const address = server.address() as AddressInfo | null
     this.port = address?.port ?? 0
     return { port: this.port }
@@ -106,10 +114,15 @@ export class SyncServer {
   async stop(): Promise<void> {
     const server = this.server
     this.server = undefined
+    clearInterval(this.hitCleanupTimer)
+    this.hitCleanupTimer = undefined
     this.busy.clear()
     this.hits.clear()
     if (!server) return
-    await new Promise<void>((resolve) => server.close(() => resolve()))
+    await new Promise<void>((resolve) => {
+      server.close(() => resolve())
+      server.closeAllConnections?.()
+    })
   }
 
   private take(key: string, limit: number): boolean {
@@ -126,60 +139,67 @@ export class SyncServer {
   private async handle(request: IncomingMessage, response: import('node:http').ServerResponse): Promise<void> {
     const method = request.method ?? 'GET'
     const path = (request.url ?? '/').split('?')[0] ?? '/'
-    const deviceId = headerOf(request.headers['x-pa-device'])
     const isPairPath = path.startsWith('/sync/v1/pair/')
     const isSyncOp = path.startsWith('/sync/v1/') && path !== '/sync/v1/health' && !isPairPath
+    const remoteAddress = request.socket.remoteAddress ?? 'unknown'
+    const headers = Object.fromEntries(
+      Object.entries(request.headers).map(([key, value]) => [key, headerOf(value)])
+    )
+    let unlock: (() => void) | undefined
 
     const respond = (status: number, body: unknown): void => {
+      if (response.destroyed || response.headersSent) return
+      const json = JSON.stringify(body)
       response.writeHead(status, {
         'content-type': 'application/json; charset=utf-8',
         'cache-control': 'no-store'
       })
-      response.end(JSON.stringify(body))
-    }
-
-    const length = Number(headerOf(request.headers['content-length']) ?? 0)
-    if (Number.isFinite(length) && length > this.requestBytes) {
-      request.resume()
-      respond(413, { errorCode: 'E_M_PAYLOAD_TOO_LARGE' })
-      return
-    }
-
-    const rateKey = isPairPath ? `pair:${request.socket.remoteAddress ?? 'unknown'}` : deviceId ?? request.socket.remoteAddress ?? 'unknown'
-    if (!this.take(rateKey, isPairPath ? this.pairRatePerMinute : this.ratePerMinute)) {
-      request.resume()
-      respond(429, { errorCode: 'E_M_SYNC_BUSY' })
-      return
-    }
-
-    const body = await readBody(request, this.requestBytes)
-    if (body === 'too_large') {
-      respond(413, { errorCode: 'E_M_PAYLOAD_TOO_LARGE' })
-      return
-    }
-
-    const lockKey = isSyncOp && deviceId !== undefined ? deviceId : undefined
-    if (lockKey !== undefined) {
-      if (this.busy.has(lockKey)) {
-        respond(409, { errorCode: 'E_M_SYNC_BUSY' })
-        return
-      }
-      this.busy.add(lockKey)
+      response.end(json)
     }
 
     try {
+      const deviceId = !isPairPath && path !== '/sync/v1/health'
+        ? this.options.authenticatedDeviceId?.(headers)
+        : undefined
+      const rateKey = isPairPath ? `pair:${remoteAddress}` : deviceId ? `device:${deviceId}` : `ip:${remoteAddress}`
+      if (!this.take(rateKey, isPairPath ? this.pairRatePerMinute : this.ratePerMinute)) {
+        request.resume()
+        respond(429, { errorCode: 'E_M_SYNC_BUSY' })
+        return
+      }
+
+      if (Number(headers['content-length'] ?? 0) > this.requestBytes) {
+        request.resume()
+        respond(413, { errorCode: 'E_M_PAYLOAD_TOO_LARGE' })
+        return
+      }
+
+      const body = await readBody(request, this.requestBytes)
+      if (body === 'too_large') {
+        respond(413, { errorCode: 'E_M_PAYLOAD_TOO_LARGE' })
+        return
+      }
+
+      if (isSyncOp && deviceId !== undefined) {
+        if (this.busy.has(deviceId)) {
+          respond(409, { errorCode: 'E_M_SYNC_BUSY' })
+          return
+        }
+        this.busy.add(deviceId)
+        unlock = () => this.busy.delete(deviceId)
+      }
       const result = await this.options.dispatcher({
         method,
         path,
-        headers: request.headers as Record<string, string | undefined>,
+        headers,
         body,
-        remoteAddress: request.socket.remoteAddress ?? 'unknown'
+        remoteAddress
       })
       respond(result.status, result.body)
     } catch {
       respond(500, { errorCode: 'E_M_STORE_WRITE_FAIL' })
     } finally {
-      if (lockKey !== undefined) this.busy.delete(lockKey)
+      unlock?.()
     }
   }
 }

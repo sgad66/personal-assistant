@@ -234,13 +234,15 @@ export default function MessageList({
                     <button
                       type="button"
                       className="quote-trigger"
+                      onMouseDown={(event) => event.preventDefault()}
                       onClick={() => {
+                        const selection = window.getSelection()
                         const picked =
-                          selectionRef.current?.messageId === message.messageId
+                          selection && !selection.isCollapsed && selectionRef.current?.messageId === message.messageId
                             ? selectionRef.current.text
                             : undefined
                         selectionRef.current = undefined
-                        window.getSelection()?.removeAllRanges()
+                        selection?.removeAllRanges()
                         onQuote(message, picked)
                       }}
                     >
@@ -533,6 +535,7 @@ function useSelectionRef(): React.MutableRefObject<{ messageId: string; text: st
 
   useEffect(() => {
     const onSelectionChange = (): void => {
+      ref.current = undefined
       const selection = window.getSelection()
       if (!selection || selection.isCollapsed) return
       const text = selection.toString().trim()

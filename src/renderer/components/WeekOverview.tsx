@@ -1,4 +1,4 @@
-import React from 'react'
+import React, { useState } from 'react'
 import type { DayColumn, WeekItem } from '@shared/domain/types'
 import { formatRange, startOfDay } from '@shared/time-kit'
 import { pastelOf, type PastelTheme } from '@shared/pastel'
@@ -17,6 +17,7 @@ interface WeekOverviewProps {
 }
 
 export default function WeekOverview({ days, onSelect, onCreate, highlightEventId }: WeekOverviewProps): React.ReactElement {
+  const [expandedDate, setExpandedDate] = useState<number>()
   const theme = usePreferencesStore((state) => state.theme)
   const uiStyle = usePreferencesStore((state) => state.uiStyle)
   const minutesOfDay = usePixelStore((state) => state.minutesOfDay)
@@ -28,6 +29,7 @@ export default function WeekOverview({ days, onSelect, onCreate, highlightEventI
     <div className="week-overview">
       {days.map((day) => {
         const minutes = busyMinutesOf(day.items, startOfDay(day.date))
+        const expanded = expandedDate === day.date
         return (
           <article key={day.date} className={`overview-day panel ${day.isToday ? 'is-today' : ''}`}>
             <header className="overview-head">
@@ -48,7 +50,7 @@ export default function WeekOverview({ days, onSelect, onCreate, highlightEventI
                   空闲，安排一件事
                 </button>
               ) : (
-                day.items.slice(0, 3).map((item) => {
+                (expanded ? day.items : day.items.slice(0, 3)).map((item) => {
                   const pastel = item.hasConflict ? undefined : pastelOf(item.eventId, effectiveTheme)
                   return (
                     <button
@@ -71,8 +73,9 @@ export default function WeekOverview({ days, onSelect, onCreate, highlightEventI
                 })
               )}
               {day.items.length > 3 && (
-                <button type="button" className="overview-more" onClick={() => onCreate(day.date)}>
-                  还有 {day.items.length - 3} 项
+                <button type="button" className="overview-more" aria-expanded={expanded}
+                  onClick={() => setExpandedDate(expanded ? undefined : day.date)}>
+                  {expanded ? '收起' : '还有 ' + (day.items.length - 3) + ' 项'}
                 </button>
               )}
             </div>

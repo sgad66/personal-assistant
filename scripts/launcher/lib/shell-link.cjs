@@ -7,6 +7,7 @@ const { execFileSync } = require('node:child_process')
 const { TMP_DIR } = require('./messages.cjs')
 
 const POWERSHELL_ARGS = ['-NoProfile', '-NonInteractive', '-Command']
+const UTF8_OUTPUT = '[Console]::OutputEncoding = [Text.Encoding]::UTF8; '
 
 /**
  * @typedef {object} ShortcutSpec
@@ -22,6 +23,24 @@ const POWERSHELL_ARGS = ['-NoProfile', '-NonInteractive', '-Command']
 /**
  * @typedef {'absent' | 'pointsToProject' | 'pointsElsewhere' | 'unknown'} ShortcutStatus
  */
+
+/**
+ * @param {string} root
+ * @param {string} name
+ * @returns {ShortcutSpec}
+ */
+function projectShortcutSpec(root, name) {
+  const hiddenVbs = path.join(root, 'scripts', 'launcher', 'launch-hidden.vbs')
+  return {
+    root,
+    name,
+    target: path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'wscript.exe'),
+    args: '//nologo "' + hiddenVbs + '" --mode auto',
+    legacyTargets: [path.join(root, '启动个人助理.bat')],
+    icon: path.join(root, 'node_modules', 'electron', 'dist', 'electron.exe'),
+    description: 'AI 日程助手'
+  }
+}
 
 /**
  * @param {string} value
@@ -44,7 +63,7 @@ function quoteForPowerShell(value) {
  */
 function resolveDesktop() {
   try {
-    const output = execFileSync('powershell.exe', [...POWERSHELL_ARGS, "[Environment]::GetFolderPath('Desktop')"], {
+    const output = execFileSync('powershell.exe', [...POWERSHELL_ARGS, UTF8_OUTPUT + "[Environment]::GetFolderPath('Desktop')"], {
       timeout: 5000,
       encoding: 'utf-8',
       windowsHide: true
@@ -63,17 +82,20 @@ function resolveDesktop() {
 
 /**
  * @param {string} lnkPath
- * @returns {string | undefined}
+ * @returns {{ target: string, args: string } | undefined}
  */
-function readTarget(lnkPath) {
+function readLink(lnkPath) {
   try {
-    const script = `(New-Object -ComObject WScript.Shell).CreateShortcut('${quoteForPowerShell(lnkPath)}').TargetPath`
-    const output = execFileSync('powershell.exe', [...POWERSHELL_ARGS, script], {
+    const script = `(New-Object -ComObject WScript.Shell).CreateShortcut('${quoteForPowerShell(lnkPath)}')`
+    const inspect = UTF8_OUTPUT + '$link = ' + script +
+      '; @{ target = $link.TargetPath; args = $link.Arguments } | ConvertTo-Json -Compress'
+    const output = execFileSync('powershell.exe', [...POWERSHELL_ARGS, inspect], {
       timeout: 5000,
       encoding: 'utf-8',
       windowsHide: true
     }).trim()
-    return output.length > 0 ? output : undefined
+    const link = JSON.parse(output)
+    return typeof link.target === 'string' && link.target ? link : undefined
   } catch {
     return undefined
   }
@@ -91,12 +113,12 @@ function lnkPathOf(spec) {
 
 /**
  * @param {ShortcutSpec} spec
- * @param {string} target
+ * @param {{ target: string, args: string }} link
  * @returns {boolean}
  */
-function matchesSpecTarget(spec, target) {
-  const actual = normalizePath(target)
-  if (actual === normalizePath(spec.target)) return true
+function matchesSpecTarget(spec, link) {
+  const actual = normalizePath(link.target)
+  if (actual === normalizePath(spec.target)) return spec.args === undefined || link.args === spec.args
   if (Array.isArray(spec.legacyTargets)) {
     return spec.legacyTargets.some((legacy) => normalizePath(legacy) === actual)
   }
@@ -111,7 +133,7 @@ function status(spec) {
   const lnk = lnkPathOf(spec)
   if (!lnk) return 'unknown'
   if (!fs.existsSync(lnk)) return 'absent'
-  const target = readTarget(lnk)
+  const target = readLink(lnk)
   if (!target) return 'unknown'
   return matchesSpecTarget(spec, target) ? 'pointsToProject' : 'pointsElsewhere'
 }
@@ -130,7 +152,7 @@ function create(spec) {
   }
   let updated = false
   if (fs.existsSync(lnk)) {
-    const target = readTarget(lnk)
+    const target = readLink(lnk)
     if (target && !matchesSpecTarget(spec, target)) {
       return { ok: false, code: 'E_LAUNCH_SHORTCUT_CONFLICT', detail: '桌面已有同名快捷方式且指向其他程序' }
     }
@@ -172,6 +194,28 @@ function create(spec) {
  * @param {ShortcutSpec} spec
  * @param {string} lnk
  * @param {string} icon
+ * @returns {Buffer}
+ */
+function encodeShortcutScript(spec, lnk, icon) {
+  const literal = (/** @type {string} */ value) =>
+    '"' + value.replace(/"/g, '""').replace(/\r/g, '" & Chr(13) & "').replace(/\n/g, '" & Chr(10) & "') + '"'
+  const lines = [
+    'Set shell = CreateObject("WScript.Shell")',
+    'Set link = shell.CreateShortcut(' + literal(lnk) + ')',
+    'link.TargetPath = ' + literal(spec.target),
+    'link.Arguments = ' + literal(spec.args || ''),
+    'link.WorkingDirectory = ' + literal(spec.root),
+    'link.Description = ' + literal(spec.description || 'AI 日程助手'),
+    ...(icon ? ['link.IconLocation = ' + literal(icon)] : []),
+    'link.Save'
+  ]
+  return Buffer.from('\ufeff' + lines.join('\r\n') + '\r\n', 'utf16le')
+}
+
+/**
+ * @param {ShortcutSpec} spec
+ * @param {string} lnk
+ * @param {string} icon
  * @returns {boolean}
  */
 function createWithVbs(spec, lnk, icon) {
@@ -179,18 +223,7 @@ function createWithVbs(spec, lnk, icon) {
   const vbs = path.join(dir, `make-link-${Date.now()}.vbs`)
   try {
     fs.mkdirSync(dir, { recursive: true })
-    const iconLine = icon ? `link.IconLocation = "${icon}"\r\n` : ''
-    const argsLine = spec.args ? `link.Arguments = "${spec.args.replace(/"/g, '""')}"\r\n` : ''
-    const content =
-      'Set shell = CreateObject("WScript.Shell")\r\n' +
-      `Set link = shell.CreateShortcut("${lnk}")\r\n` +
-      `link.TargetPath = "${spec.target}"\r\n` +
-      `${argsLine}` +
-      `link.WorkingDirectory = "${spec.root}"\r\n` +
-      `link.Description = "${spec.description || 'AI 日程助手'}"\r\n` +
-      `${iconLine}` +
-      'link.Save\r\n'
-    fs.writeFileSync(vbs, content, 'utf-8')
+    fs.writeFileSync(vbs, encodeShortcutScript(spec, lnk, icon))
     execFileSync('cscript.exe', ['//nologo', vbs], { timeout: 8000, windowsHide: true })
     return true
   } catch {
@@ -217,7 +250,7 @@ function remove(spec) {
   if (base !== spec.name) {
     return { ok: false, detail: '名称不匹配，未做删除' }
   }
-  const target = readTarget(lnk)
+  const target = readLink(lnk)
   if (!target || !matchesSpecTarget(spec, target)) {
     return { ok: false, detail: '快捷方式指向其他程序，未做删除' }
   }
@@ -256,5 +289,7 @@ module.exports = {
   remove,
   cleanupTemp,
   normalizePath,
-  readTarget
+  readTarget: (/** @type {string} */ lnkPath) => readLink(lnkPath)?.target,
+  projectShortcutSpec,
+  encodeShortcutScript
 }

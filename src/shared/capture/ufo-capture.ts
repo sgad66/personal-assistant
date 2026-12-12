@@ -143,7 +143,7 @@ export function parseClipboardCapture(
   const fallbackTitle = cleanTitleText(firstCandidate?.title || working || trimmed).slice(0, 36)
   const title = (cleanedTitle.length >= 2 ? cleanedTitle : fallbackTitle).slice(0, 40)
 
-  const tags: string[] = [kind === 'schedule' ? '日程' : kind === 'todo' ? '待办' : '焦点暗房']
+  const tags: string[] = [kind === 'schedule' ? '日程' : kind === 'todo' ? '待办' : '焦点灵感']
   if (timeLabel) tags.push(timeLabel)
   if (location) tags.push(location)
 

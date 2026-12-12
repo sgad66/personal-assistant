@@ -33,6 +33,16 @@ function deferred(): { promise: Promise<void>; resolve: () => void } {
 }
 
 describe('对话流：即时上屏、串行解析与引用', () => {
+  it('后续消息立即上屏，但不会覆盖前一个排队补充命令的会话状态', async () => {
+    const harness = createHarness(at(2026, 11, 9, 10))
+    expect(await harness.submit('下周一有个会')).toMatchObject({ ok: true, data: { state: 'clarifying' } })
+    const supplement = harness.conversation.resolve({ kind: 'supplement', text: '下午三点，一个小时' })
+    const next = harness.submit('你好')
+    expect(harness.conversation.history().at(-1)?.content).toBe('你好')
+    expect(await supplement).toMatchObject({ ok: true, data: { state: 'idle', createdEventId: expect.any(String) } })
+    expect(await next).toMatchObject({ ok: true, data: { state: 'idle' } })
+    expect(harness.store.snapshot().events).toHaveLength(1)
+  })
   it('解析完成前就交付用户消息，并已写入历史', async () => {
     const gate = deferred()
     const access = accessWith(async (request) => {

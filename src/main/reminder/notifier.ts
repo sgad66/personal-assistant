@@ -25,9 +25,10 @@ export class Notifier {
 
   present(payload: ReminderPayload): void {
     const window = this.getWindow()
-    if (window && !window.isDestroyed() && window.isVisible() && window.isFocused()) {
+    const deliveredInApp = window !== null && !window.isDestroyed() && !window.webContents.isDestroyed()
+    if (deliveredInApp) {
       window.webContents.send(IPC_CHANNELS.reminderPresented, payload)
-      return
+      if (window.isVisible() && !window.isMinimized() && window.isFocused()) return
     }
 
     if (!Notification.isSupported()) {
@@ -60,7 +61,9 @@ export class Notifier {
         if (current.isMinimized()) current.restore()
         current.show()
         current.focus()
-        current.webContents.send(IPC_CHANNELS.reminderPresented, payload)
+        if ((!deliveredInApp || current !== window) && !current.webContents.isDestroyed()) {
+          current.webContents.send(IPC_CHANNELS.reminderPresented, payload)
+        }
       })
       notification.show()
     } catch {
@@ -84,14 +87,14 @@ export class Notifier {
     this.presentSystem(title, body, 'agent', urgent)
   }
 
-  presentMind(title: string, body: string, targetPage: 'darkroom' | 'home' = 'darkroom'): void {
+  presentMind(title: string, body: string, targetPage: 'home' | 'agent' = 'home'): void {
     this.presentSystem(title, body, targetPage)
   }
 
   private presentSystem(
     title: string,
     body: string,
-    targetPage?: 'agent' | 'week' | 'darkroom' | 'home',
+    targetPage?: 'agent' | 'week' | 'home',
     urgent = false
   ): void {
     const window = this.getWindow()

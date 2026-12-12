@@ -58,4 +58,12 @@ describe('变更日志与游标', () => {
     expect(isCursorExpired(trimmed, 0)).toBe(true)
     expect(isCursorExpired(trimmed, trimmed.changeSeq)).toBe(false)
   })
+
+  it('落后设备尚未确认的记录超过保留窗口时仍全部保留', () => {
+    const state = filledState(6000)
+    const trimmed = trimChangeLog(state, [100, 6000], NOW + 90 * 24 * 3600 * 1000)
+    expect(trimmed.changeLog).toHaveLength(5900)
+    expect(trimmed.changeLog[0]?.seq).toBe(101)
+    expect(isCursorExpired(trimmed, 100)).toBe(false)
+  })
 })

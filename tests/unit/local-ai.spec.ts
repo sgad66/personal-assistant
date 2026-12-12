@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events'
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -11,7 +11,7 @@ import {
   normalizeLocalAiSettings,
   recommendedCpuThreads
 } from '@shared/ai/local-ai'
-import { LocalAiManager } from '@main/ai/local-ai-manager'
+import { LocalAiManager, type LocalAiManagerOptions } from '@main/ai/local-ai-manager'
 import { LocalTextProvider } from '@main/ai/provider-resolver'
 import { Logger } from '@main/observability/logger'
 
@@ -53,6 +53,25 @@ function writeFakeInstall(modelsDir: string, tiers: readonly ('lite' | 'vl')[]):
 }
 
 const tempRoots: string[] = []
+
+function setupManager(overrides: Partial<LocalAiManagerOptions> = {}) {
+  const root = mkdtempSync(join(tmpdir(), 'local-ai-mgr-'))
+  tempRoots.push(root)
+  const modelsDir = join(root, 'models')
+  const manager = new LocalAiManager({
+    userDataDir: root,
+    modelsDir,
+    logger: new Logger(join(root, 'app.log')),
+    ...overrides
+  })
+  return { manager, modelsDir }
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  const promise = new Promise<T>((done) => { resolve = done })
+  return { promise, resolve }
+}
 
 afterEach(() => {
   vi.useRealTimers()
@@ -106,6 +125,36 @@ describe('内置本地 AI 纯函数工具', () => {
 })
 
 describe('LocalAiManager 生命周期与按需调度', () => {
+  it('复用并发启动请求的进程，并等待当前推理结束再切换档位', async () => {
+    const finishInference = deferred<void>()
+    const enteredInference = deferred<number>()
+    const killed = vi.fn()
+    const spawnFn = vi.fn<NonNullable<LocalAiManagerOptions['spawnFn']>>(() => createFakeChild(killed))
+    const { manager, modelsDir } = setupManager({ spawnFn, healthCheckFn: async () => true })
+    writeFakeInstall(modelsDir, ['lite', 'vl'])
+
+    const lite = manager.withEngine('lite', async (port) => {
+      enteredInference.resolve(port)
+      await finishInference.promise
+    })
+    const sameTier = manager.ensureRunning('lite')
+    const vl = manager.withEngine('vl', async () => {
+      expect(killed).toHaveBeenCalledTimes(1)
+    })
+    try {
+      expect(await sameTier).toBe(await enteredInference.promise)
+      expect(spawnFn).toHaveBeenCalledTimes(1)
+      expect(spawnFn.mock.calls[0]?.[2]).toMatchObject({ stdio: ['ignore', 'ignore', 'pipe'] })
+      expect(killed).not.toHaveBeenCalled()
+    } finally {
+      finishInference.resolve()
+      await Promise.all([lite, vl])
+      await manager.unloadNow()
+    }
+    expect(spawnFn).toHaveBeenCalledTimes(2)
+    expect(killed).toHaveBeenCalledTimes(2)
+  })
+
   it('默认常驻 0 占用，仅在模型就绪且满足视觉策略时按需唤醒与卸载', async () => {
     const root = mkdtempSync(join(tmpdir(), 'local-ai-mgr-'))
     tempRoots.push(root)
@@ -187,6 +236,101 @@ describe('LocalAiManager 生命周期与按需调度', () => {
 
     await vi.advanceTimersByTimeAsync(3 * 60_000 + 20)
     expect(manager.getStatusView().engine.status).toBe('stopped')
+  })
+})
+
+describe('LocalAiManager 下载', () => {
+  const mirror = 'https://download.invalid/model'
+
+  it('收到 HTTP 416 后清理分片，并在同一镜像从头下载', async () => {
+    const ranges: Array<string | null> = []
+    const { manager, modelsDir } = setupManager({
+      fetchFn: async (_url, init) => {
+        const range = new Headers(init?.headers).get('Range')
+        ranges.push(range)
+        return range ? new Response(null, { status: 416 }) : new Response('new')
+      }
+    })
+    mkdirSync(modelsDir)
+    const dest = join(modelsDir, 'fixture')
+    writeFileSync(`${dest}.part`, 'old incomplete file')
+
+    await manager['downloadFileWithMirrors']([mirror], dest, 3, new AbortController().signal, vi.fn())
+    expect(ranges).toEqual(['bytes=19-', null])
+    expect(readFileSync(dest, 'utf-8')).toBe('new')
+    expect(existsSync(`${dest}.part`)).toBe(false)
+  })
+
+  it('磁盘写入流打开失败时拒绝下载 Promise', async () => {
+    const response = new Response('data')
+    const body = response.body
+    const { manager, modelsDir } = setupManager({ fetchFn: async () => response })
+    const dest = join(modelsDir, 'fixture')
+    Object.defineProperty(response, 'body', {
+      get: () => {
+        mkdirSync(`${dest}.part`, { recursive: true })
+        return body
+      }
+    })
+
+    await expect(manager['downloadFileWithMirrors']([mirror], dest, 1, new AbortController().signal, vi.fn()))
+      .rejects.toThrow(/EISDIR|EPERM|EACCES/)
+    expect(existsSync(dest)).toBe(false)
+  })
+
+  it('两个档位共用同一次运行时下载，取消一个档位时另一个继续', async () => {
+    const releaseResponse = deferred<Response>()
+    const fetchFn = vi.fn<NonNullable<LocalAiManagerOptions['fetchFn']>>((input) =>
+      String(input).startsWith('https://api.github.com/')
+        ? releaseResponse.promise
+        : Promise.resolve(new Response(null, { status: 503 }))
+    )
+    const { manager } = setupManager({ fetchFn })
+    await Promise.all([manager.downloadModel('lite'), manager.downloadModel('vl')])
+    await vi.waitFor(() => {
+      expect(manager.getStatusView().models.every((model) => model.stageText?.includes('llama.cpp'))).toBe(true)
+      expect(fetchFn).toHaveBeenCalledTimes(1)
+    })
+
+    const runtimeSignal = fetchFn.mock.calls[0]?.[1]?.signal
+    await manager.cancelDownload('lite')
+    expect(runtimeSignal?.aborted).toBe(false)
+    releaseResponse.resolve(new Response(null, { status: 503 }))
+    await vi.waitFor(() => {
+      expect(manager.getStatusView().models.map((model) => model.status)).toEqual(['not_installed', 'error'])
+    })
+    expect(fetchFn.mock.calls.filter(([input]) => String(input).startsWith('https://api.github.com/'))).toHaveLength(1)
+  })
+
+  it('取消后立即重试时，旧任务结束后才开始新下载且不会覆盖其状态', async () => {
+    const oldResponse = deferred<Response>()
+    const newResponse = deferred<Response>()
+    const firstRequest = deferred<void>()
+    const newRequest = deferred<void>()
+    const fetchFn = vi.fn<NonNullable<LocalAiManagerOptions['fetchFn']>>()
+      .mockImplementationOnce(() => {
+        firstRequest.resolve()
+        return oldResponse.promise
+      })
+      .mockImplementationOnce(() => {
+        newRequest.resolve()
+        return newResponse.promise
+      })
+      .mockImplementation(async () => new Response(null, { status: 503 }))
+    const { manager, modelsDir } = setupManager({ fetchFn })
+    writeFakeInstall(modelsDir, [])
+    await manager.downloadModel('lite')
+    await firstRequest.promise
+    await manager.cancelDownload('lite')
+    await manager.downloadModel('lite')
+    expect(fetchFn).toHaveBeenCalledTimes(1)
+    oldResponse.resolve(new Response(null, { status: 503 }))
+    await newRequest.promise
+    expect(manager.getStatusView().models[0]?.status).toBe('downloading')
+    newResponse.resolve(new Response(null, { status: 503 }))
+    await vi.waitFor(() => {
+      expect(manager.getStatusView().models[0]).toMatchObject({ status: 'error', errorText: 'HTTP 503' })
+    })
   })
 })
 

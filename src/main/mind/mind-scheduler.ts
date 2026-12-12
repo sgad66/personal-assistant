@@ -11,7 +11,8 @@ export class MindScheduler {
 
   constructor(
     private readonly mind: MindService,
-    private readonly proactive?: ProactiveService
+    private readonly proactive?: ProactiveService,
+    private readonly clock: () => number = () => Date.now()
   ) {}
 
   start(intervalMs = POLL_INTERVAL_MS): void {
@@ -36,12 +37,13 @@ export class MindScheduler {
     this.busy = true
     try {
       await this.mind.runDueKickoff()
-      const now = Date.now()
+      const now = this.clock()
       if (this.proactive?.isQuietHours(now)) return
       const sweepEveryMs = this.proactive?.effectiveMindSweepMs() ?? DEFAULT_SWEEP_EVERY_MS
       const current = this.mind.view()
       const needsSweep = current.settings.serendipityEnabled || current.settings.crystallizationEnabled
-      if (needsSweep && current.fragments.length >= 2 && now - this.lastAutoSweepAt >= sweepEveryMs) {
+      const lastSweepAt = Math.max(this.lastAutoSweepAt, current.lastSweepAt ?? 0)
+      if (needsSweep && current.fragments.length >= 2 && now - lastSweepAt >= sweepEveryMs) {
         this.lastAutoSweepAt = now
         await this.mind.runCollisionSweep({ force: false })
       }

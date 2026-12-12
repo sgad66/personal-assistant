@@ -790,6 +790,12 @@ function normalizeMonitorCandidates(
         startAt
     }
 
+    // A 24:00 deadline is stored at the last minute of its stated date.
+    if (isDeadlineOnly && startAt !== undefined && deadlineAt !== undefined && startAt > deadlineAt) {
+      if (endAt !== undefined) endAt -= startAt - deadlineAt
+      startAt = deadlineAt
+    }
+
     return {
       title: title.slice(0, 50),
       ...(startAt !== undefined ? { startAt: truncateToMinute(startAt) } : {}),

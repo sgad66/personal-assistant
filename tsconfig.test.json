@@ -22,5 +22,6 @@
     "tests/unit/**/*.ts",
     "tests/integration/**/*.ts",
     "tests/helpers/**/*.ts"
-  ]
+  ],
+  "exclude": ["tests/unit/renderer-*.spec.ts"]
 }

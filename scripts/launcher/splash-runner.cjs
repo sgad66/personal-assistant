@@ -27,7 +27,7 @@ let lastSerialized = ''
 let lastHeartbeatAt = Date.now()
 
 const STALE_TIMEOUT_MS = 35 * 60 * 1000
-const ORPHAN_IDLE_MS = 8 * 1000
+const ORPHAN_IDLE_MS = 60 * 1000
 
 function closeSplash() {
   if (closing) return
@@ -75,12 +75,12 @@ app.whenReady().then(() => {
     height: 320,
     frame: false,
     resizable: false,
-    minimizable: true,
+    minimizable: false,
     maximizable: false,
     fullscreenable: false,
     show: false,
     center: true,
-    alwaysOnTop: false,
+    alwaysOnTop: true,
     title: 'PA_SPLASH_LOADER',
     backgroundColor: splashBackgroundColor(prefs.uiStyle, prefs.theme, skyMode),
     webPreferences: {
@@ -122,7 +122,7 @@ app.whenReady().then(() => {
       pushProgress(payload)
       if (payload.status === 'done') {
         clearInterval(pollTimer)
-        setTimeout(() => closeSplash(), 40)
+        setTimeout(() => closeSplash(), 260)
         return
       }
       if (payload.status === 'error') {
@@ -145,7 +145,7 @@ app.whenReady().then(() => {
       clearInterval(pollTimer)
       closeSplash()
     }
-  }, 60)
+  }, 120)
 })
 
 app.on('window-all-closed', () => {

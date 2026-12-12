@@ -429,4 +429,55 @@ describe('只有截止时间的事项每日周期提醒', () => {
     h.scheduler.pollNow()
     expect(h.presented).toHaveLength(2)
   })
+
+  it.each([6, 12])('每 %i 小时的截止提醒在稍后提醒后只保留一条周期链', (intervalHours) => {
+    const first = at(2026, 12, 9, 9, 30)
+    const deadlineAt = at(2026, 12, 12, 16)
+    const h = createDeadlineHarness(at(2026, 12, 9, 8))
+    const created = h.schedule.createEvent({
+      title: '提交材料', startAt: deadlineAt - 3600_000, endAt: deadlineAt,
+      isDeadlineOnly: true, deadlineAt, deadlineReminderIntervalHours: intervalHours, sourceModality: 'text'
+    })
+    if (!created.ok) throw new Error(created.error.code)
+    const { eventId } = created.data
+    h.setNow(first)
+    h.scheduler.pollNow()
+    const snoozeAt = first + 5 * 60_000
+    expect(h.scheduler.handleResponse({ eventId, plannedAt: first, action: 'snooze' }))
+      .toMatchObject({ ok: true, data: { snoozeCount: 1, nextPlannedAt: snoozeAt } })
+    expect(h.store.snapshot().reminders.filter((r) => !r.handled).map((r) => r.plannedAt)).toEqual([snoozeAt])
+
+    h.setNow(snoozeAt)
+    h.scheduler.pollNow()
+    expect(h.schedule.findEvent(eventId)?.snoozeCount).toBe(1)
+    const nextCycle = snoozeAt + intervalHours * 3600_000
+    expect(h.store.snapshot().reminders.filter((r) => !r.handled).map((r) => r.plannedAt)).toEqual([nextCycle])
+    h.setNow(nextCycle)
+    h.scheduler.pollNow()
+    expect(h.schedule.findEvent(eventId)?.snoozeCount).toBe(0)
+    expect(h.scheduler.handleResponse({ eventId, plannedAt: snoozeAt, action: 'acknowledge' }))
+      .toMatchObject({ ok: true, data: { snoozeCount: 0 } })
+  })
+
+  it('切换为仅最终提醒时保留旧弹窗和最后一次触发时间', () => {
+    const first = at(2026, 12, 9, 9, 30)
+    const deadlineAt = at(2026, 12, 10, 16)
+    const h = createDeadlineHarness(at(2026, 12, 9, 8))
+    const created = h.schedule.createEvent({
+      title: '提交报告', startAt: deadlineAt - 3600_000, endAt: deadlineAt,
+      isDeadlineOnly: true, deadlineAt, sourceModality: 'text'
+    })
+    if (!created.ok) throw new Error(created.error.code)
+    const { eventId } = created.data
+    h.setNow(first)
+    h.scheduler.pollNow()
+    h.setConfig({ intervalHours: 0, anchorTime: '09:30' })
+    h.reminders.rescheduleAllDeadlineEvents(first)
+    const finalAt = deadlineAt - 10 * 60_000
+    expect(h.scheduler.handleResponse({ eventId, plannedAt: first, action: 'acknowledge' }))
+      .toMatchObject({ ok: true, data: { nextPlannedAt: finalAt } })
+    h.setNow(finalAt)
+    h.scheduler.pollNow()
+    expect(h.presented.map((payload) => payload.plannedAt)).toEqual([first, finalAt])
+  })
 })

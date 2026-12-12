@@ -75,6 +75,12 @@ export function expandAgenda(message: Incoming): Incoming[] {
 const platform =
   /^(?:【|\[)?(微信|QQ|钉钉|飞书|邮件|电子邮件|群聊(?:记录)?|通知|截图文字|灵感|随手记|收集箱|待办|参考资料)(?:消息|记录)?(?:】|\]|[：:]\s*|\s+|$)/i
 const senderLine = /^(?:来自\s*)?([^：:\n]{1,24})[：:]\s*([\s\S]+)$/
+function hasSender(line: string): boolean {
+  const masked = line.replace(/\d{1,2}\s*[:：]\s*[0-5]\d(?=\D|$)/g, '00h00')
+  const name = senderLine.exec(masked)?.[1].trim()
+  return !!name && !field.test(name)
+}
+
 const field =
   /^(?:地点|时间|日期|任务|标题|主题|截止(?:日期|时间)?|备注|内容|正文|发件人|收件人|会议号|https?)$/i
 const action =
@@ -105,8 +111,7 @@ export function incomingText(input: string, vip: string[]): Incoming[] | undefin
     else if (/^(?:群聊|聊天)记录[：:]/.test(text)) source = '群聊'
     else if (vip.includes(senderLine.exec(text)?.[1]?.trim() ?? '')) source = '消息'
     else if (
-      text.split(/\r?\n/).filter((l) => senderLine.test(l) && !field.test(l.split(/[：:]/)[0].trim()))
-        .length >= 2
+      text.split(/\r?\n/).filter(hasSender).length >= 2
     )
       source = '群聊'
     else return undefined
@@ -211,8 +216,8 @@ export function classify(m: Incoming, state: ConciergeState, now: number) {
     meeting.test(body)
   const kind: InboxItem['kind'] = isSchedule ? '日程' : wanted ? '待办' : '参考资料'
   const candidate = isSchedule ? localParse(body, now).candidates[0] : undefined
-  const title = /^(?:主题|标题|任务)[:：]\s*(.+)/m.exec(body)?.[1] ?? candidate?.title ?? summarize(body)
-  const location = /(?:地点|地址)\s*[:：]\s*([^\n，,。；;]+)/.exec(body)?.[1] ?? candidate?.location
+  const title = /^(?:主题|标题|任务)[:：]\s*(.+)/m.exec(body)?.[1]?.trim() ?? candidate?.title ?? summarize(body)
+  const location = /(?:地点|地址)\s*[:：]\s*([^\r\n，,。；;]+)/.exec(body)?.[1]?.trim() || candidate?.location
   const reply = mention || /[?？]|请.{0,8}(?:回复|确认|反馈)|等你(?:回复|确认)/.test(body)
   const item: InboxItem = {
     id: state.nextId,
@@ -233,13 +238,16 @@ export function classify(m: Incoming, state: ConciergeState, now: number) {
   return { item, p0, urgent, noise: !p0 && noise }
 }
 export function scheduleCard(i: InboxItem): string {
+  const end = i.startAt !== undefined && i.endAt !== undefined && i.endAt > i.startAt && i.deadline === undefined
+    ? ' 至 ' + (formatDateLabel(i.startAt) === formatDateLabel(i.endAt) ? formatTime(i.endAt) : stamp(i.endAt))
+    : ''
   return (
     '#' +
     i.id +
     ' ' +
     i.title +
     ' | ' +
-    stamp(i.startAt) +
+    stamp(i.startAt) + end +
     ' | ' +
     (i.location ?? '地点未注明') +
     ' | ' +

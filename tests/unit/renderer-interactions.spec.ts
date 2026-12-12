@@ -1,0 +1,242 @@
+// @vitest-environment jsdom
+/// <reference path="../../src/renderer/env.d.ts" />
+import { act, createElement, type ReactElement } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { createBlankDraft } from '@shared/ai/draft'
+import { getPresetCatalog } from '@shared/ai/preset-catalog'
+import type { ClipboardSnapshotDto, ConversationMessageDto } from '@shared/ipc-contracts'
+import EventForm from '@renderer/components/EventForm'
+import AiSettingsDialog from '@renderer/components/ai-settings/AiSettingsDialog'
+import QuickCapture from '@renderer/components/home/QuickCapture'
+import WeekOverview from '@renderer/components/WeekOverview'
+import MessageList from '@renderer/components/MessageList'
+import ClipboardUfoRadar from '@renderer/components/radar/ClipboardUfoRadar'
+import GoalsPage from '@renderer/pages/GoalsPage'
+import { getLocalMediaPreview, registerLocalMediaPreview, releaseLocalMediaPreview } from '@renderer/media-preview-cache'
+import { useAiSettingsStore } from '@renderer/stores/ai-settings-store'
+import { useGoalStore } from '@renderer/stores/goal-store'
+import { useMindStore } from '@renderer/stores/mind-store'
+import { usePreferencesStore } from '@renderer/stores/preferences-store'
+import { useScheduleStore } from '@renderer/stores/schedule-store'
+import { useMicrophoneRecording } from '@renderer/use-microphone-recording'
+
+vi.mock('@renderer/components/radar/UfoDissolveCanvas', () => ({ default: () => null }))
+vi.mock('@renderer/components/radar/ClassicExtractCanvas', () => ({ default: () => null }))
+
+let root: Root
+let container: HTMLDivElement
+
+beforeEach(() => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  container = document.createElement('div')
+  document.body.append(container)
+  root = createRoot(container)
+})
+
+afterEach(() => {
+  act(() => root.unmount())
+  container.remove()
+  useAiSettingsStore.setState(useAiSettingsStore.getInitialState(), true)
+  useGoalStore.setState(useGoalStore.getInitialState(), true)
+  useMindStore.setState(useMindStore.getInitialState(), true)
+  usePreferencesStore.setState(usePreferencesStore.getInitialState(), true)
+  useScheduleStore.setState(useScheduleStore.getInitialState(), true)
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+})
+
+function render(element: ReactElement): void {
+  act(() => root.render(element))
+}
+
+function button(text: string): HTMLButtonElement {
+  const found = Array.from(container.querySelectorAll('button')).find((item) => item.textContent?.trim() === text)
+  if (!found) throw new Error('Missing button: ' + text)
+  return found
+}
+
+function change(input: HTMLInputElement | HTMLSelectElement, value: string): void {
+  const prototype = input instanceof HTMLInputElement ? HTMLInputElement.prototype : HTMLSelectElement.prototype
+  act(() => {
+    Object.getOwnPropertyDescriptor(prototype, 'value')!.set!.call(input, value)
+    input.dispatchEvent(new Event(input instanceof HTMLInputElement ? 'input' : 'change', { bubbles: true }))
+  })
+}
+
+async function submit(form: HTMLFormElement): Promise<void> {
+  await act(async () => { form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })) })
+}
+
+it('retains the original end date when editing a cross-midnight event', async () => {
+  const startAt = new Date(2026, 11, 11, 23).getTime()
+  const endAt = new Date(2026, 11, 12, 1).getTime()
+  const onSubmit = vi.fn().mockResolvedValue(undefined)
+  render(createElement(EventForm, { initial: { title: '值班', startAt, endAt }, submitLabel: '保存', onSubmit, onCancel: vi.fn() }))
+  const dates = container.querySelectorAll<HTMLInputElement>('input[type=date]')
+  expect([dates[0]?.value, dates[1]?.value]).toEqual(['2026-12-11', '2026-12-12'])
+  await submit(container.querySelector('form')!)
+  expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ startAt, endAt }))
+})
+
+it('supports a one-hour interval and applies the bounds of the selected unit', async () => {
+  const create = vi.fn().mockResolvedValue(true)
+  useGoalStore.setState({ init: async () => {}, create })
+  render(createElement(GoalsPage))
+  act(() => button('新建目标').click())
+  act(() => button('间隔').click())
+  const interval = container.querySelector<HTMLInputElement>('input[type=number]')!
+  expect([interval.min, interval.max]).toEqual(['15', '1440'])
+  change(container.querySelector('select')!, '小时')
+  expect([interval.min, interval.max]).toEqual(['1', '24'])
+  change(interval, '1')
+  change(container.querySelector('input[placeholder="例如：论文初稿"]')!, '每小时检查')
+  expect(interval.checkValidity()).toBe(true)
+  await submit(container.querySelector('form')!)
+  expect(create).toHaveBeenCalledWith(expect.objectContaining({ cadence: 'interval', intervalMinutes: 60 }))
+})
+
+it('leaves the OpenSpeech backend when the other ASR option is picked', () => {
+  const catalog = getPresetCatalog()
+  const draft = createBlankDraft(catalog)
+  useAiSettingsStore.setState({
+    hydrate: async () => {}, catalog,
+    draft: { ...draft, bindings: { ...draft.bindings, asr: {
+      ...draft.bindings.asr, enabled: true, mode: 'ai', presetId: 'custom',
+      source: 'custom_override', endpoint: 'https://openspeech.bytedance.com/api/v3/auc/bigmodel/recognize/flash'
+    } } }
+  })
+  render(createElement(AiSettingsDialog, { onClose: vi.fn() }))
+  const options = container.querySelectorAll<HTMLInputElement>('input[name=asrMode]')
+  expect(options[1]?.checked).toBe(true)
+  act(() => options[2]?.click())
+  expect(options[2]?.checked).toBe(true)
+  expect(useAiSettingsStore.getState().draft?.bindings.asr.presetId).toBe('groq')
+})
+
+it('lets the radar retry or close with Escape after a failed save and submits the edited deadline', async () => {
+  vi.useFakeTimers()
+  vi.setSystemTime(new Date(2026, 11, 11, 10))
+  let capture!: (snapshot: ClipboardSnapshotDto) => void
+  vi.stubGlobal('pa', { desktop: { onClipboardUfo: (listener: typeof capture) => { capture = listener; return () => {} } } })
+  const createEvent = vi.fn().mockResolvedValue(undefined)
+  useScheduleStore.setState({ createEvent })
+  render(createElement(ClipboardUfoRadar))
+  act(() => capture({ kind: 'text', text: '明晚8点截止提交评审报告' }))
+  act(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' })))
+  act(() => button('调整').click())
+  const datetime = container.querySelector<HTMLInputElement>('input[type=datetime-local]')!
+  expect(datetime.value).toBe('2026-12-12T20:00')
+  change(datetime, '2026-12-12T21:15')
+  act(() => button('确认 (Enter)').click())
+  await act(async () => { await vi.advanceTimersByTimeAsync(350) })
+  const deadline = new Date(2026, 11, 12, 21, 15).getTime()
+  expect(createEvent).toHaveBeenCalledWith(expect.objectContaining({ isDeadlineOnly: true, deadlineAt: deadline, endAt: deadline }))
+  expect(button('确认 (Enter)').disabled).toBe(false)
+  act(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })))
+  expect(container.querySelector('[role=dialog]')).toBeNull()
+})
+
+it('toggles the pixel quick actions with the plus button and revokes discarded chips', () => {
+  let index = 0
+  const revoke = vi.fn()
+  vi.stubGlobal('URL', class extends URL {
+    static createObjectURL() { return 'blob:chip-' + ++index }
+    static revokeObjectURL = revoke
+  })
+  usePreferencesStore.setState({ uiStyle: 'pixel16' })
+  render(createElement(QuickCapture, { onMore: vi.fn() }))
+  const plus = container.querySelector<HTMLButtonElement>('#plus-btn')!
+  act(() => plus.click())
+  expect(container.querySelector('#quick-actions-popover')).not.toBeNull()
+  act(() => {
+    plus.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+    plus.click()
+  })
+  expect(container.querySelector('#quick-actions-popover')).toBeNull()
+
+  const picker = container.querySelector<HTMLInputElement>('input[accept*="image/"]')!
+  const pick = (): void => {
+    Object.defineProperty(picker, 'files', { value: [new File(['a'], 'a.png', { type: 'image/png' })], configurable: true })
+    act(() => picker.dispatchEvent(new Event('change', { bubbles: true })))
+  }
+  pick()
+  pick()
+  expect(revoke).toHaveBeenCalledWith('blob:chip-1')
+  act(() => container.querySelector<HTMLButtonElement>('[aria-label="移除附件"]')!.click())
+  expect(revoke).toHaveBeenCalledWith('blob:chip-2')
+  pick()
+  act(() => root.render(null))
+  expect(revoke).toHaveBeenCalledWith('blob:chip-3')
+  registerLocalMediaPreview('tmp/path', 'blob:old')
+  registerLocalMediaPreview('tmp/path', 'blob:new')
+  expect(revoke).toHaveBeenCalledWith('blob:old')
+  releaseLocalMediaPreview('tmp/path')
+  expect(revoke).toHaveBeenCalledWith('blob:new')
+  expect(getLocalMediaPreview('tmp/path')).toBeUndefined()
+})
+
+it('expands the full day in the week overview without starting a new event', () => {
+  const onCreate = vi.fn()
+  const onSelect = vi.fn()
+  const date = new Date(2026, 11, 11).getTime()
+  const items = Array.from({ length: 4 }, (_, i) => ({
+    eventId: String(i), title: '日程' + i, startAt: date, endAt: date + 3_600_000,
+    timeLabel: 'timed' as const, hasConflict: false, continuation: 'none' as const
+  }))
+  render(createElement(WeekOverview, { days: [{ date, isToday: true, items }], onSelect, onCreate }))
+  expect(container.querySelectorAll('.overview-event')).toHaveLength(3)
+  act(() => button('还有 1 项').click())
+  expect(container.querySelectorAll('.overview-event')).toHaveLength(4)
+  expect(onCreate).not.toHaveBeenCalled()
+})
+
+it('does not quote a previous range after the selection collapses', () => {
+  const message: ConversationMessageDto = {
+    messageId: 'quote-id', role: 'user', content: '这是一条消息', modality: 'text', status: 'parsed', createdAt: 1
+  }
+  const onQuote = vi.fn()
+  render(createElement(MessageList, { messages: [message], pending: [], busy: false, onRetry: vi.fn(), onQuote }))
+  const selection = window.getSelection()!
+  const range = document.createRange()
+  range.selectNodeContents(container.querySelector('[data-message-id]')!)
+  selection.addRange(range)
+  document.dispatchEvent(new Event('selectionchange'))
+  selection.collapseToStart()
+  document.dispatchEvent(new Event('selectionchange'))
+  act(() => button('引用').click())
+  expect(onQuote).toHaveBeenCalledWith(message, undefined)
+})
+
+it('releases a late microphone stream when a pending request is cancelled or unmounted', async () => {
+  let allow!: (stream: MediaStream) => void
+  const getUserMedia = vi.fn(() => new Promise<MediaStream>((resolve) => { allow = resolve }))
+  const recorder = vi.fn()
+  vi.stubGlobal('MediaRecorder', recorder)
+  const original = Object.getOwnPropertyDescriptor(navigator, 'mediaDevices')
+  Object.defineProperty(navigator, 'mediaDevices', { value: { getUserMedia }, configurable: true })
+  const track = { stop: vi.fn() }
+  const stream = { getTracks: () => [track] } as unknown as MediaStream
+  function Harness({ blocked }: { blocked: boolean }) {
+    const { start } = useMicrophoneRecording({ blocked, onRecorded: vi.fn(), onError: vi.fn() })
+    return createElement('button', { onClick: () => void start() }, '录音')
+  }
+  try {
+    render(createElement(Harness, { blocked: false }))
+    act(() => { button('录音').click(); button('录音').click() })
+    expect(getUserMedia).toHaveBeenCalledTimes(1)
+    render(createElement(Harness, { blocked: true }))
+    await act(async () => { allow(stream) })
+    expect(track.stop).toHaveBeenCalledTimes(1)
+    render(createElement(Harness, { blocked: false }))
+    act(() => button('录音').click())
+    act(() => root.render(null))
+    await act(async () => { allow(stream) })
+    expect(track.stop).toHaveBeenCalledTimes(2)
+    expect(recorder).not.toHaveBeenCalled()
+  } finally {
+    if (original) Object.defineProperty(navigator, 'mediaDevices', original)
+    else Reflect.deleteProperty(navigator, 'mediaDevices')
+  }
+})
+

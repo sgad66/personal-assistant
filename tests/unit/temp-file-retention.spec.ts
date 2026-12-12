@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -14,6 +14,33 @@ function staged(manager: TempFileManager, kind: 'image' | 'voice' = 'image'): st
 }
 
 describe('临时文件保留窗口', () => {
+  it('只识别已暂存的文件，忽略未登记文件的保留和释放请求', () => {
+    const root = mkdtempSync(join(tmpdir(), 'pa-managed-'))
+    try {
+      const manager = new TempFileManager(join(root, 'staged'))
+      const source = join(root, 'fixture.png')
+      const unregistered = join(manager.directory, 'image-fixture.png')
+      writeFileSync(source, 'fixture')
+      writeFileSync(unregistered, 'fixture')
+      const stagedCopy = manager.stage(source, 'image')
+
+      expect(manager.isManagedPath(stagedCopy)).toBe(true)
+      expect(manager.isManagedPath(source)).toBe(false)
+      expect(manager.isManagedPath(manager.directory)).toBe(false)
+      expect(manager.isManagedPath(unregistered)).toBe(false)
+      manager.retain([unregistered], { ttlMs: 1000 })
+      manager.retain([unregistered], { ttlMs: 0 })
+      manager.release(unregistered)
+      expect(manager.retainedFiles()).toHaveLength(0)
+      expect(existsSync(unregistered)).toBe(true)
+      manager.release(stagedCopy)
+      expect(manager.isManagedPath(stagedCopy)).toBe(false)
+      expect(existsSync(stagedCopy)).toBe(false)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
   it('保留后记录过期时间，到期清理', () => {
     const manager = setup()
     const path = staged(manager)

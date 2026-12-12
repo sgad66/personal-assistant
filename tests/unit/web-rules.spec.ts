@@ -29,6 +29,11 @@ describe('web rules', () => {
 
     expect(isSafeFetchUrl('http://127.0.0.1:38517/snapshot')).toBeUndefined()
     expect(isSafeFetchUrl('https://github.com/openai')).toBe('https://github.com/openai')
+    for (const host of ['localhost.', 'example.localhost.', '[::]', '[::ffff:192.168.1.10]', '[::ffff:7f00:1]', '100.127.255.255', '0.12.34.56']) {
+      expect(isSafeFetchUrl('http://' + host)).toBeUndefined()
+    }
+    expect(isPrivateOrLocalHostname('::ffff:8.8.8.8')).toBe(false)
+    expect(isPrivateOrLocalHostname('2606:4700::1111')).toBe(false)
   })
 
   it('extracts deduplicated HTTP(S) URLs cleanly without trailing punctuation', () => {
@@ -112,5 +117,14 @@ describe('web rules', () => {
     expect(page.title).toBe('测试页面 - Wiki')
     expect(page.text).toContain('这里是正文内容。')
     expect(page.text).not.toContain('alert(1)')
+  })
+
+  it('includes main content after the end of a nested article', () => {
+    const page = extractReadableHtmlText(
+      '<main><article><p>First paragraph of the story.</p></article><p>Rest of the main story.</p></main><footer>Site footer</footer>',
+      'https://example.com'
+    )
+    expect(page.text).toContain('Rest of the main story.')
+    expect(page.text).not.toContain('Site footer')
   })
 })

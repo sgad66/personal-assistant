@@ -2,6 +2,9 @@ package com.personalassistant.mobile.capture
 
 import com.personalassistant.mobile.data.ScheduleEvent
 import java.text.SimpleDateFormat
+import java.time.DateTimeException
+import java.time.LocalDate
+import java.time.MonthDay
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
@@ -32,10 +35,13 @@ object LocalScheduleParser {
     private val detailUrlRegex = Regex("""https?://\S+""", RegexOption.IGNORE_CASE)
     private val fullDateRegex = Regex("""(\d{4})[-/年](\d{1,2})[-/月](\d{1,2})日?""")
     private val monthDayRegex = Regex("""(\d{1,2})月(\d{1,2})[日号]""")
-    private val weekdayRegex = Regex("""(本周|这周|下周)?(?:周|星期)([一二三四五六日天])""")
-    private val timeRangeRegex = Regex("""(\d{1,2})[:：](\d{2})\s*[-—~至]\s*(\d{1,2})[:：](\d{2})""")
-    private val colonTimeRegex = Regex("""(上午|早上|清晨|中午|下午|晚上|今晚|明早)?\s*(\d{1,2})[:：](\d{2})""")
-    private val spokenTimeRegex = Regex("""(上午|早上|清晨|中午|下午|晚上|今晚|明早)?\s*([0-9一二两三四五六七八九十]{1,3})\s*[点时](半|([0-9一二三四五六七八九十]{1,3})分?)?""")
+    private val weekdayRegex = Regex("""(本|这|下)?(?:周|星期)([一二三四五六日天])""")
+    private const val PERIOD = "上午|早上|清晨|中午|下午|晚上|今晚|今早|明早|明晚"
+    private const val CLOCK = "($PERIOD)?\\s*(?<!\\d)(\\d{1,2})[:：](\\d{2})(?!\\d)"
+    private val timeRangeRegex = Regex("""$CLOCK\s*[-－—–~～至到]\s*$CLOCK""")
+    private val colonTimeRegex = Regex(CLOCK)
+    private val spokenTimeRegex = Regex("""($PERIOD)?\s*([0-9一二两三四五六七八九十]{1,3})\s*[点时](半|([0-9零一二三四五六七八九十]{1,3})分?)?""")
+    private val fieldRegex = Regex("""^(主题|标题|活动|会议|课程|日期|时间|截止时间|地点|地址|教室|备注|详情|要求|议程|内容)\s*[:：]\s*(.+)$""")
 
     fun parse(
         text: String,
@@ -51,65 +57,71 @@ object LocalScheduleParser {
         val cleaned = text.replace('\r', ' ').replace('\n', ' ').trim()
         if (cleaned.length < 2) return null
 
-        val extractedDetail = extractScheduleDetail(rawLines)
+        val fields = rawLines.mapNotNull { fieldRegex.matchEntire(it)?.destructured?.toList() }
+            .associate { (label, value) -> label to value.trim() }
+        val labeledClock = fields["时间"] ?: fields["截止时间"]?.let { "截止 $it" }
+        val labeledTime = labeledClock?.let { listOfNotNull(fields["日期"], it).joinToString(" ") }
+        val timingText = normalizeDigits(labeledTime ?: cleaned)
+        val extractedDetail = if (labeledTime == null) {
+            extractScheduleDetail(rawLines)
+        } else {
+            listOfNotNull(fields["备注"], fields["详情"], fields["要求"], fields["议程"], fields["内容"])
+                .joinToString("\n").take(2000)
+        }
 
         val cal = Calendar.getInstance().apply { timeInMillis = now }
+        val today = LocalDate.of(cal.get(Calendar.YEAR), cal.get(Calendar.MONTH) + 1, cal.get(Calendar.DAY_OF_MONTH))
         var hasExplicitDate = false
 
         when {
-            cleaned.contains("大后天") -> {
+            timingText.contains("大后天") -> {
                 cal.add(Calendar.DAY_OF_MONTH, 3)
                 hasExplicitDate = true
             }
-            cleaned.contains("后天") -> {
+            timingText.contains("后天") -> {
                 cal.add(Calendar.DAY_OF_MONTH, 2)
                 hasExplicitDate = true
             }
-            cleaned.contains("明天") || cleaned.contains("明早") || cleaned.contains("明晚") -> {
+            timingText.contains("明天") || timingText.contains("明早") || timingText.contains("明晚") -> {
                 cal.add(Calendar.DAY_OF_MONTH, 1)
                 hasExplicitDate = true
             }
-            cleaned.contains("今天") || cleaned.contains("今晚") || cleaned.contains("今早") -> {
+            timingText.contains("今天") || timingText.contains("今晚") || timingText.contains("今早") -> {
                 hasExplicitDate = true
             }
         }
 
-        val fullDate = fullDateRegex.find(cleaned)
-        if (fullDate != null) {
-            val y = fullDate.groupValues[1].toIntOrNull()
-            val m = fullDate.groupValues[2].toIntOrNull()
-            val d = fullDate.groupValues[3].toIntOrNull()
-            if (y != null && m != null && d != null && m in 1..12 && d in 1..31) {
-                cal.set(Calendar.YEAR, y)
-                cal.set(Calendar.MONTH, m - 1)
-                cal.set(Calendar.DAY_OF_MONTH, d)
-                hasExplicitDate = true
-            }
-        } else {
-            val md = monthDayRegex.find(cleaned)
-            if (md != null) {
-                val m = md.groupValues[1].toIntOrNull()
-                val d = md.groupValues[2].toIntOrNull()
-                if (m != null && d != null && m in 1..12 && d in 1..31) {
-                    cal.set(Calendar.MONTH, m - 1)
-                    cal.set(Calendar.DAY_OF_MONTH, d)
-                    hasExplicitDate = true
-                }
-            } else if (!hasExplicitDate) {
-                val wd = weekdayRegex.find(cleaned)
-                if (wd != null) {
-                    val prefix = wd.groupValues[1]
-                    val targetDow = parseChineseWeekday(wd.groupValues[2])
-                    val currentDow = toIsoWeekday(cal.get(Calendar.DAY_OF_WEEK))
-                    var diff = targetDow - currentDow
-                    if (prefix == "下周") {
-                        diff += 7
-                    } else if (diff < 0 || (diff == 0 && prefix != "本周" && prefix != "这周")) {
-                        if (prefix.isEmpty() && diff < 0) diff += 7
+        val fullDate = fullDateRegex.find(timingText)
+        val monthDay = if (fullDate == null) monthDayRegex.find(timingText) else null
+        val dateParts = (fullDate ?: monthDay)?.groupValues?.drop(1)?.map(String::toInt)
+        if (dateParts != null) {
+            val (month, day) = dateParts.takeLast(2)
+            val date = try {
+                if (fullDate != null) {
+                    LocalDate.of(dateParts.first(), month, day)
+                } else {
+                    val annualDate = MonthDay.of(month, day)
+                    var year = today.year
+                    while (!annualDate.isValidYear(year) || annualDate.atYear(year).isBefore(today)) {
+                        year += 1
                     }
-                    cal.add(Calendar.DAY_OF_MONTH, diff)
-                    hasExplicitDate = true
+                    annualDate.atYear(year)
                 }
+            } catch (_: DateTimeException) {
+                return null
+            }
+            cal.set(date.year, date.monthValue - 1, date.dayOfMonth)
+            hasExplicitDate = true
+        } else if (!hasExplicitDate) {
+            val weekday = weekdayRegex.find(timingText)
+            if (weekday != null) {
+                val (prefix, day) = weekday.destructured
+                val targetDow = parseChineseWeekday(day)
+                val currentDow = toIsoWeekday(cal.get(Calendar.DAY_OF_WEEK))
+                val diff = targetDow - currentDow
+                val shift = if (prefix == "下" || (prefix.isEmpty() && diff < 0)) diff + 7 else diff
+                cal.add(Calendar.DAY_OF_MONTH, shift)
+                hasExplicitDate = true
             }
         }
 
@@ -118,16 +130,18 @@ object LocalScheduleParser {
         var endHour = -1
         var endMinute = 0
 
-        val rangeMatch = timeRangeRegex.find(cleaned)
-        val colonMatch = colonTimeRegex.find(cleaned)
-        val spokenMatch = spokenTimeRegex.find(cleaned)
+        val rangeMatch = timeRangeRegex.find(timingText)
+        val colonMatch = colonTimeRegex.find(timingText)
+        val spokenMatch = spokenTimeRegex.find(timingText)
 
         when {
             rangeMatch != null -> {
-                hour = rangeMatch.groupValues[1].toIntOrNull() ?: -1
-                minute = rangeMatch.groupValues[2].toIntOrNull() ?: 0
-                endHour = rangeMatch.groupValues[3].toIntOrNull() ?: -1
-                endMinute = rangeMatch.groupValues[4].toIntOrNull() ?: 0
+                val (startPeriod, startHours, startMinutes, endPeriod, endHours, endMinutes) = rangeMatch.destructured
+                hour = adjustPeriod(startHours.toInt(), startPeriod)
+                minute = startMinutes.toInt()
+                endHour = adjustPeriod(endHours.toInt(), endPeriod.ifBlank { startPeriod })
+                endMinute = endMinutes.toInt()
+                if (endHour !in 0..23 || endMinute !in 0..59) return null
             }
             colonMatch != null -> {
                 val period = colonMatch.groupValues[1]
@@ -143,13 +157,15 @@ object LocalScheduleParser {
                 minute = when {
                     minToken == "半" -> 30
                     spokenMatch.groupValues[4].isNotEmpty() ->
-                        parseNumberToken(spokenMatch.groupValues[4]).coerceIn(0, 59)
+                        parseNumberToken(spokenMatch.groupValues[4])
                     else -> 0
                 }
             }
         }
 
-        val hasDeadlineCue = deadlineKeywordRegex.containsMatchIn(cleaned)
+        val hasDeadlineCue = deadlineKeywordRegex.containsMatchIn(timingText)
+        val hasClock = rangeMatch != null || colonMatch != null || spokenMatch != null
+        if (hasClock && (hour !in 0..23 || minute !in 0..59)) return null
         if (hour !in 0..23) {
             if (!hasExplicitDate || !hasDeadlineCue) return null
             hour = 23
@@ -193,7 +209,8 @@ object LocalScheduleParser {
             }
             "$trainNo $routeText".trim()
         } else {
-            extractCleanTitle(cleaned)
+            fields["主题"] ?: fields["标题"] ?: fields["活动"] ?: fields["会议"] ?: fields["课程"]
+                ?: extractCleanTitle(normalizeDigits(cleaned))
         }
 
         val location = if (isTicket) {
@@ -202,7 +219,7 @@ object LocalScheduleParser {
                 gateMatch?.let { "检票口 ${it.groupValues[1]}" }
             ).joinToString(" · ").ifBlank { null }
         } else {
-            extractLocation(cleaned)
+            fields["地点"] ?: fields["地址"] ?: fields["教室"] ?: extractLocation(cleaned)
         }
 
         // Conflict resolution against existing events (skip shifting deadlines)
@@ -228,7 +245,7 @@ object LocalScheduleParser {
         }
 
         return ParsedScheduleCandidate(
-            title = title,
+            title = title.take(36),
             startAt = resolvedStart,
             endAt = resolvedStart + durationMs,
             location = location,
@@ -278,7 +295,7 @@ object LocalScheduleParser {
             .replace(colonTimeRegex, " ")
             .replace(spokenTimeRegex, " ")
             .replace(deadlineKeywordRegex, " ")
-            .replace(Regex("(帮我安排|请帮我|记得|需要|提醒我|安排一下|大后天|后天|明天|今天|今晚|明早)"), " ")
+            .replace(Regex("(帮我安排|请帮我|记得|需要|提醒我|安排一下|大后天|后天|明天|今天|今晚|今早|明早|明晚)"), " ")
             .replace(Regex("[，。！？、：:\\s]+"), " ")
             .trim()
         if (stripped.length < 2) stripped = text.trim()
@@ -293,10 +310,14 @@ object LocalScheduleParser {
     private fun adjustPeriod(hour: Int, period: String): Int {
         if (hour !in 0..23) return -1
         return when (period) {
-            "下午", "晚上", "今晚" -> if (hour in 1..11) hour + 12 else hour
+            "下午", "晚上", "今晚", "明晚" -> if (hour in 1..11) hour + 12 else hour
             "中午" -> if (hour in 1..10) hour + 12 else hour
             else -> hour
         }
+    }
+
+    private fun normalizeDigits(text: String): String = buildString(text.length) {
+        text.forEach { append(if (it in '０'..'９') '0' + (it - '０') else it) }
     }
 
     private fun parseChineseWeekday(token: String): Int = when (token) {

@@ -131,11 +131,7 @@ function Read-UiPrefs {
         if (Test-Path -LiteralPath $file) {
             try {
                 $raw = Get-Content -LiteralPath $file -Raw -Encoding UTF8 | ConvertFrom-Json
-                if ($raw.uiStyle -eq 'nebula') {
-                    $uiStyle = 'nebula'
-                } elseif ($raw.uiStyle -eq 'classic') {
-                    $uiStyle = 'classic'
-                }
+                if ($raw.uiStyle -eq 'classic') { $uiStyle = 'classic' }
                 if ($raw.theme -eq 'dark') { $theme = 'dark' }
                 return @{ uiStyle = $uiStyle; theme = $theme }
             } catch {}
@@ -259,9 +255,18 @@ function Test-NodeWithNpmLocal {
         }
     }
     if (-not `$npmDir) { return `$false }
-    Add-DirToPath `$npmDir
-    Add-DirToPath `$sysNodeDir
-    return `$true
+
+    `$prevPath = `$env:PATH
+    try {
+        Add-DirToPath `$npmDir
+        Add-DirToPath `$sysNodeDir
+        & `$NodePath -e "const cp=require('child_process');try{const v=cp.execFileSync('cmd.exe',['/d','/c','npm.cmd -v'],{encoding:'utf8',timeout:6000,windowsHide:true}).trim();process.exit(parseInt(v,10)>=9?0:1)}catch{process.exit(1)}" 2>`$null
+        return (`$LASTEXITCODE -eq 0)
+    } catch {
+        return `$false
+    } finally {
+        `$env:PATH = `$prevPath
+    }
 }
 function Find-NodeLocal {
     `$pNode = Join-Path `$RootDir '.launcher\runtime\node\node.exe'
@@ -346,20 +351,15 @@ Add-Type -AssemblyName PresentationCore
 Add-Type -AssemblyName WindowsBase
 
 $prefs = Read-UiPrefs
-$isNebula = ($prefs.uiStyle -eq 'nebula')
 $isPixel = ($prefs.uiStyle -eq 'pixel16')
 $isDark = ($prefs.theme -eq 'dark')
 
-if ($isNebula) {
-    $bgHex = '#060918'; $fgHex = '#F4F7FF'; $mutedHex = '#93A1CC'; $accentHex = '#6EA8FF'
-    $barBgHex = '#141D3F'; $barFillHex = '#8DC4FF'; $borderHex = '#293C6E'; $radius = '12'; $badgeText = 'NEBULA'
-    $quoteText = '星轨正在校准，把今天交给此刻。'
-} elseif ($isPixel) {
+if ($isPixel) {
     $bgHex = '#172044'; $fgHex = '#FFFBE8'; $mutedHex = '#9EB9E8'; $accentHex = '#FFBF3C'
     $barBgHex = '#0C122A'; $barFillHex = '#53F0C2'; $borderHex = '#63C7FF'; $radius = '0'; $badgeText = '16-BIT'
     $quoteText = '冒险者日历准备中…'
 } elseif ($isDark) {
-    $bgHex = '#191714'; $fgHex = '#F4EFE4'; $mutedHex = '#A69D8E'; $accentHex = '#F09B75'
+    $bgHex = '#1D1A15'; $fgHex = '#F4EFE4'; $mutedHex = '#A69D8E'; $accentHex = '#F09B75'
     $barBgHex = '#2E2922'; $barFillHex = '#D96E45'; $borderHex = '#3D372E'; $radius = '12'; $badgeText = ''
     $quoteText = '把要记住的事，交给今天。'
 } else {
@@ -373,7 +373,7 @@ if ($isNebula) {
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="PA_SPLASH_LOADER" Width="460" Height="300"
         WindowStyle="None" AllowsTransparency="True" Background="Transparent"
-        WindowStartupLocation="CenterScreen" Topmost="False" ResizeMode="NoResize">
+        WindowStartupLocation="CenterScreen" Topmost="True" ResizeMode="NoResize">
   <Border CornerRadius="$radius" Background="$bgHex" BorderBrush="$borderHex" BorderThickness="2" Padding="28,24">
     <Grid>
       <Grid.RowDefinitions>

@@ -34,6 +34,7 @@ export function resetLocalRecords(ctx: AppContext): Result<ResetLocalRecordsResu
     delete draft.summary
     draft.careState = createCareState(now)
     if (draft.sync) {
+      draft.sync.changeSeq += 1
       draft.sync.changeLog = []
       draft.sync.conflicts = []
       draft.sync.processedOps = []

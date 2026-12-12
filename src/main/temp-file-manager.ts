@@ -1,15 +1,18 @@
 import {
+  constants,
   copyFileSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  realpathSync,
   renameSync,
   rmSync,
   writeFileSync
 } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { extname, join, basename } from 'node:path'
+import { extname, join, basename, dirname, resolve } from 'node:path'
 
 export type TempKind = 'voice' | 'image'
 
@@ -40,14 +43,16 @@ interface RetainedEntry {
  */
 export class TempFileManager {
   private readonly dir: string
+  private readonly realDir: string
   private readonly registered = new Set<string>()
   private readonly retained = new Map<string, RetainedEntry>()
   private readonly clock: () => number
 
   constructor(rootDir?: string, clock: () => number = () => Date.now()) {
-    this.dir = rootDir ?? mkdtempSync(join(tmpdir(), 'pa-temp-'))
+    this.dir = resolve(rootDir ?? mkdtempSync(join(tmpdir(), 'pa-temp-')))
     this.clock = clock
     mkdirSync(this.dir, { recursive: true })
+    this.realDir = realpathSync.native(this.dir)
   }
 
   get directory(): string {
@@ -55,21 +60,49 @@ export class TempFileManager {
   }
 
   stage(sourcePath: string, kind: TempKind): string {
+    if (!this.hasOriginalDirectory()) throw new Error('Temporary directory is unavailable')
     if (!existsSync(sourcePath)) {
       throw new Error(`source not found: ${sourcePath}`)
     }
     const target = join(this.dir, `${kind}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}${extname(sourcePath) || ''}`)
-    copyFileSync(sourcePath, target)
+    copyFileSync(sourcePath, target, constants.COPYFILE_EXCL)
     this.registered.add(target)
     return target
   }
 
   stageBytes(fileName: string, bytes: Uint8Array, kind: TempKind): string {
+    if (!this.hasOriginalDirectory()) throw new Error('Temporary directory is unavailable')
     const safeName = basename(fileName).replace(/[^\w.-]/g, '_')
     const target = join(this.dir, `${kind}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}-${safeName}`)
-    writeFileSync(target, bytes)
+    writeFileSync(target, bytes, { flag: 'wx' })
     this.registered.add(target)
     return target
+  }
+
+  isManagedPath(filePath: string): boolean {
+    if (!this.isRegisteredPath(filePath) || !this.hasOriginalDirectory()) return false
+    try {
+      const info = lstatSync(filePath, { throwIfNoEntry: false })
+      // 已登记但遗失的文件仍由解析入口报告附件已过期。
+      return !info || (info.isFile() && info.nlink === 1)
+    } catch {
+      return false
+    }
+  }
+
+  private isRegisteredPath(filePath: string): boolean {
+    if (typeof filePath !== 'string') return false
+    const resolved = resolve(filePath)
+    // 只接受 stage 返回的路径拼写，确保调用方使用的就是校验过的路径。
+    return filePath === resolved && dirname(resolved) === this.dir && this.registered.has(resolved)
+  }
+
+  private hasOriginalDirectory(): boolean {
+    try {
+      return realpathSync.native(this.dir) === this.realDir
+    } catch {
+      return false
+    }
   }
 
   retain(paths: readonly string[], options: RetentionOptions): void {
@@ -79,7 +112,7 @@ export class TempFileManager {
     }
     const now = options.now ?? this.clock()
     for (const path of paths) {
-      if (this.retained.has(path)) continue
+      if (!this.isManagedPath(path) || this.retained.has(path)) continue
       const kind = options.kind ?? inferKind(path)
       const expiresAt = now + options.ttlMs
       const timer = setTimeout(() => {
@@ -87,7 +120,6 @@ export class TempFileManager {
       }, options.ttlMs)
       if (typeof timer.unref === 'function') timer.unref()
       this.retained.set(path, { kind, expiresAt, timer })
-      this.registered.add(path)
     }
   }
 
@@ -133,6 +165,8 @@ export class TempFileManager {
   }
 
   release(path: string): void {
+    if (!this.isRegisteredPath(path)) return
+    const canRemove = this.isManagedPath(path)
     const entry = this.retained.get(path)
     if (entry) {
       clearTimeout(entry.timer)
@@ -140,7 +174,7 @@ export class TempFileManager {
     }
     this.registered.delete(path)
     try {
-      if (existsSync(path)) rmSync(path, { force: true })
+      if (canRemove) rmSync(path, { force: true })
     } catch {
       // 清理失败不阻断业务
     }
@@ -155,7 +189,7 @@ export class TempFileManager {
 
   clearAll(): void {
     this.releaseAll()
-    if (!existsSync(this.dir)) return
+    if (!this.hasOriginalDirectory()) return
     try {
       for (const name of readdirSync(this.dir)) {
         try {

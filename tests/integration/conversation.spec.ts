@@ -1,24 +1,19 @@
 import { describe, expect, it } from 'vitest'
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { ok, type Result } from '@shared/result'
+import { fail, ok, type Result } from '@shared/result'
 import type { ParseRequest, ParseResult } from '@main/providers/types'
 import { resolveAccess, type ResolvedAccess, type ResolvedChannel } from '@main/ai/provider-resolver'
 import { emptyShellConfig } from '@shared/ai/access-config'
 import { getPresetCatalog } from '@shared/ai/preset-catalog'
 import { MemoryVault } from '@main/ai/credential-vault'
 import { Logger } from '@main/observability/logger'
-import { localParse } from '@main/providers/local-parser'
-import { at, createHarness } from '../helpers/harness'
+import { localParse, parseLocalAttachment } from '@main/providers/local-parser'
+import { at, createHarness, type Harness } from '../helpers/harness'
 
-const MEDIA_DIR = mkdtempSync(join(tmpdir(), 'pa-media-fixtures-'))
-let mediaSeq = 0
-
-function imagePart() {
-  mediaSeq += 1
-  const tempFilePath = join(MEDIA_DIR, `shot-${mediaSeq}.png`)
-  writeFileSync(tempFilePath, Buffer.from('fake-image-bytes'))
+function imagePart(harness: Harness) {
+  const tempFilePath = harness.tempFiles.stageBytes('shot.png', Buffer.from('fake-image-bytes'), 'image')
   return {
     kind: 'image' as const,
     tempFilePath,
@@ -27,10 +22,8 @@ function imagePart() {
   }
 }
 
-function voicePart() {
-  mediaSeq += 1
-  const tempFilePath = join(MEDIA_DIR, `voice-${mediaSeq}.webm`)
-  writeFileSync(tempFilePath, Buffer.from('fake-audio-bytes'))
+function voicePart(harness: Harness) {
+  const tempFilePath = harness.tempFiles.stageBytes('voice.webm', Buffer.from('fake-audio-bytes'), 'voice')
   return {
     kind: 'voice' as const,
     tempFilePath,
@@ -83,7 +76,7 @@ describe('能力缺口与通道来源（D6.2/D6.3）', () => {
       } as unknown as ResolvedChannel
     })
     const harness = createHarness(at(2026, 11, 9, 10, 0), { access })
-    const result = await harness.submitParts([imagePart()], 'image')
+    const result = await harness.submitParts([imagePart(harness)], 'image')
     expect(result.ok).toBe(true)
     if (!result.ok) return
     expect(result.data.errorCode).toBe('E_OCR_UNSUPPORTED')
@@ -102,7 +95,7 @@ describe('能力缺口与通道来源（D6.2/D6.3）', () => {
     })
     const harness = createHarness(at(2026, 11, 9, 10, 0), { access })
     const result = await harness.submitParts(
-      [{ kind: 'text', text: '明天下午三点开会' }, imagePart()],
+      [{ kind: 'text', text: '明天下午三点开会' }, imagePart(harness)],
       'composite'
     )
     expect(result.ok).toBe(true)
@@ -129,7 +122,7 @@ describe('能力缺口与通道来源（D6.2/D6.3）', () => {
       } as unknown as ResolvedChannel
     })
     const harness = createHarness(at(2026, 11, 9, 10, 0), { access })
-    const result = await harness.submitParts([voicePart()], 'voice')
+    const result = await harness.submitParts([voicePart(harness)], 'voice')
     expect(result.ok).toBe(true)
     if (!result.ok) return
     expect(result.data.errorCode).toBe('E_ASR_UNSUPPORTED')
@@ -158,7 +151,7 @@ describe('能力缺口与通道来源（D6.2/D6.3）', () => {
     })
     const harness = createHarness(at(2026, 11, 9, 10, 0), { access })
     const result = await harness.submitParts(
-      [{ kind: 'text', text: '明天下午三点开会' }, imagePart()],
+      [{ kind: 'text', text: '明天下午三点开会' }, imagePart(harness)],
       'composite'
     )
     expect(result.ok).toBe(true)
@@ -322,10 +315,105 @@ describe('会话解析主链路（T1~T5、T22、T23）', () => {
     expect(events).toHaveLength(1)
     expect(events[0]?.startAt).toBe(at(2026, 11, 16, 15, 0))
     expect(events[0]?.endAt).toBe(at(2026, 11, 16, 16, 0))
+    expect(harness.conversation.history().filter((item) => item.role === 'user').map(({ content }) => content))
+      .toEqual(['下周一有个会', '下午三点，大概一小时'])
+  })
+
+  it('重试解析只记录一次用户操作，并清空失败前的待补充意图', async () => {
+    let shouldFail = false
+    const harness = createHarness(at(2026, 11, 9, 10), { access: baseAccess({
+      text: {
+        kind: 'ready', presetId: 'custom', endpoint: 'https://fixture.invalid', model: 'fixture',
+        provider: { parse: async (request: ParseRequest) => shouldFail
+          ? fail('E_AI_AUTH_FAILED', 'error.aiAuthFailed')
+          : ok(localParse(request.description, request.referenceTime)) }
+      }
+    }) })
+    await harness.submit('下周一有个会')
+    expect(harness.store.session.state).toBe('clarifying')
+    shouldFail = true
+    const failed = await harness.conversation.resolve({ kind: 'supplement', text: '下午三点' })
+    expect(failed).toMatchObject({ ok: true, data: { state: 'failed' } })
+    expect(harness.store.session.pendingIntent).toBeUndefined()
+    shouldFail = false
+    const before = harness.conversation.history().filter((item) => item.role === 'user').length
+    const retried = await harness.conversation.resolve({ kind: 'reparse' })
+    expect(retried.ok).toBe(true)
+    expect(harness.conversation.history().filter((item) => item.role === 'user')).toHaveLength(before + 1)
   })
 })
 
 describe('冲突与重复（T6、T8）', () => {
+  it('对话修改按原时长定位冲突，确认后更新原事项的标题和完整补丁', async () => {
+    const harness = createHarness(at(2026, 11, 9, 10), { access: baseAccess({
+      text: {
+        kind: 'ready', presetId: 'custom', endpoint: 'https://fixture.invalid', model: 'fixture',
+        provider: { parse: async () => ok({
+          intentKind: 'modify', confidence: 0.95, replyText: '好的',
+          candidates: [{ title: '新标题', startExpression: '明天上午九点', location: '会议室', note: '带资料' }]
+        }) }
+      }
+    }) })
+    const create = (title: string, startAt: number, endAt: number) => {
+      const result = harness.schedule.createEvent({ title, startAt, endAt, sourceModality: 'text' })
+      if (!result.ok) throw new Error(result.error.code)
+      return result.data.eventId
+    }
+    const eventId = create('原事项', at(2026, 11, 9, 14), at(2026, 11, 9, 17))
+    const conflictId = create('后半段冲突', at(2026, 11, 10, 11), at(2026, 11, 10, 12))
+    harness.store.write((draft) => { draft.session.lastEventId = eventId })
+    const result = await harness.submit('改到明天上午九点，换新标题和会议室')
+    expect(result).toMatchObject({ ok: true, data: { state: 'conflict', conflicts: [{ eventId: conflictId, title: '后半段冲突' }] } })
+    expect(harness.store.session.pendingModification).toMatchObject({ eventId, patch: { title: '新标题', note: '带资料' } })
+    const confirmed = await harness.conversation.resolve({ kind: 'conflict_decision', choice: 'create_anyway' })
+    expect(confirmed).toMatchObject({ ok: true, data: { state: 'idle', createdEventId: eventId } })
+    expect(harness.store.snapshot().events).toHaveLength(2)
+    expect(harness.schedule.findEvent(eventId)).toMatchObject({
+      title: '新标题', startAt: at(2026, 11, 10, 9), endAt: at(2026, 11, 10, 12), location: '会议室', note: '带资料'
+    })
+  })
+
+  it('批量确认保留其余冲突供逐个处理', async () => {
+    const harness = createHarness(at(2026, 11, 9, 10))
+    const startAt = at(2026, 11, 10, 9)
+    const endAt = at(2026, 11, 10, 10)
+    harness.schedule.createEvent({ title: '已存在的安排', startAt, endAt, sourceModality: 'text' })
+    harness.store.write((draft) => {
+      draft.session.state = 'candidate_select'
+      draft.session.pendingCandidates = ['候选甲', '候选乙'].map((title) => ({
+        title, startAt, endAt, sourceModality: 'text', originalText: title, missingFields: [], confidence: 0.9
+      }))
+    })
+    expect(await harness.conversation.resolve({ kind: 'confirm_candidates', selectedIndexes: [0, 1] }))
+      .toMatchObject({ ok: true, data: { state: 'conflict', parsePreview: { title: '候选甲' } } })
+    expect(await harness.conversation.resolve({ kind: 'conflict_decision', choice: 'abandon' }))
+      .toMatchObject({ ok: true, data: { state: 'conflict', parsePreview: { title: '候选乙' } } })
+    expect(await harness.conversation.resolve({ kind: 'conflict_decision', choice: 'create_anyway' }))
+      .toMatchObject({ ok: true, data: { state: 'idle' } })
+    expect(harness.store.snapshot().events.map((event) => event.title)).toEqual(['已存在的安排', '候选乙'])
+  })
+
+  it('批量部分失败时保存一致的会话状态，成功列表只包含真正写入的事项', async () => {
+    const harness = createHarness(at(2026, 11, 9, 10))
+    const startAt = at(2026, 11, 10, 9)
+    const endAt = at(2026, 11, 10, 10)
+    harness.schedule.createEvent({ title: '重复事项', startAt, endAt, sourceModality: 'text' })
+    harness.store.write((draft) => {
+      draft.session.state = 'candidate_select'
+      draft.session.pendingCandidates = [
+        { title: '重复事项', startAt, endAt },
+        { title: '成功事项', startAt: endAt, endAt: endAt + 3600_000 },
+        { title: '失败事项', startAt: endAt, endAt: startAt }
+      ].map((item) => ({ ...item, sourceModality: 'text', originalText: item.title, missingFields: [], confidence: 0.9 }))
+    })
+    const result = await harness.conversation.resolve({ kind: 'confirm_candidates', selectedIndexes: [0, 1, 2] })
+    if (!result.ok) throw new Error(result.error.code)
+    expect(result.data.state).toBe('failed')
+    expect(harness.store.session.state).toBe(result.data.state)
+    expect(result.data.assistantMessage.content).toContain('已安排 1 项')
+    expect(result.data.assistantMessage.content).toContain('成功事项')
+    expect(result.data.assistantMessage.content).not.toMatch(/重复事项|失败事项/)
+  })
   it('T6 冲突后放弃不产生任何数据', async () => {
     const harness = createHarness(at(2026, 11, 9, 10, 0))
     const first = await harness.submit('明天下午三点开会')
@@ -498,5 +586,34 @@ describe('需结束/下课时间的事项自动追问与补全', () => {
     expect(first.data.state).toBe('clarifying')
     expect(first.data.assistantMessage.content).toContain('下课时间')
     expect(harness.store.snapshot().events).toHaveLength(0)
+  })
+})
+
+describe('本地图片和单句多日程', () => {
+  it('QuickCapture 图片保留结构化通知卡的标题、地点与备注', async () => {
+    const harness = createHarness(at(2026, 12, 11, 10), { access: baseAccess({
+      vision: { kind: 'ready', presetId: 'custom', endpoint: 'local', model: 'ocr',
+        provider: { extract: async () => ok({ text: '主题：开题答辩\n时间：明天下午3点\n地点：A302\n备注：带纸质材料' }) } },
+      text: { kind: 'ready', presetId: 'custom', endpoint: 'local', model: 'rules',
+        provider: { parse: async (request: ParseRequest) => ok(parseLocalAttachment(request)) } }
+    }) })
+    const result = await harness.conversation.submit({
+      modality: 'image', clientMessageId: 'quick-card', parts: [imagePart(harness)], attachment: { name: 'card.png' }
+    })
+    expect(result.ok).toBe(true)
+    const [event] = harness.store.snapshot().events
+    expect(event).toMatchObject({ title: '开题答辩', location: 'A302', note: '备注：带纸质材料' })
+  })
+
+  it('拆分同句安排，候选保留各自的日期和结束时刻', async () => {
+    const harness = createHarness(at(2026, 12, 11, 10))
+    const result = await harness.submit('明天9:00-10:30 晨会，下午14:00-15:00 评审')
+    if (!result.ok) throw new Error(result.error.code)
+    expect(result.data.state).toBe('candidate_select')
+    expect((await harness.conversation.resolve({ kind: 'confirm_candidates', selectedIndexes: [0, 1] })).ok).toBe(true)
+    expect(harness.store.snapshot().events.map(event => [event.startAt, event.endAt])).toEqual([
+      [at(2026, 12, 12, 9), at(2026, 12, 12, 10, 30)],
+      [at(2026, 12, 12, 14), at(2026, 12, 12, 15)]
+    ])
   })
 })

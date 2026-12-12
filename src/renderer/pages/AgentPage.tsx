@@ -185,6 +185,7 @@ export default function AgentPage({ onOpenSettings }: AgentPageProps): React.Rea
     try {
       buffer = await file.arrayBuffer()
     } catch {
+      if (fileAt(index) !== file) return
       markFileResult(index, {
         phase: 'failed',
         failureKind: 'unreadable',
@@ -192,6 +193,7 @@ export default function AgentPage({ onOpenSettings }: AgentPageProps): React.Rea
       })
       return
     }
+    if (fileAt(index) !== file) return
     const decoded = decodeTextBytes(new Uint8Array(buffer))
     if (!decoded.ok) {
       const binary = decoded.reason === 'binary'
@@ -252,6 +254,7 @@ export default function AgentPage({ onOpenSettings }: AgentPageProps): React.Rea
       fileTotal: batch?.files.length ?? 1
     })
     const ok = await sendParts([{ kind: 'text', text: `${header}\n${body}` }], { awaitCompletion: true })
+    if (fileAt(index) !== file) return
     if (!ok) {
       markFileResult(index, {
         phase: 'failed',
@@ -279,14 +282,14 @@ export default function AgentPage({ onOpenSettings }: AgentPageProps): React.Rea
   }
 
   useEffect(() => {
-    if (!batch) return
+    if (!batch || busy) return
     const action = nextImportAction(batch)
     if (action.kind !== 'read') return
-    const file = batch.files[action.index]
+    const file = useImportStore.getState().batch?.files[action.index]
     if (!file || file.phase !== 'queued') return
     void readOne(action.index)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [batch?.cursor, batch?.phase])
+  }, [batch, busy])
 
   useEffect(() => {
     if (!batch || batch.phase !== 'awaiting_decision' || busy) return
@@ -317,7 +320,7 @@ export default function AgentPage({ onOpenSettings }: AgentPageProps): React.Rea
 
   return (
     <main className="page agent-page">
-      <header className="page-top">
+      <header className="page-top agent-rail">
         <div className="page-top-copy">
           <span className="eyebrow">CHAT</span>
           <h1>对话</h1>
@@ -361,7 +364,8 @@ export default function AgentPage({ onOpenSettings }: AgentPageProps): React.Rea
         </div>
       </header>
 
-      <div className="agent-scroll" ref={scrollRef}>
+      <div className="agent-body">
+        <div className="agent-scroll" ref={scrollRef}>
         <MessageList
           messages={messages}
           pending={pending}
@@ -447,6 +451,7 @@ export default function AgentPage({ onOpenSettings }: AgentPageProps): React.Rea
         quoted={quoted}
         onRemoveQuote={removeQuote}
       />
+      </div>
 
       <ConversationHistoryDrawer
         open={historyOpen}

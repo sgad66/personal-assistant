@@ -15,7 +15,8 @@ import { DEFAULT_CHANNEL_STATES, preflightInput } from '@shared/ai/capability-ga
 import { detectEndpointRisk } from '@shared/ai/endpoint-guard'
 import { formatDuration, validateImage, validateText, validateVoice } from '../input-collector'
 import { transcodeAudioBlobToWav } from '../audio-wav'
-import { getLocalMediaPreview, registerLocalMediaPreview } from '../media-preview-cache'
+import { getLocalMediaPreview, registerLocalMediaPreview, releaseLocalMediaPreview } from '../media-preview-cache'
+import { useMicrophoneRecording } from '../use-microphone-recording'
 import { compressImageFile } from '../chat-attachment'
 import { usePreferencesStore } from '../stores/preferences-store'
 import Icon from './Icon'
@@ -38,8 +39,6 @@ interface InputBarProps {
   readonly onRemoveQuote?: (messageId: string) => void
 }
 
-const MAX_RECORD_MS = 60_000
-
 export default function InputBar({
   disabled,
   onSend,
@@ -58,9 +57,6 @@ export default function InputBar({
 }: InputBarProps): React.ReactElement {
   const [text, setText] = useState('')
   const [attachments, setAttachments] = useState<InputPart[]>([])
-  const [recording, setRecording] = useState(false)
-  const [stopping, setStopping] = useState(false)
-  const [elapsed, setElapsed] = useState(0)
   const [localError, setLocalError] = useState<string | undefined>(undefined)
   const [sending, setSending] = useState(false)
   const [dragging, setDragging] = useState(false)
@@ -70,11 +66,7 @@ export default function InputBar({
   const [pendingParts, setPendingParts] = useState<readonly InputPart[] | null>(null)
   const sendKeyMode = usePreferencesStore((state) => state.sendKeyMode)
 
-  const recorderRef = useRef<MediaRecorder | null>(null)
-  const streamRef = useRef<MediaStream | null>(null)
-  const chunksRef = useRef<Blob[]>([])
-  const timerRef = useRef<number | null>(null)
-  const startAtRef = useRef(0)
+  const ownedPreviews = useRef(new Set<string>())
   const fileInputRef = useRef<HTMLInputElement | null>(null)
   const textareaRef = useRef<HTMLTextAreaElement | null>(null)
 
@@ -82,32 +74,13 @@ export default function InputBar({
   const voiceReady = states.asr === 'available'
   const visionReady = states.vision === 'available'
 
-  const cleanupRecording = useCallback(() => {
-    if (timerRef.current !== null) {
-      window.clearInterval(timerRef.current)
-      timerRef.current = null
+  useEffect(() => {
+    const owned = ownedPreviews.current
+    return () => {
+      for (const path of owned) releaseLocalMediaPreview(path)
+      owned.clear()
     }
-    if (streamRef.current) {
-      streamRef.current.getTracks().forEach((track) => track.stop())
-      streamRef.current = null
-    }
-    recorderRef.current = null
-    setRecording(false)
-    setStopping(false)
-    setElapsed(0)
   }, [])
-
-  useEffect(
-    () => () => {
-      const recorder = recorderRef.current
-      if (recorder) {
-        recorder.onstop = null
-        if (recorder.state !== 'inactive') recorder.stop()
-      }
-      cleanupRecording()
-    },
-    [cleanupRecording]
-  )
 
   useEffect(() => {
     if (!seedText) return
@@ -159,12 +132,15 @@ export default function InputBar({
     try {
       const blob = new Blob(chunks, { type: mimeType || 'audio/webm' })
       const wavBytes = await transcodeAudioBlobToWav(blob)
+      if (!mountedRef.current) return
       const playableBlob = wavBytes ? new Blob([wavBytes], { type: 'audio/wav' }) : blob
       const staged = await window.pa.agent.stageTempFile(
         wavBytes
           ? { fileName: 'voice.wav', mimeType: 'audio/wav', bytes: wavBytes }
           : { fileName: 'voice.webm', mimeType: mimeType || 'audio/webm', bytes: await blob.arrayBuffer() }
       )
+      if (!mountedRef.current) return
+      ownedPreviews.current.add(staged.tempFilePath)
       registerLocalMediaPreview(staged.tempFilePath, URL.createObjectURL(playableBlob))
       const part: VoicePart = {
         kind: 'voice',
@@ -178,50 +154,13 @@ export default function InputBar({
     }
   }, [])
 
-  const startRecording = async (): Promise<void> => {
-    if (disabled || sending) return
-    setLocalError(undefined)
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
-      streamRef.current = stream
-      const recorder = new MediaRecorder(stream)
-      recorderRef.current = recorder
-      chunksRef.current = []
-      startAtRef.current = Date.now()
-      recorder.ondataavailable = (event) => {
-        if (event.data.size > 0) chunksRef.current.push(event.data)
-      }
-      recorder.onstop = () => {
-        const duration = Math.min(Date.now() - startAtRef.current, MAX_RECORD_MS)
-        const chunks = chunksRef.current
-        chunksRef.current = []
-        const mimeType = recorder.mimeType
-        cleanupRecording()
-        void stageVoice(chunks, mimeType, duration)
-      }
-      recorder.start(200)
-      setRecording(true)
-      setElapsed(0)
-      timerRef.current = window.setInterval(() => {
-        const passed = Date.now() - startAtRef.current
-        setElapsed(passed)
-        if (passed >= MAX_RECORD_MS && recorder.state !== 'inactive') {
-          setStopping(true)
-          recorder.stop()
-        }
-      }, 200)
-    } catch {
-      cleanupRecording()
-      setLocalError('无法访问麦克风，请在系统设置中允许麦克风权限')
-    }
-  }
-
-  const stopRecording = (): void => {
-    const recorder = recorderRef.current
-    if (!recorder || recorder.state === 'inactive') return
-    setStopping(true)
-    recorder.stop()
-  }
+  const { recording, stopping, elapsed, mountedRef, start: startRecording, stop: stopRecording } =
+    useMicrophoneRecording({
+      blocked: disabled || sending || !voiceReady,
+      trackElapsed: true,
+      onRecorded: (chunks, mimeType, durationMs) => void stageVoice(chunks, mimeType, durationMs),
+      onError: () => setLocalError('无法访问麦克风，请在系统设置中允许麦克风权限')
+    })
 
   const pickImage = async (file: File): Promise<void> => {
     const validation = validateImage(file.size, file.type)
@@ -231,11 +170,14 @@ export default function InputBar({
     }
     try {
       const compressed = await compressImageFile(file)
+      if (!mountedRef.current) return
       const staged = await window.pa.agent.stageTempFile({
         fileName: compressed.fileName,
         mimeType: compressed.mimeType,
         bytes: compressed.bytes
       })
+      if (!mountedRef.current) return
+      ownedPreviews.current.add(staged.tempFilePath)
       registerLocalMediaPreview(staged.tempFilePath, URL.createObjectURL(file))
       const part: ImagePart = {
         kind: 'image',
@@ -265,6 +207,11 @@ export default function InputBar({
     try {
       const ok = await onSend([...parts])
       if (ok) {
+        for (const part of parts) {
+          if (part.kind !== 'text') ownedPreviews.current.delete(part.tempFilePath)
+        }
+        for (const path of ownedPreviews.current) releaseLocalMediaPreview(path)
+        ownedPreviews.current.clear()
         setText('')
         setAttachments([])
         setLocalError(undefined)
@@ -502,6 +449,10 @@ export default function InputBar({
                     aria-label="移除附件"
                     onMouseDown={(event) => event.preventDefault()}
                     onClick={() => {
+                      if (part.kind !== 'text') {
+                        ownedPreviews.current.delete(part.tempFilePath)
+                        releaseLocalMediaPreview(part.tempFilePath)
+                      }
                       setAttachments((current) => current.filter((_item, i) => i !== index))
                       textareaRef.current?.focus()
                     }}

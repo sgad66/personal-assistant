@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import type { VoicePart } from '@shared/ipc-contracts'
 import { useNavigationStore } from '../../stores/navigation-store'
 import { useAgentStore } from '../../stores/agent-store'
@@ -6,7 +6,8 @@ import { usePreferencesStore, usesClassicComponents } from '../../stores/prefere
 import { DOCUMENT_ACCEPT, IMAGE_ACCEPT, readChatAttachment } from '../../chat-attachment'
 import { LIMITS } from '@shared/schemas'
 import { transcodeAudioBlobToWav } from '../../audio-wav'
-import { registerLocalMediaPreview } from '../../media-preview-cache'
+import { registerLocalMediaPreview, releaseLocalMediaPreview } from '../../media-preview-cache'
+import { useMicrophoneRecording } from '../../use-microphone-recording'
 import { pixelEvents } from '../../pixel/pixel-store'
 import './quick-attachment.css'
 import Icon from '../Icon'
@@ -21,8 +22,6 @@ interface Feedback {
   readonly tone: 'ok' | 'warn' | 'error'
   readonly text: string
 }
-
-const MAX_RECORD_MS = 60_000
 
 const PROMPT_TEMPLATES: readonly { readonly label: string; readonly text: string }[] = [
   { label: '📅 新建日程', text: '明天上午 10 点安排项目评审会' },
@@ -43,7 +42,6 @@ export default function QuickCapture({
   const [text, setText] = useState('')
   const [feedback, setFeedback] = useState<Feedback | undefined>(undefined)
   const [menuOpen, setMenuOpen] = useState(false)
-  const [recording, setRecording] = useState(false)
   const [attachment, setAttachment] = useState<{ file: File; kind: 'file' | 'image'; previewUrl?: string }>()
 
   const menuRef = useRef<HTMLDivElement>(null)
@@ -52,12 +50,7 @@ export default function QuickCapture({
   const addRef = useRef<HTMLButtonElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
   const barRef = useRef<HTMLFormElement>(null)
-  const recorderRef = useRef<MediaRecorder | null>(null)
-  const streamRef = useRef<MediaStream | null>(null)
-  const chunksRef = useRef<Blob[]>([])
-  const recordStartRef = useRef(0)
   const timerRef = useRef<number | null>(null)
-  const stopGuardRef = useRef<number | null>(null)
 
   useEffect(() => {
     if (!seedDraft) return
@@ -66,30 +59,14 @@ export default function QuickCapture({
     inputRef.current?.focus()
   }, [seedDraft, onSeedDraftConsumed])
 
-  const cleanupRecording = useCallback(() => {
-    if (stopGuardRef.current !== null) {
-      window.clearTimeout(stopGuardRef.current)
-      stopGuardRef.current = null
-    }
-    if (streamRef.current) {
-      streamRef.current.getTracks().forEach((t) => t.stop())
-      streamRef.current = null
-    }
-    recorderRef.current = null
-    setRecording(false)
+  useEffect(() => () => {
+    if (timerRef.current !== null) window.clearTimeout(timerRef.current)
   }, [])
 
   useEffect(() => {
-    return () => {
-      const recorder = recorderRef.current
-      if (recorder) {
-        recorder.onstop = null
-        if (recorder.state !== 'inactive') recorder.stop()
-      }
-      cleanupRecording()
-      if (timerRef.current !== null) window.clearTimeout(timerRef.current)
-    }
-  }, [cleanupRecording])
+    const preview = attachment?.previewUrl
+    return () => { if (preview) URL.revokeObjectURL(preview) }
+  }, [attachment?.previewUrl])
 
   useEffect(() => {
     if (!menuOpen) return
@@ -155,32 +132,40 @@ export default function QuickCapture({
     try {
       const blob = new Blob(chunks, { type: mimeType || 'audio/webm' })
       const wavBytes = await transcodeAudioBlobToWav(blob)
+      if (!mountedRef.current) return
       const playableBlob = wavBytes ? new Blob([wavBytes], { type: 'audio/wav' }) : blob
       const staged = await window.pa.agent.stageTempFile(
         wavBytes
           ? { fileName: 'voice.wav', mimeType: 'audio/wav', bytes: wavBytes }
           : { fileName: 'voice.webm', mimeType: mimeType || 'audio/webm', bytes: await blob.arrayBuffer() }
       )
+      if (!mountedRef.current) return
       registerLocalMediaPreview(staged.tempFilePath, URL.createObjectURL(playableBlob))
       const part: VoicePart = {
         kind: 'voice',
         tempFilePath: staged.tempFilePath,
-        durationMs: Math.max(1_000, Math.min(MAX_RECORD_MS, durationMs))
+        durationMs: Math.max(1_000, Math.min(LIMITS.voiceMs, durationMs))
       }
       if (uiStyle === 'pixel16') pixelEvents.notifySubmit()
       void useAgentStore.getState().init()
       navigate('agent')
-      void sendParts([part])
+      if (!await sendParts([part])) releaseLocalMediaPreview(part.tempFilePath)
     } catch {
+      if (!mountedRef.current) return
       showFeedback({ tone: 'error', text: '语音保存失败，请改用文字或到对话页重试' })
     }
   }
 
-  const toggleVoice = async (): Promise<void> => {
+  const { recording, mountedRef, start: startVoice, stop: stopVoice } = useMicrophoneRecording({
+    blocked: Boolean(attachment),
+    onRecorded: (chunks, mimeType, durationMs) => void stageAndSendVoice(chunks, mimeType, durationMs),
+    onError: () => showFeedback({ tone: 'error', text: '无法访问麦克风，请允许麦克风权限' })
+  })
+
+  const toggleVoice = (): void => {
     if (attachment) return
     if (recording) {
-      const rec = recorderRef.current
-      if (rec && rec.state !== 'inactive') rec.stop()
+      stopVoice()
       return
     }
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
@@ -188,33 +173,7 @@ export default function QuickCapture({
       onMore()
       return
     }
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
-      streamRef.current = stream
-      const recorder = new MediaRecorder(stream)
-      recorderRef.current = recorder
-      chunksRef.current = []
-      recordStartRef.current = Date.now()
-      recorder.ondataavailable = (ev) => {
-        if (ev.data.size > 0) chunksRef.current.push(ev.data)
-      }
-      recorder.onstop = () => {
-        const dur = Date.now() - recordStartRef.current
-        const chunks = chunksRef.current
-        const mime = recorder.mimeType
-        chunksRef.current = []
-        cleanupRecording()
-        void stageAndSendVoice(chunks, mime, dur)
-      }
-      recorder.start(200)
-      setRecording(true)
-      stopGuardRef.current = window.setTimeout(() => {
-        if (recorder.state !== 'inactive') recorder.stop()
-      }, MAX_RECORD_MS)
-    } catch {
-      cleanupRecording()
-      showFeedback({ tone: 'error', text: '无法访问麦克风，请允许麦克风权限' })
-    }
+    void startVoice()
   }
 
   const submit = async (event?: React.FormEvent): Promise<void> => {
@@ -233,15 +192,17 @@ export default function QuickCapture({
         ? [await readChatAttachment(attachment.file, attachment.kind)]
         : [{ kind: 'text' as const, text: trimmed }]
     } catch {
+      if (!mountedRef.current) return
       showFeedback({ tone: 'error', text: '附件读取失败，请重试。' })
       return
     }
+    if (!mountedRef.current) return
     const attachmentMeta = attachment ? { name: attachment.file.name, question: trimmed } : undefined
     const firstPart = parts[0]
     if (attachment?.kind === 'image' && firstPart?.kind === 'image') {
       registerLocalMediaPreview(
         firstPart.tempFilePath,
-        attachment.previewUrl ?? URL.createObjectURL(attachment.file)
+        URL.createObjectURL(attachment.file)
       )
     }
     if (uiStyle === 'pixel16') {
@@ -251,7 +212,8 @@ export default function QuickCapture({
     setText('')
     setAttachment(undefined)
     navigate('agent')
-    void sendParts(parts, attachmentMeta ? { attachment: attachmentMeta } : undefined)
+    const sent = await sendParts(parts, attachmentMeta ? { attachment: attachmentMeta } : undefined)
+    if (!sent && firstPart?.kind === 'image') releaseLocalMediaPreview(firstPart.tempFilePath)
   }
 
   if (usesClassicComponents(uiStyle)) {
@@ -394,7 +356,7 @@ export default function QuickCapture({
   }
 
   return (
-    <div className="px-capture-wrap">
+    <div className="px-capture-wrap" ref={menuRef}>
       {attachment && (
         <div className="capture-attachment pixel-panel">
           {attachment.kind === 'image' && attachment.previewUrl ? (
@@ -415,7 +377,7 @@ export default function QuickCapture({
       )}
 
       {menuOpen && (
-        <div id="quick-actions-popover" ref={menuRef} className="px-quick-popover pixel-panel" role="group" aria-label="快捷指令与附件">
+        <div id="quick-actions-popover" className="px-quick-popover pixel-panel" role="group" aria-label="快捷指令与附件">
           <button
             type="button"
             className="pixel-btn px-pop-btn"

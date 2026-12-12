@@ -38,8 +38,6 @@ import com.personalassistant.mobile.ui.haptics.AndroidHapticEngine
 import com.personalassistant.mobile.ui.haptics.HapticPattern
 import com.personalassistant.mobile.ui.theme.MacaronPalette
 import com.personalassistant.mobile.ui.theme.PaMobileTheme
-import com.personalassistant.mobile.voice.VoiceDumpDecomposer
-import com.personalassistant.mobile.voice.VoiceDumpStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -52,7 +50,7 @@ class ShareIngestActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
 
         val sharedText = intent?.getStringExtra(Intent.EXTRA_TEXT)
-        val sharedUri: Uri? = if (Build.VERSION.SDK_INT >= 33) {
+        val sharedUri: Uri? = intent?.data ?: if (Build.VERSION.SDK_INT >= 33) {
             intent?.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
         } else {
             @Suppress("DEPRECATION")
@@ -71,7 +69,6 @@ class ShareIngestActivity : ComponentActivity() {
                 var analyzing by remember { mutableStateOf(true) }
                 var candidate by remember { mutableStateOf<ParsedScheduleCandidate?>(null) }
                 var knowledge by remember { mutableStateOf<FocusKnowledgeItem?>(null) }
-                var rawExcerpt by remember { mutableStateOf(sharedText.orEmpty()) }
                 var doneText by remember { mutableStateOf<String?>(null) }
 
                 LaunchedEffect(Unit) {
@@ -82,14 +79,15 @@ class ShareIngestActivity : ComponentActivity() {
                             else -> ""
                         }
                     }
-                    rawExcerpt = extracted
                     val existing = CacheStore(applicationContext).loadSnapshot().events
                     val classified = if (extracted.isNotBlank()) {
                         CaptureContentClassifier.classify(extracted, existing)
                     } else {
                         null
                     }
-                    if (classified != null && Settings.canDrawOverlays(applicationContext)) {
+                    if (classified != null && intent?.action == Intent.ACTION_SEND &&
+                        Settings.canDrawOverlays(applicationContext)
+                    ) {
                         FloatingCapsuleManager.showScreenshotRadar(applicationContext, sharedUri, classified)
                         finish()
                         return@LaunchedEffect
@@ -152,10 +150,14 @@ class ShareIngestActivity : ComponentActivity() {
                                     )
                                     Text(c.title, style = MaterialTheme.typography.titleMedium, color = MacaronPalette.Ink)
                                     Text(
-                                        "${fmt.format(Date(c.startAt))}${c.conflictHint?.let { " · $it" } ?: " · 已避开冲突时段"}",
+                                        if (c.isDeadlineOnly) "截止 ${fmt.format(Date(c.endAt))}"
+                                        else "${fmt.format(Date(c.startAt))} 至 ${fmt.format(Date(c.endAt))}",
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = MacaronPalette.Ink2
                                     )
+                                    listOfNotNull(c.location, c.conflictHint).forEach { detail ->
+                                        Text(detail, color = MacaronPalette.Ink2)
+                                    }
                                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                         OutlinedButton(
                                             onClick = { finish() },
@@ -174,26 +176,18 @@ class ShareIngestActivity : ComponentActivity() {
                                         ) { Text("1秒入库") }
                                     }
                                 }
-                                else -> {
-                                    val k = knowledge
+                                knowledge != null -> {
+                                    val k = knowledge!!
                                     Text(
-                                        if (k != null) "✨ 攻略/图文 · 沉淀进「近期焦点」词云？" else "未识别到明确时间，收为碎片灵感？",
+                                        "攻略/图文 · 加入「近期焦点」词云？",
                                         style = MaterialTheme.typography.titleMedium,
                                         color = MacaronPalette.Ink
                                     )
-                                    if (k != null) {
-                                        Text(
-                                            "【${k.sourceTag}】${k.title} · 关键词：${k.keywords.joinToString(" / ")}",
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = MacaronPalette.Accent
-                                        )
-                                    } else if (rawExcerpt.isNotBlank()) {
-                                        Text(
-                                            rawExcerpt.take(120),
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = MacaronPalette.Ink2
-                                        )
-                                    }
+                                    Text(
+                                        "【${k.sourceTag}】${k.title} · 关键词：${k.keywords.joinToString(" / ")}",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MacaronPalette.Accent
+                                    )
                                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                         OutlinedButton(
                                             onClick = { finish() },
@@ -202,26 +196,19 @@ class ShareIngestActivity : ComponentActivity() {
                                         ) { Text("忽略") }
                                         Button(
                                             onClick = {
-                                                if (k != null) {
-                                                    IngestHelper.persistFocusKnowledgeAndSyncAsync(applicationContext, k)
-                                                    haptics.play(HapticPattern.TASK_COMPLETE)
-                                                    doneText = "已沉淀进「近期焦点」词云 ✓"
-                                                } else {
-                                                    val snippet = rawExcerpt.ifBlank { "分享的图片灵感" }
-                                                    val dump = VoiceDumpDecomposer.decompose(
-                                                        snippet,
-                                                        CacheStore(applicationContext).loadSnapshot().events
-                                                    )
-                                                    VoiceDumpStore(applicationContext).add(dump)
-                                                    haptics.play(HapticPattern.TASK_COMPLETE)
-                                                    doneText = "已收好碎片灵感 ✓"
-                                                }
+                                                IngestHelper.persistFocusKnowledgeAndSyncAsync(applicationContext, k)
+                                                haptics.play(HapticPattern.TASK_COMPLETE)
+                                                doneText = "已沉淀进「近期焦点」词云 ✓"
                                             },
                                             shape = RoundedCornerShape(999.dp),
                                             colors = ButtonDefaults.buttonColors(containerColor = MacaronPalette.Accent),
                                             modifier = Modifier.weight(1.3f)
-                                        ) { Text(if (k != null) "放入近期焦点" else "收进整理单") }
+                                        ) { Text("放入近期焦点") }
                                     }
+                                }
+                                else -> {
+                                    Text("未能从图片中读取文字，请换一张清晰的图片。", color = MacaronPalette.Ink)
+                                    OutlinedButton(onClick = { finish() }) { Text("关闭") }
                                 }
                             }
                         }

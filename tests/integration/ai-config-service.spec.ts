@@ -158,12 +158,18 @@ describe('AI 配置服务：保存与生效', () => {
     expect(registry.current()).toEqual(before)
   })
 
-  it('并发保存只落盘一次且只广播一次', async () => {
+  it('并发保存依次落盘，后一次提交可使用前一次保存的密钥', async () => {
     const { service, emitted } = createService()
-    const [first, second] = await Promise.all([service.save(groqInput()), service.save(groqInput())])
+    const [first, second] = await Promise.all([
+      service.save(groqInput()),
+      service.save(groqInput({ keyOps: [{ op: 'keep', presetId: 'groq' }], timeouts: { relaxed: true } }))
+    ])
     expect(first.ok).toBe(true)
     expect(second.ok).toBe(true)
-    expect(emitted.length).toBe(1)
+    expect(first.view?.timeouts?.relaxed).not.toBe(true)
+    expect(second.view?.timeouts?.relaxed).toBe(true)
+    expect(service.load().view?.timeouts?.relaxed).toBe(true)
+    expect(emitted).toHaveLength(2)
   })
 
   it('v1 入参且 apiKey 为空时保留已存 Key', async () => {

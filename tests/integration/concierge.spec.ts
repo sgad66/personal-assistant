@@ -244,3 +244,63 @@ describe('日程与信息管家', () => {
     expect(h.load().store.snapshot().concierge?.items).toEqual([])
   })
 })
+
+describe('图片与课表走正确的入口', () => {
+  async function submitImage(h: ReturnType<typeof setup>, text: string) {
+    h.ctx.aiRegistry.publish({
+      ...h.ctx.aiAccess(),
+      vision: { kind: 'ready', presetId: 'custom', endpoint: 'local', model: 'test OCR',
+        provider: { extract: async () => ok({ text }) } }
+    })
+    const tempFilePath = h.ctx.tempFiles.stageBytes('fixture.png', Buffer.from('fixture'), 'image')
+    const result = await h.ctx.conversation.submit({
+      clientMessageId: 'ocr-regression', modality: 'image',
+      parts: [{ kind: 'image', mimeType: 'image/png', byteSize: 7, tempFilePath }]
+    })
+    if (!result.ok) throw new Error(result.error.code)
+    return result.data
+  }
+
+  it('不把课表里的时间冒号误识别成群聊发件人', async () => {
+    const h = setup()
+    const response = await h.say('周一 08:30-10:00 高等数学 教一101\n周二 10:15-11:45 大学英语 教二203')
+    expect(response).toContain('高等数学')
+    expect(response).toContain('大学英语')
+    expect(h.ctx.store.snapshot().concierge?.items ?? []).toEqual([])
+  })
+
+  it('截图通知的草案显示起止时间，确认后保留原时间和地点', async () => {
+    const h = setup()
+    const result = await submitImage(h, '主题：项目评审\r\n时间：明天下午三点到四点半\r\n地点：A302\r\n备注：带纸质材料')
+    expect(result.assistantMessage.content).toContain('15:00 至 16:30 | A302 |')
+    expect(await h.say('确认写入 #1')).toContain('已写入日程')
+    expect(h.ctx.store.snapshot().events[0]).toMatchObject({
+      title: '项目评审',
+      startAt: new Date(2026, 11, 12, 15).getTime(),
+      endAt: new Date(2026, 11, 12, 16, 30).getTime(),
+      location: 'A302'
+    })
+  })
+
+  it('裸发多日程图片保留多个候选与独立截止属性', async () => {
+    const h = setup()
+    const result = await submitImage(h, '明天09:00-10:30 高等数学\n12月18日24:00前提交报告')
+    expect(result.state).toBe('candidate_select')
+    expect(result.candidates?.map(item => item.title)).toHaveLength(2)
+    const confirmed = await h.ctx.conversation.resolve({ kind: 'confirm_candidates', selectedIndexes: [0, 1] })
+    expect(confirmed.ok).toBe(true)
+    const events = h.ctx.store.snapshot().events
+    expect(events).toHaveLength(2)
+    expect(events[0].isDeadlineOnly).toBeUndefined()
+    expect(events[1].deadlineAt).toBe(new Date(2026, 11, 18, 23, 59).getTime())
+    expect(events[1].startAt).toBe(events[1].deadlineAt)
+  })
+
+  it('普通截图继续正常回复，明确转发的消息仍交给管家', async () => {
+    const ordinary = await submitImage(setup(), '这段文章主要讲述城市中的候鸟如何辨认方向以及季节温差对它们迁徙路线的影响。')
+    expect(ordinary.assistantMessage.sourceLabel).not.toBe('日程管家')
+    expect(ordinary.candidates ?? []).toEqual([])
+    const forwarded = await submitImage(setup(), '微信 导师：立刻确认开题报告')
+    expect(forwarded.assistantMessage.content).toContain('[P0 紧急穿透]')
+  })
+})

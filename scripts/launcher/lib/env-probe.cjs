@@ -351,12 +351,12 @@ function deriveMode(report) {
   if (deps && deps.result === 'missing') return { mode: 'repair', reason: '依赖不完整，需要安装' }
   if (binary && binary.result === 'missing') return { mode: 'repair', reason: 'Electron 运行文件缺失，需要修复' }
   const artifacts = byOrder(6)
+  if (artifacts && artifacts.result === 'pass') return { mode: 'prod', reason: '构建产物完整' }
+  const port = byOrder(7)
+  if (port && port.result === 'blocked') return { mode: 'blocked', reason: '开发端口全部被占用' }
   if (artifacts && artifacts.result === 'incomplete') {
     return { mode: 'dev', reason: artifacts.detail || '构建产物不完整' }
   }
-  const port = byOrder(7)
-  if (port && port.result === 'blocked') return { mode: 'blocked', reason: '开发端口全部被占用' }
-  if (artifacts && artifacts.result === 'pass') return { mode: 'prod', reason: '构建产物完整' }
   return { mode: 'dev', reason: '按开发模式启动' }
 }
 
@@ -448,6 +448,7 @@ async function probeAll(options) {
     actualPort: null
   }
   const derived = deriveMode(report)
+  if (derived.mode === 'prod') report.summary = summarize(items.filter((item) => item.order !== 7))
   report.selectedMode = derived.mode
   report.reason = derived.reason
   return report

@@ -40,7 +40,7 @@ const mobileAttachmentSchema = z.object({
 
 const mobileSubmitBodySchema = z.object({
   clientMessageId: z.string().min(8).max(128),
-  text: z.string().max(LIMITS.attachmentChars).optional(),
+  text: z.string().trim().max(LIMITS.textChars).optional(),
   attachments: z.array(mobileAttachmentSchema).max(4).optional(),
   quotes: z.array(messageQuoteSchema).max(5).optional()
 })
@@ -181,64 +181,78 @@ export class MobileApi {
     }
 
     const parts: InputPart[] = []
-    const text = parsed.data.text?.trim()
-    if (text && text.length > 0) {
+    const text = parsed.data.text
+    if (text) {
       parts.push({ kind: 'text', text })
     }
 
-    for (const attachment of parsed.data.attachments ?? []) {
-      let bytes: Buffer
-      try {
-        bytes = Buffer.from(attachment.base64, 'base64')
-      } catch {
-        return apiError(400, '附件编码无效')
+    let envelope: SubmitEnvelope | undefined
+    try {
+      for (const attachment of parsed.data.attachments ?? []) {
+        const encoded = attachment.base64.replace(/\s/g, '')
+        const payload = encoded.replace(/={1,2}$/, '')
+        if (/[^a-z0-9+/_-]/i.test(payload) || payload.length % 4 === 1 ||
+            (encoded.length !== payload.length && encoded.length % 4 !== 0)) {
+          return apiError(400, '附件编码无效')
+        }
+        const bytes = Buffer.from(payload, 'base64')
+        if (bytes.byteLength === 0) {
+          return apiError(400, '附件内容为空')
+        }
+        if (attachment.kind === 'image') {
+          const mimeType = normalizeImageMime(attachment.mimeType)
+          if (!mimeType) return apiError(400, '不支持的图片格式')
+          if (bytes.byteLength > LIMITS.imageBytes) return apiError(413, '图片大小超出 10 MB 限制')
+          const tempFilePath = this.ctx.tempFiles.stageBytes(attachment.fileName, bytes, 'image')
+          parts.push({
+            kind: 'image',
+            tempFilePath,
+            byteSize: bytes.byteLength,
+            mimeType
+          })
+        } else {
+          if (!attachment.mimeType.trim().toLowerCase().startsWith('audio/')) return apiError(400, '不支持的语音格式')
+          if (bytes.byteLength > LIMITS.voiceBytes) return apiError(413, '语音大小超出 10 MB 限制')
+          const tempFilePath = this.ctx.tempFiles.stageBytes(attachment.fileName, bytes, 'voice')
+          parts.push({
+            kind: 'voice',
+            tempFilePath,
+            durationMs: Math.max(1000, Math.min(LIMITS.voiceMs, attachment.durationMs ?? 5000))
+          })
+        }
       }
-      if (bytes.byteLength === 0) {
-        return apiError(400, '附件内容为空')
+
+      if (parts.length === 0) {
+        return apiError(400, '请输入内容或附带图片、语音')
       }
-      if (attachment.kind === 'image') {
-        const mimeType = normalizeImageMime(attachment.mimeType)
-        if (!mimeType) return apiError(400, '不支持的图片格式')
-        if (bytes.byteLength > LIMITS.imageBytes) return apiError(413, '图片大小超出 10 MB 限制')
-        const tempFilePath = this.ctx.tempFiles.stageBytes(attachment.fileName, bytes, 'image')
-        parts.push({
-          kind: 'image',
-          tempFilePath,
-          byteSize: bytes.byteLength,
-          mimeType
-        })
-      } else {
-        const tempFilePath = this.ctx.tempFiles.stageBytes(attachment.fileName, bytes, 'voice')
-        parts.push({
-          kind: 'voice',
-          tempFilePath,
-          durationMs: Math.max(1000, Math.min(LIMITS.voiceMs, attachment.durationMs ?? 5000))
-        })
+
+      const kinds = new Set(parts.map((part) => part.kind))
+      const modality: SubmitEnvelope['modality'] =
+        kinds.size >= 2 ? 'composite' : (parts[0]?.kind ?? 'text')
+
+      const envelopeCandidate: SubmitEnvelope = {
+        clientMessageId: parsed.data.clientMessageId,
+        modality,
+        parts,
+        ...(parsed.data.quotes && parsed.data.quotes.length > 0
+          ? { quotes: parsed.data.quotes as readonly MessageQuote[] }
+          : {})
+      }
+      const validated = submitEnvelopeSchema.safeParse(envelopeCandidate)
+      if (!validated.success) {
+        return apiError(400, validated.error.issues[0]?.message ?? '输入格式有误')
+      }
+
+      envelope = validated.data
+    } finally {
+      if (!envelope) {
+        for (const part of parts) {
+          if (part.kind !== 'text') this.ctx.tempFiles.release(part.tempFilePath)
+        }
       }
     }
 
-    if (parts.length === 0) {
-      return apiError(400, '请输入内容或附带图片、语音')
-    }
-
-    const kinds = new Set(parts.map((part) => part.kind))
-    const modality: SubmitEnvelope['modality'] =
-      kinds.size >= 2 ? 'composite' : (parts[0]?.kind ?? 'text')
-
-    const envelopeCandidate: SubmitEnvelope = {
-      clientMessageId: parsed.data.clientMessageId,
-      modality,
-      parts,
-      ...(parsed.data.quotes && parsed.data.quotes.length > 0
-        ? { quotes: parsed.data.quotes as readonly MessageQuote[] }
-        : {})
-    }
-    const validated = submitEnvelopeSchema.safeParse(envelopeCandidate)
-    if (!validated.success) {
-      return apiError(400, validated.error.issues[0]?.message ?? '输入格式有误')
-    }
-
-    const result = await this.ctx.conversation.submit(validated.data, {})
+    const result = await this.ctx.conversation.submit(envelope, {})
     this.emitConversationChanged()
     if (!result.ok) {
       return apiError(400, errorText(result.error.code))

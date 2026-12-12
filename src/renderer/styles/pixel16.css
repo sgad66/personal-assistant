@@ -466,7 +466,7 @@ html[data-ui-theme="pixel16"] .px-tool-sq.is-active {
 }
 
 /* ==========================================================================
-   5. Home Page Stage
+   5. Home Page Stage (Strictly Non-Scrolling 1-Screen)
    ========================================================================== */
 html[data-ui-theme="pixel16"] .page.home-page.px-home-page {
   flex: 1;
@@ -475,14 +475,16 @@ html[data-ui-theme="pixel16"] .page.home-page.px-home-page {
   width: 100%;
   margin: 0 !important;
   padding: 2px 20px 12px !important;
-  overflow: hidden auto;
+  overflow: hidden !important;
   display: flex;
   flex-direction: column;
   background: transparent !important;
 }
 
 html[data-ui-theme="pixel16"] .px-home-stage {
-  flex: 1 0 auto;
+  flex: 1;
+  min-height: 0;
+  height: 100%;
   width: 100%;
   max-width: 920px;
   margin: 0 auto;
@@ -491,6 +493,7 @@ html[data-ui-theme="pixel16"] .px-home-stage {
   align-items: center;
   justify-content: space-between;
   gap: clamp(4px, 0.85vh, 10px);
+  overflow: hidden;
 }
 
 /* Solar Dial (24h Draggable Arc) */
@@ -849,10 +852,11 @@ html[data-ui-theme="pixel16"] .px-input-pulse {
 }
 
 /* ==========================================================================
-   7. Focus Cloud Constellation Stage
+   7. Focus Cloud Constellation Stage (Flexible Single-Screen Height)
    ========================================================================== */
 html[data-ui-theme="pixel16"] .px-cloud-section {
-  flex: 1 0 auto;
+  flex: 1;
+  min-height: 0;
   width: 100%;
   display: flex;
   flex-direction: column;
@@ -862,11 +866,51 @@ html[data-ui-theme="pixel16"] .px-cloud-section {
 html[data-ui-theme="pixel16"] .px-cloud-head {
   flex: none;
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
   padding: 0 2px;
+}
+
+html[data-ui-theme="pixel16"] .px-cloud-title-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+html[data-ui-theme="pixel16"] .px-cloud-title-left h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 800;
+  padding: 2px 10px;
+  background-color: var(--px-bg);
+  color: var(--px-text);
+  border: 2px solid var(--px-border);
+  box-shadow: 2px 2px 0 0 rgba(0, 0, 0, 0.35);
+  text-shadow: none;
+}
+
+html[data-ui-theme="pixel16"] .px-cloud-badge {
+  font-size: 11px;
+  padding: 2px 8px;
+  color: var(--px-text-sub);
+}
+
+html[data-ui-theme="pixel16"] .px-cloud-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--px-text);
+}
+
+html[data-ui-theme="pixel16"] .px-cloud-meta span {
+  padding: 2px 9px;
+  background-color: var(--px-bg);
+  color: var(--px-text);
+  border: 2px solid var(--px-border);
+  box-shadow: 2px 2px 0 0 rgba(0, 0, 0, 0.35);
+  text-shadow: none;
 }
 
 html[data-ui-theme="pixel16"] .px-reset-btn {
@@ -878,12 +922,43 @@ html[data-ui-theme="pixel16"] .px-reset-btn {
 html[data-ui-theme="pixel16"] #word-cloud-stage.cloud-stage {
   position: relative;
   width: 100%;
-  flex: 1 0 auto;
+  flex: 1;
+  min-height: 80px;
+  height: auto !important;
   overflow: hidden;
 }
 
-html[data-ui-theme="pixel16"] #word-cloud-stage.cloud-stage:not(:has(.home-week-panel)) {
-  min-height: var(--home-content-min-height);
+html[data-ui-theme="pixel16"] .px-constellation-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+html[data-ui-theme="pixel16"] .px-word-nodes-layer {
+  position: absolute;
+  inset: 0;
+}
+
+html[data-ui-theme="pixel16"] .focus-cloud-measure {
+  position: absolute;
+  left: -9999px;
+  top: -9999px;
+  width: max-content;
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 12px;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+html[data-ui-theme="pixel16"] .focus-cloud-measure .focus-node {
+  position: static;
+  transform: none;
+  display: inline-block;
+  max-width: none;
+  overflow: visible;
 }
 
 html[data-ui-theme="pixel16"] .focus-node {
@@ -977,6 +1052,103 @@ html[data-ui-theme="pixel16"] .px-ui-bounce {
   animation: pxUiBounce 0.32s steps(4);
 }
 
+/* Word Insight RPG Drawer inside Cloud Stage */
+html[data-ui-theme="pixel16"] .px-insight-drawer {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: 10px;
+  z-index: 35;
+  padding: 8px 12px;
+  background-color: var(--px-bg-alt);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+html[data-ui-theme="pixel16"] .px-insight-info {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+html[data-ui-theme="pixel16"] .px-insight-tag {
+  padding: 3px 8px;
+  font-size: 12px;
+  font-weight: 800;
+  background: var(--px-accent);
+  color: #FFFFFF;
+  border: 2px solid var(--px-border);
+  white-space: nowrap;
+}
+
+html[data-ui-theme="pixel16"] .px-insight-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  font-size: 12px;
+}
+
+html[data-ui-theme="pixel16"] .px-insight-copy strong {
+  color: var(--px-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+html[data-ui-theme="pixel16"] .px-insight-copy span {
+  font-size: 11px;
+  color: var(--px-text-sub);
+}
+
+html[data-ui-theme="pixel16"] .px-insight-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+
+html[data-ui-theme="pixel16"] .px-insight-ask {
+  padding: 4px 10px;
+  font-size: 12px;
+  background: var(--px-accent-2);
+  color: #170D21;
+}
+
+/* Starter State when < 3 focus words */
+html[data-ui-theme="pixel16"] .px-starters-stage {
+  height: 100%;
+  width: 100%;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+
+html[data-ui-theme="pixel16"] .px-starters-hint {
+  margin: 0;
+  font-size: 13px;
+  color: var(--px-text-sub);
+  text-align: center;
+}
+
+html[data-ui-theme="pixel16"] .px-starters-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+html[data-ui-theme="pixel16"] .px-starter-pill {
+  padding: 6px 12px;
+  font-size: 12px;
+}
+
 /* Kickoff Modal on Home */
 html[data-ui-theme="pixel16"] .px-kickoff-modal {
   width: min(560px, 92vw);
@@ -1006,6 +1178,14 @@ html[data-ui-theme="pixel16"] .agent-page .agent-scroll {
 
 html[data-ui-theme="pixel16"] .agent-page .composer-wrap {
   padding: 6px 0 12px !important;
+}
+
+html[data-ui-theme="pixel16"] .agent-page .agent-rail {
+  border: 0 !important;
+  border-right: 3px solid var(--px-border) !important;
+  padding: 18px 16px 16px !important;
+  margin-bottom: 0 !important;
+  box-shadow: none !important;
 }
 
 /* Readable RPG Header Banner across Week / Goals / Board / Darkroom / Settings / More */
@@ -1083,10 +1263,6 @@ html[data-ui-theme="pixel16"] .timeline-event {
   border-width: 2px 2px 2px 5px !important;
   box-shadow: 2px 2px 0 0 rgba(0, 0, 0, 0.36) !important;
   padding: 5px 7px !important;
-}
-
-html[data-ui-theme="pixel16"] .home-week-panel .timeline-event {
-  padding-block: 2px !important;
 }
 
 html[data-ui-theme="pixel16"] .timeline-event .timeline-event-title,
@@ -1687,7 +1863,7 @@ html[data-ui-theme="pixel16"] .summary-toast .toast-mark {
   border: 1px solid var(--px-border);
 }
 
-html[data-ui-theme="pixel16"] .focus-graph-node {
+html[data-ui-theme="pixel16"] .px-word-nodes-layer .focus-node {
   max-width: calc(100% - 16px);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1808,6 +1984,9 @@ html[data-ui-theme="pixel16"] ::-webkit-scrollbar-thumb {
     font-size: 11.5px;
   }
 
+  html[data-ui-theme="pixel16"] .px-cloud-badge {
+    display: none;
+  }
 }
 
 @media (max-width: 560px) {
@@ -1865,6 +2044,24 @@ html[data-ui-theme="pixel16"] ::-webkit-scrollbar-thumb {
 
   html[data-ui-theme="pixel16"] .px-solar-readout {
     inset: 0 0 8px 0;
+  }
+}
+
+@media (max-height: 540px), (max-width: 450px) {
+  html[data-ui-theme="pixel16"] .app-shell.is-home-locked .app-main,
+  html[data-ui-theme="pixel16"] .page.home-page.px-home-page {
+    overflow-y: auto !important;
+  }
+
+  html[data-ui-theme="pixel16"] .px-home-stage {
+    height: auto;
+    min-height: 100%;
+    overflow: visible;
+    padding-bottom: 12px;
+  }
+
+  html[data-ui-theme="pixel16"] .cloud-stage {
+    min-height: 170px;
   }
 }
 

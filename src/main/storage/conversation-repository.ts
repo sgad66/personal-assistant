@@ -133,15 +133,17 @@ function archiveCurrent(draft: DbShape, now: number): string | undefined {
   return archiveId
 }
 
+export function appendMessageToDraft(draft: DbShape, message: ConversationMessage): void {
+  draft.messages.push(message)
+  if (draft.messages.length > 500) draft.messages = draft.messages.slice(-500)
+}
+
 export class ConversationRepository {
   constructor(private readonly store: DataStore) {}
 
   appendMessage(message: ConversationMessage): Result<ConversationMessage> {
     return this.store.write((draft) => {
-      draft.messages.push(message)
-      if (draft.messages.length > 500) {
-        draft.messages = draft.messages.slice(-500)
-      }
+      appendMessageToDraft(draft, message)
       return message
     })
   }

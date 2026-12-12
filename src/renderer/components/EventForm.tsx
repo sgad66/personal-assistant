@@ -36,6 +36,7 @@ export default function EventForm({
   const [title, setTitle] = useState(initial?.title ?? '')
   const [isDeadlineOnly, setIsDeadlineOnly] = useState(Boolean(initial?.isDeadlineOnly))
   const [date, setDate] = useState(() => formatLocalDate(defaultStart))
+  const [endDate, setEndDate] = useState(() => formatLocalDate(defaultEnd))
   const [startClock, setStartClock] = useState(() => formatTime(defaultStart))
   const [endClock, setEndClock] = useState(() => formatTime(defaultEnd))
   const [deadlineDate, setDeadlineDate] = useState(() => formatLocalDate(defaultDeadline))
@@ -82,7 +83,7 @@ export default function EventForm({
       return
     }
     const startAt = combineLocalDateTime(date, startClock)
-    const endAt = combineLocalDateTime(date, endClock)
+    const endAt = combineLocalDateTime(endDate, endClock)
     if (startAt === undefined || endAt === undefined) {
       setError('请选择有效的日期和时间。')
       return
@@ -165,8 +166,12 @@ export default function EventForm({
       ) : (
         <>
           <label className="drawer-edit-field">
-            <span>日期</span>
-            <input type="date" value={date} onChange={(event) => setDate(event.target.value)} />
+            <span>开始日期</span>
+            <input type="date" value={date} onChange={(event) => {
+              const nextDate = event.target.value
+              if (endDate === date || endDate < nextDate) setEndDate(nextDate)
+              setDate(nextDate)
+            }} />
           </label>
 
           <div className="drawer-edit-row">
@@ -179,6 +184,10 @@ export default function EventForm({
               <input type="time" value={endClock} onChange={(event) => setEndClock(event.target.value)} />
             </label>
           </div>
+          <label className="drawer-edit-field">
+            <span>结束日期</span>
+            <input type="date" min={date} value={endDate} onChange={(event) => setEndDate(event.target.value)} />
+          </label>
         </>
       )}
 

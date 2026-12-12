@@ -56,6 +56,36 @@ function localAccess(): ResolvedAccess {
 }
 
 describe('目标跟进服务', () => {
+  it('一次性目标检查失败后仍可重试，成功才完成', async () => {
+    let attempts = 0
+    const harness = createHarness(at(2026, 11, 9, 10), {
+      access: goalAccess(async () => ++attempts === 1
+        ? fail('E_AI_TIMEOUT', 'error.aiTimeout', true)
+        : ok({ summary: '检查已完成', progress: 40 }))
+    })
+    const created = harness.goals.create({ title: '一次性检查', instruction: '检查进展', cadence: 'once', onceAt: harness.now() + 60_000 })
+    if (!created.ok) throw new Error(created.error.code)
+    harness.advance(60_000)
+    expect(await harness.goals.run(created.data.goalId)).toMatchObject({ ok: true, data: { status: 'failed', goal: { status: 'active' } } })
+    expect(harness.goals.find(created.data.goalId)?.nextRunAt).toBeGreaterThan(harness.now())
+    expect(await harness.goals.run(created.data.goalId)).toMatchObject({ ok: true, data: { status: 'success', goal: { status: 'completed' } } })
+  })
+
+  it.each(['pause', 'complete'] as const)('模型检查期间手动 %s 会保留最新状态和检查点', async (action) => {
+    let finish!: (result: Result<GoalCheckResult>) => void
+    const response = new Promise<Result<GoalCheckResult>>((resolve) => { finish = resolve })
+    const harness = createHarness(at(2026, 11, 9, 10), { access: goalAccess(() => response) })
+    const created = harness.goals.create({ title: '检查进度', instruction: '检查进展', cadence: 'daily', hour: 15 })
+    if (!created.ok) throw new Error(created.error.code)
+    const { goalId } = created.data
+    const running = harness.goals.run(goalId)
+    expect(harness.goals.setStatus({ goalId, action }).ok).toBe(true)
+    const latest = harness.goals.find(goalId)
+    finish(ok({ summary: '迟到的检查', progress: 100 }))
+    await running
+    expect(harness.goals.find(goalId)).toEqual(latest)
+    expect(harness.goals.isRunning(goalId)).toBe(false)
+  })
   it('创建每日目标并安排当天最近一次跟进', () => {
     const harness = createHarness(at(2026, 11, 9, 10, 0))
     const created = harness.goals.create({

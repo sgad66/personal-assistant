@@ -1,0 +1,18 @@
+import type { IconName } from '../Icon'
+import type { SettingsSection } from '../../stores/navigation-store'
+
+export interface SettingsSectionMeta {
+  readonly key: SettingsSection
+  readonly title: string
+  readonly hint: string
+  readonly icon: IconName
+}
+
+export const SETTINGS_SECTIONS: readonly SettingsSectionMeta[] = [
+  { key: 'general', title: '通用', hint: '主题外观、快捷键、开机与托盘', icon: 'settings' },
+  { key: 'notify', title: '提醒与打扰', hint: '防打扰频率、截止提醒、每日关怀与例行询问', icon: 'clock' },
+  { key: 'vision', title: '桌面识别', hint: '后台桌面监听、原始截图存档', icon: 'image' },
+  { key: 'ai', title: 'AI 与连接', hint: '模型密钥、联网搜索、本地引擎、消息接入', icon: 'spark' },
+  { key: 'devices', title: '手机互通', hint: '局域网配对安卓端，同步日程与对话', icon: 'refresh' },
+  { key: 'data', title: '数据与隐私', hint: '本地存储说明、重置本地记录', icon: 'history' }
+]

@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import type {
   ConnectorActionResult,
-  ConnectorId,
   ConnectorStatusView,
   ConnectorsView,
   EmailProviderId
@@ -29,7 +28,6 @@ export default function ConnectorsSection(): React.ReactElement {
   )
   const [dialog, setDialog] = useState<'email' | 'feishu' | 'feed' | null>(null)
   const [tip, setTip] = useState<{ readonly text: string; readonly ok: boolean } | undefined>(undefined)
-  const [noteOpen, setNoteOpen] = useState<ConnectorId | null>(null)
 
   const [provider, setProvider] = useState<EmailProviderId>('qq')
   const [emailAddress, setEmailAddress] = useState('')
@@ -222,35 +220,25 @@ export default function ConnectorsSection(): React.ReactElement {
                       添加订阅
                     </button>
                   </>
-                ) : item.canConnect ? (
-                  item.state === 'on' ? (
-                    <button
-                      type="button"
-                      className="btn btn-quiet btn-sm"
-                      disabled={busy === item.id}
-                      onClick={() => void disconnect(item.id === 'feishu' ? 'feishu' : 'email')}
-                    >
-                      {busy === item.id ? '正在断开…' : '断开'}
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      className="btn btn-primary btn-sm"
-                      onClick={() => {
-                        setDialog(item.id === 'email' ? 'email' : 'feishu')
-                        setFormError(undefined)
-                      }}
-                    >
-                      连接
-                    </button>
-                  )
+                ) : item.state === 'on' ? (
+                  <button
+                    type="button"
+                    className="btn btn-quiet btn-sm"
+                    disabled={busy === item.id}
+                    onClick={() => void disconnect(item.id === 'feishu' ? 'feishu' : 'email')}
+                  >
+                    {busy === item.id ? '正在断开…' : '断开'}
+                  </button>
                 ) : (
                   <button
                     type="button"
-                    className="btn btn-ghost btn-sm"
-                    onClick={() => setNoteOpen((current) => (current === item.id ? null : item.id))}
+                    className="btn btn-primary btn-sm"
+                    onClick={() => {
+                      setDialog(item.id === 'email' ? 'email' : 'feishu')
+                      setFormError(undefined)
+                    }}
                   >
-                    {noteOpen === item.id ? '收起' : '为什么不能登录'}
+                    连接
                   </button>
                 )}
               </div>
@@ -294,14 +282,6 @@ export default function ConnectorsSection(): React.ReactElement {
             </div>
           ))}
         </div>
-      )}
-
-      {noteOpen && (
-        <p className="settings-note connector-explain">
-          {noteOpen === 'wechat'
-            ? '微信官方没有开放「读取聊天记录」的接口，任何应用都无法像邮箱那样让你登录一次就同步消息。助手改用本机的桌面监听：屏幕上出现新消息时自动识别并归档；也可以把重要消息复制后按 Ctrl+Shift+V 直接丢进收件箱。'
-            : 'QQ 同样没有开放个人聊天读取接口。日常使用可以开启桌面监听，或在聊天窗口复制消息后用 Ctrl+Shift+V 转发进来。'}
-        </p>
       )}
 
       <details className="connector-advanced">

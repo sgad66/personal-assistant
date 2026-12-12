@@ -59,10 +59,19 @@ describe('长期记忆服务', () => {
   it('迁移旧记忆并标记来源', () => {
     const harness = createHarness(at(2026, 11, 9, 10, 0))
     const imported = harness.memories.importLegacy(['会议尽量安排在工作日上午', '会议尽量安排在工作日上午'])
-    expect(imported).toBeGreaterThan(0)
+    expect(imported).toEqual({ ok: true, data: 1 })
     const list = harness.memories.list()
     expect(list).toHaveLength(1)
     expect(list[0]?.source).toBe('legacy')
+  })
+
+  it('迁移全部 50 条合法记忆，包括短内容和文本相近的条目', () => {
+    const harness = createHarness(at(2026, 11, 9, 10))
+    const items = ['茶', '周日', ...Array.from({ length: 48 }, (_, index) => `迁移项目的备忘事项 ${index}`)]
+    expect(harness.memories.importLegacy(items)).toEqual({ ok: true, data: 50 })
+    expect(harness.memories.list().map(({ content }) => content)).toEqual(expect.arrayContaining(items))
+    expect(harness.memories.importLegacy(items)).toEqual({ ok: true, data: 0 })
+    expect(harness.memories.importLegacy([...items, '超额'])).toMatchObject({ ok: false, error: { code: 'E_VALIDATION_FAILED' } })
   })
 
   it('修改、删除与清空', () => {

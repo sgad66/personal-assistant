@@ -147,7 +147,8 @@ export default function ClipboardUfoRadar(): React.ReactElement | null {
       })
       setEditKind(draft.kind)
       setEditTitle(draft.title)
-      setEditTimeStr(draft.startAt ? toDatetimeLocalValue(draft.startAt) : '')
+      const editableTime = draft.isDeadlineOnly ? draft.deadlineAt ?? draft.startAt : draft.startAt
+      setEditTimeStr(editableTime !== undefined ? toDatetimeLocalValue(editableTime) : '')
       setEditLocation(draft.location ?? '')
       setEditNote(draft.note ?? '')
       setAdjusting(false)
@@ -275,7 +276,7 @@ export default function ClipboardUfoRadar(): React.ReactElement | null {
     const resolvedTitle = editTitle.trim() || draft.title
     const resolvedLoc = editLocation.trim()
     const resolvedNote = editNote.trim()
-    const parsedTime = editTimeStr ? new Date(editTimeStr).getTime() : draft.startAt
+    const parsedTime = editTimeStr ? new Date(editTimeStr).getTime() : draft.deadlineAt ?? draft.startAt
     const validStart = parsedTime !== undefined && Number.isFinite(parsedTime) ? parsedTime : undefined
 
     setPhase('warping')
@@ -305,24 +306,27 @@ export default function ClipboardUfoRadar(): React.ReactElement | null {
           },
           ...(noteText ? [{ kind: 'text' as const, text: noteText }] : [])
         ]
+        const sent = await useAgentStore.getState().sendParts(promptParts)
+        if (!sent) throw new Error('暂时无法提交截图')
         resetCapture()
         navigate('agent')
-        void useAgentStore.getState().sendParts(promptParts)
         showToast({
           text: isClassic ? '已将截图摘录并送入对话识别' : 'UFO 已把截图送入对话识别！',
           targetPage: 'agent',
           actionLabel: '查看识别'
         })
       } catch {
-        resetCapture()
+        setPhase('card')
+        setCommitting(false)
         showToast({ text: '截图读取失败，请再试一次', targetPage: 'agent', actionLabel: '去对话' })
       }
       return
     }
 
     if (editKind === 'schedule') {
-      const startAt = validStart ?? nextWholeHour(Date.now())
+      const editedTime = validStart ?? nextWholeHour(Date.now())
       const duration = draft.endAt && draft.startAt ? Math.max(30 * 60 * 1000, draft.endAt - draft.startAt) : 60 * 60 * 1000
+      const startAt = draft.isDeadlineOnly ? editedTime - duration : editedTime
       const endAt = startAt + duration
       const outcome = await useScheduleStore.getState().createEvent({
         title: resolvedTitle,
@@ -330,17 +334,17 @@ export default function ClipboardUfoRadar(): React.ReactElement | null {
         endAt,
         ...(resolvedLoc ? { location: resolvedLoc } : {}),
         ...(resolvedNote ? { note: resolvedNote } : {}),
-        ...(draft.isDeadlineOnly ? { isDeadlineOnly: true } : {}),
-        ...(draft.isDeadlineOnly && draft.deadlineAt !== undefined ? { deadlineAt: draft.deadlineAt } : {})
+        ...(draft.isDeadlineOnly ? { isDeadlineOnly: true, deadlineAt: editedTime } : {})
       })
       if (!outcome) {
         setCommitting(false)
+        setPhase('card')
         showToast({ text: '日程没能保存，内容已保留，可以再试一次', targetPage: 'week', actionLabel: '看日程' })
         return
       }
       resetCapture()
       showToast({
-        text: `已入库日程「${resolvedTitle}」· ${formatDateLabel(startAt)} ${formatTime(startAt)}`,
+        text: `已入库日程「${resolvedTitle}」· ${formatDateLabel(editedTime)} ${formatTime(editedTime)}`,
         targetPage: 'week',
         actionLabel: '看日程'
       })
@@ -357,6 +361,7 @@ export default function ClipboardUfoRadar(): React.ReactElement | null {
       })
       if (!ok) {
         setCommitting(false)
+        setPhase('card')
         showToast({ text: '待办没能保存，内容已保留，可以再试一次', targetPage: 'goals', actionLabel: '看目标' })
         return
       }
@@ -372,11 +377,17 @@ export default function ClipboardUfoRadar(): React.ReactElement | null {
     const content = [resolvedTitle, resolvedLoc, resolvedNote, draft.rawText]
       .filter((part, idx, arr) => Boolean(part) && arr.indexOf(part) === idx)
       .join(' · ')
-    await useMindStore.getState().dropFragment({ text: draft.rawText || content })
-    await useMemoryStore.getState().add({ content: content.slice(0, 140), kind: 'fact', pinned: true })
+    const dropped = await useMindStore.getState().dropFragment({ text: draft.rawText || content })
+    if (!dropped) {
+      setCommitting(false)
+      setPhase('card')
+      showToast({ text: '碎片没能保存，内容已保留，可以再试一次', targetPage: 'home', actionLabel: '看焦点' })
+      return
+    }
+    const remembered = await useMemoryStore.getState().add({ content: content.slice(0, 140), kind: 'fact', pinned: true })
     resetCapture()
     showToast({
-      text: `已收进暗房与近期焦点「${resolvedTitle}」`,
+      text: remembered ? `已收进灵感库与近期焦点「${resolvedTitle}」` : '已收进灵感库，近期焦点保存失败',
       targetPage: 'home',
       actionLabel: '看焦点'
     })
@@ -514,7 +525,7 @@ export default function ClipboardUfoRadar(): React.ReactElement | null {
                           >
                             <option value="schedule">日程安排</option>
                             <option value="todo">待办跟进</option>
-                            <option value="note">暗房 / 近期焦点</option>
+                            <option value="note">灵感 / 近期焦点</option>
                           </select>
                         </label>
                       )}

@@ -83,7 +83,9 @@ function formatIcsEvent(event: {
   const parts = [
     start.dateText,
     start.timeText,
-    end.timeText && end.dateText === start.dateText ? `– ${end.timeText}` : end.timeText,
+    end.timeText && start.timeText
+      ? '- ' + (end.dateText === start.dateText ? '' : end.dateText + ' ') + end.timeText
+      : undefined,
     event.summary,
     event.location,
     event.description
@@ -91,18 +93,17 @@ function formatIcsEvent(event: {
   return parts.join(' ').trim()
 }
 
-function parseIcsDate(value: string | undefined): { dateText: string; timeText: string; utc: boolean } {
-  if (!value) return { dateText: '', timeText: '', utc: false }
-  const compact = value.replace(/[^0-9TZ]/gi, '').toUpperCase()
-  const dateMatch = /^(\d{4})(\d{2})(\d{2})/.exec(compact)
-  if (!dateMatch) return { dateText: '', timeText: '', utc: false }
-  const month = Number(dateMatch[2])
-  const day = Number(dateMatch[3])
-  const timeMatch = /T(\d{2})(\d{2})/.exec(compact)
-  const utc = compact.endsWith('Z')
-  const dateText = `${month}月${day}日`
-  const timeText = timeMatch ? `${timeMatch[1]}:${timeMatch[2]}${utc ? ' (UTC)' : ''}` : utc ? '(UTC)' : ''
-  return { dateText, timeText, utc }
+function parseIcsDate(value: string | undefined): { dateText: string; timeText: string } {
+  const match = /^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(?:\d{2})?(Z)?)?$/i.exec(value ?? '')
+  if (!match) return { dateText: '', timeText: '' }
+  const [, year, month, day, hour, minute, utc] = match
+  if (utc) {
+    const date = new Date(Date.UTC(Number(year), Number(month) - 1, Number(day), Number(hour), Number(minute)))
+    const pad = (n: number) => String(n).padStart(2, '0')
+    return { dateText: date.getFullYear() + '年' + (date.getMonth() + 1) + '月' + date.getDate() + '日',
+      timeText: pad(date.getHours()) + ':' + pad(date.getMinutes()) }
+  }
+  return { dateText: year + '年' + Number(month) + '月' + Number(day) + '日', timeText: hour ? hour + ':' + minute : '' }
 }
 
 function extractJson(normalized: string): ExtractResult {

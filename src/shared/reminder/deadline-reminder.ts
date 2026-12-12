@@ -95,7 +95,9 @@ export function computeNextDeadlineReminderAt(
   const finalAt = truncateToMinute(deadlineAt - REMINDER_LEAD_MS)
 
   if (intervalHours === 0) {
-    if (lastFiredAt !== undefined) return undefined
+    if (lastFiredAt !== undefined) {
+      return lastFiredAt < finalAt && finalAt > now ? finalAt : undefined
+    }
     return truncateToMinute(Math.max(now, finalAt))
   }
 
@@ -103,11 +105,11 @@ export function computeNextDeadlineReminderAt(
     const stepDays = Math.max(1, Math.round(intervalHours / 24))
     if (lastFiredAt === undefined) {
       const todayAnchor = truncateToMinute(atClock(now, anchorTime))
-      if (todayAnchor > now && todayAnchor < deadlineAt) {
+      if (todayAnchor > now && todayAnchor <= finalAt) {
         return todayAnchor
       }
       const tomorrowAnchor = truncateToMinute(atClock(addDays(startOfDay(now), 1), anchorTime))
-      if (tomorrowAnchor > now && tomorrowAnchor < deadlineAt) {
+      if (tomorrowAnchor > now && tomorrowAnchor <= finalAt) {
         return tomorrowAnchor
       }
       return truncateToMinute(finalAt > now ? finalAt : now)

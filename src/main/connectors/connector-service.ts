@@ -18,12 +18,16 @@ import {
   type FeishuConnectInput,
   type FeedStatusView
 } from '@shared/connectors'
+import { isSafeFetchUrl } from '@shared/web/rules'
 import type { Incoming } from '../concierge/inbox'
+import { fetchPublicUrl, readLimitedText } from '../web/public-fetch'
 
 const EMAIL_POLL_MS = 2 * 60_000
 const FEED_POLL_MS = 15 * 60_000
 const SEEN_LIMIT = 400
 const BODY_LIMIT = 4000
+const EMAIL_BATCH_SIZE = 20
+const FEED_MAX_BYTES = 5_000_000
 
 export interface SecretBox {
   seal(plain: string): string
@@ -123,6 +127,7 @@ export class ConnectorService {
   private feedsSyncing = false
   private feishuClient: Lark.WSClient | null = null
   private feishuApi: Lark.Client | null = null
+  private readonly pendingFeishuMessages = new Set<string>()
   private readonly nameCache = new Map<string, string>()
   private disposed = false
   private started = false
@@ -169,7 +174,7 @@ export class ConnectorService {
   private emailClient(config: EmailConfig): ImapFlow {
     const password = this.secretBox.open(config.secret)
     if (!password) throw new Error('授权信息已失效，请重新连接')
-    return new ImapFlow({
+    const client = new ImapFlow({
       host: config.host,
       port: config.port,
       secure: config.port !== 143,
@@ -181,6 +186,9 @@ export class ConnectorService {
       greetingTimeout: 15_000,
       socketTimeout: 60_000
     })
+    // Unsolicited socket errors can arrive between IMAP commands.
+    client.on('error', () => client.close())
+    return client
   }
 
   private remember(list: string[], value: string): void {
@@ -191,10 +199,10 @@ export class ConnectorService {
 
   private deliverEmail(config: EmailConfig, from: string, subject: string, text: string, id: string): boolean {
     if (config.seen.includes(id)) return false
-    this.remember(config.seen, id)
     const body = [subject ? `主题：${subject}` : '', text.trim()].filter(Boolean).join('\n').slice(0, BODY_LIMIT)
     if (!body) return false
     this.options.ingest({ source: '邮件', sender: from || '未知发件人', body, group: false }, `email:${id}`)
+    this.remember(config.seen, id)
     config.received += 1
     config.lastSyncAt = this.clock()
     delete config.lastError
@@ -212,22 +220,19 @@ export class ConnectorService {
       await client.connect()
       const lock = await client.getMailboxLock('INBOX')
       try {
-        const mailbox = client.mailbox
-        const uidNext = typeof mailbox === 'object' && mailbox && 'uidNext' in mailbox ? Number(mailbox.uidNext) : 0
-        if (config.lastUid <= 0) {
-          config.lastUid = Math.max(0, uidNext - 1)
-        }
         const uids = await this.fetchUids(client, config)
-        for (const uid of uids.slice(-10)) {
+        for (const uid of uids.slice(0, EMAIL_BATCH_SIZE)) {
           const message = await client.fetchOne(String(uid), { uid: true, source: true }, { uid: true })
-          if (!message || !message.source) continue
-          const parsed = await simpleParser(message.source)
-          const senderValue = parsed.from?.value?.[0]
-          const from = senderValue ? senderValue.name || senderValue.address || '' : ''
-          const text = parsed.text ?? htmlToText(typeof parsed.html === 'string' ? parsed.html : '')
-          const id = parsed.messageId?.replace(/[<>]/g, '') || `uid-${uid}`
-          this.deliverEmail(config, from, parsed.subject ?? '', text, id)
-          config.lastUid = Math.max(config.lastUid, uid)
+          if (message) {
+            if (!message.source) throw new Error('邮件正文读取失败')
+            const parsed = await simpleParser(message.source)
+            const senderValue = parsed.from?.value?.[0]
+            const from = senderValue ? senderValue.name || senderValue.address || '' : ''
+            const text = parsed.text ?? htmlToText(typeof parsed.html === 'string' ? parsed.html : '')
+            const id = parsed.messageId?.replace(/[<>]/g, '') || `uid-${uid}`
+            this.deliverEmail(config, from, parsed.subject ?? '', text, id)
+          }
+          config.lastUid = uid
         }
         config.lastSyncAt = this.clock()
       } finally {
@@ -242,26 +247,23 @@ export class ConnectorService {
       this.emailState = 'error'
       this.persist()
     } finally {
+      if (client) await this.closeEmailClient(client)
       this.emailSyncing = false
-      if (client) {
-        try {
-          await client.logout()
-        } catch {
-          // 连接可能已断开
-        }
-      }
     }
   }
 
   private async fetchUids(client: ImapFlow, config: EmailConfig): Promise<number[]> {
-    if (config.lastUid > 0) {
-      const found = await client.search({ uid: `${config.lastUid + 1}:*` }, { uid: true })
-      const list = Array.isArray(found) ? found.filter((uid) => uid > config.lastUid) : []
-      return list.sort((a, b) => a - b)
+    const found = await client.search({ uid: `${config.lastUid + 1}:*` }, { uid: true })
+    const list = Array.isArray(found) ? found.filter((uid) => uid > config.lastUid) : []
+    return list.sort((a, b) => a - b)
+  }
+
+  private async closeEmailClient(client: ImapFlow): Promise<void> {
+    try {
+      await client.logout()
+    } catch {
+      client.close()
     }
-    const since = new Date(this.clock() - 2 * 24 * 60 * 60 * 1000)
-    const found = await client.search({ since }, { uid: true })
-    return Array.isArray(found) ? found.sort((a, b) => a - b).slice(-10) : []
   }
 
   private ensureEmailTimer(): void {
@@ -300,8 +302,9 @@ export class ConnectorService {
       received: 0,
       seen: []
     }
-    const client = this.emailClient(probe)
+    let client: ImapFlow | undefined
     try {
+      client = this.emailClient(probe)
       await client.connect()
       const lock = await client.getMailboxLock('INBOX')
       const mailbox = client.mailbox
@@ -310,11 +313,12 @@ export class ConnectorService {
       } finally {
         lock.release()
       }
-      await client.logout()
     } catch (error) {
       this.emailState = this.state.email ? 'on' : 'off'
       const message = error instanceof Error ? error.message : String(error)
       return this.result(false, `连接失败：${friendlyImapError(message)}`)
+    } finally {
+      if (client) await this.closeEmailClient(client)
     }
 
     this.state.email = probe
@@ -358,6 +362,7 @@ export class ConnectorService {
     }
     this.state.feishu = config
     const started = await this.startFeishu(config)
+    if (this.state.feishu !== config) return this.result(false, '飞书连接已更改')
     if (!started) {
       delete this.state.feishu
       this.feishuState = 'error'
@@ -379,9 +384,7 @@ export class ConnectorService {
       const dispatcher = new Lark.EventDispatcher({ loggerLevel: Lark.LoggerLevel.warn })
       const register = dispatcher.register.bind(dispatcher) as unknown as (handles: Record<string, unknown>) => unknown
       register({
-        'im.message.receive_v1': (data: unknown) => {
-          void this.onFeishuMessage(config, data as FeishuEvent)
-        }
+        'im.message.receive_v1': (data: unknown) => this.onFeishuMessage(config, data as FeishuEvent)
       })
       const client = new Lark.WSClient({
         appId: config.appId,
@@ -389,12 +392,14 @@ export class ConnectorService {
         loggerLevel: Lark.LoggerLevel.warn,
         autoReconnect: true,
         onReady: () => {
+          if (this.feishuClient !== client) return
           this.feishuState = 'on'
           config.lastSyncAt = this.clock()
           delete config.lastError
           this.persist()
         },
         onError: (error) => {
+          if (this.feishuClient !== client) return
           config.lastError = error.message || '飞书长连接失败'
           this.feishuState = 'error'
           this.persist()
@@ -402,23 +407,25 @@ export class ConnectorService {
       })
       this.feishuClient = client
       await client.start({ eventDispatcher: dispatcher })
-      return true
+      return this.feishuClient === client
     } catch (error) {
+      if (this.state.feishu === config) this.stopFeishu()
       config.lastError = error instanceof Error ? error.message : String(error)
       return false
     }
   }
 
   private stopFeishu(): void {
-    if (this.feishuClient) {
+    const client = this.feishuClient
+    this.feishuClient = null
+    this.feishuApi = null
+    if (client) {
       try {
-        this.feishuClient.close({ force: true })
+        client.close({ force: true })
       } catch {
         // ignore
       }
-      this.feishuClient = null
     }
-    this.feishuApi = null
   }
 
   private async senderName(openId: string): Promise<string> {
@@ -445,20 +452,25 @@ export class ConnectorService {
 
   private async onFeishuMessage(config: FeishuConfig, event: FeishuEvent): Promise<void> {
     const message = event.message
-    if (!message?.message_id) return
-    if (config.seen.includes(message.message_id)) return
+    const id = message?.message_id
+    if (!message || !id || config.seen.includes(id) || this.pendingFeishuMessages.has(id)) return
     const text = feishuContentText(message)
     if (!text) return
-    const openId = event.sender?.sender_id?.open_id ?? ''
-    const sender = await this.senderName(openId)
-    this.remember(config.seen, message.message_id)
-    config.received += 1
-    config.lastSyncAt = this.clock()
-    this.options.ingest(
-      { source: '飞书', sender, body: text.slice(0, BODY_LIMIT), group: message.chat_type === 'group' },
-      `feishu:${message.message_id}`
-    )
-    this.persist()
+    this.pendingFeishuMessages.add(id)
+    try {
+      const sender = await this.senderName(event.sender?.sender_id?.open_id ?? '')
+      if (this.disposed || this.state.feishu !== config) return
+      this.options.ingest(
+        { source: '飞书', sender, body: text.slice(0, BODY_LIMIT), group: message.chat_type === 'group' },
+        `feishu:${id}`
+      )
+      this.remember(config.seen, id)
+      config.received += 1
+      config.lastSyncAt = this.clock()
+      this.persist()
+    } finally {
+      this.pendingFeishuMessages.delete(id)
+    }
   }
 
   private result(ok: boolean, message: string): ConnectorActionResult {
@@ -512,22 +524,6 @@ export class ConnectorService {
         ...(feedError?.lastError ? { lastError: feedError.lastError } : {}),
         received: feedReceived,
         canConnect: true
-      },
-      {
-        id: 'wechat',
-        name: '微信',
-        state: 'off',
-        detail: '微信没有开放读取消息的接口，改用桌面监听：新消息出现在屏幕上就会被识别',
-        received: 0,
-        canConnect: false
-      },
-      {
-        id: 'qq',
-        name: 'QQ',
-        state: 'off',
-        detail: 'QQ 同样没有开放接口，桌面监听或剪贴板转发可以覆盖日常使用',
-        received: 0,
-        canConnect: false
       }
     ]
     return { items, emailPresets: EMAIL_PRESETS, feeds: feeds.map(toFeedView) }
@@ -614,17 +610,18 @@ export class ConnectorService {
   }
 
   private async syncFeed(feed: FeedConfig): Promise<void> {
-    const response = await fetch(feed.url, {
-      redirect: 'follow',
+    const { response } = await fetchPublicUrl(feed.url, {
       headers: {
         'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) PersonalAssistant/1.0',
         accept: 'application/rss+xml, application/atom+xml, application/feed+json, application/json, text/xml;q=0.9, */*;q=0.8'
       },
       signal: AbortSignal.timeout(20_000)
     })
-    if (!response.ok) throw new Error(`HTTP ${response.status}`)
-    const text = await response.text()
-    if (text.length > 5_000_000) throw new Error('订阅内容过大，已跳过')
+    if (!response.ok) {
+      await response.body?.cancel()
+      throw new Error(`HTTP ${response.status}`)
+    }
+    const text = await readLimitedText(response, FEED_MAX_BYTES)
     const items = parseFeedText(text)
     if (!items.length) return
     const firstRun = !feed.lastSyncAt
@@ -653,7 +650,13 @@ export class ConnectorService {
     if ((this.state.feeds ?? []).length) this.ensureFeedTimer()
     if (this.state.feishu) {
       this.feishuState = 'connecting'
-      void this.startFeishu(this.state.feishu)
+      const config = this.state.feishu
+      void this.startFeishu(config).then((started) => {
+        if (!started && !this.disposed && this.state.feishu === config) {
+          this.feishuState = 'error'
+          this.persist()
+        }
+      })
     }
   }
 
@@ -822,9 +825,12 @@ function pickLink(block: string): string {
 
 function parseJsonFeed(text: string): FeedEntry[] {
   try {
-    const data = JSON.parse(text) as { items?: Array<Record<string, unknown>> }
-    const items = Array.isArray(data.items) ? data.items : []
+    const data = JSON.parse(text) as { items?: unknown } | unknown[] | null
+    const items: unknown[] = Array.isArray(data) ? data : Array.isArray(data?.items) ? data.items : []
     return items
+      .filter((item): item is Record<string, unknown> =>
+        item !== null && typeof item === 'object' && !Array.isArray(item)
+      )
       .map((item) => {
         const title = cleanText(String(item.title ?? ''))
         const link = String(item.url ?? item.external_url ?? item.id ?? '')
@@ -859,8 +865,12 @@ function stripHtml(value: string): string {
 
 function decodeEntities(value: string): string {
   return value
-    .replace(/&#x([0-9a-f]+);/gi, (_, hex: string) => String.fromCodePoint(Number.parseInt(hex, 16)))
-    .replace(/&#(\d+);/g, (_, dec: string) => String.fromCodePoint(Number.parseInt(dec, 10)))
+    .replace(/&#(?:x([0-9a-f]+)|(\d+));/gi, (_, hex: string | undefined, dec: string) => {
+      const code = hex ? Number.parseInt(hex, 16) : Number.parseInt(dec, 10)
+      return code >= 0 && code <= 0x10ffff && (code < 0xd800 || code > 0xdfff)
+        ? String.fromCodePoint(code)
+        : '\ufffd'
+    })
     .replace(/&nbsp;/gi, ' ')
     .replace(/&quot;/gi, '"')
     .replace(/&apos;/gi, "'")
@@ -890,16 +900,13 @@ function parseFeedInput(
   input: unknown
 ): { ok: true; value: { url: string; name: string; keywords: string[] } } | { ok: false; message: string } {
   const raw = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>
-  const url = String(raw.url ?? '')
+  const address = String(raw.url ?? '')
     .trim()
     .replace(/^feed:\/\//i, 'https://')
-  if (!/^https?:\/\/[^\s]+$/i.test(url)) return { ok: false, message: '请填写 http(s) 开头的订阅地址' }
-  let host = ''
-  try {
-    host = new URL(url).hostname
-  } catch {
-    return { ok: false, message: '订阅地址格式不正确' }
-  }
+  if (!/^https?:\/\/[^\s]+$/i.test(address)) return { ok: false, message: '请填写 http(s) 开头的订阅地址' }
+  const url = isSafeFetchUrl(address)
+  if (!url) return { ok: false, message: '请填写公共网络的订阅地址' }
+  const host = new URL(url).hostname
   const name = String(raw.name ?? '').trim() || host
   const keywordsRaw = String(raw.keywords ?? '').trim()
   const keywords = keywordsRaw

@@ -1,27 +1,53 @@
 import { create } from 'zustand'
 
-export type Page = 'home' | 'agent' | 'week' | 'goals' | 'more' | 'board' | 'darkroom' | 'settings'
+export type Page = 'home' | 'agent' | 'week' | 'goals' | 'more' | 'board' | 'memory' | 'settings'
+
+export type SettingsSection = 'general' | 'notify' | 'vision' | 'ai' | 'devices' | 'data'
+
+export interface NavigateOptions {
+  /** 打开周日程时直接切到时间轴视图 */
+  readonly weekTimeline?: boolean
+}
 
 interface NavigationState {
   page: Page
   history: Page[]
-  navigate: (page: Page) => boolean
+  settingsSection: SettingsSection
+  /** 每次带 weekTimeline 进入周页都会自增，供周页消费一次 */
+  weekTimelineRequest: number
+  navigate: (page: Page, options?: NavigateOptions) => boolean
+  openSettings: (section: SettingsSection) => void
+  setSettingsSection: (section: SettingsSection) => void
   back: () => Page
 }
 
 export const useNavigationStore = create<NavigationState>((set, get) => ({
   page: 'home',
   history: [],
+  settingsSection: 'general',
+  weekTimelineRequest: 0,
 
-  navigate: (page) => {
+  navigate: (page, options) => {
     const state = get()
-    if (state.page === page) return false
+    const weekTimelineRequest = options?.weekTimeline ? state.weekTimelineRequest + 1 : state.weekTimelineRequest
+    if (state.page === page) {
+      if (weekTimelineRequest !== state.weekTimelineRequest) set({ weekTimelineRequest })
+      return false
+    }
     set({
       page,
-      history: [...state.history, state.page].slice(-10)
+      history: [...state.history, state.page].slice(-10),
+      weekTimelineRequest
     })
     return true
   },
+
+  openSettings: (section) => {
+    set({ settingsSection: section })
+    get().navigate('settings')
+  },
+
+  setSettingsSection: (section) => set({ settingsSection: section }),
 
   back: () => {
     const state = get()

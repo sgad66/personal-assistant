@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { lookupWeather } from './weather'
+import { fetchPublicUrl, readLimitedText } from './public-fetch'
 import {
   DEFAULT_WEB_SETTINGS,
   extractReadableHtmlText,
@@ -20,7 +21,7 @@ const SEARCH_TIMEOUT_MS = 3_000
 const DEFAULT_RESULT_LIMIT = 16
 const TARGET_PAGE_COUNT = 8
 const PAGE_TIMEOUT_MS = 3_500
-const MAX_HTML_CHARS = 1_000_000
+const MAX_HTML_BYTES = 1_000_000
 
 const BROWSER_HEADERS = {
   'User-Agent':
@@ -130,16 +131,16 @@ export class WebAccessService {
     ]
 
     const batches = await Promise.all(engines.map(async engine => {
-      const html = await this.fetchHtml(engine.url, SEARCH_TIMEOUT_MS)
-      return html ? engine.parse(html, limit * 2) : []
+      const page = await this.fetchHtml(engine.url, SEARCH_TIMEOUT_MS)
+      return page?.html ? engine.parse(page.html, limit * 2) : []
     }))
     const first = rankSearchResults(cleanQuery, batches.flat(), limit)
     if (first.length >= limit) return first
     // Only paginate engines that actually returned relevant material on page one.
     const more = await Promise.all(engines.map(async (engine, index) => {
       if (!engine.next || !rankSearchResults(cleanQuery, batches[index]!, 1).length) return []
-      const html = await this.fetchHtml(engine.url + engine.next, SEARCH_TIMEOUT_MS)
-      return html ? engine.parse(html, limit * 2) : []
+      const page = await this.fetchHtml(engine.url + engine.next, SEARCH_TIMEOUT_MS)
+      return page?.html ? engine.parse(page.html, limit * 2) : []
     }))
     return rankSearchResults(cleanQuery, [...batches.flat(), ...more.flat()], limit)
   }
@@ -166,37 +167,30 @@ export class WebAccessService {
     if (!this.settings.enabled) return undefined
     const safe = isSafeFetchUrl(rawUrl)
     if (!safe) return undefined
-    const html = await this.fetchHtml(safe, PAGE_TIMEOUT_MS)
-    if (!html) return undefined
-    return extractReadableHtmlText(html, safe, maxChars)
+    const page = await this.fetchHtml(safe, PAGE_TIMEOUT_MS)
+    if (!page?.html) return undefined
+    return extractReadableHtmlText(page.html, page.url, maxChars)
   }
 
   private async fetchHtml(
     url: string,
     timeoutMs: number
-  ): Promise<string | undefined> {
-    const controller = new AbortController()
-    const timer = setTimeout(() => controller.abort(), timeoutMs)
+  ): Promise<{ html: string; url: string } | undefined> {
     try {
-      const response = await this.fetcher(url, {
-        method: 'GET',
+      const page = await fetchPublicUrl(url, {
         headers: BROWSER_HEADERS,
-        redirect: 'follow',
-        signal: controller.signal
-      })
-      if (response.url && !isSafeFetchUrl(response.url)) return undefined
-      if (!response.ok) return undefined
+        signal: AbortSignal.timeout(timeoutMs)
+      }, this.fetcher)
+      const { response } = page
       const contentType = response.headers.get('content-type') ?? ''
-      if (contentType && !/(text\/html|text\/plain|application\/xhtml)/i.test(contentType)) {
+      if (!response.ok || (contentType && !/(text\/html|text\/plain|application\/xhtml)/i.test(contentType))) {
+        await response.body?.cancel()
         return undefined
       }
-      const text = await response.text()
-      const maxChars = new URL(url).hostname === 'so.toutiao.com' ? 2_500_000 : MAX_HTML_CHARS
-      return text.slice(0, maxChars)
+      const maxBytes = new URL(page.url).hostname === 'so.toutiao.com' ? 2_500_000 : MAX_HTML_BYTES
+      return { html: await readLimitedText(response, maxBytes, true), url: page.url }
     } catch {
       return undefined
-    } finally {
-      clearTimeout(timer)
     }
   }
 }

@@ -105,6 +105,10 @@ export function createSyncRuntime(ctx: AppContext, userDataDir: string): SyncRun
   })
   const server = new SyncServer({
     dispatcher: (request) => router.dispatch(request),
+    authenticatedDeviceId: (headers) => {
+      const result = router.authenticate(headers)
+      return result.ok ? result.data.deviceId : undefined
+    },
     clock: ctx.clock,
     ratePerMinute: 300,
     requestBytes: 16 * 1024 * 1024
@@ -199,9 +203,10 @@ export function createSyncRuntime(ctx: AppContext, userDataDir: string): SyncRun
       if (!result.ok) {
         throw new Error('未找到该设备')
       }
-      repo.updateSync((draft) => {
+      const written = repo.updateSync((draft) => {
         draft.devices = result.data.devices
       })
+      if (!written.ok) throw new Error('无法保存设备撤销状态')
       vault.remove(deviceId)
       return currentState()
     },

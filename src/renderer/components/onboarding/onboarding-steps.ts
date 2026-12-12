@@ -43,7 +43,7 @@ export const TOUR_STEPS: readonly TourStep[] = [
     icon: 'more',
     pad: 6,
     title: '五个入口都在顶部',
-    body: '今天、对话、日程、目标、更多。前四个是每天都会用到的，看板、思维暗房和设置收在「更多」里。',
+    body: '今天、对话、日程、目标、更多。前四个是每天都会用到的，看板、长期记忆和设置收在「更多」里。',
     bullets: [
       'Ctrl + 1 今天 · Ctrl + 2 对话 · Ctrl + 3 日程',
       'Ctrl + 4 目标 · Ctrl + 5 更多 · Ctrl + , 设置',
@@ -143,21 +143,6 @@ export const TOUR_STEPS: readonly TourStep[] = [
     ]
   },
   {
-    id: 'darkroom',
-    group: '阶段三 · 高手用法',
-    page: 'darkroom',
-    selectors: ['.darkroom-page', '.app-main'],
-    icon: 'darkroom',
-    pad: 4,
-    title: '思维暗房：随手扔碎片',
-    body: '半句话、链接、报错、截图都可以先扔进来，不用想归到哪里。碎片攒到三四枚，会自动显影成一张卡。',
-    bullets: [
-      '后台的「灵感缝合机」会找出跨时间的联系',
-      '夜里自动生成「明日启动包」，早上直接照着做',
-      '平时看不见的「高光急救包」，只在你自我怀疑或深夜疲惫时递出一张便签'
-    ]
-  },
-  {
     id: 'settings',
     group: '阶段三 · 高手用法',
     page: 'settings',
@@ -165,10 +150,10 @@ export const TOUR_STEPS: readonly TourStep[] = [
     icon: 'settings',
     pad: 4,
     title: '设置：接上 AI 和你的偏好',
-    body: '文本、视觉、语音三条通道可以分别接不同服务商。顶部的「连接设置」管密钥，其余在这里调。',
+    body: '设置按类别分开：通用、提醒与打扰、桌面识别、AI 与连接、手机互通、数据与隐私，左侧切换。',
     bullets: [
-      '零成本方案：Groq 一个 Key 通吃三通道；或智谱 GLM 识图 + 硅基流动语音',
-      '长期记忆：自动学习你提到的偏好、习惯和承诺，可手动增删置顶',
+      '「AI 与连接」管密钥：Groq 一个 Key 通吃三通道；或智谱 GLM 识图 + 硅基流动语音',
+      '长期记忆在「更多 → 长期记忆」，自动学习你的偏好、习惯和承诺，可手动增删置顶',
       '数据与隐私：日程和记忆都存在本机，Key 用系统加密保存'
     ],
     tip: '不配 AI 也能用：文字录入走本地规则解析，全程不联网。'

@@ -72,27 +72,50 @@ export function isSafeHttpUrl(raw: string): string | undefined {
 }
 
 export function isPrivateOrLocalHostname(hostname: string): boolean {
-  const host = hostname.trim().toLowerCase().replace(/^\[|\]$/g, '')
+  const host = hostname.trim().toLowerCase().replace(/\.+$/, '').replace(/^\[|\]$/g, '')
   if (!host) return true
   if (
     host === 'localhost' ||
-    host === '0.0.0.0' ||
-    host === '::1' ||
+    host.endsWith('.localhost') ||
+    host === 'local' ||
+    host === 'internal' ||
     host.endsWith('.local') ||
     host.endsWith('.internal')
   ) {
     return true
   }
-  if (/^fe80:/i.test(host) || /^f[cd][0-9a-f]{2}:/i.test(host)) return true
+  if (host.includes(':')) {
+    try {
+      // Canonicalize both expanded IPv6 and embedded dotted IPv4.
+      const ip = new URL('http://[' + host + ']').hostname.slice(1, -1)
+      const mapped = /^::ffff:([\da-f]+):([\da-f]+)$/.exec(ip)
+      if (mapped) {
+        const upper = Number.parseInt(mapped[1]!, 16)
+        const lower = Number.parseInt(mapped[2]!, 16)
+        return isPrivateOrLocalHostname([upper >> 8, upper & 255, lower >> 8, lower & 255].join('.'))
+      }
+      // Only global unicast. Exclude special-use space and 6to4.
+      return !/^[23][\da-f]{3}:/.test(ip) ||
+        /^2001:(?::|[\da-f]{1,2}:|1[\da-f]{2}:)/.test(ip) ||
+        /^2001:db8:|^2002:|^3fff:/.test(ip)
+    } catch {
+      return true
+    }
+  }
 
   const ipv4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host)
   if (!ipv4) return false
   const a = Number(ipv4[1])
   const b = Number(ipv4[2])
-  if (a === 127 || a === 10 || a === 0) return true
+  const c = Number(ipv4[3])
+  if (a === 127 || a === 10 || a === 0 || a >= 224) return true
+  if (a === 100 && b >= 64 && b <= 127) return true
   if (a === 169 && b === 254) return true
   if (a === 192 && b === 168) return true
   if (a === 172 && b >= 16 && b <= 31) return true
+  if (a === 192 && ((b === 0 && (c === 0 || c === 2)) || (b === 88 && c === 99))) return true
+  if (a === 198 && (b === 18 || b === 19 || (b === 51 && c === 100))) return true
+  if (a === 203 && b === 0 && c === 113) return true
   return false
 }
 
@@ -101,7 +124,7 @@ export function isSafeFetchUrl(raw: string): string | undefined {
   if (!safe) return undefined
   try {
     const parsed = new URL(safe)
-    if (isPrivateOrLocalHostname(parsed.hostname)) return undefined
+    if (parsed.username || parsed.password || isPrivateOrLocalHostname(parsed.hostname)) return undefined
     return safe
   } catch {
     return undefined
@@ -443,7 +466,7 @@ export function rankSearchResults(query: string, results: WebSearchResult[], lim
 export function extractReadableHtmlText(html: string, url: string, maxChars = 3200): WebPageSnapshot {
   const titleMatch = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(html)
   const title = stripTags(titleMatch?.[1] ?? '') || url
-  const bodyHtml = (/<(?:article|main)\b[^>]*>([\s\S]+?)<\/(?:article|main)>/i.exec(html)?.[1] ?? html)
+  const bodyHtml = (/<(article|main)\b[^>]*>([\s\S]+?)<\/\1>/i.exec(html)?.[2] ?? html)
     .replace(/<(script|style|noscript|svg|template|nav|footer|header)[^>]*>[\s\S]*?<\/\1>/gi, ' ')
     .replace(/<br\s*\/?>/gi, '\n')
     .replace(/<\/(p|div|li|h[1-6]|tr|section|article)>/gi, '\n')

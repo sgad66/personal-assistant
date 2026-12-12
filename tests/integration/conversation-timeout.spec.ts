@@ -1,6 +1,3 @@
-import { mkdtempSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { fail, ok, type Result } from '@shared/result'
 import { messageKeyOf } from '@shared/error-catalog'
@@ -11,15 +8,10 @@ import type {
   ParseResult
 } from '@main/providers/types'
 import { localParse } from '@main/providers/local-parser'
-import { at, createHarness } from '../helpers/harness'
+import { at, createHarness, type Harness } from '../helpers/harness'
 
-const MEDIA_DIR = mkdtempSync(join(tmpdir(), 'pa-timeout-media-'))
-let mediaSeq = 0
-
-function imagePart() {
-  mediaSeq += 1
-  const tempFilePath = join(MEDIA_DIR, `shot-${mediaSeq}.png`)
-  writeFileSync(tempFilePath, Buffer.from('fake-image'))
+function imagePart(harness: Harness) {
+  const tempFilePath = harness.tempFiles.stageBytes('shot.png', Buffer.from('fake-image'), 'image')
   return {
     kind: 'image' as const,
     tempFilePath,
@@ -82,7 +74,7 @@ describe('会话超时、重试与来源（D3.4~D3.6）', () => {
       return timeoutFailure()
     })
     const harness = createHarness(at(2026, 11, 9, 10, 0), { access })
-    const result = await harness.submitParts([imagePart()], 'image')
+    const result = await harness.submitParts([imagePart(harness)], 'image')
     expect(result.ok).toBe(true)
     if (!result.ok) return
     expect(calls).toBe(2)
@@ -108,7 +100,7 @@ describe('会话超时、重试与来源（D3.4~D3.6）', () => {
       return unauthorizedFailure()
     })
     const harness = createHarness(at(2026, 11, 9, 10, 0), { access })
-    const result = await harness.submitParts([imagePart()], 'image')
+    const result = await harness.submitParts([imagePart(harness)], 'image')
     expect(result.ok).toBe(true)
     if (!result.ok) return
     expect(calls).toBe(1)
@@ -123,7 +115,7 @@ describe('会话超时、重试与来源（D3.4~D3.6）', () => {
       return timeoutFailure('body_transfer')
     })
     const harness = createHarness(at(2026, 11, 9, 10, 0), { access })
-    const result = await harness.submitParts([imagePart()], 'image')
+    const result = await harness.submitParts([imagePart(harness)], 'image')
     expect(result.ok).toBe(true)
     if (!result.ok) return
     expect(calls).toBe(1)
@@ -141,7 +133,7 @@ describe('会话超时、重试与来源（D3.4~D3.6）', () => {
     const harness = createHarness(at(2026, 11, 9, 10, 0), {
       accessProvider: () => ({ ...access, revision })
     })
-    const result = await harness.submitParts([imagePart()], 'image')
+    const result = await harness.submitParts([imagePart(harness)], 'image')
     expect(result.ok).toBe(true)
     if (!result.ok) return
     expect(calls).toBe(1)
@@ -163,7 +155,7 @@ describe('会话超时、重试与来源（D3.4~D3.6）', () => {
       }
     }
     const harness = createHarness(at(2026, 11, 9, 10, 0), { access })
-    const result = await harness.submitParts([imagePart()], 'image')
+    const result = await harness.submitParts([imagePart(harness)], 'image')
     expect(result.ok).toBe(true)
     if (!result.ok) return
     expect(calls).toBe(0)
@@ -177,7 +169,7 @@ describe('会话超时、重试与来源（D3.4~D3.6）', () => {
     const access = accessWith(async () => timeoutFailure())
     const harness = createHarness(at(2026, 11, 9, 10, 0), { access })
     const result = await harness.submitParts(
-      [{ kind: 'text', text: '明天下午三点开会' }, imagePart()],
+      [{ kind: 'text', text: '明天下午三点开会' }, imagePart(harness)],
       'composite'
     )
     expect(result.ok).toBe(true)

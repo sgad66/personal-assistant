@@ -31,6 +31,7 @@ function readStoredView(): WeekViewMode {
 
 export default function WeekPage(): React.ReactElement {
   const navigate = useNavigationStore((state) => state.navigate)
+  const weekTimelineRequest = useNavigationStore((state) => state.weekTimelineRequest)
   const week = useScheduleStore((state) => state.week)
   const weekAnchor = useScheduleStore((state) => state.weekAnchor)
   const focusTodayToken = useScheduleStore((state) => state.focusTodayToken)
@@ -42,7 +43,6 @@ export default function WeekPage(): React.ReactElement {
   const openDetail = useScheduleStore((state) => state.openDetail)
   const setSeedPrompt = useAgentStore((state) => state.setSeedPrompt)
   const batch = useImportStore((state) => state.batch)
-  const stageFiles = useImportStore((state) => state.stageFiles)
   const enqueue = useImportStore((state) => state.enqueue)
   const startImport = useImportStore((state) => state.start)
   const setHighlight = useImportStore((state) => state.setHighlight)
@@ -50,7 +50,7 @@ export default function WeekPage(): React.ReactElement {
   const highlightedUntil = useImportStore((state) => state.highlightedUntil)
 
   const [view, setView] = useState<WeekViewMode>(readStoredView)
-  const [autoPicked, setAutoPicked] = useState(() => localStorage.getItem('pa-week-view') !== null)
+  const [autoPicked, setAutoPicked] = useState(localStorage.getItem('pa-week-view') !== null)
   const [nowMinute, setNowMinute] = useState(() => Date.now())
   const [menuOpen, setMenuOpen] = useState(false)
   const [createOpen, setCreateOpen] = useState(false)
@@ -88,6 +88,12 @@ export default function WeekPage(): React.ReactElement {
     setView(week.totalCount === 0 ? 'overview' : 'timeline')
     setAutoPicked(true)
   }, [autoPicked, week])
+
+  useEffect(() => {
+    if (weekTimelineRequest === 0) return
+    setView('timeline')
+    setAutoPicked(true)
+  }, [weekTimelineRequest])
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
@@ -160,7 +166,7 @@ export default function WeekPage(): React.ReactElement {
   }
 
   const handlePick = (files: File[]): void => {
-    const plan = planImportBatch(files.map((file) => ({ name: file.name, size: file.size })))
+    const plan = planImportBatch(files)
     if (plan.batchRejected) {
       setBanner(translate('import.batchTooLarge', { limit: '6 MB' }))
       return
@@ -177,8 +183,7 @@ export default function WeekPage(): React.ReactElement {
       }
       return
     }
-    stageFiles(files)
-    enqueue(plan)
+    enqueue(plan, files)
     startImport()
     setBanner(undefined)
     navigate('agent')

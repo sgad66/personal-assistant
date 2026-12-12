@@ -11,6 +11,7 @@ import type {
 import { messageKeyOf } from '@shared/error-catalog'
 import { errorText } from '@shared/message-catalog'
 import { fail, ok, type Result } from '@shared/result'
+import { MINUTE_MS } from '@shared/time-kit'
 import {
   clampProgress,
   computeGoalNextRun,
@@ -26,6 +27,7 @@ import type { Logger } from '../observability/logger'
 import type { GoalRunner } from './goal-runner'
 
 const CHECKPOINT_KEEP = 20
+const ONCE_RETRY_DELAY_MS = 15 * MINUTE_MS
 
 export interface GoalServiceDeps {
   readonly store: DataStore
@@ -43,7 +45,7 @@ export interface GoalFromAiOutcome {
 }
 
 export class GoalService {
-  private readonly inFlight = new Set<string>()
+  private readonly inFlight = new Map<string, { statusChanged: boolean }>()
 
   constructor(private readonly deps: GoalServiceDeps) {}
 
@@ -146,7 +148,8 @@ export class GoalService {
     }
 
     const startedAt = this.deps.clock()
-    this.inFlight.add(goalId)
+    const run = { statusChanged: false }
+    this.inFlight.set(goalId, run)
     this.deps.onChanged?.({
       revision: this.deps.store.revision,
       reason: 'updated',
@@ -155,7 +158,6 @@ export class GoalService {
 
     let finalGoal: Goal | undefined
     let message: ConversationMessageDto | undefined
-    let runResult: GoalRunResult | undefined
     try {
       const checked = await this.deps.runner
         .check(goal, startedAt)
@@ -163,47 +165,49 @@ export class GoalService {
       const finishedAt = this.deps.clock()
       const success = checked.ok
       const summary = success ? checked.data.summary : errorText(checked.error.code)
-      const progress = success ? clampProgress(checked.data.progress) : goal.progress
       const nextStep = success ? checked.data.nextStep : undefined
-      const completed = progress >= 100 || goal.cadence === 'once'
-      const nextRunAt = completed ? goal.nextRunAt : computeGoalNextRun(goal, finishedAt) ?? goal.nextRunAt
-      const checkpoint: GoalCheckpoint = {
-        at: finishedAt,
-        progress,
-        status: success ? 'success' : 'failed',
-        summary: summary.slice(0, 600),
-        ...(nextStep ? { nextStep } : {})
-      }
-      const updated = this.deps.goals.update(goalId, {
-        progress,
-        progressNote: summary.slice(0, 300),
-        ...(nextStep ? { nextStep } : {}),
-        lastRunAt: finishedAt,
-        lastSummary: summary.slice(0, 600),
-        runCount: goal.runCount + 1,
-        updatedAt: finishedAt,
-        checkpoints: [...goal.checkpoints, checkpoint].slice(-CHECKPOINT_KEEP),
-        ...(completed ? { status: 'completed' as const } : { nextRunAt })
+      const updated = this.deps.store.write((draft) => {
+        const current = draft.goals.find((item) => item.goalId === goalId)
+        if (!current || run.statusChanged || current.status !== goal.status) return { current, applied: false }
+        const progress = success ? clampProgress(checked.data.progress) : current.progress
+        const completed = success && (progress >= 100 || current.cadence === 'once')
+        const checkpoint: GoalCheckpoint = {
+          at: finishedAt,
+          progress,
+          status: success ? 'success' : 'failed',
+          summary: summary.slice(0, 600),
+          ...(nextStep ? { nextStep } : {})
+        }
+        current.progress = progress
+        current.progressNote = summary.slice(0, 300)
+        if (nextStep) current.nextStep = nextStep
+        current.lastRunAt = finishedAt
+        current.lastSummary = checkpoint.summary
+        current.runCount += 1
+        current.updatedAt = finishedAt
+        current.checkpoints = [...current.checkpoints, checkpoint].slice(-CHECKPOINT_KEEP)
+        if (completed) current.status = 'completed'
+        else {
+          current.nextRunAt = computeGoalNextRun(current, finishedAt)
+            ?? (current.cadence === 'once' ? finishedAt + ONCE_RETRY_DELAY_MS : current.nextRunAt)
+        }
+        return { current, applied: true }
       })
-      if (!updated.ok || !updated.data) {
-        return fail('E_STORE_WRITE_FAIL', messageKeyOf('E_STORE_WRITE_FAIL'))
-      }
-      finalGoal = updated.data
-      const body = buildRunMessage(updated.data, summary, success, finishedAt)
-      message = this.appendAssistantMessage(updated.data.goalId, body, finishedAt)
-      runResult = {
-        goal: { ...this.viewOf(updated.data), running: false },
+      if (!updated.ok) return updated
+      finalGoal = updated.data.current
+      if (!finalGoal || !updated.data.applied) return fail('E_VALIDATION_FAILED', messageKeyOf('E_VALIDATION_FAILED'))
+      const body = buildRunMessage(finalGoal, summary, success, finishedAt)
+      message = this.appendAssistantMessage(finalGoal.goalId, body, finishedAt)
+      return ok({
+        goal: { ...this.viewOf(finalGoal), running: false },
         status: success ? 'success' : 'failed',
         source: success ? checked.data.source : 'failed',
         summary: body
-      }
-
-      return ok(runResult)
+      })
     } finally {
       this.inFlight.delete(goalId)
       if (finalGoal) {
         const view = this.viewOf(finalGoal)
-        if (runResult) runResult = { ...runResult, goal: view }
         this.deps.onChanged?.({
           revision: this.deps.store.revision,
           reason: 'run',
@@ -252,6 +256,8 @@ export class GoalService {
   }
 
   private emit(reason: GoalChangeReason, goal: Goal, message?: ConversationMessageDto): GoalView {
+    const run = this.inFlight.get(goal.goalId)
+    if (reason === 'updated' && run) run.statusChanged = true
     const view = this.viewOf(goal)
     this.deps.onChanged?.({
       revision: this.deps.store.revision,

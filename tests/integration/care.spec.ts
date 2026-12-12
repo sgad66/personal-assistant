@@ -42,6 +42,24 @@ function tick(): Promise<void> {
 }
 
 describe('日常回顾服务', () => {
+  it.each(['manual', 'scheduled'] as const)('手动和定时运行共用互斥锁（%s 先开始）', async (first) => {
+    let finish!: (result: Result<CareResult>) => void
+    const response = new Promise<Result<CareResult>>((resolve) => { finish = resolve })
+    let calls = 0
+    const harness = createHarness(at(2026, 11, 9, 21, 30), { access: careAccess(() => {
+      calls += 1
+      return response
+    }) })
+    const manual = () => harness.care.run('evening', harness.now())
+    const scheduled = () => harness.care.runDue(harness.now())
+    const running = first === 'manual' ? manual() : scheduled()
+    const competing = first === 'manual' ? scheduled() : manual()
+    finish(ok({ message: '晚间回顾', memoryCandidates: [] }))
+    await Promise.all([running, competing])
+    expect(calls).toBe(1)
+    expect(harness.careNotices).toHaveLength(1)
+    expect(harness.care.state().sentToday).toBe(1)
+  })
   it('晚间回顾写入对话并只触发一次', async () => {
     const harness = createHarness(at(2026, 11, 9, 21, 30))
     harness.schedule.createEvent(

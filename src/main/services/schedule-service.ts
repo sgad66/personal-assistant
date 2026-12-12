@@ -58,6 +58,12 @@ export interface UpdatePatch {
   readonly deadlineReminderIntervalHours?: number | null
 }
 
+export function updatedEventInterval(current: ScheduleEvent, patch: UpdatePatch): { startAt: number; endAt: number } {
+  const startAt = truncateToMinute(patch.startAt ?? current.startAt)
+  const endAt = truncateToMinute(patch.endAt ?? startAt + (current.endAt - current.startAt))
+  return { startAt, endAt }
+}
+
 interface ChangeListener {
   (notice: { revision: number; affectedWeekStarts: number[] }): void
 }
@@ -182,8 +188,7 @@ export class ScheduleService {
     if (!current || current.status !== 'active') {
       return fail('E_EVENT_NOT_FOUND', messageKeyOf('E_EVENT_NOT_FOUND'))
     }
-    const startAt = truncateToMinute(patch.startAt ?? current.startAt)
-    const endAt = truncateToMinute(patch.endAt ?? startAt + (current.endAt - current.startAt))
+    const { startAt, endAt } = updatedEventInterval(current, patch)
     if (endAt <= startAt) {
       return fail('E_TIME_INCONSISTENT', messageKeyOf('E_TIME_INCONSISTENT'))
     }
@@ -204,7 +209,7 @@ export class ScheduleService {
       patch.isDeadlineOnly !== undefined && patch.isDeadlineOnly !== Boolean(current.isDeadlineOnly)
     const nextIsDeadlineOnly = patch.isDeadlineOnly ?? Boolean(current.isDeadlineOnly)
     const nextDeadlineAt = nextIsDeadlineOnly
-      ? truncateToMinute(patch.deadlineAt ?? (patch.endAt !== undefined ? endAt : current.deadlineAt ?? endAt))
+      ? truncateToMinute(patch.deadlineAt ?? (startChanged || patch.endAt !== undefined ? endAt : current.deadlineAt ?? endAt))
       : undefined
     const deadlineAtChanged = nextIsDeadlineOnly && nextDeadlineAt !== current.deadlineAt
     const intervalChanged =
@@ -275,7 +280,7 @@ export class ScheduleService {
         if (event.status !== 'active' || !event.isDeadlineOnly || event.reminderStatus === 'ignored') {
           continue
         }
-        scheduleEventReminder(draft.reminders, event, now, cfg)
+        scheduleEventReminder(draft.reminders, event, now, cfg, true)
         count += 1
       }
       return count

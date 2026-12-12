@@ -44,6 +44,7 @@ export interface Harness {
   readonly scheduler: ReminderScheduler
   readonly reminders: ReminderRepository
   readonly parser: ParseOrchestrator
+  readonly tempFiles: TempFileManager
   readonly access: ResolvedAccess
   readonly presented: ReminderPayload[]
   readonly goalChanges: GoalChangeNotice[]
@@ -129,7 +130,6 @@ export function createHarness(initialNow: number, options?: HarnessOptions): Har
   const memories = new MemoryService({ repository: memoryRepository, logger, clock })
   const summary = new ConversationSummaryService({
     store,
-    conversation: conversationRepo,
     getAccess: options?.accessProvider ?? (() => access),
     logger,
     clock
@@ -209,6 +209,7 @@ export function createHarness(initialNow: number, options?: HarnessOptions): Har
     scheduler,
     reminders: reminderRepo,
     parser,
+    tempFiles,
     access,
     presented,
     goalChanges,

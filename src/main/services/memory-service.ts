@@ -5,6 +5,7 @@ import type {
   MemorySource
 } from '@shared/domain/types'
 import { normalizeMemoryContent } from '@shared/memory/extract'
+import { memoryImportLegacySchema } from '@shared/schemas'
 import { messageKeyOf } from '@shared/error-catalog'
 import { fail, ok, type Result } from '@shared/result'
 import type { Logger } from '../observability/logger'
@@ -33,7 +34,7 @@ export class MemoryService {
     return result.ok ? result.data : []
   }
 
-  add(content: string, kind: MemoryKind = 'fact', source: MemorySource = 'user'): Result<MemoryItem> {
+  add(content: string, kind: MemoryKind = 'fact', source: MemorySource = 'user', pinned = false): Result<MemoryItem> {
     const now = this.deps.clock()
     const item: MemoryItem = {
       memoryId: makeId(now),
@@ -41,7 +42,7 @@ export class MemoryService {
       kind,
       source,
       confidence: source === 'user' ? 1 : 0.75,
-      pinned: false,
+      pinned,
       createdAt: now,
       updatedAt: now
     }
@@ -103,13 +104,29 @@ export class MemoryService {
     return { added, merged }
   }
 
-  importLegacy(texts: readonly string[]): number {
-    const candidates = texts
-      .map((text) => text.trim().slice(0, MAX_CONTENT))
-      .filter((text) => text.length > 0)
-      .map<MemoryCandidate>((content) => ({ content, kind: 'fact', confidence: 0.6 }))
-    const result = this.addMany(candidates, 'legacy')
-    return result.added + result.merged
+  importLegacy(texts: readonly string[]): Result<number> {
+    const parsed = memoryImportLegacySchema.safeParse({ memories: texts })
+    if (!parsed.success) return fail('E_VALIDATION_FAILED', messageKeyOf('E_VALIDATION_FAILED'))
+    const stored = this.deps.repository.list()
+    if (!stored.ok) return stored
+    const existing = new Set(stored.data.map((memory) => memory.content))
+    const now = this.deps.clock()
+    const items = [...new Set(parsed.data.memories)].filter((content) => !existing.has(content))
+      .map<MemoryItem>((content) => ({
+        memoryId: makeId(now),
+        content,
+        kind: 'fact',
+        source: 'legacy',
+        confidence: 0.6,
+        pinned: false,
+        createdAt: now,
+        updatedAt: now
+      }))
+    if (items.length === 0) return ok(0)
+    const inserted = this.deps.repository.insert(items)
+    if (!inserted.ok) return inserted
+    this.notify()
+    return ok(inserted.data.length)
   }
 
   update(
@@ -200,7 +217,7 @@ export class MemoryService {
       kind: existing.kind === 'fact' ? incoming.kind : existing.kind,
       source: incoming.source === 'user' ? 'user' : existing.source,
       confidence: Math.max(existing.confidence, incoming.confidence),
-      pinned: existing.pinned,
+      pinned: existing.pinned || incoming.pinned,
       updatedAt: this.deps.clock()
     }
   }

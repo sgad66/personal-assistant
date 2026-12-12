@@ -9,6 +9,7 @@ import { ProactiveService } from '../../src/main/proactive/proactive-service'
 import { ScreenshotArchiveService } from '../../src/main/services/screenshot-archive'
 import { resetLocalRecords } from '../../src/main/services/reset-local-records'
 import { DataStore } from '../../src/main/storage/data-store'
+import { appendChange, isCursorExpired } from '../../src/main/sync/change-log'
 import { createSyncState } from '@shared/storage/normalize'
 import { HOUR_MS } from '@shared/time-kit'
 import { at } from '../helpers/harness'
@@ -66,6 +67,7 @@ describe('resetLocalRecords integration', () => {
         originDevice: 'desktop',
         at: now
       })
+      sync.changeSeq = 1
       sync.processedOps.push({
         opId: 'op_1',
         deviceId: 'dev_keep_1',
@@ -152,6 +154,7 @@ describe('resetLocalRecords integration', () => {
     ctx.events.on('local-records-reset', () => emittedEvents.push('local-records-reset'))
 
     // 3. Execute reset
+    const oldCursor = ctx.store.snapshot().sync!.changeSeq
     const res = resetLocalRecords(ctx)
     expect(res.ok).toBe(true)
     if (!res.ok) return
@@ -213,6 +216,14 @@ describe('resetLocalRecords integration', () => {
     expect(reloadedSnap.summary).toBeUndefined()
     expect(reloadedSnap.careSettings.morningTime).toBe('07:45')
     expect(reloadedSnap.sync?.devices).toHaveLength(1)
+    const sync = reloadedSnap.sync!
+    expect(sync.changeSeq).toBe(oldCursor + 1)
+    expect(isCursorExpired(sync, oldCursor)).toBe(true)
+    expect(isCursorExpired(sync, sync.changeSeq)).toBe(false)
+    const updated = appendChange(sync, {
+      eventId: 'new-event', revision: 1, kind: 'upsert', originDevice: 'desktop'
+    }, now)
+    expect(isCursorExpired(updated.state, oldCursor)).toBe(true)
 
     const reloadedMind = new MindService({
       ctx: { store: reloadedStore, tempFiles: ctx.tempFiles, clock, aiAccess: () => ctx.aiAccess() },

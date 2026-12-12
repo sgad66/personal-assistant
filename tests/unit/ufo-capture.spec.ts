@@ -27,11 +27,11 @@ describe('UFO 剪贴板捕获解析', () => {
     expect(draft.title.length).toBeGreaterThan(2)
   })
 
-  it('无时间且偏攻略/资讯类文本收入暗房与焦点', () => {
+  it('无时间且偏攻略/资讯类文本收入灵感库与焦点', () => {
     const refTime = new Date(2026, 11, 7, 10, 0, 0, 0).getTime()
     const draft = parseClipboardCapture('《英雄联盟》贾克斯上单对线攻略：一级学E抢线，六级卡三环消耗', refTime)
 
     expect(draft.kind).toBe('note')
-    expect(draft.tags).toContain('焦点暗房')
+    expect(draft.tags).toContain('焦点灵感')
   })
 })

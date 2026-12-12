@@ -4,8 +4,8 @@
 const path = require('node:path')
 const { LAUNCHER_VERSION, CONTRACT_VERSION } = require('./lib/messages.cjs')
 const { load } = require('./lib/config.cjs')
-const { probeAll, summarize, deriveMode } = require('./lib/env-probe.cjs')
-const { status: shortcutStatus } = require('./lib/shell-link.cjs')
+const { probeAll, deriveMode } = require('./lib/env-probe.cjs')
+const { status: shortcutStatus, projectShortcutSpec } = require('./lib/shell-link.cjs')
 const { probeMediaEnv } = require('./lib/repair.cjs')
 const { log, logPath } = require('./lib/logger.cjs')
 const { ensureRuntimePath } = require('./lib/child-env.cjs')
@@ -48,13 +48,9 @@ async function main() {
   const started = Date.now()
 
   const report = await probeAll({ root: ROOT, mode: 'selfcheck', startPort: config.portRange, portCount: 5 })
-  const shortcut = shortcutStatus({
-    root: ROOT,
-    name: config.shortcutName,
-    target: path.join(ROOT, '启动个人助理.bat')
-  })
-  const conclusion = summarize(report.items)
+  const shortcut = shortcutStatus(projectShortcutSpec(ROOT, config.shortcutName))
   const derived = deriveMode(report)
+  const conclusion = report.summary
   const modeLabel = derived.mode === 'prod' ? '生产模式' : derived.mode === 'dev' ? '开发模式' : derived.mode === 'repair' ? '需要修复' : '不启动'
   const conclusionLabel = conclusion === 'ready' ? '就绪' : conclusion === 'repairable' ? '可修复' : '阻断'
   const jsonPayload = {

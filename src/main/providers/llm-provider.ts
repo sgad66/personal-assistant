@@ -1,5 +1,4 @@
 import { z } from 'zod'
-import { FOCUS_GRAPH_PROMPT, focusGraphSchema, type FocusGraph } from '@shared/focus-graph'
 import { ok, type Result } from '@shared/result'
 import { parseResultSchema } from '@shared/schemas'
 import type { CareKind } from '@shared/domain/types'
@@ -102,7 +101,7 @@ const SERENDIPITY_PROMPT = [
 ].join('\n')
 
 const CRYSTAL_PROMPT = [
-  '你是用户的暗房「思维显影」记录员。只输出 JSON。',
+  '你是用户的灵感「思维显影」记录员。只输出 JSON。',
   '返回结构：{"title":"简短卡片标题","synthesis":"拼出的全貌总结"}',
   '规则：3 到 5 条零散碎片围绕同一主题聚拢成了一张清晰卡片。synthesis 以“你最近一直在思考这件事，这是拼出来的全貌：”开头，把几条碎片的隐藏联系点透，不超过 180 字。'
 ].join('\n')
@@ -222,10 +221,6 @@ export class LlmProvider implements ITextUnderstandingProvider {
     return this.requestJson(GOAL_CHECK_PROMPT, input, goalCheckSchema)
   }
 
-  generateFocusGraph(input: string): Promise<Result<FocusGraph>> {
-    return this.requestJson(FOCUS_GRAPH_PROMPT, input, focusGraphSchema, { maxTokens: 1600 })
-  }
-
   async summarizeConversation(request: SummaryRequest): Promise<Result<string>> {
     const input = [
       request.previous ? `已有摘要：\n${request.previous}` : '已有摘要：无',
@@ -311,7 +306,7 @@ export class LlmProvider implements ITextUnderstandingProvider {
     const prompt = [
       `日期：${input.dateKey}`,
       `今日对话：\n${input.conversationLines.join('\n') || '- 无'}`,
-      `今日暗房碎片：\n${input.fragmentLines.join('\n') || '- 无'}`,
+      `今日灵感碎片：\n${input.fragmentLines.join('\n') || '- 无'}`,
       `今日与明日日程：\n${input.scheduleLines.join('\n') || '- 无'}`,
       `进行中的目标：\n${input.goalLines.join('\n') || '- 无'}`
     ].join('\n\n')
@@ -450,12 +445,29 @@ export class LlmProvider implements ITextUnderstandingProvider {
 
 export function extractJson(content: string): string | undefined {
   const trimmed = content.trim()
-  const fenced = /```(?:json)?\s*([\s\S]*?)```/.exec(trimmed)
-  if (fenced?.[1]) return fenced[1].trim()
+  if (isJsonObject(trimmed)) return trimmed
+
+  const fenceStart = /^```(?:json)?\s*/i.exec(trimmed)
+  if (fenceStart && trimmed.endsWith('```')) {
+    const inner = trimmed.slice(fenceStart[0].length, -3).trim()
+    if (isJsonObject(inner)) return inner
+  }
+
   const start = trimmed.indexOf('{')
   const end = trimmed.lastIndexOf('}')
-  if (start >= 0 && end > start) return trimmed.slice(start, end + 1)
-  return undefined
+  if (start < 0 || end <= start) return undefined
+  const candidate = trimmed.slice(start, end + 1)
+  return isJsonObject(candidate) ? candidate : undefined
+}
+
+function isJsonObject(text: string): boolean {
+  if (!text.startsWith('{')) return false
+  try {
+    JSON.parse(text)
+    return true
+  } catch {
+    return false
+  }
 }
 export function buildParseInput(request: ParseRequest): string {
   return [

@@ -55,6 +55,7 @@ function sha256Text(text: string): string | undefined {
 
 interface PersistedScreenshotIndex {
   records: ScreenshotRecord[]
+  aliases?: Record<string, string>
   lastPrunedAt?: number
 }
 
@@ -95,6 +96,7 @@ export class ScreenshotArchiveService {
   private readonly indexPath: string
   private readonly maxFiles: number
   private records: ScreenshotRecord[]
+  private readonly aliases: Map<string, string>
   private lastPrunedAt?: number
 
   constructor(private readonly options: ScreenshotArchiveOptions) {
@@ -102,6 +104,7 @@ export class ScreenshotArchiveService {
     this.maxFiles = options.maxFiles ?? MAX_SCREENSHOTS
     const loaded = this.load()
     this.records = loaded.records
+    this.aliases = new Map(Object.entries(loaded.aliases ?? {}))
     this.lastPrunedAt = loaded.lastPrunedAt
   }
 
@@ -118,8 +121,13 @@ export class ScreenshotArchiveService {
               existsSync(join(this.options.dir, item.screenshotId))
           )
         : []
+      const ids = new Set(records.map((record) => record.screenshotId))
+      const aliases = Object.fromEntries(Object.entries(raw.aliases ?? {}).filter(([id, target]) =>
+        SAFE_SHOT_ID_RE.test(id) && !ids.has(id) && ids.has(target)
+      ))
       return {
         records,
+        aliases,
         ...(typeof raw.lastPrunedAt === 'number' ? { lastPrunedAt: raw.lastPrunedAt } : {})
       }
     } catch {
@@ -133,6 +141,7 @@ export class ScreenshotArchiveService {
       const tmp = `${this.indexPath}.tmp`
       const payload: PersistedScreenshotIndex = {
         records: this.records,
+        ...(this.aliases.size ? { aliases: Object.fromEntries(this.aliases) } : {}),
         ...(this.lastPrunedAt !== undefined ? { lastPrunedAt: this.lastPrunedAt } : {})
       }
       writeFileSync(tmp, JSON.stringify(payload, null, 2), 'utf-8')
@@ -149,6 +158,21 @@ export class ScreenshotArchiveService {
     } catch {
       // Ignore delete error
     }
+  }
+
+  private removeRecordFile(screenshotId: string): void {
+    for (const [alias, target] of this.aliases) {
+      if (target === screenshotId) this.aliases.delete(alias)
+    }
+    this.deleteFile(screenshotId)
+  }
+
+  private collapseFile(duplicateId: string, canonicalId: string): void {
+    for (const [alias, target] of this.aliases) {
+      if (target === duplicateId) this.aliases.set(alias, canonicalId)
+    }
+    this.aliases.set(duplicateId, canonicalId)
+    this.deleteFile(duplicateId)
   }
 
   private attachmentOf(record: ScreenshotRecord): MessageMediaAttachment {
@@ -207,7 +231,6 @@ export class ScreenshotArchiveService {
         (input.summary ?? '').trim().length > existing.summary.length ? summary : existing.summary
 
       // Keep the clearer/larger original file when content matches but pixels differ
-      let nextScreenshotId = existing.screenshotId
       let nextMime = existing.mimeType
       let nextBytesLen = existing.byteSize
       let nextImageHash = existing.imageHash
@@ -215,10 +238,14 @@ export class ScreenshotArchiveService {
 
       if (matchedReason !== 'exact_image' && input.bytes.byteLength > existing.byteSize) {
         mkdirSync(this.options.dir, { recursive: true })
-        const replacedId = `img_shot_${now.toString(36)}_${Math.random().toString(36).slice(2, 8)}${ext}`
-        writeFileSync(join(this.options.dir, replacedId), input.bytes)
-        this.deleteFile(existing.screenshotId)
-        nextScreenshotId = replacedId
+        const filePath = join(this.options.dir, existing.screenshotId)
+        const tmp = `${filePath}.tmp`
+        try {
+          writeFileSync(tmp, input.bytes)
+          renameSync(tmp, filePath)
+        } finally {
+          rmSync(tmp, { force: true })
+        }
         nextMime = cleanMime
         nextBytesLen = input.bytes.byteLength
         nextImageHash = imageHash
@@ -227,7 +254,6 @@ export class ScreenshotArchiveService {
 
       const merged: ScreenshotRecord = {
         ...existing,
-        screenshotId: nextScreenshotId,
         fileName: nextFileName,
         mimeType: nextMime,
         byteSize: nextBytesLen,
@@ -352,7 +378,7 @@ export class ScreenshotArchiveService {
       const droppedIdx = keepUpdated ? i : idx
       this.records[survivorIdx] = merged
       this.records.splice(droppedIdx, 1)
-      this.deleteFile(dropped.screenshotId)
+      this.collapseFile(dropped.screenshotId, survivor.screenshotId)
       this.persist()
       return { canonicalId: merged.screenshotId, removedDuplicateId: dropped.screenshotId }
     }
@@ -372,7 +398,7 @@ export class ScreenshotArchiveService {
       const fileExists = existsSync(join(this.options.dir, record.screenshotId))
       const expiry = resolveScreenshotExpiry(record, events, now)
       if (!fileExists || expiry.expired) {
-        this.deleteFile(record.screenshotId)
+        this.removeRecordFile(record.screenshotId)
         removedExpired += 1
         continue
       }
@@ -415,7 +441,7 @@ export class ScreenshotArchiveService {
         updatedAt: Math.max(kept.updatedAt, candidate.updatedAt),
         expiresAt: Math.max(kept.expiresAt, candidate.expiresAt)
       }
-      this.deleteFile(dropped.screenshotId)
+      this.collapseFile(dropped.screenshotId, survivor.screenshotId)
       removedDuplicate += 1
     }
 
@@ -450,23 +476,25 @@ export class ScreenshotArchiveService {
     const excess = sorted.length - this.maxFiles
     const dropIds = new Set(sorted.slice(0, excess).map((r) => r.screenshotId))
     for (const id of dropIds) {
-      this.deleteFile(id)
+      this.removeRecordFile(id)
     }
     this.records = this.records.filter((r) => !dropIds.has(r.screenshotId))
   }
 
   read(screenshotId: string): { readonly mimeType: string; readonly bytes: Uint8Array } | null {
-    if (!SAFE_SHOT_ID_RE.test(screenshotId)) return null
-    const filePath = join(this.options.dir, screenshotId)
-    if (!existsSync(filePath)) return null
-    const ext = extname(screenshotId).toLowerCase()
-    const mimeType = EXT_TO_MIME[ext] ?? 'image/jpeg'
+    const canonicalId = this.aliases.get(screenshotId) ?? screenshotId
+    const filePath = this.filePathOf(canonicalId)
+    if (!filePath) return null
+    const record = this.records.find((item) => item.screenshotId === canonicalId)
+    const ext = extname(canonicalId).toLowerCase()
+    const mimeType = record?.mimeType ?? EXT_TO_MIME[ext] ?? 'image/jpeg'
     return { mimeType, bytes: new Uint8Array(readFileSync(filePath)) }
   }
 
   filePathOf(screenshotId: string): string | null {
-    if (!SAFE_SHOT_ID_RE.test(screenshotId)) return null
-    const filePath = join(this.options.dir, screenshotId)
+    const canonicalId = this.aliases.get(screenshotId) ?? screenshotId
+    if (!SAFE_SHOT_ID_RE.test(canonicalId)) return null
+    const filePath = join(this.options.dir, canonicalId)
     return existsSync(filePath) ? filePath : null
   }
 
@@ -480,7 +508,7 @@ export class ScreenshotArchiveService {
     const idx = this.records.findIndex((r) => r.screenshotId === screenshotId)
     if (idx < 0) return false
     this.records.splice(idx, 1)
-    this.deleteFile(screenshotId)
+    this.removeRecordFile(screenshotId)
     this.persist()
     return true
   }
@@ -503,6 +531,7 @@ export class ScreenshotArchiveService {
       }
     }
     this.records = []
+    this.aliases.clear()
     this.lastPrunedAt = undefined
     this.persist()
     return removed.size

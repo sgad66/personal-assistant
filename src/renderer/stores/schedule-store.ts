@@ -81,8 +81,7 @@ export const useScheduleStore = create<ScheduleState>((set, get) => ({
   goToCurrentWeek: async (now) => {
     const current = getWeekStart(now ?? Date.now())
     const viewStart = get().week?.weekStart ?? get().weekAnchor
-    if (get().loading) return 'already-current'
-    if (viewStart === current) return 'already-current'
+    if (viewStart === current && !get().loading) return 'already-current'
     await get().load(current)
     if (get().week?.weekStart === current) {
       set((state) => ({ focusTodayToken: state.focusTodayToken + 1 }))
@@ -123,8 +122,10 @@ export const useScheduleStore = create<ScheduleState>((set, get) => ({
     set({ error: undefined })
     try {
       const outcome = await window.pa.schedule.update(input)
-      const detail = await window.pa.schedule.detail({ eventId: input.eventId })
-      set({ detail })
+      if (get().detailOpen && get().detail?.eventId === input.eventId) {
+        const detail = await window.pa.schedule.detail({ eventId: input.eventId })
+        set((state) => state.detailOpen && state.detail?.eventId === input.eventId ? { detail } : {})
+      }
       await get().refresh()
       return outcome
     } catch (error) {

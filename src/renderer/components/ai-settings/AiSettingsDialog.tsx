@@ -101,10 +101,15 @@ export default function AiSettingsDialog({
       changeMode('asr', 'ai')
       return
     }
-    const currentPreset = draft?.bindings.asr.presetId
+    const current = draft?.bindings.asr
+    const currentPreset = current?.presetId
+    const fromOpenSpeech = current !== undefined && isOpenSpeechEndpoint(current.endpoint)
     const fallbackPreset: PresetId =
-      currentPreset && currentPreset !== 'doubao' && currentPreset !== 'deepseek' ? currentPreset : 'groq'
+      currentPreset && currentPreset !== 'doubao' && currentPreset !== 'deepseek' && !fromOpenSpeech
+        ? currentPreset
+        : findPreset('groq', catalog) ? 'groq' : 'custom'
     pickPreset('asr', fallbackPreset)
+    if (fromOpenSpeech && fallbackPreset === 'custom') overrideBinding('asr', { endpoint: '', model: '' })
     changeMode('asr', 'ai')
   }
 

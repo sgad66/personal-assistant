@@ -69,6 +69,140 @@
   color: var(--muted-2);
 }
 
+.more-group + .more-group {
+  margin-top: 22px;
+}
+
+.more-group-title {
+  margin: 0 0 8px 4px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+}
+
+/* =========================================================
+   设置 · 左侧分类导航
+   ========================================================= */
+.settings-page.has-nav > * {
+  max-width: 1000px;
+}
+
+.settings-layout {
+  display: grid;
+  grid-template-columns: 184px minmax(0, 1fr);
+  gap: 24px;
+  align-items: start;
+}
+
+.settings-nav {
+  position: sticky;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px;
+  border-radius: var(--r-lg);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+}
+
+.settings-nav-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 12px;
+  border-radius: 10px;
+  text-align: left;
+  font-size: 13px;
+  color: var(--muted);
+  white-space: nowrap;
+  transition: background 160ms ease, color 160ms ease;
+}
+
+.settings-nav-item:hover {
+  background: var(--surface-2);
+  color: var(--ink);
+}
+
+.settings-nav-item.is-active {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.settings-nav-item.is-active > svg {
+  color: var(--accent);
+}
+
+.settings-layout > .settings-scroll {
+  width: 100%;
+  margin: 0;
+}
+
+@media (max-width: 760px) {
+  .settings-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+  }
+
+  .settings-nav {
+    position: static;
+    flex-direction: row;
+    overflow-x: auto;
+  }
+
+  .settings-nav-item {
+    width: auto;
+    flex-shrink: 0;
+  }
+}
+
+html[data-ui-theme="pixel16"] .settings-nav {
+  border-radius: 0;
+  border: 3px solid var(--px-border);
+  background-color: var(--px-bg);
+  box-shadow:
+    inset 3px 3px 0 0 var(--px-highlight),
+    inset -3px -3px 0 0 var(--px-shadow),
+    4px 4px 0 0 rgba(0, 0, 0, 0.42);
+}
+
+html[data-ui-theme="pixel16"] .settings-nav-item {
+  border-radius: 0;
+  color: var(--px-text-sub);
+  font-weight: 600;
+}
+
+html[data-ui-theme="pixel16"] .settings-nav-item:hover {
+  background: var(--px-bg-alt);
+  color: var(--px-text);
+}
+
+html[data-ui-theme="pixel16"] .settings-nav-item.is-active {
+  background: color-mix(in srgb, var(--px-accent) 22%, var(--px-bg));
+  color: var(--px-text);
+  box-shadow: inset 3px 0 0 0 var(--px-accent);
+}
+
+html[data-ui-theme="pixel16"] .settings-nav-item.is-active > svg {
+  color: var(--px-accent);
+}
+
+html[data-ui-theme="pixel16"] .more-group-title {
+  color: var(--px-text-sub);
+  text-shadow: none;
+}
+
+html[data-ui-theme="nebula"] .settings-nav {
+  background-color: var(--nebula-glass);
+  border-color: var(--nebula-edge);
+  backdrop-filter: blur(16px) saturate(130%);
+  box-shadow: var(--nebula-glow);
+}
+
 /* =========================================================
    Dock · 二级页面返回与状态点
    ========================================================= */

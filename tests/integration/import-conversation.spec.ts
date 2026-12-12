@@ -56,6 +56,20 @@ function importText(body: string, fileName = '排班表.txt'): string {
 const BODY = '明天下午三点周会，后天上午十点复盘'
 
 describe('导入端到端（主进程 + harness）', () => {
+  it('导入的解析来源不会附到下一条无需解析的补充回复上', async () => {
+    const body = '明天上午八点上高数课'
+    const harness = createHarness(at(2026, 11, 9, 10), {
+      access: accessWith([{ title: '上高数课', startExpression: '明天上午八点' }])
+    })
+    const imported = await harness.submit(importText(body))
+    expect(imported).toMatchObject({
+      ok: true, data: { state: 'clarifying', assistantMessage: { sourceLabel: '来源：导入文件 · 排班表.txt' } }
+    })
+    const next = await harness.submit('两节课')
+    if (!next.ok) throw new Error(next.error.code)
+    expect(next.data.state).toBe('idle')
+    expect(next.data.assistantMessage.sourceLabel).toBeUndefined()
+  })
   it('剥离导入头、标注来源并进入候选确认', async () => {
     const harness = createHarness(at(2026, 11, 9, 10, 0), {
       access: accessWith([

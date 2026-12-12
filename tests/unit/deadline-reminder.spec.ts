@@ -14,6 +14,17 @@ function at(year: number, month: number, day: number, hour: number, minute = 0):
 }
 
 describe('截止事项周期提醒计算', () => {
+  it('周期提醒已触发时仍保留最终提醒，且最终提醒优先于太晚的首次锚点', () => {
+    const now = at(2026, 12, 9, 8)
+    const deadlineAt = at(2026, 12, 9, 9, 35)
+    const finalAt = at(2026, 12, 9, 9, 25)
+    expect(computeNextDeadlineReminderAt({
+      deadlineAt, now, anchorTime: '09:30', intervalHours: 0, lastFiredAt: now - 60_000
+    })).toBe(finalAt)
+    expect(computeNextDeadlineReminderAt({
+      deadlineAt, now, anchorTime: '09:30', intervalHours: 24
+    })).toBe(finalAt)
+  })
   it('默认 24 小时每天提醒，首次安排在今天或明天的锚点时刻', () => {
     const deadlineAt = at(2026, 12, 18, 23, 59)
 

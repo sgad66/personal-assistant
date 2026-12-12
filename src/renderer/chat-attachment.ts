@@ -84,7 +84,9 @@ export async function compressImageFile(file: File): Promise<CompressedImageResu
     }
 
     const maxEdge = Math.max(loaded.width, loaded.height)
-    const scale = maxEdge > MAX_IMAGE_EDGE_PX ? MAX_IMAGE_EDGE_PX / maxEdge : 1
+    const shortEdge = Math.min(loaded.width, loaded.height)
+    const scaleEdge = maxEdge / shortEdge > 2.2 ? shortEdge : maxEdge
+    const scale = Math.min(1, MAX_IMAGE_EDGE_PX / scaleEdge)
     const targetW = Math.max(1, Math.round(loaded.width * scale))
     const targetH = Math.max(1, Math.round(loaded.height * scale))
 

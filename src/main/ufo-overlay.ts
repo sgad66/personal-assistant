@@ -2,8 +2,10 @@ import { BrowserWindow, type Display, type Point } from 'electron'
 import { join } from 'node:path'
 import type { ClipboardSnapshotDto } from '@shared/ipc-contracts'
 import { computeUfoScene } from '@shared/capture/ufo-scene'
+import { captureBackdrop, cropBackdrop, type LensBounds } from './blackhole-backdrop'
+import { NEBULA_DONE_HTML, NEBULA_OVERLAY_DURATION_MS, NEBULA_OVERLAY_HTML } from './blackhole-overlay-html'
 
-export type OverlayUiStyle = 'pixel16' | 'classic'
+export type OverlayUiStyle = 'pixel16' | 'classic' | 'nebula'
 
 export interface UfoPopupOptions {
   readonly title: string
@@ -1372,6 +1374,7 @@ export function showDesktopUfoOverlay(
   }
 
   const isClassic = uiStyle === 'classic'
+  const isNebula = uiStyle === 'nebula'
   const scene = computeUfoScene(display.bounds, cursor, payload)
   const win = new BrowserWindow({
     x: display.bounds.x,
@@ -1398,6 +1401,7 @@ export function showDesktopUfoOverlay(
   activeOverlayWindow = win
   win.setAlwaysOnTop(true, 'screen-saver')
   win.setIgnoreMouseEvents(true)
+  const backdrop = isNebula ? captureBackdrop(display) : null
 
   return new Promise((resolve) => {
     let settled = false
@@ -1422,26 +1426,39 @@ export function showDesktopUfoOverlay(
     }
 
     win.on('closed', finish)
-    win.webContents.once('did-finish-load', () => {
+    win.webContents.once('did-finish-load', async () => {
       if (win.isDestroyed()) {
         finish()
         return
       }
-      win.showInactive()
-      const initData = JSON.stringify({
+      let initData = JSON.stringify({
         scene,
         imageDataUrl: payload.kind === 'image' ? (payload.imageDataUrl ?? null) : null
       })
-      const entryFn = isClassic ? '__startClassicExtract' : '__startUfo'
+      if (isNebula) {
+        const [lens, image] = await Promise.all([
+          win.webContents.executeJavaScript(`window.__prepareBlackHole(${initData})`) as Promise<LensBounds>,
+          backdrop
+        ]).catch(() => [null, null] as const)
+        if (win.isDestroyed()) return
+        if (!lens) return finish()
+        try {
+          initData = JSON.stringify(image ? cropBackdrop(image, display, lens) : null)
+        } catch {
+          initData = 'null'
+        }
+      }
+      win.showInactive()
+      const entryFn = isNebula ? '__startBlackHole' : isClassic ? '__startClassicExtract' : '__startUfo'
       void win.webContents.executeJavaScript(`window.${entryFn}(${initData})`).catch(() => undefined)
-      cleanupTimer = setTimeout(finish, isClassic ? 2450 : 3800)
+      if (cleanupTimer) clearTimeout(cleanupTimer)
+      cleanupTimer = setTimeout(finish, isNebula ? NEBULA_OVERLAY_DURATION_MS : isClassic ? 2450 : 3800)
     })
 
     // Safety fallback in case load fails
     cleanupTimer = setTimeout(finish, 5000)
-    void win.loadURL(
-      'data:text/html;charset=utf-8,' + encodeURIComponent(isClassic ? CLASSIC_OVERLAY_HTML : UFO_OVERLAY_HTML)
-    )
+    const overlayHtml = isNebula ? NEBULA_OVERLAY_HTML : isClassic ? CLASSIC_OVERLAY_HTML : UFO_OVERLAY_HTML
+    void win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(overlayHtml))
   })
 }
 
@@ -1526,9 +1543,8 @@ export function showUfoCompletePopup(
     }, autoCloseMs)
   })
 
-  void win.loadURL(
-    'data:text/html;charset=utf-8,' + encodeURIComponent(isClassic ? CLASSIC_DONE_HTML : UFO_DONE_HTML)
-  )
+  const doneHtml = uiStyle === 'nebula' ? NEBULA_DONE_HTML : isClassic ? CLASSIC_DONE_HTML : UFO_DONE_HTML
+  void win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(doneHtml))
 }
 
 export function destroyUfoOverlays(): void {

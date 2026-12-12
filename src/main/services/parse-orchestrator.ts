@@ -152,14 +152,21 @@ export class ParseOrchestrator {
     return access.text.kind === 'ready' && isVolcArkEndpoint(access.text.endpoint, access.text.presetId)
   }
 
-  async parse(envelope: SubmitEnvelope, context: ParseContext): Promise<Result<ParseOutcome>> {
-    const access = this.accessProvider()
-    const startedAt = this.monotonic()
+  hasManagedMedia(envelope: SubmitEnvelope): boolean {
+    return envelope.parts.every((part) => part.kind === 'text' || this.tempFiles.isManagedPath(part.tempFilePath))
+  }
 
+  async parse(envelope: SubmitEnvelope, context: ParseContext): Promise<Result<ParseOutcome>> {
     this.lastFailureInfo = undefined
     this.lastImportMeta = undefined
     this.lastTrace = []
 
+    if (!this.hasManagedMedia(envelope)) {
+      return fail('E_VALIDATION_FAILED', messageKeyOf('E_VALIDATION_FAILED'))
+    }
+
+    const access = this.accessProvider()
+    const startedAt = this.monotonic()
     const mediaParts = envelope.parts.filter((part) => part.kind !== 'text')
     const mediaPaths = mediaParts.map((part) => part.tempFilePath)
     this.tempFiles.purgeRetainedExcept(mediaPaths)
@@ -596,6 +603,7 @@ export class ParseOrchestrator {
           )
           return fail(ocr.error.code, ocr.error.messageKey, ocr.error.retryable, {
             failureCategory: ocr.error.failureCategory ?? 'serviceError',
+            ...(ocr.error.details ? { details: ocr.error.details } : {}),
             ...(ocr.error.failureMeta ? { failureMeta: ocr.error.failureMeta } : {})
           })
         }
@@ -716,7 +724,7 @@ export class ParseOrchestrator {
         parsed.data,
         description,
         modality,
-        envelope.attachment ? undefined : ocrText,
+        ocrText,
         context,
         !!envelope.attachment,
         importSource(),
@@ -948,6 +956,7 @@ function resolveModality(modalities: InputModality[], declared: InputModality): 
 
 function buildCandidates(
   rawCandidates: readonly {
+    sourceText?: string
     title?: string
     startExpression?: string
     endExpression?: string
@@ -963,13 +972,15 @@ function buildCandidates(
 ): PendingIntent[] {
   const source = rawCandidates.length > 0 ? rawCandidates : [{}]
   const items: PendingIntent[] = []
-  const descHasEndClue = attachment || hasExplicitEndClue(description)
-  const descNormalized = !attachment ? normalizeExpression(description, context.referenceTime) : undefined
-
   for (const candidate of source) {
-    const startExpression = candidate.startExpression ?? (attachment ? undefined : extractTimeFromDescription(description))
+    const single = source.length === 1
+    const localText = candidate.sourceText ?? (single ? description : '')
+    const hasEndClue = attachment || hasExplicitEndClue(localText)
+    const descNormalized = (!attachment || candidate.sourceText) && localText ? normalizeExpression(localText, context.referenceTime) : undefined
+    const startExpression = candidate.startExpression ??
+      (!attachment && single ? extractTimeFromDescription(description) : undefined)
     const trustedEndExpression =
-      candidate.endExpression && descHasEndClue ? candidate.endExpression : undefined
+      candidate.endExpression && (hasEndClue || !single) ? candidate.endExpression : undefined
     const normalized = startExpression
       ? normalizeExpression(
           trustedEndExpression && !startExpression.includes(trustedEndExpression)
@@ -977,19 +988,19 @@ function buildCandidates(
             : startExpression,
           context.referenceTime
         )
-      : normalizeExpression(attachment ? '' : description, context.referenceTime)
+      : normalizeExpression(attachment ? '' : localText, context.referenceTime)
 
     let startAt = normalized.startAt
     let endAt = normalized.endAt
     let explicitEnd = normalized.explicitEnd
     let durationFound = normalized.durationFound
 
-    if (!attachment && startAt !== undefined && !explicitEnd && !durationFound && descNormalized) {
+    if (startAt !== undefined && !explicitEnd && !durationFound && descNormalized) {
       if (descNormalized.explicitEnd && descNormalized.endAt !== undefined && descNormalized.endAt > startAt) {
         endAt = descNormalized.endAt
         explicitEnd = true
       } else if (descNormalized.durationFound) {
-        const parsedDuration = parseDurationMs(description)
+        const parsedDuration = parseDurationMs(localText)
         if (parsedDuration !== undefined && parsedDuration > 0) {
           endAt = startAt + parsedDuration
           durationFound = true
@@ -997,7 +1008,7 @@ function buildCandidates(
       }
     }
 
-    if (startAt === undefined && isDeadlineExpression(description)) {
+    if (startAt === undefined && isDeadlineExpression(localText)) {
       if (startExpression && normalized.dateFound) {
         const retried = normalizeExpression(`${startExpression}前`, context.referenceTime)
         startAt = retried.startAt
@@ -1008,7 +1019,7 @@ function buildCandidates(
         endAt = descNormalized.endAt
       }
       if (startAt === undefined) {
-        const fallback = resolveDateOnlyFallback(startExpression ?? description, context.referenceTime, true)
+        const fallback = resolveDateOnlyFallback(startExpression ?? localText, context.referenceTime, true)
         if (fallback) {
           startAt = fallback.startAt
           endAt = fallback.endAt
@@ -1032,12 +1043,12 @@ function buildCandidates(
       !durationFound &&
       (normalized.isDeadline === true ||
         (startExpression !== undefined && isDeadlineExpression(startExpression)) ||
-        isDeadlineExpression(description) ||
+        isDeadlineExpression(localText) ||
         isDeadlineExpression(title))
     const deadlineAt = isDeadlineOnly
       ? (normalized.deadlineAt ??
         (startExpression ? resolveDeadlineAt(startExpression, context.referenceTime) : undefined) ??
-        resolveDeadlineAt(description, context.referenceTime) ??
+        resolveDeadlineAt(localText, context.referenceTime) ??
         resolveDeadlineAt(title, context.referenceTime) ??
         endAt ??
         startAt)
@@ -1061,6 +1072,7 @@ function buildCandidates(
     const resolvedNote =
       candidate.note?.trim() ||
       (source.length === 1 && !attachment ? deriveFallbackDetail(description, ocrText, title) : undefined)
+    if (intentKind === 'modify' && !explicitEnd && !durationFound) endAt = undefined
     items.push({
       title: title.slice(0, 50),
       ...(startAt !== undefined ? { startAt: truncateToMinute(startAt) } : {}),
@@ -1070,7 +1082,7 @@ function buildCandidates(
       ...(isDeadlineOnly && startAt !== undefined ? { isDeadlineOnly: true } : {}),
       ...(isDeadlineOnly && deadlineAt !== undefined ? { deadlineAt: truncateToMinute(deadlineAt) } : {}),
       sourceModality: modality,
-      originalText: attachment ? [candidate.title, startExpression].filter(Boolean).join('，') : description,
+      originalText: attachment ? [candidate.title, startExpression].filter(Boolean).join('，') : localText || [candidate.title, startExpression].filter(Boolean).join('，'),
       missingFields,
       confidence: startAt !== undefined ? 0.9 : 0.5
     })
@@ -1107,6 +1119,7 @@ function buildCandidates(
           title: (cleanedTitle.length >= 2 ? cleanedTitle : summarize(line)).slice(0, 50),
           ...(normalized.startAt !== undefined ? { startAt: truncateToMinute(normalized.startAt) } : {}),
           ...(normalized.endAt !== undefined ? { endAt: truncateToMinute(normalized.endAt) } : {}),
+          ...(normalized.isDeadline ? { isDeadlineOnly: true, deadlineAt: normalized.deadlineAt } : {}),
           sourceModality: modality,
           originalText: line,
           missingFields,

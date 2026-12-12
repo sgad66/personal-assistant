@@ -4,16 +4,12 @@
 const path = require('node:path')
 const readline = require('node:readline')
 const { load } = require('./lib/config.cjs')
-const { create, remove, status, lnkPathOf, cleanupTemp } = require('./lib/shell-link.cjs')
+const { create, remove, status, lnkPathOf, cleanupTemp, projectShortcutSpec } = require('./lib/shell-link.cjs')
 const { log } = require('./lib/logger.cjs')
 const { ensureRuntimePath } = require('./lib/child-env.cjs')
 const { waitAnyKey } = require('./lib/ui.cjs')
 
 const ROOT = path.resolve(__dirname, '..', '..')
-const LEGACY_BAT = path.join(ROOT, '启动个人助理.bat')
-const HIDDEN_VBS = path.join(ROOT, 'scripts', 'launcher', 'launch-hidden.vbs')
-const WSCRIPT = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'wscript.exe')
-const ICON = path.join(ROOT, 'node_modules', 'electron', 'dist', 'electron.exe')
 
 /**
  * @param {string[]} argv
@@ -85,15 +81,7 @@ async function main() {
     args.subcommand = chosen
   }
   const { config } = load(ROOT)
-  const spec = {
-    root: ROOT,
-    name: args.name || config.shortcutName,
-    target: WSCRIPT,
-    args: `//nologo "${HIDDEN_VBS}" --mode auto`,
-    legacyTargets: [LEGACY_BAT],
-    icon: ICON,
-    description: 'AI 日程助手'
-  }
+  const spec = projectShortcutSpec(ROOT, args.name || config.shortcutName)
   cleanupTemp(ROOT)
 
   if (args.subcommand === 'status') {

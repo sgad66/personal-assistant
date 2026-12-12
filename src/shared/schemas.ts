@@ -4,6 +4,7 @@ export const LIMITS = {
   textChars: 500,
   attachmentChars: 32_000,
   voiceMs: 60_000,
+  voiceBytes: 10 * 1024 * 1024,
   imageBytes: 10 * 1024 * 1024,
   titleChars: 50,
   locationChars: 100,
@@ -249,10 +250,13 @@ export const monitorSettingsPatchSchema = z
   })
   .partial()
 
+const presetIdSchema = z.enum(['groq', 'deepseek', 'doubao', 'gemini', 'glm', 'openrouter', 'custom'])
+const confirmationChannelSchema = z.object({ presetId: presetIdSchema, enabled: z.boolean() })
+
 export const channelBindingInputSchema = z.object({
   enabled: z.boolean(),
   mode: z.enum(['ai', 'local']),
-  presetId: z.enum(['groq', 'deepseek', 'doubao', 'gemini', 'glm', 'openrouter', 'custom']),
+  presetId: presetIdSchema,
   endpoint: z.string().min(1).max(300),
   model: z.string().min(1).max(150),
   source: z.enum(['preset_default', 'custom_override'])
@@ -261,16 +265,16 @@ export const channelBindingInputSchema = z.object({
 export const keyOpSchema = z.discriminatedUnion('op', [
   z.object({
     op: z.literal('set'),
-    presetId: z.enum(['groq', 'deepseek', 'doubao', 'gemini', 'glm', 'openrouter', 'custom']),
+    presetId: presetIdSchema,
     secret: z.string().min(1).max(400)
   }),
   z.object({
     op: z.literal('clear'),
-    presetId: z.enum(['groq', 'deepseek', 'doubao', 'gemini', 'glm', 'openrouter', 'custom'])
+    presetId: presetIdSchema
   }),
   z.object({
     op: z.literal('keep'),
-    presetId: z.enum(['groq', 'deepseek', 'doubao', 'gemini', 'glm', 'openrouter', 'custom'])
+    presetId: presetIdSchema
   })
 ])
 
@@ -283,6 +287,17 @@ export const aiAccessConfigInputSchema = z
       asr: channelBindingInputSchema
     }),
     keyOps: z.array(keyOpSchema).max(10),
+    solution: z.enum(['deepseek_default', 'deepseek_strict', 'groq_free', 'user_custom']).optional(),
+    confirmations: z.array(z.object({
+      kind: z.enum(['strict_mode', 'keep_fallback', 'drop_image']),
+      at: z.number().finite(),
+      result: z.enum(['confirmed', 'cancelled']),
+      channelStates: z.object({
+        text: confirmationChannelSchema,
+        vision: confirmationChannelSchema,
+        asr: confirmationChannelSchema
+      })
+    })).optional(),
     timeouts: z.object({ relaxed: z.boolean() }).optional()
   })
   .superRefine((value, ctx) => {

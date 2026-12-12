@@ -196,6 +196,7 @@ export interface ReminderRecord {
   respondedAt?: number
   channel: ReminderChannel
   handled: boolean
+  isSnooze?: boolean
 }
 
 export interface PendingIntent {
@@ -221,6 +222,11 @@ export interface ConversationSession {
   pendingIntent?: PendingIntent
   pendingCandidates?: PendingIntent[]
   pendingConflictIds?: string[]
+  pendingConflictCandidates?: PendingIntent[]
+  pendingModification?: {
+    readonly eventId: string
+    readonly patch: Partial<Pick<ScheduleEvent, 'title' | 'startAt' | 'endAt' | 'location' | 'note'>>
+  }
   lastClientMessageId?: string
   importContext?: { readonly label: string; readonly keepRemainder: boolean }
   updatedAt: number

@@ -1,5 +1,5 @@
 import type { CareKind, CareSettings, CareState } from '@shared/domain/types'
-import { addDays, startOfDay } from '@shared/time-kit'
+import { addDays, HOUR_MS, startOfDay } from '@shared/time-kit'
 
 export const DEFAULT_CARE_SETTINGS: CareSettings = {
   enabled: true,
@@ -94,22 +94,25 @@ function sentCountToday(state: CareState, key: string): number {
   return state.sentDate === key ? state.sentToday : 0
 }
 
+function isInCareWindow(now: number, time: string, hours: number): boolean {
+  const at = atClock(now, time)
+  return now >= at && now < at + hours * HOUR_MS && (!isQuietAt(now) || isQuietAt(at))
+}
+
 export function careDueKind(
   settings: CareSettings,
   state: CareState,
   now: number
 ): CareKind | undefined {
-  if (!settings.enabled || isQuietAt(now)) return undefined
+  if (!settings.enabled) return undefined
   const key = dateKey(now)
   if (sentCountToday(state, key) >= CARE_MAX_PER_DAY) return undefined
   const weekday = new Date(now).getDay()
-  const eveningEnd = atClock(now, '23:30')
 
   if (
     settings.morningEnabled &&
     state.lastMorningKey !== key &&
-    now >= atClock(now, settings.morningTime) &&
-    now < atClock(now, '11:30')
+    isInCareWindow(now, settings.morningTime, 3)
   ) {
     return 'morning'
   }
@@ -118,8 +121,7 @@ export function careDueKind(
     settings.weeklyEnabled && weekday === settings.weeklyWeekday && state.lastWeeklyKey !== key
   if (
     weeklyToday &&
-    now >= atClock(now, settings.weeklyTime) &&
-    now < eveningEnd
+    isInCareWindow(now, settings.weeklyTime, 3)
   ) {
     return 'weekly'
   }
@@ -127,8 +129,7 @@ export function careDueKind(
   if (
     settings.eveningEnabled &&
     state.lastEveningKey !== key &&
-    now >= Math.max(atClock(now, settings.eveningTime), atClock(now, '20:00')) &&
-    now < eveningEnd
+    isInCareWindow(now, settings.eveningTime, 2)
   ) {
     if (settings.weeklyEnabled && weekday === settings.weeklyWeekday && state.lastWeeklyKey === key) {
       return undefined
@@ -150,15 +151,15 @@ export function nextCareAt(
     const weekday = new Date(day).getDay()
     if (settings.morningEnabled) {
       const at = atClock(day, settings.morningTime)
-      if (at > now && !isQuietAt(at)) candidates.push({ kind: 'morning', at })
-    }
-    if (settings.eveningEnabled) {
-      const at = Math.max(atClock(day, settings.eveningTime), atClock(day, '20:00'))
-      if (at > now && !isQuietAt(at)) candidates.push({ kind: 'evening', at })
+      if (at > now) candidates.push({ kind: 'morning', at })
     }
     if (settings.weeklyEnabled && weekday === settings.weeklyWeekday) {
       const at = atClock(day, settings.weeklyTime)
-      if (at > now && !isQuietAt(at)) candidates.push({ kind: 'weekly', at })
+      if (at > now) candidates.push({ kind: 'weekly', at })
+    }
+    if (settings.eveningEnabled) {
+      const at = atClock(day, settings.eveningTime)
+      if (at > now) candidates.push({ kind: 'evening', at })
     }
   }
   return candidates.sort((a, b) => a.at - b.at)[0]
