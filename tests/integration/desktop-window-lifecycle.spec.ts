@@ -278,6 +278,38 @@ it.runIf(process.platform === 'win32')('remembers the native widget drag positio
   expect(mini.bounds).toEqual({ x: 120, y: 620, width: 320, height: 180 })
 })
 
+it.runIf(process.platform === 'win32')('tucks the idle orb and cancels the slide when the cursor returns', async () => {
+  electron.requestLock.mockReturnValue(true)
+  await import('@main/index')
+  await vi.waitFor(() => expect(electron.windows).toHaveLength(1))
+  vi.useFakeTimers()
+  electron.registerIpc.mock.calls.find(([name]) => name === IPC_CHANNELS.desktopShowOrb)![1]({})
+  const mini = electron.windows[1]!
+  mini.emit('ready-to-show')
+  const enter = () => {
+    electron.cursor = { x: 1180, y: 320 }
+    mini.emit(String(0xa0), Buffer.from([2, 0, 0, 0]))
+  }
+  vi.advanceTimersByTime(1000)
+  expect(mini.getHitBounds()).toEqual({ x: 1164, y: 291, width: 36, height: 72 })
+  enter()
+  expect(mini.getHitBounds().width).toBe(340)
+  electron.cursor = { x: 940, y: 410 } // over the preview
+  vi.advanceTimersByTime(1500)
+  expect(mini.getHitBounds().width).toBe(340)
+  electron.cursor = { x: 1180, y: 410 } // empty space below the ball
+  vi.advanceTimersByTime(930)
+  expect(mini.getHitBounds().width).toBe(72)
+  expect(mini.webContents.executeJavaScript).toHaveBeenLastCalledWith(expect.stringContaining('["orb",false,"right",false,true]'))
+  enter()
+  vi.advanceTimersByTime(1200)
+  expect(mini.getHitBounds().width).toBe(340)
+  expect(mini.webContents.executeJavaScript).toHaveBeenLastCalledWith(expect.stringContaining('["orb",true,"right",false,false]'))
+  electron.cursor = { x: 300, y: 100 }
+  vi.advanceTimersByTime(1200)
+  expect(mini.getHitBounds().width).toBe(36)
+})
+
 it.runIf(process.platform === 'win32')('lets Windows move the orb, docks on release and distinguishes a click', async () => {
   electron.requestLock.mockReturnValue(true)
   electron.scaleFactor = 1.25
@@ -299,7 +331,8 @@ it.runIf(process.platform === 'win32')('lets Windows move the orb, docks on rele
   mini.emit('will-move')
   mini.bounds = { ...mini.bounds, x: -1580, y: 376 }
   mini.input('mouseMove')
-  vi.advanceTimersByTime(500)
+  vi.advanceTimersByTime(1500)
+  expect(mini.getHitBounds().width).toBe(72)
   expect(mini.setBounds).not.toHaveBeenCalled()
   expect(mini.setPosition).not.toHaveBeenCalled()
   mini.emit(String(0x215))
@@ -307,6 +340,8 @@ it.runIf(process.platform === 'win32')('lets Windows move the orb, docks on rele
   mini.emit('moved')
   vi.advanceTimersByTime(200)
   expect(mini.getHitBounds()).toEqual({ x: -1560, y: 376, width: 72, height: 72 })
+  vi.advanceTimersByTime(1000)
+  expect(mini.getHitBounds()).toEqual({ x: -1560, y: 376, width: 36, height: 72 })
   electron.cursor = { x: -1548, y: 410 }
   mini.emit(String(0xa1), caption)
   mini.emit(String(0x215))
@@ -372,7 +407,7 @@ it('coalesces native mouse input without a drag timer, preserves the press offse
   expect(mini.setBounds).not.toHaveBeenCalled()
 })
 
-it('docks the orb on a second display at its release height, keeps it fully visible while idle, and opens the widget on a click', async () => {
+it('docks the orb on a second display at its release height, tucks it while idle, and opens the widget on a click', async () => {
   electron.requestLock.mockReturnValue(true)
   electron.secondaryArea = { x: -1560, y: -50, width: 1560, height: 850 }
   await loadPointerDragApp()
@@ -389,7 +424,7 @@ it('docks the orb on a second display at its release height, keeps it fully visi
   vi.advanceTimersByTime(800)
   expect(mini.getHitBounds().width).toBe(72)
   vi.advanceTimersByTime(180)
-  expect(mini.getHitBounds()).toEqual({ x: 1128, y: 291, width: 72, height: 72 })
+  expect(mini.getHitBounds()).toEqual({ x: 1164, y: 291, width: 36, height: 72 })
   electron.cursor = { x: 1180, y: 320 }
   hover(true)
   expect(mini.getHitBounds()).toEqual({ x: 860, y: 291, width: 340, height: 208 })
@@ -414,7 +449,7 @@ it('docks the orb on a second display at its release height, keeps it fully visi
   vi.advanceTimersByTime(192)
   expect(mini.getHitBounds()).toEqual({ x: -1560, y: 376, width: 72, height: 72 })
   vi.advanceTimersByTime(5000)
-  expect(mini.getHitBounds()).toEqual({ x: -1560, y: 376, width: 72, height: 72 })
+  expect(mini.getHitBounds()).toEqual({ x: -1560, y: 376, width: 36, height: 72 })
 
   electron.cursor = { x: -1548, y: 410 }
   drag('start')
