@@ -1,7 +1,7 @@
 import React from 'react'
 
 export type IconName =
-  | 'friends' | 'search' | 'smile' | 'panel' | 'muted' | 'attach' | 'reply'
+  | 'friends' | 'search' | 'smile' | 'panel' | 'muted' | 'attach' | 'reply' | 'thumbtack'
   | 'today'
   | 'spark'
   | 'focus'
@@ -60,6 +60,8 @@ export default function Icon({ name, size = 20, strokeWidth = 1.7, className }: 
   }
 
   switch (name) {
+    case 'thumbtack':
+      return <svg {...common}><path d="M6 3h12M8 3v6l-3 4v2h14v-2l-3-4V3M12 15v6"/></svg>
     case 'friends':
       return <svg {...common}><circle cx="9" cy="8" r="3.6"/><path d="M2 20v-1a7 5 0 0 1 14 0v1M16 4.5a3.6 3.6 0 0 1 0 7M18 14a5 5 0 0 1 4 5v1"/></svg>
     case 'search':

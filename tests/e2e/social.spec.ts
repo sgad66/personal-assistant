@@ -52,6 +52,23 @@ test('two isolated desktop profiles pair, send a message and react', async () =>
     await expect(bob.page.getByText('hello Bob', { exact: true })).toBeVisible()
     await bob.page.getByRole('button', { name: '👍' }).first().click()
     await expect(alice.page.locator('.social-body').filter({ hasText: '👍' })).toBeVisible()
+
+    // Existing contacts, messages and the signed live state must also appear on the main page.
+    const page = alice.page
+    await page.locator('nav [data-page="friends"]').click()
+    await expect(page.locator('.fr-person')).toContainText('Bob')
+    await expect(page.locator('.fr-person [data-state="online"]')).toBeVisible()
+    await expect(page.locator('.fr-bubble').filter({ hasText: '👍' })).toBeVisible()
+    await page.getByTitle('查看聊天记录').click()
+    await page.getByPlaceholder('搜索聊天记录').fill('hello Bob')
+    await expect(page.locator('.fr-archive article')).toHaveCount(1)
+    await page.keyboard.press('Escape')
+    await page.getByTitle('快捷表情').click()
+    await page.locator('.fr-emojis').getByText('😊').click()
+    await page.getByLabel('输入消息', { exact: true }).press('Enter')
+    await expect(bob.page.locator('.social-body').filter({ hasText: '😊' })).toBeVisible()
+    await bob.page.getByText('关闭连接', { exact: true }).click()
+    await expect(page.locator('.fr-person [data-state="offline"]')).toBeVisible({ timeout: 15000 })
   } finally {
     await Promise.all(apps.map(({ app }) => app.close()))
     rmSync(dir, { recursive: true, force: true, maxRetries: 3 })

@@ -114,6 +114,11 @@ export class SocialNode {
     if (this.trusted(peer)) this.contacts.markSeen(peer, seq)
   }
 
+  avatar(peer: string, photo: string | null): void {
+    if (!this.trusted(peer)) throw new Error('找不到好友')
+    this.contacts.setAvatar(peer, photo)
+  }
+
   typing(peer: string, active: boolean): void {
     if (this.trusted(peer)) this.contacts.setTyping(peer, active)
   }
@@ -279,7 +284,8 @@ export class SocialNode {
         args.push(request.before)
       }
       if (request.query?.trim()) {
-        clauses.push(`instr(lower(coalesce(json_extract(m.envelope,'$.payload.text'),json_extract(m.envelope,'$.payload'))),lower(?))>0`)
+        clauses.push(`instr(lower(coalesce(json_extract(m.envelope,'$.payload.text'),json_extract(m.envelope,'$.payload'))
+          || ' ' || coalesce(json_extract(m.envelope,'$.payload.file.name'),'')),lower(?))>0`)
         args.push(request.query.trim())
       }
       if (request.shared) clauses.push(`(m.type IN ('knowledge_capsule','skill_config') OR

@@ -26,12 +26,12 @@ export function preview(m?: Envelope) {
 }
 
 export function Avatar({ person, state, size = 40 }: {
-  person: Friend; state?: Contact['state']; size?: number
+  person: Friend & { avatar?: string }; state?: Contact['state']; size?: number
 }) {
   const hash = Array.from(person.pubkey).reduce((h, c) => (h*31 + c.charCodeAt(0)) >>> 0, 0)
   const hue = [205, 264, 155, 31, 342, 182, 226][hash%7]
   return <span className="fr-avatar" style={{ width: size, height: size, fontSize: size*.39, '--hue': hue } as React.CSSProperties}>
-    <span aria-hidden="true">{Array.from(person.nickname.trim())[0]?.toUpperCase()}</span>
+    {person.avatar ? <img src={person.avatar} alt=""/> : <span aria-hidden="true">{Array.from(person.nickname.trim())[0]?.toUpperCase()}</span>}
     {state && <i className="fr-dot" data-state={state} role="img" aria-label={states[state]} title={states[state]} />}
   </span>
 }

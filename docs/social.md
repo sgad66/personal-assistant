@@ -10,6 +10,8 @@
 | --- | --- | --- |
 | identity | id 固定为 1 | Ed25519 公钥、受保护的私钥、昵称、监听地址、启用状态和专注截止时间 |
 | friends | pubkey | 名片资料、信任标志、对端专注状态和版本 |
+| contact_settings / contact_avatars | peer | 本机备注、标签、置顶、静音、已读位置、好友签名档和本地头像 |
+| my_status | id 固定为 1 | 离开标记及向好友展示的个性签名 |
 | messages | 自增 seq | 唯一 msg_id、会话对端、方向、类型、完整签名信封、过期与通知状态 |
 | outbox | seq 引用 messages | 收件人、紧急标记、尝试次数及下次重试时间。重试复用原始信封 |
 | invitations | msg_id | 冲突标志和 pending、accepted、declined 状态 |
@@ -26,7 +28,7 @@
 
 | type | payload 与处理 |
 | --- | --- |
-| chat | text、可选 reply_to 和 urgent。引用限定同一会话 |
+| chat | text、可选 reply_to 和 urgent。引用限定同一会话。可选 file 包含 name 和 Base64 编码的 data，界面限制 80 KB |
 | reaction | target_id、emoji |
 | schedule_invite | title、start、end、可选 location 和 note。与日历按分钟对齐 |
 | schedule_reply | invite_id、status。只由本机确认动作生成 |
@@ -38,7 +40,7 @@
 | skill_config | kind 为 prompt、filter 或 parser，分别携带模板、过滤条件与动作、语言与脚本 |
 | checklist_sync | list_id、item_id、updated_at，upsert 包含 text 与 checked，delete 保留删除标记 |
 | meetup_card | create 包含 location、可选 note、expires_at，最长 24 小时。on_way 引用 card_id |
-| ping / ack | 探测使用空对象，回执中的 for_signature 绑定被确认数据包 |
+| ping / ack | 投递探测使用空对象。状态探测带 presence 标记，签名回执可附带状态、签名档、正在输入标记与最后已读消息 ID。for_signature 绑定被确认数据包 |
 
 公钥是 Ed25519 原始公钥的无填充 Base64URL。签名输入为 UTF-8 编码的域前缀和去掉 signature 的规范 JSON。包前缀为 `pa-social/1/packet` 加换行，名片使用 `pa-social/1/card` 加换行。对象递归按键名排序，数组保持顺序，字符串沿用 JSON.stringify 转义，数字为整数。签名同样使用无填充 Base64URL。名片是签名后的 nickname、pubkey、address、signature 对象整体编码为 Base64URL。
 
@@ -48,14 +50,16 @@
 - [传输接口](../src/main/social/transport.ts) 定义 start、send、stop。HTTP 仅在指定地址接收 `POST /api/v1/social/inbox`，只允许回环、私网或 100.64.0.0/10 地址，端口 1024–65535。替换 Iroh 或 WebRTC 时注入 Transport，并为新地址格式扩展名片校验。
 - [节点](../src/main/social/node.ts) 验证收件人、白名单和签名。重复消息只重发签名回执，ID 相同但内容不同会拒收。首次接收把信封、状态更新和自动回复置于同一事务。
 - [调度器](../src/main/social/dispatcher.ts) 处理日程、空闲查询及协作状态。邀请抵达时检查冲突，确认时再检查，有新增冲突时要求再次确认。主人批准后通过现有日历服务写入事件和提醒。若在日历提交和回信之间意外退出，下次启动利用导入来源中的邀请 ID 补齐回复。清单按更新时间、发送人公钥、消息 ID 的字典序确定胜者，删除标记阻挡旧更新。
-- [发件箱 Worker](../src/main/social/worker.ts) 按好友独立串行投递，有待发项时先发签名探测，探测和投递都验证签名回执。超时 3.5 秒，重试间隔从 1 秒递增至最多 15 秒。专注期间只允许紧急文字及专注控制消息越过暂存项。过期卡片及对应引用不补发。没有待发消息时不产生探测流量。
+- [发件箱 Worker](../src/main/social/worker.ts) 按好友独立串行投递，有待发项时先发签名探测，探测和投递都验证签名回执。超时 3.5 秒，重试间隔从 1 秒递增至最多 15 秒。专注期间只允许紧急文字及专注控制消息越过暂存项。过期卡片及对应引用不补发。
+- [好友页面](../src/renderer/pages/FriendsPage.tsx) 在三种主题下都可通过主导航的“好友”或 Ctrl+6 打开。开启连接后，即使没有待发消息，每位好友也会约每 3 秒收到一次签名状态探测。绿点表示在线，黄色表示忙碌，灰色表示离开或离线。连续 9 秒没有有效状态回执时显示离线。双方都需更新到支持状态探测的版本。
+- 聊天标题栏和右侧资料卡都可查看历史记录，每页 40 条，支持按关键词搜索和加载更早记录。与好友互通个性签名、正在输入和已读状态。点击资料卡大头像可设置本地照片。备注、标签、置顶、免打扰和头像均在本机存储。共同文件与媒体栏可查看附件、知识胶囊及技能配置。
 - [桌面运行时](../src/main/social/runtime.ts) 和 [设置页](../src/renderer/components/settings/SocialSettings.tsx) 负责本机操作。监听默认关闭，开启状态随本机保存。界面显示最近 200 条记录，支持输入昵称与地址、交换名片、选择好友、发送各类卡片和操作反馈。
 - 本地模型可通过 `SocialOptions.onMessage` 接收已验证、已提交的消息。通知钩子按至多一次调用，失败不会回滚消息。内置逻辑不调用远程模型。用 `node.search('关键词')` 在隔离知识库检索完整胶囊，用 `node.importedSkills()` 读取主人已导入配置。未信任的知识、模板和脚本不得自动作为系统指令执行。
 
 ### 两台设备
 
-1. 打开 **更多 → 好友互联**。两端分别填写自己的固定地址，如 `http://192.168.1.20:47821` 和 `http://192.168.1.21:47821`。也可使用已有虚拟局域网的固定 IP。回环地址只能用于本机。
-2. 开启连接，展开“交换名片”，双方核对公钥并分别粘贴对方名片。更换 IP 后重新交换名片，同一公钥会更新地址。
+1. 在 **好友** 页面点击左上角自己的头像，或打开 **更多 → 好友互联**。两端分别填写自己的固定地址，如 `http://192.168.1.20:47821` 和 `http://192.168.1.21:47821`。也可使用已有虚拟局域网的固定 IP。回环地址只能用于本机。
+2. 开启连接，在好友列表顶部点击加号。双方核对公钥并分别粘贴对方名片。更换 IP 后重新交换名片，同一公钥会更新地址。
 3. 选择好友后即可发送。关闭连接期间提交的普通消息仍留在本地，下次开启后自动投递。好友可查询空闲区间，连续查询可能推断忙碌规律。
 4. Ed25519 提供签名认证，HTTP 正文可被链路上其他观察者读取。仅在可信网络或加密虚拟局域网中使用。当前实现使用固定 IP，未实现 mDNS、跨公网打洞、原生移动端适配或消息端到端加密。
 

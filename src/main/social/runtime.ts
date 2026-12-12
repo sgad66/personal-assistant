@@ -43,6 +43,7 @@ export function registerSocial(dir: string, hooks: Pick<SocialOptions, 'calendar
       case 'inbox': return { ...node.view(action.peer ? { peer: action.peer } : 'inbox'), error: startupError }
       case 'history': return node.view(action.options)
       case 'preferences': node.preferences(action.peer, action.prefs); break
+      case 'avatar': node.avatar(action.peer, action.photo); break
       case 'seen': node.seen(action.peer, action.seq); break
       case 'typing': node.typing(action.peer, action.active); break
       case 'status': node.setStatus(action.state, action.bio); break

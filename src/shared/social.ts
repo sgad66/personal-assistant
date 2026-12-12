@@ -84,6 +84,7 @@ export const preferencesSchema = z.object({
 }).strict()
 export type ContactPrefs = z.infer<typeof preferencesSchema>
 export type Contact = Friend & ContactPrefs & {
+  avatar?: string
   state: Presence['state'] | 'offline'
   bio: string
   typing: boolean
@@ -111,6 +112,7 @@ export type SocialAction =
   | { op: 'seen'; peer: string; seq: number }
   | { op: 'typing'; peer: string; active: boolean }
   | { op: 'preferences'; peer: string; prefs: ContactPrefs }
+  | { op: 'avatar'; peer: string; photo: string | null }
   | { op: 'status'; state: Presence['state']; bio: string }
   | { op: 'start'; nickname: string; address: string }
   | { op: 'stop' }

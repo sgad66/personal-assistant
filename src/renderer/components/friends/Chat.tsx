@@ -108,6 +108,7 @@ export function Chat({ friend, entries, run, back, history, toggle, open, more, 
   const [bottom, setBottom] = useState(true)
   const [focused, setFocused] = useState(document.hasFocus())
   const list = useRef<HTMLDivElement>(null)
+  const latest = useRef<number>()
   const last = entries[entries.length-1]
   const received = entries.slice().reverse().find(e => e.incoming)?.seq
   const peer = friend.pubkey
@@ -123,7 +124,9 @@ export function Chat({ friend, entries, run, back, history, toggle, open, more, 
   }, [])
   useLayoutEffect(() => {
     const el = list.current
-    if (visible && el && (bottom || !last?.incoming)) el.scrollTop = el.scrollHeight
+    const justSent = !last?.incoming && latest.current !== last?.seq
+    if (visible && el && (bottom || justSent)) el.scrollTop = el.scrollHeight
+    latest.current = last?.seq
   }, [visible, last?.seq, last?.incoming, friend.typing, bottom])
   useEffect(() => {
     if (visible && focused && bottom && received && friend.unread) {

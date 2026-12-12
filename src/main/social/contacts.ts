@@ -60,6 +60,16 @@ export class Contacts {
     else this.typingUntil.delete(peer)
   }
 
+  setAvatar(peer: string, photo: string | null): void {
+    if (photo !== null && (photo.length > 65536 || !/^data:image\/jpeg;base64,[a-zA-Z0-9+/]+={0,2}$/.test(photo))) {
+      throw new Error('头像格式无效')
+    }
+    this.db.transaction(() => {
+      if (photo) this.db.run('INSERT OR REPLACE INTO contact_avatars VALUES(?,?)', peer, photo)
+      else this.db.run('DELETE FROM contact_avatars WHERE peer=?', peer)
+    })
+  }
+
   self(): Pick<Presence, 'state' | 'bio'> {
     const row = this.db.one<{ away: number; bio: string; focus_until: number }>(
       'SELECT away,bio,focus_until FROM my_status JOIN identity USING(id)')!
@@ -99,6 +109,7 @@ export class Contacts {
     const latest = this.db.one<{ envelope: string }>(`SELECT envelope FROM messages
       WHERE peer=? AND (expires_at IS NULL OR expires_at>?) ORDER BY seq DESC LIMIT 1`, peer, this.now())
     return {
+      avatar: this.db.one<{ photo: string }>('SELECT photo FROM contact_avatars WHERE peer=?', peer)?.photo,
       ...friend, remark: local?.remark ?? '', tags: JSON.parse(local?.tags ?? '[]'),
       pinned: !!local?.pinned, muted: !!local?.muted, unread,
       readThrough: local?.read_through ?? 0, latest: latest && JSON.parse(latest.envelope),

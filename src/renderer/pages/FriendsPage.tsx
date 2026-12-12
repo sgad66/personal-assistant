@@ -94,7 +94,7 @@ export default function FriendsPage() {
     <div className="fr-frame">
       {!view && <div className="fr-none">{error || '正在读取好友列表…'}</div>}
       {view && <>
-        {(!narrow || !chat || !friend) && <Directory view={view} pick={pick} account={account} add={add}/>}
+        {(!narrow || !chat || !friend) && <Directory view={view} pick={pick} account={account} add={add} run={run}/>}
         {!friend && !narrow && <section className="fr-welcome">
           <div className="fr-symbol"><Icon name="friends" size={38}/></div>
           <h2>添加第一位好友</h2>

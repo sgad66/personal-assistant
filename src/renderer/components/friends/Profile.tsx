@@ -1,9 +1,26 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { Contact, ContactPrefs, Entry } from '@shared/social'
 import Icon from '../Icon'
 import { describe, type Run } from '../settings/SocialSettings'
 import { parseTags } from './Account'
 import { Avatar, FileLink, Modal, Search, Tool, clock, day, errorText, nameOf, preview, states } from './Common'
+
+async function photoOf(file: File) {
+  if (!['image/jpeg','image/png','image/webp'].includes(file.type) || file.size > 10 * 1024 * 1024) {
+    throw new Error('请选择不超过 10 MB 的 JPG、PNG 或 WebP 图片')
+  }
+  const image = await createImageBitmap(file)
+  try {
+    const canvas = document.createElement('canvas')
+    canvas.width = canvas.height = 160
+    const side = Math.min(image.width, image.height)
+    const ctx = canvas.getContext('2d')!
+    ctx.fillStyle = '#fff'
+    ctx.fillRect(0,0,160,160)
+    ctx.drawImage(image, (image.width-side)/2, (image.height-side)/2, side, side, 0, 0, 160, 160)
+    return canvas.toDataURL('image/jpeg', .86)
+  } finally { image.close() }
+}
 
 function EditDetails({ friend, save, close }: {
   friend: Contact; save: (change: Partial<ContactPrefs>) => Promise<boolean>; close: () => void
@@ -29,6 +46,7 @@ export function Profile({ friend: f, run, close, history, drawer }: {
   const [editing, edit] = useState(false)
   const [shared, setShared] = useState<Entry[]>([])
   const [confirm, setConfirm] = useState(false)
+  const upload = useRef<HTMLInputElement>(null)
   const [error, setError] = useState('')
   const peer = f.pubkey
   useEffect(() => {
@@ -44,7 +62,18 @@ export function Profile({ friend: f, run, close, history, drawer }: {
   return <aside className="fr-profile" aria-label="好友资料">
     {drawer && <div className="fr-between"><b>好友名片</b><Tool label="关闭资料" icon="close" onClick={close}/></div>}
     <div className="fr-hero">
-      <Avatar person={f} state={f.state} size={72}/>
+      <button className="fr-photo" title="设置本地好友头像" aria-label="设置本地好友头像" onClick={() => upload.current?.click()}>
+        <Avatar person={f} state={f.state} size={72}/>
+      </button>
+      <input ref={upload} type="file" hidden accept="image/jpeg,image/png,image/webp" onChange={async e => {
+        const image = e.target.files?.[0]
+        e.target.value = ''
+        if (!image) return
+        setError('')
+        try { await run({ op: 'avatar', peer, photo: await photoOf(image) }) }
+        catch (err) { setError(errorText(err)) }
+      }}/>
+      {f.avatar && <button className="fr-link fr-reset" onClick={() => run({ op: 'avatar', peer, photo: null })}>恢复默认头像</button>}
       <h2>{nameOf(f)}</h2>
       {f.remark && <small>昵称 · {f.nickname}</small>}
       {f.bio && <p>{f.bio}</p>}
@@ -56,7 +85,7 @@ export function Profile({ friend: f, run, close, history, drawer }: {
     <div className="fr-card">
       {(['pinned','muted'] as const).map(key => <button role="switch" aria-checked={f[key]} key={key}
         className="fr-switch" onClick={() => save({ [key]: !f[key] })}>
-        <Icon name={key === 'pinned' ? 'pin' : 'muted'} size={16}/>
+        <Icon name={key === 'pinned' ? 'thumbtack' : 'muted'} size={16}/>
         {key === 'pinned' ? '置顶聊天' : '消息免打扰'}<i/>
       </button>)}
     </div>
