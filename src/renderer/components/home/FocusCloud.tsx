@@ -123,6 +123,7 @@ export default function FocusCloud({ layout, onSaveLayout, week, now, thoughts, 
 
   const stageClass = pixel ? 'cloud-stage pixel-panel' : 'focus-board-surface'
   const headerClass = pixel ? 'px-cloud-head' : 'focus-cloud-head'
+  const hasGraph = graph.nodes.length > 0
 
   return (
     <section className={pixel ? 'px-cloud-section' : 'focus-cloud focus-board'} aria-label="首页详情">
@@ -132,35 +133,52 @@ export default function FocusCloud({ layout, onSaveLayout, week, now, thoughts, 
           if (first && first !== layout.order[0]) setView(first)
           onSaveLayout(next)
         }} />
-        {view === 'focus' && (
+        {view === 'focus' && hasGraph && (
           <div className="focus-actions" aria-label="近期焦点操作" role="group">
             <button type="button" className={buttonClass} disabled={busy} onClick={() => void update()}>
               <Icon name="refresh" size={14} />
               {busy ? '生成中…' : '更新'}
             </button>
-            <button type="button" className={buttonClass} disabled={!graph.nodes.length} onClick={() => resetDialog.current?.showModal()}>
+            <button type="button" className={buttonClass} disabled={busy} onClick={() => resetDialog.current?.showModal()}>
               重置
             </button>
           </div>
         )}
       </header>
 
-      {view === 'focus' && error && <p className="focus-feedback" role="alert">{error}</p>}
-      {view === 'focus' && notice && <p className="focus-feedback" role="status">{notice}</p>}
-      {view === 'week' && !pixel ? <HomeWeekTimeline week={week} /> : (
-        <div id={pixel ? 'word-cloud-stage' : undefined} className={stageClass}>
-          {view === 'week' ? <HomeWeekTimeline week={week} />
-            : view === 'assignments' ? <AssignmentTodos now={now} />
-            : view === 'thoughts' ? <ThoughtsPanel thoughts={thoughts} onChange={onThoughtsChange} />
-            : graph.nodes.length ? <FocusGraphView key={generation} graph={graph} onSelect={(node) => {
+      <div id={pixel ? 'word-cloud-stage' : undefined} className={stageClass} data-view={view}>
+        {/* Keep local drafts intact while switching between the four home panels. */}
+        <div hidden={view !== 'assignments'}><AssignmentTodos now={now} /></div>
+        <div hidden={view !== 'thoughts'}><ThoughtsPanel thoughts={thoughts} onChange={onThoughtsChange} /></div>
+        {view === 'week' && <HomeWeekTimeline week={week} />}
+        {view === 'focus' && (
+          <>
+            {error && <p className="focus-feedback" role="alert">{error}</p>}
+            {notice && <p className="focus-feedback" role="status">{notice}</p>}
+            {hasGraph ? <FocusGraphView key={generation} graph={graph} onSelect={(node) => {
               if (!busy) {
                 setError('')
                 setSelected(node)
               }
             }} />
-            : <p className="focus-empty" role="status">{busy ? '正在整理近期对话和随想…' : '点击「更新」，根据近 14 天的对话和随想生成导图。'}</p>}
-        </div>
-      )}
+            : (
+              <div className="focus-empty" aria-busy={busy}>
+                <span className="focus-empty-icon"><Icon name="target" size={24} /></span>
+                <h3>梳理近期焦点</h3>
+                <p role="status">{busy ? '正在整理近期对话和随想…' : '将近 14 天的对话和随想整理成一张思维导图。'}</p>
+                <div className="focus-actions">
+                  <button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={() => void update()}>
+                    <Icon name="spark" size={15} />{busy ? '生成中…' : '生成导图'}
+                  </button>
+                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => setView('thoughts')}>
+                    <Icon name="note" size={15} />写随想
+                  </button>
+                </div>
+              </div>
+            )}
+          </>
+        )}
+      </div>
 
       <dialog className="home-week-create focus-node-editor" ref={resetDialog} aria-labelledby={resetTitleId}>
         <h3 id={resetTitleId}>重置近期焦点</h3>

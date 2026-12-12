@@ -198,7 +198,8 @@ export default function WeekTimeline({
                       )
                     }
 
-                    const label = overlapping ? `${cluster.length} 项 · 有重叠` : `${cluster.length} 项安排`
+                    const label = overlapping && cluster.every(({ laneCount }) => laneCount > 1)
+                      ? `${cluster.length} 项重叠` : `${cluster.length} 项安排`
                     const isNew = cluster.some(({ item }) => item.eventId === highlightEventId)
                     const groupClass = 'timeline-cluster' + (overlapping ? '' : ' is-adjacent') + (isNew ? ' is-new' : '')
                     if (compact) {

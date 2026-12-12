@@ -93,7 +93,7 @@ it.each(['classic', 'pixel16'] as const)('generates and edits AI focus nodes in 
     layout: readHomeLayout(), onSaveLayout: vi.fn(), now,
     thoughts: [{ id: 'n', text: '做实验', updatedAt: now }], onThoughtsChange: vi.fn(), onPick: vi.fn()
   })))
-  await act(async () => button('更新').click())
+  await act(async () => button('生成导图').click())
   expect(generateFocusGraph).toHaveBeenCalledWith([{ text: '做实验', updatedAt: now }])
   expect(JSON.parse(localStorage.getItem(FOCUS_GRAPH_KEY)!)).toEqual(graph)
   act(() => button('毕业设计').click())

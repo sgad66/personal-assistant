@@ -111,6 +111,52 @@ it('returns to the current week while an older request is still loading', async 
   expect(useScheduleStore.getState().week?.weekStart).toBe(current)
 })
 
+it('keeps a pending week when a schedule notification triggers a refresh', async () => {
+  const next = getWeekStart(Date.now()) + 7 * DAY_MS
+  const older = deferred<WeekView>()
+  const latest = { weekStart: next, weekEndExclusive: next + 7 * DAY_MS, revision: 2, totalCount: 0, days: [] }
+  const week = vi.fn().mockReturnValueOnce(older.promise).mockResolvedValueOnce(latest)
+  vi.stubGlobal('pa', { schedule: { week } })
+  const pending = useScheduleStore.getState().load(next)
+  useScheduleStore.getState().invalidate(2)
+  expect(week).toHaveBeenLastCalledWith({ weekStart: next })
+  older.resolve({ ...latest, revision: 1 })
+  await pending
+  expect(useScheduleStore.getState()).toMatchObject({ weekAnchor: next, week: latest, loading: false })
+})
+
+it('ignores a detail response after changing selection or dismissing the drawer', async () => {
+  const first = deferred<object>()
+  const closing = deferred<object>()
+  const detail = vi.fn().mockReturnValueOnce(first.promise).mockResolvedValueOnce({ eventId: 'new' })
+    .mockReturnValueOnce(closing.promise)
+  vi.stubGlobal('pa', { schedule: { detail } })
+  const schedule = useScheduleStore.getState()
+  const previous = schedule.openDetail('old')
+  await schedule.openDetail('new')
+  first.resolve({ eventId: 'old' })
+  await previous
+  expect(useScheduleStore.getState().detail?.eventId).toBe('new')
+  const last = schedule.openDetail('last')
+  schedule.closeDetail()
+  closing.resolve({ eventId: 'last' })
+  await last
+  expect(useScheduleStore.getState()).toMatchObject({ detail: undefined, detailOpen: false })
+})
+
+it('reports a saved change even when reloading the details fails', async () => {
+  const detail = vi.fn().mockResolvedValueOnce({ eventId: 'saved' }).mockRejectedValueOnce(new Error('无法读取'))
+  const saved = { eventId: 'saved', conflicts: [] }
+  const update = vi.fn().mockResolvedValue(saved)
+  vi.stubGlobal('pa', { schedule: { detail, update, week: vi.fn().mockResolvedValue({ revision: 3 }) } })
+  const schedule = useScheduleStore.getState()
+  await schedule.openDetail('saved')
+  expect(await schedule.updateEvent({ eventId: 'saved', title: '新标题' })).toEqual(saved)
+  expect(update).toHaveBeenCalledTimes(1)
+  expect(useScheduleStore.getState().error).toContain('已保存修改')
+  expect(useScheduleStore.getState().detailOpen).toBe(false)
+})
+
 it('does not replace the open event drawer when another event is updated', async () => {
   const detail = vi.fn().mockResolvedValue({ eventId: 'drawer' })
   vi.stubGlobal('pa', { schedule: {

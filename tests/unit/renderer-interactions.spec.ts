@@ -79,6 +79,46 @@ it('retains the original end date when editing a cross-midnight event', async ()
   expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ startAt, endAt }))
 })
 
+it('preserves duration across midnight until an end is explicitly set and validates it', async () => {
+  const startAt = new Date(2026, 11, 31, 9).getTime()
+  const onSubmit = vi.fn().mockResolvedValue(undefined)
+  render(createElement(EventForm, {
+    initial: { title: '值班', startAt, endAt: startAt + 90 * 60_000 },
+    submitLabel: '保存', onSubmit, onCancel: vi.fn()
+  }))
+  const dates = container.querySelectorAll<HTMLInputElement>('input[type=date]')
+  const clocks = container.querySelectorAll<HTMLInputElement>('input[type=time]')
+  change(clocks[0]!, '23:30')
+  expect([dates[1]?.value, clocks[1]?.value]).toEqual(['2027-01-01', '01:00'])
+  change(clocks[1]!, '02:00')
+  change(clocks[0]!, '23:45')
+  expect(clocks[1]?.value).toBe('02:00')
+  change(dates[1]!, '2026-12-31')
+  await submit(container.querySelector('form')!)
+  expect(onSubmit).not.toHaveBeenCalled()
+  expect(container.querySelector('[role=alert]')?.textContent).toContain('晚于开始时间')
+  change(dates[1]!, '2027-01-01')
+  expect(container.querySelector('[role=alert]')).toBeNull()
+  await submit(container.querySelector('form')!)
+  expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ endAt: new Date(2027, 0, 1, 2).getTime() }))
+})
+
+it('uses the selected date for a new deadline and blocks submits while busy', async () => {
+  const onSubmit = vi.fn().mockResolvedValue(undefined)
+  const props = { initial: { title: '  交报告  ' }, submitLabel: '创建', onSubmit, onCancel: vi.fn() }
+  render(createElement(EventForm, props))
+  change(container.querySelector<HTMLInputElement>('input[type=date]')!, '2027-01-03')
+  act(() => container.querySelector<HTMLInputElement>('input[type=checkbox]')!.click())
+  expect(container.querySelector<HTMLInputElement>('input[type=date]')?.value).toBe('2027-01-03')
+  await submit(container.querySelector('form')!)
+  expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({
+    title: '交报告', isDeadlineOnly: true, deadlineAt: new Date(2027, 0, 3, 23, 59).getTime()
+  }))
+  render(createElement(EventForm, { ...props, busy: true }))
+  await submit(container.querySelector('form')!)
+  expect(onSubmit).toHaveBeenCalledTimes(1)
+})
+
 it('supports a one-hour interval and applies the bounds of the selected unit', async () => {
   const create = vi.fn().mockResolvedValue(true)
   useGoalStore.setState({ init: async () => {}, create })
