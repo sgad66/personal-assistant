@@ -760,21 +760,25 @@ export function buildSplashHtml(options: SplashInitialState): string {
           pctBarEl.setAttribute('aria-valuenow', String(rounded));
         }
       }
-      function stepPct() {
-        var gap = targetPct - shownPct;
-        if (gap <= 0.05) {
-          shownPct = targetPct;
-          paintPct(shownPct);
-          tweenRaf = 0;
-          return;
-        }
-        shownPct = Math.min(targetPct, shownPct + Math.max(0.35, gap * 0.07));
+      // Keep the first visible frame at zero even when startup is nearly done.
+      var fromPct = 0;
+      var startedAt = null;
+      var firstFrame = true;
+      function stepPct(now) {
+        if (startedAt === null) startedAt = now + (firstFrame ? 80 : 0);
+        var elapsed = Math.max(0, now - startedAt);
+        var duration = Math.min(280, 90 + (targetPct - fromPct) * 2);
+        var t = Math.min(1, elapsed / duration);
+        shownPct = fromPct + (targetPct - fromPct) * t * (2 - t);
         paintPct(shownPct);
-        tweenRaf = requestAnimationFrame(stepPct);
+        if (t > 0) firstFrame = false;
+        tweenRaf = t < 1 ? requestAnimationFrame(stepPct) : 0;
       }
       function setTargetPct(pct) {
         if (pct <= targetPct) return;
+        fromPct = shownPct;
         targetPct = pct;
+        if (!firstFrame) startedAt = null;
         if (!tweenRaf) tweenRaf = requestAnimationFrame(stepPct);
       }
       paintPct(0);
@@ -802,7 +806,9 @@ export function buildSplashHtml(options: SplashInitialState): string {
         }
 
         document.body.classList.remove('is-error');
-        if (typeof payload.percent === 'number') {
+        if (payload.status === 'done') {
+          setTargetPct(100);
+        } else if (typeof payload.percent === 'number') {
           setTargetPct(Math.max(0, Math.min(100, Math.round(payload.percent))));
         }
         if (typeof payload.stage === 'string' && payload.stage && stageEl) {
@@ -1289,21 +1295,25 @@ function buildNebulaSplashHtml(
           pctBarEl.setAttribute('aria-valuenow', String(rounded));
         }
       }
-      function stepPct() {
-        var gap = targetPct - shownPct;
-        if (gap <= 0.05) {
-          shownPct = targetPct;
-          paintPct(shownPct);
-          tweenRaf = 0;
-          return;
-        }
-        shownPct = Math.min(targetPct, shownPct + Math.max(0.35, gap * 0.07));
+      // Keep the first visible frame at zero even when startup is nearly done.
+      var fromPct = 0;
+      var startedAt = null;
+      var firstFrame = true;
+      function stepPct(now) {
+        if (startedAt === null) startedAt = now + (firstFrame ? 80 : 0);
+        var elapsed = Math.max(0, now - startedAt);
+        var duration = Math.min(280, 90 + (targetPct - fromPct) * 2);
+        var t = Math.min(1, elapsed / duration);
+        shownPct = fromPct + (targetPct - fromPct) * t * (2 - t);
         paintPct(shownPct);
-        tweenRaf = requestAnimationFrame(stepPct);
+        if (t > 0) firstFrame = false;
+        tweenRaf = t < 1 ? requestAnimationFrame(stepPct) : 0;
       }
       function setTargetPct(pct) {
         if (pct <= targetPct) return;
+        fromPct = shownPct;
         targetPct = pct;
+        if (!firstFrame) startedAt = null;
         if (!tweenRaf) tweenRaf = requestAnimationFrame(stepPct);
       }
       paintPct(0);
@@ -1331,7 +1341,9 @@ function buildNebulaSplashHtml(
         }
 
         document.body.classList.remove('is-error');
-        if (typeof payload.percent === 'number') {
+        if (payload.status === 'done') {
+          setTargetPct(100);
+        } else if (typeof payload.percent === 'number') {
           setTargetPct(Math.max(0, Math.min(100, Math.round(payload.percent))));
         }
         if (typeof payload.stage === 'string' && payload.stage && stageEl) {

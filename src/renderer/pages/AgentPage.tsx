@@ -321,13 +321,27 @@ export default function AgentPage({ onOpenSettings }: AgentPageProps): React.Rea
   return (
     <main className="page agent-page">
       <header className="page-top agent-rail">
-        <div className="page-top-copy">
-          <span className="eyebrow">CHAT</span>
-          <h1>对话</h1>
-          <p>
-            <span className={`status-dot ${aiStatus === 'local' ? 'is-local' : 'is-online'}`} aria-hidden="true" />
-            {aiStatusShortLabel(aiStatus)} · {inputHintOf(aiStatus, resolvedStates, bindings)}
-          </p>
+        <div className="page-top-copy chat-summary">
+          <div className="chat-heading">
+            <h1>对话</h1>
+            <span className="chat-provider" title={inputHintOf(aiStatus, resolvedStates, bindings)}>
+              <span className={`status-dot ${aiStatus === 'local' || resolvedStates.text !== 'available' ? 'is-local' : 'is-online'}`} aria-hidden="true" />
+              {aiStatus === 'deepseek_text_only' ? 'DeepSeek' : aiStatusShortLabel(aiStatus)}
+            </span>
+          </div>
+          <div className="chat-capabilities" aria-label="输入能力">
+            {(['text', 'vision', 'asr'] as const).map((channel, index) => {
+              const ready = resolvedStates[channel] === 'available'
+              const label = ['文字', '图片', '语音'][index]
+              const hint = label + (ready ? '可用' : '当前不可用')
+              return (
+                <span key={channel} title={hint} aria-label={hint} className={ready ? '' : 'is-unavailable'}>
+                  <Icon name={(['note', 'image', 'mic'] as const)[index]} size={13} />
+                  {label}
+                </span>
+              )
+            })}
+          </div>
         </div>
         <div className="page-top-actions agent-rail-actions">
           <button

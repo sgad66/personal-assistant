@@ -95,7 +95,7 @@ function buildAppSplashHtml(): string {
   return buildSplashHtml({
     uiStyle: currentUiStyle,
     theme: currentTheme,
-    percent: startupPercent,
+    percent: 0,
     stage: startupStage,
     detail: startupDetail,
     stepIndex: startupStepIndex,
@@ -1130,7 +1130,7 @@ function reportStartupProgress(
   if (progressFile) {
     writeJsonAtomic(progressFile, payload)
   }
-  if (splashWindow && !splashWindow.isDestroyed()) {
+  if (splashWindow && !splashWindow.isDestroyed() && splashWindow.isVisible()) {
     void splashWindow.webContents
       .executeJavaScript(`window.__setSplashProgress && window.__setSplashProgress(${JSON.stringify(payload)})`)
       .catch(() => undefined)
@@ -1220,7 +1220,11 @@ function createSplashWindow(): void {
   })
   splashWindow = splash
   splash.once('ready-to-show', () => {
-    if (!splash.isDestroyed()) splash.show()
+    if (splash.isDestroyed()) return
+    splashStartedAt = Date.now()
+    splash.show()
+    const latest = { percent: startupPercent, stage: startupStage, detail: startupDetail, stepIndex: startupStepIndex }
+    void splash.webContents.executeJavaScript(`window.__setSplashProgress(${JSON.stringify(latest)})`).catch(() => undefined)
   })
   splash.on('closed', () => {
     if (splashWindow === splash) splashWindow = null
@@ -1233,7 +1237,8 @@ function revealWindow(window: BrowserWindow): void {
   writeWakeAck(process.argv)
   const override = Number.parseInt(process.env.PA_SPLASH_MS ?? '', 10)
   const minimum = externalSplash ? 0 : Number.isFinite(override) && override > 0 ? override : 0
-  const wait = Math.max(0, minimum - (Date.now() - splashStartedAt))
+  const visible = splashWindow && !splashWindow.isDestroyed() && splashWindow.isVisible()
+  const wait = Math.max(visible ? 120 : 0, Math.max(minimum, visible ? 420 : 0) - (Date.now() - splashStartedAt))
   setTimeout(() => {
     if (splashWindow && !splashWindow.isDestroyed()) {
       splashWindow.close()

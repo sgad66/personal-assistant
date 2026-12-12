@@ -98,7 +98,7 @@ export default function GeneralSettings(): React.ReactElement {
             <p>
               {navPosition === 'center'
                 ? '「今天 / 对话 / 日程 / 目标 / 更多」放在顶栏正中，三套主题位置一致。'
-                : '「今天 / 对话 / 日程 / 目标 / 更多」紧跟在左上角标题后，三套主题位置一致。'}
+                : '今天、对话、日程、目标和更多在窗口左侧从上到下排列。'}
             </p>
           </div>
           <div className="segmented" role="radiogroup" aria-label="导航栏位置">
@@ -118,7 +118,7 @@ export default function GeneralSettings(): React.ReactElement {
               className={navPosition === 'left' ? 'is-active' : ''}
               onClick={() => setNavPosition('left')}
             >
-              靠左
+              左侧竖排
             </button>
           </div>
         </div>

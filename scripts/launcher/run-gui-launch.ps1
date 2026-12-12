@@ -199,7 +199,7 @@ if (-not (Test-Path -LiteralPath $TmpDir)) {
 }
 $ProgressFile = Join-Path $TmpDir ("progress-bootstrap-{0}.json" -f $PID)
 Write-ProgressJson -FilePath $ProgressFile -Payload @{
-    percent = 6
+    percent = 0
     stage = '正在检查运行环境'
     detail = '首次运行将自动准备所需组件，请稍候…'
     stepIndex = 0
@@ -401,9 +401,9 @@ if ($isNebula) {
         <TextBlock Text="$quoteText" FontSize="17" FontWeight="SemiBold" Foreground="$fgHex" Margin="0,0,0,14"/>
         <DockPanel LastChildFill="False" Margin="0,0,0,6">
           <TextBlock Name="StageText" DockPanel.Dock="Left" Text="正在准备启动环境" FontSize="12.5" FontWeight="SemiBold" Foreground="$accentHex"/>
-          <TextBlock Name="PctText" DockPanel.Dock="Right" Text="6%" FontSize="12" FontWeight="Bold" Foreground="$fgHex"/>
+          <TextBlock Name="PctText" DockPanel.Dock="Right" Text="0%" FontSize="12" FontWeight="Bold" Foreground="$fgHex"/>
         </DockPanel>
-        <ProgressBar Name="Bar" Minimum="0" Maximum="100" Value="6" Height="10" Background="$barBgHex" Foreground="$barFillHex" BorderThickness="0"/>
+        <ProgressBar Name="Bar" Minimum="0" Maximum="100" Value="0" Height="10" Background="$barBgHex" Foreground="$barFillHex" BorderThickness="0"/>
         <TextBlock Name="DetailText" Text="后台正在检查运行环境与依赖…" FontSize="11" Foreground="$mutedHex" Margin="0,8,0,0" TextTrimming="CharacterEllipsis"/>
         <TextBlock Name="ErrorText" Visibility="Collapsed" TextWrapping="Wrap" FontSize="11.5" Foreground="#FF8C84" Margin="0,8,0,0"/>
       </StackPanel>
@@ -445,6 +445,8 @@ $logBtn.Add_Click({
     }
 })
 
+$script:TargetPercent = 0
+$bar.Add_ValueChanged({ $pctText.Text = '{0}%' -f [Math]::Round($bar.Value) })
 $timer = New-Object System.Windows.Threading.DispatcherTimer
 $timer.Interval = [TimeSpan]::FromMilliseconds(150)
 $timer.Add_Tick({
@@ -453,15 +455,24 @@ $timer.Add_Tick({
             $data = Get-Content -LiteralPath $ProgressFile -Raw -Encoding UTF8 | ConvertFrom-Json
             if ($null -ne $data.percent) {
                 $pct = [Math]::Max(0, [Math]::Min(100, [int]$data.percent))
-                $bar.Value = $pct
-                $pctText.Text = "$pct%"
+                if ($pct -gt $script:TargetPercent) {
+                    $script:TargetPercent = $pct
+                    $animation = New-Object System.Windows.Media.Animation.DoubleAnimation
+                    $animation.From = $bar.Value
+                    $animation.To = $pct
+                    $animation.Duration = [System.Windows.Duration]::new([TimeSpan]::FromMilliseconds(220))
+                    $bar.BeginAnimation([System.Windows.Controls.Primitives.RangeBase]::ValueProperty, $animation)
+                }
             }
             if ($data.stage) { $stageText.Text = [string]$data.stage }
             if ($null -ne $data.detail) { $detailText.Text = [string]$data.detail }
             if ($data.logFile) { $script:LastLogFile = [string]$data.logFile }
             if ($data.status -eq 'done') {
                 $timer.Stop()
-                $window.Close()
+                $closeTimer = New-Object System.Windows.Threading.DispatcherTimer
+                $closeTimer.Interval = [TimeSpan]::FromMilliseconds(300)
+                $closeTimer.Add_Tick({ param($sender, $eventArgs) $sender.Stop(); $window.Close() })
+                $closeTimer.Start()
                 return
             }
             if ($data.status -eq 'error') {

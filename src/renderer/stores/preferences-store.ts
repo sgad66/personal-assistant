@@ -8,7 +8,7 @@ export function usesClassicComponents(style: UiStyle): boolean {
   return style !== 'pixel16'
 }
 export type SendKeyMode = 'enter' | 'shift_enter'
-/** Where the main navigation tabs sit in the top bar, shared by every theme. */
+/** Shared navigation placement across all themes. */
 export type NavPosition = 'center' | 'left'
 
 const THEME_KEY = 'pa-theme-v2'
@@ -70,9 +70,9 @@ function readUiStyle(): UiStyle {
 
 function readNavPosition(): NavPosition {
   try {
-    return localStorage.getItem(NAV_POSITION_KEY) === 'left' ? 'left' : 'center'
+    return localStorage.getItem(NAV_POSITION_KEY) === 'center' ? 'center' : 'left'
   } catch {
-    return 'center'
+    return 'left'
   }
 }
 

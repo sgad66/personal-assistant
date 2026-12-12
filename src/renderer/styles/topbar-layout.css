@@ -1,7 +1,6 @@
 /* =========================================================
    Shared top bar layout · identical across Classic / Pixel16 / Nebula
-   Brand on the left, tools on the right; the main nav sits either in the
-   exact center or right after the brand (Settings → 外观 → 导航栏位置).
+   The centered top bar and the vertical dock share the same page order.
    ========================================================= */
 
 html[data-nav-pos] .sidebar.app-topbar {
@@ -9,11 +8,6 @@ html[data-nav-pos] .sidebar.app-topbar {
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
   column-gap: 16px;
-}
-
-html[data-nav-pos="left"] .sidebar.app-topbar {
-  grid-template-columns: auto auto minmax(0, 1fr);
-  column-gap: 20px;
 }
 
 .app-topbar > .app-topbar-brand {
@@ -25,10 +19,6 @@ html[data-nav-pos="left"] .sidebar.app-topbar {
 .app-topbar > .app-topbar-nav {
   grid-column: 2;
   justify-self: center;
-}
-
-html[data-nav-pos="left"] .app-topbar > .app-topbar-nav {
-  justify-self: start;
 }
 
 .app-topbar > .app-topbar-actions {
@@ -79,6 +69,83 @@ html[data-nav-pos="left"] .app-topbar > .app-topbar-nav {
    ───────
    连接设置  pinned to the bottom
    ========================================================= */
+
+html[data-nav-pos="left"] .app-body {
+  flex-direction: row;
+}
+
+html[data-nav-pos="left"][data-ui-theme="nebula"] .app-shell:not(.is-home-locked) .page {
+  padding-top: 24px;
+}
+
+html[data-nav-pos="left"][data-ui-theme="nebula"] .app-shell .page.agent-page {
+  padding-top: 0;
+}
+
+.side-dock {
+  display: flex;
+  flex: 0 0 84px;
+  flex-direction: column;
+  align-items: stretch;
+  padding: 18px 10px 12px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  background: color-mix(in srgb, var(--paper) 93%, transparent);
+  border-right: 1px solid var(--line);
+  color: var(--ink);
+  z-index: 10;
+}
+
+.side-dock nav, .side-tools, .side-dock button {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.side-dock button {
+  align-items: center;
+  justify-content: center;
+  min-height: 36px;
+  background: transparent;
+  border: 0;
+  border-radius: 12px;
+  color: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.side-dock .side-brand {
+  font-size: 14px;
+  font-weight: 750;
+  margin-bottom: 16px;
+}
+
+.side-dock nav button { min-height: 60px; }
+.side-dock button:hover { background: color-mix(in srgb, currentColor 7%, transparent); }
+.side-dock nav [aria-current="page"] {
+  color: var(--accent-text);
+  background: var(--accent);
+  font-weight: 700;
+}
+.side-tools { margin-top: auto; padding-top: 16px; }
+.side-tools [aria-pressed="true"] { background: var(--accent-soft); }
+html[data-ui-theme="nebula"] .side-dock { background: #0c1124dc; color: #e1e6ff; }
+html[data-ui-theme="nebula"] .side-dock nav [aria-current] { background: #374678; color: white; }
+html[data-ui-theme="pixel16"] .side-dock { background: var(--px-bg); color: var(--px-text); border-right: 3px solid var(--px-border); }
+html[data-ui-theme="pixel16"] .side-dock button { border-radius: 3px; }
+
+.chat-heading, .chat-provider, .chat-capabilities, .chat-capabilities span {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.chat-heading { justify-content: space-between; flex-wrap: wrap; }
+.agent-rail .chat-heading h1 { margin: 0; font-size: 23px; line-height: 1.35; }
+.chat-provider { font-size: 12px; font-weight: 600; gap: 8px; }
+.chat-provider .status-dot { margin: 0; }
+.chat-capabilities { margin-top: 12px; gap: 12px; font-size: 12px; color: var(--ink-2); }
+.chat-capabilities .is-unavailable { text-decoration: line-through; opacity: .58; }
+html[data-ui-theme="nebula"] .chat-capabilities { color: #bbc6e5; }
 
 .page.agent-page .agent-rail {
   gap: 20px;
@@ -152,6 +219,9 @@ html[data-ui-theme="pixel16"] .agent-rail .agent-rail-btn {
 }
 
 @media (max-width: 780px) {
+  .side-dock { flex-basis: 64px; padding-inline: 4px; }
+  .chat-capabilities { display: none; }
+  .chat-heading { gap: 12px; }
   .page.agent-page .agent-rail {
     display: flex;
   }

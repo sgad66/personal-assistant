@@ -103,7 +103,7 @@ app.whenReady().then(() => {
     uiStyle: prefs.uiStyle,
     theme: prefs.theme,
     skyMode,
-    percent: typeof initial.percent === 'number' ? initial.percent : 6,
+    percent: 0,
     stage: initial.stage || '正在准备启动环境',
     detail: initial.detail || '后台检查与初始化进行中，请稍候…',
     stepIndex: typeof initial.stepIndex === 'number' ? initial.stepIndex : 0,
@@ -117,12 +117,15 @@ app.whenReady().then(() => {
       clearInterval(pollTimer)
       return
     }
+    // Start the animation and its close deadline only after the first paint.
+    if (!win || win.isDestroyed() || !win.isVisible()) return
     const payload = progressFile ? readProgressFile(progressFile) : null
     if (payload) {
       pushProgress(payload)
       if (payload.status === 'done') {
         clearInterval(pollTimer)
-        setTimeout(() => closeSplash(), 40)
+        // 留一点时间让进度条从当前位置动画走到 100%
+        setTimeout(() => closeSplash(), 420)
         return
       }
       if (payload.status === 'error') {

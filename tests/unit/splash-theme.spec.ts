@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { runInNewContext } from 'node:vm'
 import { afterEach, describe, expect, it } from 'vitest'
 import { buildSplashHtml, resolveSplashSkyMode, splashBackgroundColor } from '../../src/shared/ui/splash-html'
 
@@ -24,6 +25,38 @@ afterEach(() => {
 })
 
 describe('主题化加载进度界面与启动参数解析', () => {
+  it.each(['classic', 'pixel16', 'nebula'] as const)('%s 在首次收到 96% 时从零递增，并在关闭前完成', (uiStyle) => {
+    for (const build of [buildSplashHtml, splashTemplate.buildSplashHtml]) {
+      const html: string = build({ uiStyle, percent: 0 })
+      const counter = { textContent: '' }
+      const window = {} as { __setSplashProgress: (data: object) => void }
+      let frame: (now: number) => void = () => { throw new Error('没有动画帧') }
+      runInNewContext(html.split('<script>')[1]!.split('</script>')[0]!, {
+        window,
+        document: {
+          getElementById: (id: string) => id === 'pctText' ? counter : null,
+          querySelectorAll: () => [],
+          body: { classList: { remove: () => undefined } }
+        },
+        requestAnimationFrame: (callback: typeof frame) => { frame = callback; return 1 }
+      })
+      window.__setSplashProgress({ percent: 96 })
+      frame(0)
+      expect(counter.textContent).toBe('0%')
+      frame(160)
+      const midway = parseInt(counter.textContent)
+      expect(midway).toBeGreaterThan(0)
+      expect(midway).toBeLessThan(96)
+      window.__setSplashProgress({ percent: 10 })
+      frame(180)
+      expect(parseInt(counter.textContent)).toBeGreaterThan(midway)
+      window.__setSplashProgress({ status: 'done' })
+      frame(200)
+      frame(600)
+      expect(counter.textContent).toBe('100%')
+    }
+  })
+
   it('buildSplashHtml 与 splash-template 针对 pixel16 与 classic(浅/深) 输出不同主题结构与配色', () => {
     const pixelHtml = buildSplashHtml({ uiStyle: 'pixel16', theme: 'light', skyMode: 'day', percent: 45 })
     const classicLightHtml = buildSplashHtml({ uiStyle: 'classic', theme: 'light', percent: 45 })
@@ -34,7 +67,8 @@ describe('主题化加载进度界面与启动参数解析', () => {
     expect(pixelHtml).toContain('data-sky="day"')
     expect(pixelHtml).toContain('冒险者日历准备中')
     expect(pixelHtml).toContain('16-BIT')
-    expect(pixelHtml).toContain('45%')
+    expect(pixelHtml).toContain('id="pctText">0%')
+    expect(pixelHtml).toContain('setTargetPct(45)')
     expect(pixelHtml).toContain('class="px-fill"')
     expect(pixelHtml).toContain('class="px-calendar"')
     expect(pixelHtml).toContain('height: 10px')
@@ -56,19 +90,20 @@ describe('主题化加载进度界面与启动参数解析', () => {
     expect(nebulaHtml).toContain('data-ui-theme="nebula"')
     expect(nebulaHtml).toContain('nb-planet')
     expect(nebulaHtml).toContain('id="nebulaFill"')
-    expect(nebulaHtml).toContain('66%')
+    expect(nebulaHtml).toContain('id="pctText">0%')
+    expect(nebulaHtml).toContain('setTargetPct(66)')
     expect(nebulaHtml).toContain('把要记住的事，交给今天')
 
     const cjsPixel = splashTemplate.buildSplashHtml({ uiStyle: 'pixel16', theme: 'dark', percent: 60 })
     const cjsClassic = splashTemplate.buildSplashHtml({ uiStyle: 'classic', theme: 'dark', percent: 60 })
     const cjsNebula = splashTemplate.buildSplashHtml({ uiStyle: 'nebula', theme: 'dark', percent: 60 })
     expect(cjsPixel).toContain('data-ui-theme="pixel16"')
-    expect(cjsPixel).toContain('60%')
+    expect(cjsPixel).toContain('setTargetPct(60)')
     expect(cjsClassic).toContain('data-ui-theme="classic"')
     expect(cjsClassic).toContain('data-theme="dark"')
     expect(cjsNebula).toContain('data-ui-theme="nebula"')
     expect(cjsNebula).toContain('nb-planet')
-    expect(cjsNebula).toContain('60%')
+    expect(cjsNebula).toContain('setTargetPct(60)')
   })
 
   it('readUiPrefs 按 .app-data/ui-prefs.json -> .launcher/ui-theme.json -> 默认 pixel16/light 回退', () => {

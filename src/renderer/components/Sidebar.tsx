@@ -78,7 +78,38 @@ export default function Sidebar({
   const isNight = skyModeOfHour(minutesOfDay / 60) === 'night'
   const navRef = useRef<HTMLElement>(null)
   const activeNavPage = SECONDARY_PAGES.includes(page) ? 'more' : page
-  const indicator = useNavIndicator(navRef, activeNavPage, uiStyle === 'classic')
+  const vertical = usePreferencesStore((state) => state.navPosition === 'left')
+  const indicator = useNavIndicator(navRef, activeNavPage, uiStyle === 'classic' && !vertical)
+
+  if (vertical) {
+    return (
+      <header className="side-dock">
+        <button className="side-brand" title="回到今天" onClick={() => onNavigate('home')}>AI 日程</button>
+        <nav id="top-nav-bar" aria-label="主导航">
+          {NAV_ITEMS.map(item => (
+            <button key={item.page} data-page={item.page}
+              aria-current={activeNavPage === item.page ? 'page' : undefined}
+              title={`${item.label}（${item.shortcut}）`} onClick={() => onNavigate(item.page)}>
+              <Icon name={item.icon} size={19} />
+              {item.label}
+            </button>
+          ))}
+        </nav>
+        <div className="side-tools">
+          {uiStyle === 'pixel16' && (
+            <button onClick={toggleCrt} aria-pressed={crtEnabled} title="开关 CRT 扫描线滤镜">CRT</button>
+          )}
+          {uiStyle !== 'nebula' && (
+            <button onClick={uiStyle === 'pixel16' ? quickSwitchDayNight : onToggleTheme}
+              title="切换明暗" aria-label="切换明暗">
+              <Icon name={(uiStyle === 'pixel16' ? isNight : theme === 'dark') ? 'sun' : 'moon'} size={17} />
+            </button>
+          )}
+          <button onClick={onShowMini} title="小窗模式" aria-label="打开右下角小窗"><Icon name="calendar" size={17} /></button>
+        </div>
+      </header>
+    )
+  }
 
   if (uiStyle === 'nebula') {
     return (

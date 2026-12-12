@@ -42,7 +42,7 @@ export const TOUR_STEPS: readonly TourStep[] = [
     selectors: ['#top-nav-bar', '.dock-nav', '.app-topbar-nav'],
     icon: 'more',
     pad: 6,
-    title: '五个入口都在顶部',
+    title: '主导航的五个入口',
     body: '今天、对话、日程、目标、更多。前四个是每天都会用到的，看板、长期记忆和设置收在「更多」里。',
     bullets: [
       'Ctrl + 1 今天 · Ctrl + 2 对话 · Ctrl + 3 日程',
