@@ -1,15 +1,54 @@
-.social-panel { font-size: 13px; min-width: 0; overflow-wrap: anywhere; }
-.social-stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
-.social-panel .social-line { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-.social-panel :is(input:not([type="checkbox"]), textarea, select, button:not(.btn)) {
-  border: 1px solid var(--line); background: var(--surface); color: var(--ink);
-  padding: 7px 10px; border-radius: 8px; font: inherit; min-width: 0; max-width: 100%;
+.social-panel {
+  container-type: inline-size;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 13px;
 }
-.social-panel .social-line > input { flex: 1 1 150px; }
-.social-panel button:not(.btn):hover { background: var(--line); }
-.social-panel textarea { width: 100%; resize: vertical; }
-.social-panel summary { cursor: pointer; padding-block: 6px; font-weight: 600; }
-.social-panel small { color: var(--muted); }
-.social-panel article { padding: 14px 0; border-top: 1px solid var(--line); }
-.social-body { white-space: pre-wrap; line-height: 1.65; max-height: 260px; overflow: auto; }
-.social-panel details .social-line { margin: 10px 0; }
+.social-panel.settings-card > .settings-head,
+.social-panel footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+.social-panel.settings-card > .settings-head { margin-bottom: 20px; }
+.social-status { display: inline-flex; gap: 7px; align-items: center; color: var(--ink-2); font-size: 12px; }
+.social-status::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+.social-status[data-online="true"]::before { background: var(--sage); box-shadow: 0 0 0 4px var(--sage-soft); }
+.social-fields { display: grid; grid-template-columns: 2fr 3fr; gap: 16px; }
+.social-fields label { display: grid; gap: 6px; min-width: 0; font-weight: 500; }
+.social-fields input {
+  min-width: 0;
+  width: 100%;
+  padding: 9px 11px;
+  color: var(--ink);
+  background: var(--surface-2);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  line-height: 1.5;
+  font-weight: 400;
+}
+.social-fields input:read-only { background: transparent; border-color: var(--line); }
+.social-panel .social-fields + p { margin-top: 10px; }
+.social-panel .settings-note { color: color-mix(in srgb, var(--muted) 65%, var(--ink)); }
+.social-panel [role="alert"] { margin-bottom: 12px; color: var(--danger); }
+.social-panel footer { border-top: 1px solid var(--line); padding-top: 16px; margin-top: 20px; }
+.social-panel footer p { flex: 1; }
+html[data-ui-theme="pixel16"] .social-status::before { border-radius: 0; }
+html[data-ui-theme="pixel16"] .social-fields input {
+  border: 2px solid var(--px-border);
+  box-shadow: inset 2px 2px var(--px-shadow);
+}
+html[data-ui-theme="nebula"] .social-fields input { background: rgba(134, 162, 255, .07); }
+html[data-ui-theme="nebula"] .social-panel .btn-secondary { background: #c2dcff; color: #101933; }
+.social-panel .btn-secondary:hover { filter: brightness(.93); }
+@container (width < 460px) {
+  .social-fields { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .social-panel footer { align-items: stretch; flex-direction: column; gap: 12px; }
+}

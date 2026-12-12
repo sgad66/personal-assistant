@@ -28,6 +28,10 @@ async function launch(name: string, dir: string) {
     await page.getByLabel('本机地址').fill(await loopback())
     await page.getByText('开启连接', { exact: true }).click()
     await expect(page.getByText('关闭连接', { exact: true })).toBeVisible()
+    await expect(page.locator('.social-panel button')).toHaveCount(1)
+    await expect(page.locator('.social-panel details, .social-panel textarea, .social-panel select')).toHaveCount(0)
+    await page.keyboard.press('Control+6')
+    await page.getByTitle('添加好友').click()
     const card = await page.getByLabel('我的名片').inputValue()
     return { app, page, card }
   } catch (error) {
@@ -36,7 +40,7 @@ async function launch(name: string, dir: string) {
   }
 }
 
-test('two isolated desktop profiles pair, send a message and react', async () => {
+test('connect in settings, then pair, chat, send cards and remove a contact in Friends', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'pa-social-ui-'))
   const apps: Awaited<ReturnType<typeof launch>>[] = []
   try {
@@ -45,17 +49,14 @@ test('two isolated desktop profiles pair, send a message and react', async () =>
     for (const [self,peer] of [[alice,bob],[bob,alice]]) {
       await self.page.getByPlaceholder('粘贴好友名片').fill(peer.card)
       await self.page.getByText('添加或更新好友').click()
-      await expect(self.page.getByLabel('选择好友')).toBeVisible()
+      await expect(self.page.getByLabel('好友会话')).toBeVisible()
     }
-    await alice.page.getByPlaceholder('输入消息或表情').fill('hello Bob')
-    await alice.page.getByText('发送', { exact: true }).click()
-    await expect(bob.page.getByText('hello Bob', { exact: true })).toBeVisible()
-    await bob.page.getByRole('button', { name: '👍' }).first().click()
-    await expect(alice.page.locator('.social-body').filter({ hasText: '👍' })).toBeVisible()
-
-    // Existing contacts, messages and the signed live state must also appear on the main page.
     const page = alice.page
-    await page.locator('nav [data-page="friends"]').click()
+    await page.getByLabel('输入消息', { exact: true }).fill('hello Bob')
+    await page.getByTitle('发送消息').click()
+    const received = bob.page.locator('.fr-msg').filter({ hasText: 'hello Bob' })
+    await received.hover()
+    await received.getByRole('button', { name: '👍' }).click()
     await expect(page.locator('.fr-person')).toContainText('Bob')
     await expect(page.locator('.fr-person [data-state="online"]')).toBeVisible()
     await expect(page.locator('.fr-bubble').filter({ hasText: '👍' })).toBeVisible()
@@ -66,9 +67,47 @@ test('two isolated desktop profiles pair, send a message and react', async () =>
     await page.getByTitle('快捷表情').click()
     await page.locator('.fr-emojis').getByText('😊').click()
     await page.getByLabel('输入消息', { exact: true }).press('Enter')
-    await expect(bob.page.locator('.social-body').filter({ hasText: '😊' })).toBeVisible()
+    await expect(bob.page.locator('.fr-bubble').filter({ hasText: '😊' })).toBeVisible()
+
+    await page.getByTitle('发送卡片或紧急消息').click()
+    const dialog = page.getByRole('dialog', { name: '发送卡片或紧急消息' })
+    await expect(dialog.getByLabel('消息类型')).toHaveValue('schedule_invite')
+    await dialog.getByLabel('标题').fill('下周会议')
+    await dialog.getByLabel('开始时间').fill('2030-01-12T10:00')
+    await dialog.getByLabel('结束时间').fill('2030-01-12T09:00')
+    const send = dialog.getByRole('button', { name: '发送', exact: true })
+    await send.click()
+    await expect(dialog.getByRole('alert')).toContainText('结束时间须晚于开始时间')
+    await dialog.getByLabel('结束时间').fill('2030-01-12T11:00')
+    await send.click()
+    await expect(dialog).toHaveCount(0)
+    await expect(bob.page.locator('.fr-bubble').filter({ hasText: '下周会议' })).toBeVisible()
+
+    await page.getByTitle('发送卡片或紧急消息').click()
+    await dialog.getByLabel('消息类型').selectOption('chat')
+    await dialog.getByLabel('紧急').check()
+    await dialog.getByLabel('消息内容').fill('请确认时间')
+    await send.click()
+    await expect(bob.page.locator('.fr-bubble').filter({ hasText: '【紧急】请确认时间' })).toBeVisible()
+
+    await bob.page.keyboard.press('Control+,')
+    await expect(bob.page.locator('.social-panel')).not.toContainText('下周会议')
+    await expect(bob.page.locator('.social-panel button')).toHaveCount(1)
     await bob.page.getByText('关闭连接', { exact: true }).click()
+    await expect(bob.page.getByLabel('本机地址')).toBeEditable()
     await expect(page.locator('.fr-person [data-state="offline"]')).toBeVisible({ timeout: 15000 })
+
+    const profile = page.getByLabel('好友资料', { exact: true })
+    if (!await profile.isVisible()) await page.getByTitle('好友资料卡').click()
+    await expect(profile.locator('details')).not.toHaveAttribute('open')
+    const remove = profile.getByRole('button', { name: '移除好友' })
+    await expect(profile.locator('details + button')).toHaveText('移除好友')
+    await remove.click()
+    await page.getByRole('dialog').getByRole('button', { name: '取消' }).click()
+    await expect(page.locator('.fr-person')).toContainText('Bob')
+    await remove.click()
+    await page.getByRole('dialog').getByRole('button', { name: '确认移除' }).click()
+    await expect(page.locator('.fr-person')).toHaveCount(0)
   } finally {
     await Promise.all(apps.map(({ app }) => app.close()))
     rmSync(dir, { recursive: true, force: true, maxRetries: 3 })

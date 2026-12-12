@@ -7,7 +7,7 @@ type ConnectionAction = Extract<SocialAction, { op: 'view' | 'start' | 'stop' }>
 
 export default function SocialSettings() {
   const [connection, setConnection] = useState<{ online: boolean; nickname: string; address: string }>()
-  const [busy, setBusy] = useState(false)
+  const [busy, setBusy] = useState(true)
   const [error, setError] = useState('')
 
   async function run(action: ConnectionAction) {
@@ -60,7 +60,7 @@ export default function SocialSettings() {
         {local && <p className="settings-note">当前地址仅限本机。跨设备连接请使用本机的局域网或虚拟局域网 IP。</p>}
         <footer>
           <p className="settings-note">HTTP 消息明文传输，请仅在可信网络中使用。好友可查询空闲时段。</p>
-          <button type="submit" disabled={busy} className={online ? 'btn btn-ghost' : 'btn btn-primary'}>
+          <button type="submit" disabled={busy} className={online ? 'btn btn-ghost' : 'btn btn-secondary'}>
             {online ? '关闭连接' : '开启连接'}
           </button>
         </footer>
