@@ -25,70 +25,7 @@ for ($i = 0; $i -lt $ForwardArgs.Count; $i++) {
     }
 }
 
-function Add-DirToPath {
-    param([string]$Dir)
-    if ([string]::IsNullOrWhiteSpace($Dir)) { return }
-    $trimmedDir = $Dir.Trim()
-    $norm = $trimmedDir.TrimEnd('\', '/').ToLowerInvariant()
-    if (-not $norm) { return }
-    $parts = @($trimmedDir)
-    if ($env:PATH) {
-        foreach ($entry in ($env:PATH -split ';')) {
-            $trimmed = $entry.Trim()
-            if (-not $trimmed) { continue }
-            if ($trimmed.TrimEnd('\', '/').ToLowerInvariant() -eq $norm) { continue }
-            $parts += $trimmed
-        }
-    }
-    $env:PATH = ($parts -join ';')
-}
-
-function Test-NodeWithNpm {
-    param([string]$NodePath)
-    $sysNodeDir = Split-Path -Parent $NodePath
-    $npmDir = $null
-    $siblingNpm = Join-Path $sysNodeDir 'npm.cmd'
-    if (Test-Path -LiteralPath $siblingNpm) {
-        $npmDir = $sysNodeDir
-    } else {
-        $sysNpm = Get-Command 'npm.cmd' -ErrorAction SilentlyContinue
-        if ($sysNpm) {
-            $npmDir = Split-Path -Parent $sysNpm.Source
-        }
-    }
-    if (-not $npmDir) { return $false }
-
-    $prevPath = $env:PATH
-    try {
-        Add-DirToPath $npmDir
-        Add-DirToPath $sysNodeDir
-        & $NodePath -e "const cp=require('child_process');try{const v=cp.execFileSync('cmd.exe',['/d','/c','npm.cmd -v'],{encoding:'utf8',timeout:6000,windowsHide:true}).trim();process.exit(parseInt(v,10)>=9?0:1)}catch{process.exit(1)}" 2>$null
-        return ($LASTEXITCODE -eq 0)
-    } catch {
-        return $false
-    } finally {
-        $env:PATH = $prevPath
-    }
-}
-
-function Find-UsableNode {
-    $portableNode = Join-Path $Root '.launcher\runtime\node\node.exe'
-    $portableNpm = Join-Path $Root '.launcher\runtime\node\npm.cmd'
-    if ((Test-Path -LiteralPath $portableNode) -and (Test-Path -LiteralPath $portableNpm)) {
-        try {
-            & $portableNode -e "process.exit(parseInt(process.versions.node,10)>=18?0:1)" 2>$null
-            if ($LASTEXITCODE -eq 0) { return $portableNode }
-        } catch {}
-    }
-    $sysNode = Get-Command 'node.exe' -ErrorAction SilentlyContinue
-    if ($sysNode) {
-        try {
-            & $sysNode.Source -e "process.exit(parseInt(process.versions.node,10)>=18?0:1)" 2>$null
-            if ($LASTEXITCODE -eq 0 -and (Test-NodeWithNpm $sysNode.Source)) { return $sysNode.Source }
-        } catch {}
-    }
-    return $null
-}
+. (Join-Path $PSScriptRoot 'shared-home.ps1')
 
 function Start-HiddenProcess {
     param(
@@ -123,7 +60,9 @@ function Start-HiddenProcess {
 function Read-UiPrefs {
     $uiStyle = 'pixel16'
     $theme = 'light'
+    $dataDir = if ($env:PA_USER_DATA) { $env:PA_USER_DATA } else { Join-Path $SharedDir 'data' }
     $candidates = @(
+        (Join-Path $dataDir 'ui-prefs.json'),
         (Join-Path $Root '.app-data\ui-prefs.json'),
         (Join-Path $Root '.launcher\ui-theme.json')
     )
@@ -228,58 +167,9 @@ function Set-Prog([int]`$pct, [string]`$stage, [string]`$detail, [int]`$step, [s
     [System.IO.File]::Copy(`$tmp, `$ProgFile, `$true)
     Remove-Item -LiteralPath `$tmp -Force -ErrorAction SilentlyContinue
 }
-function Add-DirToPath {
-    param([string]`$Dir)
-    if ([string]::IsNullOrWhiteSpace(`$Dir)) { return }
-    `$trimmedDir = `$Dir.Trim()
-    `$norm = `$trimmedDir.TrimEnd('\', '/').ToLowerInvariant()
-    if (-not `$norm) { return }
-    `$parts = @(`$trimmedDir)
-    if (`$env:PATH) {
-        foreach (`$entry in (`$env:PATH -split ';')) {
-            `$trimmed = `$entry.Trim()
-            if (-not `$trimmed) { continue }
-            if (`$trimmed.TrimEnd('\', '/').ToLowerInvariant() -eq `$norm) { continue }
-            `$parts += `$trimmed
-        }
-    }
-    `$env:PATH = (`$parts -join ';')
-}
-function Test-NodeWithNpmLocal {
-    param([string]`$NodePath)
-    `$sysNodeDir = Split-Path -Parent `$NodePath
-    `$npmDir = `$null
-    `$siblingNpm = Join-Path `$sysNodeDir 'npm.cmd'
-    if (Test-Path -LiteralPath `$siblingNpm) {
-        `$npmDir = `$sysNodeDir
-    } else {
-        `$sysNpm = Get-Command 'npm.cmd' -ErrorAction SilentlyContinue
-        if (`$sysNpm) {
-            `$npmDir = Split-Path -Parent `$sysNpm.Source
-        }
-    }
-    if (-not `$npmDir) { return `$false }
-    Add-DirToPath `$npmDir
-    Add-DirToPath `$sysNodeDir
-    return `$true
-}
-function Find-NodeLocal {
-    `$pNode = Join-Path `$RootDir '.launcher\runtime\node\node.exe'
-    `$pNpm = Join-Path `$RootDir '.launcher\runtime\node\npm.cmd'
-    if ((Test-Path -LiteralPath `$pNode) -and (Test-Path -LiteralPath `$pNpm)) {
-        try { & `$pNode -e "process.exit(parseInt(process.versions.node,10)>=18?0:1)" 2>`$null; if (`$LASTEXITCODE -eq 0) { return `$pNode } } catch {}
-    }
-    `$sNode = Get-Command 'node.exe' -ErrorAction SilentlyContinue
-    if (`$sNode) {
-        try {
-            & `$sNode.Source -e "process.exit(parseInt(process.versions.node,10)>=18?0:1)" 2>`$null
-            if (`$LASTEXITCODE -eq 0 -and (Test-NodeWithNpmLocal `$sNode.Source)) { return `$sNode.Source }
-        } catch {}
-    }
-    return `$null
-}
+. (Join-Path `$RootDir 'scripts\launcher\shared-home.ps1')
 try {
-    `$nodePath = Find-NodeLocal
+    `$nodePath = Find-UsableNode
     if (-not `$nodePath) {
         Set-Prog 10 '准备 Node.js 运行环境' '正在自动下载并解压便携版 Node.js…' 0
         `$boot = Join-Path `$RootDir 'scripts\launcher\bootstrap-node.ps1'
@@ -300,7 +190,7 @@ try {
             Set-Prog 15 'Node.js 配置失败' '' 0 'error' 'E_LAUNCH_NODE_MISSING' '无法准备便携版 Node.js 环境' '请检查网络连接后重试'
             exit 2
         }
-        `$nodePath = Find-NodeLocal
+        `$nodePath = Find-UsableNode
         if (-not `$nodePath) {
             Set-Prog 15 'Node.js 配置失败' '' 0 'error' 'E_LAUNCH_NODE_MISSING' '未能找到可用的 Node.js' '请检查磁盘空间与杀毒拦截后重试'
             exit 2

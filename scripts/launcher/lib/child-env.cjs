@@ -94,7 +94,7 @@ function ensureRuntimePath(root, options) {
     dirs.push(path.dirname(execPath))
   }
   if (root) {
-    const portableDir = path.join(root, '.launcher', 'runtime', 'node')
+    const portableDir = path.join(targetEnv.PA_SHARED_DIR || path.join(root, '.launcher'), 'runtime', 'node')
     if (exists(path.join(portableDir, 'npm.cmd')) || exists(path.join(portableDir, 'npm.exe'))) {
       dirs.push(portableDir)
     }

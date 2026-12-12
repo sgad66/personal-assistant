@@ -145,7 +145,7 @@ function findNpmCommand(options) {
     candidates.push(path.join(execDir, 'npm.cmd'), path.join(execDir, 'npm.exe'))
   }
   if (opts.root) {
-    const portableDir = path.join(opts.root, '.launcher', 'runtime', 'node')
+    const portableDir = path.join(env.PA_SHARED_DIR || path.join(opts.root, '.launcher'), 'runtime', 'node')
     candidates.push(path.join(portableDir, 'npm.cmd'), path.join(portableDir, 'npm.exe'))
   }
 

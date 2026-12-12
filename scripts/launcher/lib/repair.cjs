@@ -15,9 +15,8 @@ const BINARY_TIMEOUT_MS = 10 * 60 * 1000
 const BUILD_TIMEOUT_MS = 10 * 60 * 1000
 const FALLBACK_MIRROR = 'https://npmmirror.com/mirrors/electron/'
 const NPM_MIRROR_REGISTRY = 'https://registry.npmmirror.com'
-const REQUIRED_MEDIA_PACKAGES = ['rapidocr_onnxruntime', 'sherpa_onnx', 'imageio_ffmpeg', 'numpy', 'pypdf']
-const MIN_ONNX_BYTES = 100 * 1024 * 1024
-const MIN_TOKENS_BYTES = 100 * 1024
+const { createHash } = require('node:crypto')
+const mediaSpec = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'media-spec.json'), 'utf8'))
 
 // 硬约束自检锚点：修复模块只允许官方安装与既有构建入口
 const FORBIDDEN_PATTERNS = ['ci', 'audit fix', 'update -g', 'registry=']
@@ -306,47 +305,42 @@ async function buildArtifacts(root, options) {
 }
 
 /**
- * 快速检查本地离线识别环境（.media-env 与 models/），仅做文件存在与大小校验，不拉起 Python 子进程。
- * @param {string} root
+ * @param {string} home
  * @returns {{ ready: boolean, missing: string[], detail: string }}
  */
-function probeMediaEnv(root) {
-  /** @type {string[]} */
+function probeMediaEnv(home) {
   const missing = []
-  const pythonExe = path.join(root, '.media-env', 'python.exe')
-  if (!fs.existsSync(pythonExe)) {
+  const python = path.join(home, '.media-env', 'python.exe')
+  try {
+    const output = execFileSync(python, ['-I', '-B', '-X', 'utf8', path.join(__dirname, '..', 'check-media.py')], {
+      encoding: 'utf8', timeout: 30000, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe']
+    })
+    const result = JSON.parse(output.trim().split(/\r?\n/).pop())
+    for (const pkg of [...result.missing, ...result.broken]) missing.push('Python 包 ' + pkg)
+  } catch {
     missing.push('嵌入式 Python')
-  } else {
-    const sitePackages = path.join(root, '.media-env', 'Lib', 'site-packages')
-    for (const pkg of REQUIRED_MEDIA_PACKAGES) {
-      if (!fs.existsSync(path.join(sitePackages, pkg))) {
-        missing.push(`Python包:${pkg}`)
-      }
-    }
   }
+  for (const spec of mediaSpec.models) {
+    const file = path.join(home, 'models', spec.name)
+    try {
+      if (fs.statSync(file).size === spec.size && hashFile(file) === spec.sha256) continue
+    } catch { /* missing or unreadable */ }
+    missing.push(spec.name === 'tokens.txt' ? '词表(tokens.txt)' : '语音模型(model.int8.onnx)')
+  }
+  return { ready: !missing.length, missing, detail: missing.length ? '缺失或不兼容：' + missing.join('、') : '离线识别环境已就绪' }
+}
 
-  const onnxFile = path.join(root, 'models', 'model.int8.onnx')
-  let onnxOk = false
+function hashFile(file) {
+  const hash = createHash('sha256')
+  const chunk = Buffer.allocUnsafe(1024 * 1024)
+  const fd = fs.openSync(file, 'r')
   try {
-    onnxOk = fs.statSync(onnxFile).size >= MIN_ONNX_BYTES
-  } catch {
-    onnxOk = false
+    let count
+    while ((count = fs.readSync(fd, chunk, 0, chunk.length, null)) > 0) hash.update(chunk.subarray(0, count))
+    return hash.digest('hex')
+  } finally {
+    fs.closeSync(fd)
   }
-  if (!onnxOk) missing.push('语音模型(model.int8.onnx)')
-
-  const tokensFile = path.join(root, 'models', 'tokens.txt')
-  let tokensOk = false
-  try {
-    tokensOk = fs.statSync(tokensFile).size >= MIN_TOKENS_BYTES
-  } catch {
-    tokensOk = false
-  }
-  if (!tokensOk) missing.push('词表(tokens.txt)')
-
-  if (missing.length === 0) {
-    return { ready: true, missing, detail: '本地离线识别环境与语音模型已就绪' }
-  }
-  return { ready: false, missing, detail: `缺少：${missing.join('、')}` }
 }
 
 /**
@@ -371,7 +365,7 @@ async function repairMedia(root, options) {
     { cwd: root, timeoutMs: INSTALL_TIMEOUT_MS, live: !gui, onProgress: options && options.onProgress }
   )
   const durationMs = Date.now() - started
-  const check = probeMediaEnv(root)
+  const check = probeMediaEnv(process.env.PA_SHARED_DIR || root)
   const ok = result.ok && check.ready
   log(root, {
     phase: '修复',

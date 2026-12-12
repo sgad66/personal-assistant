@@ -7,6 +7,7 @@ import { createAppContext } from './app-context'
 import { registerIpcHandlers } from './ipc/handlers'
 import { createSyncRuntime } from './sync/runtime'
 import { registerSocial } from './social/runtime'
+import { skinSchema, type OrbSkin } from '@shared/forum'
 import { assistantCalendar } from './social/dispatcher'
 import { DesktopMonitorService } from './monitor/monitor-service'
 import type { ConciergeNotice } from './concierge/service'
@@ -75,6 +76,7 @@ const miniTimers: {
   clip?: NodeJS.Timeout
 } = {}
 let currentUiStyle: 'pixel16' | 'classic' | 'nebula' = 'pixel16'
+let orbSkin: OrbSkin = 'follow'
 let currentTheme: 'light' | 'dark' = 'light'
 let tray: Tray | null = null
 let isQuitting = false
@@ -1060,9 +1062,11 @@ function loadInitialUiPrefs(): void {
       const parsed = JSON.parse(readFileSync(file, 'utf-8').replace(/^\uFEFF/, '')) as {
         uiStyle?: unknown
         theme?: unknown
+        orbSkin?: unknown
       }
       currentUiStyle = parsed.uiStyle === 'classic' ? 'classic' : parsed.uiStyle === 'nebula' ? 'nebula' : 'pixel16'
       currentTheme = parsed.theme === 'dark' ? 'dark' : 'light'
+      orbSkin = skinSchema.catch('follow').parse(parsed.orbSkin)
       return
     } catch {
       // 忽略损坏的偏好文件
@@ -1070,7 +1074,7 @@ function loadInitialUiPrefs(): void {
   }
 }
 
-function writeJsonAtomic(filePath: string, payload: unknown): void {
+function writeJsonAtomic(filePath: string, payload: unknown): boolean {
   try {
     mkdirSync(dirname(filePath), { recursive: true })
     const tmp = `${filePath}.${process.pid}.tmp`
@@ -1080,17 +1084,19 @@ function writeJsonAtomic(filePath: string, payload: unknown): void {
     } catch {
       copyFileSync(tmp, filePath)
     }
+    return true
   } catch {
-    // 写入偏好失败不影响主流程
+    return false
   }
 }
 
-function persistUiPrefs(): void {
+function persistUiPrefs(): boolean {
   const payload = { uiStyle: currentUiStyle, theme: currentTheme, updatedAt: Date.now() }
-  writeJsonAtomic(join(dataDir, 'ui-prefs.json'), payload)
-  if (!app.isPackaged) {
+  const saved = writeJsonAtomic(join(dataDir, 'ui-prefs.json'), { ...payload, orbSkin })
+  if (!app.isPackaged && !customUserData) {
     writeJsonAtomic(join(projectRoot, '.launcher', 'ui-theme.json'), payload)
   }
+  return saved
 }
 
 function hydrateStartupProgress(): void {
@@ -1856,7 +1862,7 @@ function hideMiniWindow(): void {
 
 function syncMiniTheme(): void {
   if (!miniWindow || miniWindow.isDestroyed()) return
-  const style = currentUiStyle
+  const style = miniMode === 'orb' && orbSkin !== 'follow' ? orbSkin : currentUiStyle
   void miniWindow.webContents
     .executeJavaScript(`window.__applyMiniTheme && window.__applyMiniTheme(${JSON.stringify(style)})`)
     .catch(() => undefined)
@@ -2233,6 +2239,18 @@ function bootstrapApp(): void {
   ipcMain.handle(IPC_CHANNELS.desktopShowMain, () => {
     showMainWindow()
     return undefined
+  })
+
+  ipcMain.handle(IPC_CHANNELS.desktopOrbSkin, (_event, style: unknown) => {
+    if (style === undefined) return orbSkin
+    const previous = orbSkin
+    orbSkin = skinSchema.parse(style)
+    if (!persistUiPrefs()) {
+      orbSkin = previous
+      throw new Error('悬浮球皮肤保存失败')
+    }
+    syncMiniTheme()
+    return orbSkin
   })
 
   ipcMain.handle(IPC_CHANNELS.desktopSetUiStyle, (_event, style: unknown) => {

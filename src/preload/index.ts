@@ -97,6 +97,12 @@ function subscribe<T>(channel: string, callback: (payload: T) => void): () => vo
 }
 
 const api: PaBridge = {
+  community: {
+    settings: () => ipcRenderer.invoke(IPC_CHANNELS.communitySettings),
+    mergeKeywords: words => ipcRenderer.invoke(IPC_CHANNELS.communityKeywords, words),
+    setRelaxed: value => ipcRenderer.invoke(IPC_CHANNELS.communityTimeout, value),
+    orbSkin: style => ipcRenderer.invoke(IPC_CHANNELS.desktopOrbSkin, style)
+  },
   social: action => ipcRenderer.invoke(IPC_CHANNELS.socialAction, action),
   app: {
     bootstrap: (request: BootstrapRequest) =>

@@ -132,7 +132,7 @@ html[data-nav-pos="left"][data-ui-theme="nebula"] .app-shell .page.agent-page {
   margin-bottom: 16px;
 }
 
-.side-dock nav button { min-height: 60px; }
+.side-dock nav button { min-height: clamp(46px, calc((100vh - 238px) / 8), 60px); }
 .side-dock button:hover { background: color-mix(in srgb, currentColor 7%, transparent); }
 .side-dock nav [aria-current="page"] {
   color: var(--accent-text);
@@ -140,6 +140,16 @@ html[data-nav-pos="left"][data-ui-theme="nebula"] .app-shell .page.agent-page {
   font-weight: 700;
 }
 .side-tools { margin-top: auto; padding-top: 16px; }
+@media (min-width: 761px) and (max-width: 1150px) {
+  html[data-nav-pos] .sidebar.app-topbar { padding-inline: 14px !important; column-gap: 8px; }
+  html[data-ui-theme] .app-topbar .dock-tab,
+  html[data-ui-theme="pixel16"] .app-topbar .pixel-tab { padding-inline: 7px; }
+  html[data-ui-theme="pixel16"] .app-topbar .px-version-badge { display: none; }
+}
+@media (min-width: 761px) and (max-width: 965px) {
+  .app-topbar .dock-tab svg, html[data-ui-theme="pixel16"] .app-topbar .pixel-tab > span:first-child,
+  .app-topbar .dock-back span, .app-topbar .px-tool-pill span { display: none; }
+}
 .side-tools [aria-pressed="true"] { background: var(--accent-soft); }
 html[data-ui-theme="nebula"] .side-dock { background: #0c1124dc; color: #e1e6ff; }
 html[data-ui-theme="nebula"] .side-dock nav [aria-current] { background: #374678; color: white; }

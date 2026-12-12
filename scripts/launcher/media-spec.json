@@ -1,0 +1,17 @@
+{
+  "python": "3.11",
+  "packages": {
+    "numpy": ["numpy", ">=1.23,<3"],
+    "pillow": ["PIL.ImageGrab", ">=9,<14"],
+    "opencv-python": ["cv2", ">=4.5.1.48,<6"],
+    "onnxruntime": ["onnxruntime", ">=1.14,<2"],
+    "imageio-ffmpeg": ["imageio_ffmpeg", ">=0.4,<1"],
+    "pypdf": ["pypdf", ">=3,<8"],
+    "sherpa-onnx": ["sherpa_onnx", ">=1.10,<3"],
+    "rapidocr-onnxruntime": ["rapidocr_onnxruntime", ">=1.3,<2"]
+  },
+  "models": [
+    { "name": "tokens.txt", "size": 315894, "sha256": "f449eb28dc567533d7fa59be34e2abca8784f771850c78a47fb731a31429a1dc" },
+    { "name": "model.int8.onnx", "size": 239233841, "sha256": "c71f0ce00bec95b07744e116345e33d8cbbe08cef896382cf907bf4b51a2cd51" }
+  ]
+}

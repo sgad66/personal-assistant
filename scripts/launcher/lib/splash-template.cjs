@@ -53,7 +53,9 @@ const STEP_LABELS = ['环境', '依赖', '构建', '启动']
  * @returns {UiPrefs}
  */
 function readUiPrefs(root) {
+  const data = process.env.PA_USER_DATA || (process.env.PA_SHARED_DIR && path.join(process.env.PA_SHARED_DIR, 'data'))
   const candidates = [
+    ...(data ? [path.join(data, 'ui-prefs.json')] : []),
     path.join(root, '.app-data', 'ui-prefs.json'),
     path.join(root, LAUNCHER_DIR, 'ui-theme.json')
   ]

@@ -141,6 +141,16 @@ export class ConciergeService {
     notices.forEach((n) => this.notify(n))
   }
 
+  keywords(): string[] {
+    return (this.store.snapshot().concierge ?? normalizeConcierge()).keywords
+  }
+
+  mergeKeywords(words: string[]): void {
+    const state = this.store.snapshot().concierge ?? normalizeConcierge()
+    state.keywords = [...new Set([...state.keywords, ...words])]
+    this.save(state)
+  }
+
   context(now: number): string {
     const db = this.store.snapshot()
     const s = db.concierge ?? normalizeConcierge()

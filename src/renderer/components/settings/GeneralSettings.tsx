@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react'
 import type { AutoLaunchPatch, AutoLaunchSettings } from '@shared/ipc-contracts'
 import { usePreferencesStore, type UiStyle } from '../../stores/preferences-store'
 import Toggle from './Toggle'
+import type { OrbSkin } from '@shared/forum'
 
 const THEME_OPTIONS: readonly { readonly style: UiStyle; readonly name: string; readonly hint: string }[] = [
   { style: 'classic', name: '简约暖纸', hint: '留白纸感 · 浅色/深色' },
@@ -23,6 +24,11 @@ export default function GeneralSettings(): React.ReactElement {
   const [autoLaunch, setAutoLaunch] = useState<AutoLaunchSettings>({ enabled: false, silent: true, supported: true })
   const [autoLaunchBusy, setAutoLaunchBusy] = useState(false)
   const [autoLaunchTip, setAutoLaunchTip] = useState<string | undefined>(undefined)
+  const [skin, setSkin] = useState<OrbSkin>('follow')
+  const [skinError, setSkinError] = useState(false)
+  useEffect(() => {
+    void window.pa.community?.orbSkin().then(setSkin).catch(() => setSkinError(true))
+  }, [])
 
   useEffect(() => {
     let active = true
@@ -97,8 +103,8 @@ export default function GeneralSettings(): React.ReactElement {
             <strong>导航栏位置</strong>
             <p>
               {navPosition === 'center'
-                ? '「今天 / 对话 / 日程 / 目标 / 更多」放在顶栏正中，三套主题位置一致。'
-                : '今天、对话、日程、目标和更多在窗口左侧从上到下排列。'}
+                ? '主导航居中显示在顶栏，包含好友、社群和更多。'
+                : '主导航在窗口左侧从上到下排列，包含好友、社群和更多。'}
             </p>
           </div>
           <div className="segmented" role="radiogroup" aria-label="导航栏位置">
@@ -121,6 +127,20 @@ export default function GeneralSettings(): React.ReactElement {
               左侧竖排
             </button>
           </div>
+        </div>
+        <div className="settings-row">
+          <div className="settings-row-copy">
+            <strong>悬浮球皮肤</strong>
+            <p>单独设置侧边悬浮球的外观，主窗口和日程小窗保持原主题。</p>
+            {skinError && <p role="alert">无法读写悬浮球皮肤</p>}
+          </div>
+          <select className="orb-skin-select" aria-label="悬浮球皮肤" value={skin} onChange={async e => {
+            try { setSkin(await window.pa.community.orbSkin(e.target.value as OrbSkin)); setSkinError(false) }
+            catch { setSkinError(true) }
+          }}>
+            <option value="follow">跟随主界面</option>
+            {THEME_OPTIONS.map(o => <option key={o.style} value={o.style}>{o.name}</option>)}
+          </select>
         </div>
         <div className="settings-row">
           <div className="settings-row-copy">

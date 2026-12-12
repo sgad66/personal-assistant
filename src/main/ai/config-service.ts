@@ -175,6 +175,24 @@ export class AiConfigService {
       ...(current.legacy ? { legacy: current.legacy } : {})
     }
 
+    return this.commit(next)
+  }
+
+  // Apply only this preference on the same queue as settings saves. Never round-trip keys or channels.
+  async setRelaxedTimeout(relaxed: boolean): Promise<void> {
+    const update = this.saveQueue.then(() => {
+      const { config, loadError } = this.deps.store.read()
+      if (loadError) throw new Error('无法读取模型设置，未应用超时偏好')
+      if (relaxed === (config.timeouts?.relaxed ?? false)) return
+      const result = this.commit({ ...config, timeouts: { relaxed }, lastSavedAt: this.deps.clock() })
+      if (!result.ok) throw new Error('超时偏好保存失败')
+    })
+    this.saveQueue = update.catch(() => {})
+    return update
+  }
+
+  private commit(next: AiAccessConfig): AiConfigSaveOutcome {
+    const { status } = next
     const committed = this.deps.store.commit(next)
     if (!committed.ok) {
       return {

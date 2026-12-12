@@ -26,6 +26,7 @@ const NAV_ITEMS: readonly { page: NavTarget; label: string; glyph: string; icon:
   { page: 'goals', label: '目标', glyph: '◎', icon: 'target', shortcut: 'Ctrl+4' },
   { page: 'focus', label: '专注', glyph: '', icon: 'focus' },
   { page: 'friends', label: '好友', glyph: '', icon: 'friends', shortcut: 'Ctrl+6' },
+  { page: 'community', label: '社群', glyph: '', icon: 'community', shortcut: 'Ctrl+7' },
   { page: 'more', label: '更多', glyph: '⊞', icon: 'more', shortcut: 'Ctrl+5' }
 ]
 
@@ -36,7 +37,8 @@ const NEBULA_LINKS: readonly { page: Page; label: string; shortcut: string }[] =
   { page: 'agent', label: '对话', shortcut: 'Ctrl+2' },
   { page: 'week', label: '本周', shortcut: 'Ctrl+3' },
   { page: 'goals', label: '目标', shortcut: 'Ctrl+4' },
-  { page: 'friends', label: '好友', shortcut: 'Ctrl+6' }
+  { page: 'friends', label: '好友', shortcut: 'Ctrl+6' },
+  { page: 'community', label: '社群', shortcut: 'Ctrl+7' }
 ]
 
 interface IndicatorBox {

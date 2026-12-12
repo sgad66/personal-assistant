@@ -246,6 +246,10 @@ export const IPC_CHANNELS = {
   careRan: 'event:care-ran',
   syncGetState: 'sync:get-state',
   socialAction: 'social:action',
+  communitySettings: 'community:settings',
+  communityKeywords: 'community:keywords',
+  communityTimeout: 'community:timeout',
+  desktopOrbSkin: 'desktop:orb-skin',
   syncSetEnabled: 'sync:set-enabled',
   syncBeginPairing: 'sync:begin-pairing',
   syncRevokeDevice: 'sync:revoke-device',
@@ -816,6 +820,12 @@ export interface ResetLocalRecordsResult {
 }
 
 export interface PaBridge {
+  community: {
+    settings(): Promise<{ keywords: string[]; relaxed: boolean }>
+    mergeKeywords(keywords: string[]): Promise<void>
+    setRelaxed(relaxed: boolean): Promise<void>
+    orbSkin(style?: import('./forum').OrbSkin): Promise<import('./forum').OrbSkin>
+  }
   social(action: import('./social').SocialAction): Promise<import('./social').SocialView>
   app: {
     bootstrap(request: BootstrapRequest): Promise<HomeState>

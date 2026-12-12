@@ -1,6 +1,7 @@
 import React from 'react'
 
 export type IconName =
+  | 'community' | 'heart' | 'bookmark' | 'copy' | 'code' | 'download'
   | 'friends' | 'search' | 'smile' | 'panel' | 'muted' | 'attach' | 'reply' | 'thumbtack'
   | 'today'
   | 'spark'
@@ -60,6 +61,18 @@ export default function Icon({ name, size = 20, strokeWidth = 1.7, className }: 
   }
 
   switch (name) {
+    case 'community':
+      return <svg {...common}><path d="M16 12a3 3 0 0 1-3 3H8l-5 4v-6a3 3 0 0 1-1-2V6a3 3 0 0 1 3-3h8a3 3 0 0 1 3 3Z"/><path d="M19 8a3 3 0 0 1 3 3v5a3 3 0 0 1-1 2v4l-5-3h-5M6 8h6m-6 3h3"/></svg>
+    case 'heart':
+      return <svg {...common}><path d="M12 21S2 15 2 8.5C2 3 8 1 12 6c4-5 10-3 10 2.5C22 15 12 21 12 21Z"/></svg>
+    case 'bookmark':
+      return <svg {...common}><path d="M5 21V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16l-7-5Z"/></svg>
+    case 'copy':
+      return <svg {...common}><rect x="8" y="8" width="13" height="13" rx="3"/><path d="M4 16a2 2 0 0 1-2-2V5a3 3 0 0 1 3-3h9a2 2 0 0 1 2 2"/></svg>
+    case 'code':
+      return <svg {...common}><path d="m7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16"/></svg>
+    case 'download':
+      return <svg {...common}><path d="M12 3v12m-5-5 5 5 5-5M3 15v4a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-4"/></svg>
     case 'thumbtack':
       return <svg {...common}><path d="M6 3h12M8 3v6l-3 4v2h14v-2l-3-4V3M12 15v6"/></svg>
     case 'friends':

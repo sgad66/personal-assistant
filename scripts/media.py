@@ -1,3 +1,4 @@
+import os
 import sys
 import re
 import subprocess
@@ -285,7 +286,7 @@ def recognize_voice(path):
         return ""
 
     chunks = _split_long_audio(samples, 16000)
-    model = ROOT / "models"
+    model = Path(os.environ.get("PA_SHARED_DIR") or ROOT) / "models"
     text = _decode_chunks(sherpa_onnx, model, chunks, "auto")
     if not text or (len(samples) <= 12 * 16000 and not re.search(r"[\u4e00-\u9fffA-Za-z0-9]", text)):
         zh_text = _decode_chunks(sherpa_onnx, model, chunks, "zh")

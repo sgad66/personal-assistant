@@ -52,6 +52,7 @@ import { errorText } from '@shared/message-catalog'
 import { z } from 'zod'
 import { FOCUS_WINDOW_MS } from '@shared/focus-words'
 import { focusRequestSchema } from '@shared/focus'
+import { keywordSchema } from '@shared/forum'
 import type { ITextUnderstandingProvider } from '../providers/types'
 import { getWeekStart } from '@shared/time-kit'
 import type { AppContext } from '../app-context'
@@ -424,6 +425,15 @@ export function registerIpcHandlers(ctx: AppContext): void {
   })
 
   ipcMain.handle(IPC_CHANNELS.aiConfigGet, async () => ctx.loadAiConfig())
+
+  ipcMain.handle(IPC_CHANNELS.communitySettings, () => ({
+    keywords: ctx.concierge.keywords(), relaxed: ctx.aiView().timeouts.relaxed
+  }))
+  ipcMain.handle(IPC_CHANNELS.communityKeywords, (_event, value: unknown) => {
+    ctx.concierge.mergeKeywords(keywordSchema.parse(value))
+  })
+  ipcMain.handle(IPC_CHANNELS.communityTimeout, (_event, value: unknown) =>
+    ctx.aiConfig.setRelaxedTimeout(z.boolean().parse(value)))
 
   ipcMain.handle(IPC_CHANNELS.aiConfigSet, async (_event, input: unknown) => {
     const parsed = aiAccessConfigInputSchema.or(aiConfigSchema).safeParse(input)

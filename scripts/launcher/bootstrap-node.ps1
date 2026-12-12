@@ -17,24 +17,20 @@ $Mirrors = @(
     "https://nodejs.org/dist/$NodeVersion/$FileName"
 )
 
-$RuntimeRoot = Join-Path $Root '.launcher\runtime'
+. (Join-Path $PSScriptRoot 'shared-home.ps1')
+$RuntimeRoot = Join-Path $SharedDir 'runtime'
 $NodeTarget = Join-Path $RuntimeRoot 'node'
 $NodeExe = Join-Path $NodeTarget 'node.exe'
 $NpmCmd = Join-Path $NodeTarget 'npm.cmd'
-$TmpRoot = Join-Path $Root '.launcher\tmp'
+$TmpRoot = Join-Path $SharedDir 'cache\downloads'
 $ZipPath = Join-Path $TmpRoot $FileName
-$ExtractDir = Join-Path $TmpRoot 'node-extract'
+$ExtractDir = Join-Path $TmpRoot ("node-extract-" + [guid]::NewGuid())
 
 function Test-LocalNodeReady {
     if (-not (Test-Path -LiteralPath $NodeExe) -or -not (Test-Path -LiteralPath $NpmCmd)) {
         return $false
     }
-    try {
-        & $NodeExe -e "process.exit(parseInt(process.versions.node,10)>=18?0:1)" 2>$null
-        return ($LASTEXITCODE -eq 0)
-    } catch {
-        return $false
-    }
+    return Test-AssistantNode $NodeExe
 }
 
 function Download-WithMirrors {
@@ -98,39 +94,41 @@ function Download-WithMirrors {
     return $false
 }
 
-if (Test-LocalNodeReady) {
-    exit 0
-}
-
+$mutex = New-Object Threading.Mutex($false, 'Local\PersonalAssistantNodeSetup')
 try {
-    $Ok = Download-WithMirrors -Urls $Mirrors -Destination $ZipPath -MinBytes (20 * 1024 * 1024)
+    try { $locked = $mutex.WaitOne(600000) } catch [Threading.AbandonedMutexException] { $locked = $true }
+    if (-not $locked) { throw '另一个窗口正在准备 Node.js' }
+    if (Test-LocalNodeReady) { exit 0 }
+    [IO.Directory]::CreateDirectory($RuntimeRoot) | Out-Null
+    $legacy = Join-Path $Root '.launcher\runtime\node'
+    if ((Test-AssistantNode (Join-Path $legacy 'node.exe')) -and -not (Test-Path -LiteralPath $NodeTarget)) {
+        if ([IO.Path]::GetPathRoot($legacy) -eq [IO.Path]::GetPathRoot($NodeTarget)) {
+            [IO.Directory]::Move($legacy, $NodeTarget)
+        } else {
+            Copy-Item -LiteralPath $legacy -Destination $NodeTarget -Recurse
+        }
+        if (Test-LocalNodeReady) { exit 0 }
+    }
+    $Ok = Test-Path -LiteralPath $ZipPath
+    if (-not $Ok) { $Ok = Download-WithMirrors -Urls $Mirrors -Destination $ZipPath -MinBytes (20 * 1024 * 1024) }
     if (-not $Ok) {
         Write-Host '[环境准备] Node.js 下载失败，请检查网络连接后重新双击启动。' -ForegroundColor Red
         exit 2
     }
 
     Write-Host '[环境准备] 正在解压便携版 Node.js…'
-    if (Test-Path -LiteralPath $ExtractDir) {
-        Remove-Item -LiteralPath $ExtractDir -Recurse -Force
-    }
-    New-Item -ItemType Directory -Path $ExtractDir -Force | Out-Null
-    Expand-Archive -LiteralPath $ZipPath -DestinationPath $ExtractDir -Force
-
-    $FoundExe = Get-ChildItem -LiteralPath $ExtractDir -Recurse -Filter 'node.exe' | Select-Object -First 1
-    if (-not $FoundExe) {
-        throw '压缩包中未找到 node.exe'
-    }
-    $InnerDir = $FoundExe.Directory.FullName
-
-    if (-not (Test-Path -LiteralPath $RuntimeRoot)) {
-        New-Item -ItemType Directory -Path $RuntimeRoot -Force | Out-Null
+    try {
+        Expand-Archive -LiteralPath $ZipPath -DestinationPath $ExtractDir -Force
+        $InnerDir = Join-Path $ExtractDir "node-$NodeVersion-win-x64"
+        if (-not (Test-AssistantNode (Join-Path $InnerDir 'node.exe'))) { throw '便携版 Node.js 校验失败' }
+    } catch {
+        Remove-Item -LiteralPath $ZipPath -Force -ErrorAction SilentlyContinue
+        throw
     }
     if (Test-Path -LiteralPath $NodeTarget) {
-        Remove-Item -LiteralPath $NodeTarget -Recurse -Force
+        [IO.Directory]::Move($NodeTarget, "$NodeTarget.invalid-$PID")
     }
-    Move-Item -LiteralPath $InnerDir -Destination $NodeTarget -Force
-
-    Remove-Item -LiteralPath $ZipPath -Force -ErrorAction SilentlyContinue
+    [IO.Directory]::Move($InnerDir, $NodeTarget)
     Remove-Item -LiteralPath $ExtractDir -Recurse -Force -ErrorAction SilentlyContinue
 
     $NodeVerOut = (& $NodeExe -v 2>$null | Out-String).Trim()
@@ -145,4 +143,7 @@ try {
     Write-Host "[环境准备] Node.js 配置失败：$($_.Exception.Message)" -ForegroundColor Red
     Write-Host '[环境准备] 请检查网络连接、磁盘空间或杀毒软件拦截后重试。' -ForegroundColor Yellow
     exit 2
+} finally {
+    if ($locked) { $mutex.ReleaseMutex() }
+    $mutex.Dispose()
 }
