@@ -9,6 +9,8 @@ import { usePreferencesStore } from '../../stores/preferences-store'
 import { useReminderStore } from '../../stores/reminder-store'
 import { useScheduleStore } from '../../stores/schedule-store'
 import Icon from '../Icon'
+import { THOUGHTS_STORAGE_KEY } from '../home/thoughts'
+import { FOCUS_GRAPH_KEY, FOCUS_POSITIONS_KEY } from '../home/focus-graph-storage'
 
 export default function DataSettings(): React.ReactElement {
   const [confirmReset, setConfirmReset] = useState(false)
@@ -36,6 +38,10 @@ export default function DataSettings(): React.ReactElement {
         localStorage.removeItem('pa-habits')
         localStorage.removeItem('pa-focus')
         localStorage.removeItem('pa-memories-v1')
+        localStorage.removeItem(THOUGHTS_STORAGE_KEY)
+        localStorage.removeItem(FOCUS_GRAPH_KEY)
+        localStorage.removeItem(FOCUS_POSITIONS_KEY)
+        localStorage.removeItem('pa-home-assignments-v1')
       } catch {
         // ignore storage access errors
       }
@@ -88,7 +94,7 @@ export default function DataSettings(): React.ReactElement {
         <div className="settings-row-copy">
           <strong>重置本地记录</strong>
           <p>
-            清空本机保存的所有日程、对话、目标、长期记忆、灵感碎片、桌面监听日志、习惯打卡与原始截图；
+            清空本机保存的所有日程、对话、目标、长期记忆、随想、待办事项、灵感碎片、桌面监听日志、习惯打卡与原始截图；
             保留 AI 连接密钥、本地模型与界面偏好设置。
           </p>
         </div>
@@ -110,7 +116,7 @@ export default function DataSettings(): React.ReactElement {
           <div>
             <strong>确认清空所有本地记录？</strong>
             <p>
-              此操作不可撤销，所有本地日程、对话历史、目标、长期记忆、灵感碎片、习惯打卡与原始截图将被永久清除。
+              此操作不可撤销，所有本地日程、对话历史、目标、长期记忆、随想、待办事项、灵感碎片、习惯打卡与原始截图将被永久清除。
               AI 密钥与偏好设置不受影响。
             </p>
           </div>

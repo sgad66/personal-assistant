@@ -119,6 +119,7 @@ const api: PaBridge = {
       ipcRenderer.invoke(IPC_CHANNELS.agentResolve, command) as Promise<ConversationTurn>,
     history: (query: HistoryQuery) =>
       ipcRenderer.invoke(IPC_CHANNELS.agentHistory, query) as Promise<ConversationMessageDto[]>,
+    generateFocusGraph: (thoughts) => ipcRenderer.invoke(IPC_CHANNELS.generateFocusGraph, thoughts),
     deleteMessage: (request: DeleteMessageRequest) =>
       ipcRenderer.invoke(IPC_CHANNELS.agentDeleteMessage, request) as Promise<DeleteMessageOutcome>,
     listConversations: () =>

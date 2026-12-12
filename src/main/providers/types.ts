@@ -2,6 +2,7 @@ import type { FailureCategory, Result } from '@shared/result'
 import type { CareKind, MemoryCandidate } from '@shared/domain/types'
 import type { PresetId } from '@shared/ai/preset-catalog'
 import type { ParseRequest, ParseResult } from '@shared/parse/types'
+import type { FocusGraph } from '@shared/focus-graph'
 
 export type {
   ConversationContext,
@@ -46,6 +47,7 @@ export interface ParseCallOptions {
 }
 
 export interface ITextUnderstandingProvider {
+  generateFocusGraph?(input: string): Promise<Result<FocusGraph>>
   parse(request: ParseRequest, options?: ParseCallOptions): Promise<Result<ParseResult>>
   recommend?(request: RecommendationRequest): Promise<Result<readonly RecommendationIdea[]>>
   checkGoal?(request: GoalCheckRequest): Promise<Result<GoalCheckResult>>
