@@ -1,3 +1,4 @@
+import type { FocusReply, FocusRequest } from './focus'
 import type {
   CareKind,
   CareSettings,
@@ -184,6 +185,8 @@ export const IPC_CHANNELS = {
   bootstrap: 'app:bootstrap',
   resetLocalRecords: 'app:reset-local-records',
   agentSubmit: 'agent:submit',
+  focusAsk: 'focus:ask',
+  focusCancel: 'focus:cancel',
   agentResolve: 'agent:resolve',
   agentHistory: 'agent:history',
   generateFocusGraph: 'home:generate-focus-graph',
@@ -211,6 +214,7 @@ export const IPC_CHANNELS = {
   desktopShowMain: 'desktop:show-main',
   desktopSetUiStyle: 'desktop:set-ui-style',
   desktopSetTheme: 'desktop:set-theme',
+  desktopSetFocusMode: 'desktop:set-focus-mode',
   desktopGetAutoLaunch: 'desktop:get-auto-launch',
   desktopSetAutoLaunch: 'desktop:set-auto-launch',
   reminderPresented: 'event:reminder-presented',
@@ -820,6 +824,10 @@ export interface PaBridge {
     testConnection(request: AiConnectionTestRequest): Promise<AiConnectionTestResult>
     onAiConfigChanged(callback: (notice: AiConfigChangedNotice) => void): () => void
   }
+  focus: {
+    ask(request: FocusRequest): Promise<FocusReply>
+    cancel(): Promise<void>
+  }
   agent: {
     submit(envelope: SubmitEnvelope): Promise<ConversationTurn>
     resolve(command: ResolutionCommand): Promise<ConversationTurn>
@@ -884,6 +892,7 @@ export interface PaBridge {
     showMain(): Promise<void>
     setUiStyle(style: 'pixel16' | 'classic' | 'nebula'): Promise<void>
     setTheme(theme: 'light' | 'dark'): Promise<void>
+    setFocusMode(enabled: boolean): Promise<void>
     getAutoLaunch(): Promise<AutoLaunchSettings>
     setAutoLaunch(patch: AutoLaunchPatch): Promise<AutoLaunchSettings>
     openExternal(url: string): Promise<{ readonly opened: boolean; readonly url?: string; readonly error?: string }>

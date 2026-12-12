@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { focusReplySchema } from '@shared/focus'
 import { FOCUS_GRAPH_PROMPT, focusGraphSchema, type FocusGraph } from '@shared/focus-graph'
 import { ok, type Result } from '@shared/result'
 import { parseResultSchema } from '@shared/schemas'
@@ -226,6 +227,16 @@ export class LlmProvider implements ITextUnderstandingProvider {
     return this.requestJson(FOCUS_GRAPH_PROMPT, input, focusGraphSchema, { maxTokens: 1600 })
   }
 
+  async answerFocus(system: string, input: string, signal?: AbortSignal): Promise<Result<string>> {
+    const result = await this.requestJson(
+      system + '\n只输出 JSON，格式为 {"content":"给用户的回答"}。',
+      input,
+      focusReplySchema.pick({ content: true }),
+      { maxTokens: 1600, signal }
+    )
+    return result.ok ? ok(result.data.content) : result
+  }
+
   async summarizeConversation(request: SummaryRequest): Promise<Result<string>> {
     const input = [
       request.previous ? `已有摘要：\n${request.previous}` : '已有摘要：无',
@@ -324,6 +335,7 @@ export class LlmProvider implements ITextUnderstandingProvider {
     schema: z.ZodType<T>,
     options?: {
       readonly useArkResponsesWebSearch?: boolean
+      readonly signal?: AbortSignal
       readonly maxTokens?: number
       readonly onReplyDelta?: (partialReplyText: string) => void
     }
@@ -373,7 +385,7 @@ export class LlmProvider implements ITextUnderstandingProvider {
         { role: 'user', content: input }
       ]
     })
-    const init: RequestInit = { method: 'POST', headers, body: bodyJson }
+    const init: RequestInit = { method: 'POST', headers, body: bodyJson, signal: options?.signal }
 
     if (wantsStream && options?.onReplyDelta) {
       let lastEmitted = ''

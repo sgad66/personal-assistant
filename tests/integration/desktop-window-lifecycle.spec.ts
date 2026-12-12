@@ -121,7 +121,7 @@ vi.mock('electron', () => {
       getPrimaryDisplay: () => ({ workArea: area })
     },
     clipboard: {},
-    globalShortcut: { register: vi.fn(), unregisterAll: vi.fn() },
+    globalShortcut: { register: vi.fn(), unregister: vi.fn(), unregisterAll: vi.fn() },
     nativeImage: { createFromDataURL: vi.fn() },
     net: { fetch: vi.fn() },
     safeStorage: { isEncryptionAvailable: () => false },
@@ -196,6 +196,50 @@ it('keeps the tray scan action available when the global shortcut is taken', asy
   expect(vi.mocked(Menu.buildFromTemplate).mock.calls[0]![0]).toContainEqual(
     expect.objectContaining({ label: '立即扫描桌面（Ctrl+Shift+S 不可用）', click: expect.any(Function) })
   )
+})
+
+it.each(['exit', 'did-navigate', 'render-process-gone', 'closed'])('restores desktop features after focus mode ends via %s', async (reason) => {
+  electron.requestLock.mockReturnValue(true)
+  const { globalShortcut, Menu } = await import('electron')
+  const { MonitorScheduler } = await import('@main/monitor/monitor-scheduler')
+  const stop = vi.spyOn(MonitorScheduler.prototype, 'stop')
+  const start = vi.spyOn(MonitorScheduler.prototype, 'start').mockImplementation(() => undefined)
+  const register = vi.mocked(globalShortcut.register).mockReturnValue(true)
+  await import('@main/index')
+  await vi.waitFor(() => expect(electron.windows).toHaveLength(1))
+  const win = electron.windows[0]!
+  const handler = (channel: string) => electron.registerIpc.mock.calls.find(([name]) => name === channel)![1]
+  const focus = handler(IPC_CHANNELS.desktopSetFocusMode)
+  const source = { sender: win.webContents }
+  const trayLabels = () => vi.mocked(Menu.buildFromTemplate).mock.calls.at(-1)![0].map((item) => item.label)
+  const labels = trayLabels()
+  const shortcuts = register.mock.calls.map(([key]) => key)
+  register.mockClear()
+  focus({}, true)
+  focus(source, 'true')
+  expect(stop).not.toHaveBeenCalled()
+
+  focus(source, true)
+  focus(source, true)
+  expect(stop).toHaveBeenCalledOnce()
+  expect(vi.mocked(globalShortcut.unregister).mock.calls.map(([key]) => key)).toEqual(shortcuts)
+  expect(trayLabels()).toEqual(['返回专注模式', undefined, '退出应用'])
+  handler(IPC_CHANNELS.desktopShowMini)({})
+  handler(IPC_CHANNELS.desktopShowOrb)({})
+  expect(electron.windows).toHaveLength(1)
+  win.close() // Closing to tray preserves the current session.
+  expect(start).not.toHaveBeenCalled()
+
+  if (reason === 'exit') focus(source, false)
+  else if (reason === 'closed') {
+    handler(IPC_CHANNELS.desktopSetCloseToTray)({}, false)
+    win.close()
+  } else win.webContents.emit(reason)
+  expect(start).toHaveBeenCalledOnce()
+  expect(register.mock.calls.map(([key]) => key)).toEqual(shortcuts)
+  expect(trayLabels()).toEqual(labels)
+  start.mockRestore()
+  stop.mockRestore()
 })
 
 it('rebuilds a closed main window with the same listeners and protects both renderer windows', async () => {

@@ -55,6 +55,7 @@ export async function localChatCompletion(
     readonly timeoutMs?: number
     readonly onDelta?: (partialReplyText: string) => void
     readonly fetchFn?: LocalFetchFn
+    readonly signal?: AbortSignal
   } = {}
 ): Promise<LocalCompletionResult> {
   const fetchFn = options.fetchFn ?? ((u: string, i?: RequestInit) => fetch(u, i))
@@ -71,7 +72,7 @@ export async function localChatCompletion(
         ...body,
         stream: wantsStream
       }),
-      signal: controller.signal
+      signal: options.signal ? AbortSignal.any([controller.signal, options.signal]) : controller.signal
     })
 
     if (!res.ok) {

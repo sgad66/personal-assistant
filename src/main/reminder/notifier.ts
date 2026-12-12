@@ -10,6 +10,7 @@ const SYSTEM_NOTIFY_FLOOR_MS = 10 * 60_000
 
 export interface NotifierOptions {
   readonly isSilentBackground?: () => boolean
+  readonly isFocusMode?: () => boolean
   readonly clock?: () => number
 }
 
@@ -28,7 +29,8 @@ export class Notifier {
     const deliveredInApp = window !== null && !window.isDestroyed() && !window.webContents.isDestroyed()
     if (deliveredInApp) {
       window.webContents.send(IPC_CHANNELS.reminderPresented, payload)
-      if (window.isVisible() && !window.isMinimized() && window.isFocused()) return
+      // Focus mode queues in-app reminders until exit, so send the due alert through the OS.
+      if (!this.options?.isFocusMode?.() && window.isVisible() && !window.isMinimized() && window.isFocused()) return
     }
 
     if (!Notification.isSupported()) {
@@ -97,6 +99,7 @@ export class Notifier {
     targetPage?: 'agent' | 'week' | 'home',
     urgent = false
   ): void {
+    if (this.options?.isFocusMode?.()) return
     const window = this.getWindow()
     if (window && !window.isDestroyed() && window.isVisible() && window.isFocused()) return
     if (!Notification.isSupported()) return

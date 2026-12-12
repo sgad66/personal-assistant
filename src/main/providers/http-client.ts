@@ -152,7 +152,7 @@ export async function httpsJson(
   }
   const doFetch: HttpFetchImpl = customFetchImpl ?? ((u, i) => fetch(u, i))
   const outcome = await runWithTwoPhaseBudget(budget, async (signal, markFirstByte) => {
-    const response = await doFetch(url, { ...init, signal })
+    const response = await doFetch(url, { ...init, signal: init.signal ? AbortSignal.any([signal, init.signal]) : signal })
     markFirstByte()
     const text = await response.text()
     return { response, text }

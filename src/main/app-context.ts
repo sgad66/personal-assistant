@@ -18,6 +18,7 @@ import { MemoryRepository } from './storage/memory-repository'
 import { ReminderRepository } from './storage/reminder-repository'
 import { ScheduleService } from './services/schedule-service'
 import { RecommendationService } from './services/recommendation-service'
+import { FocusService } from './services/focus-service'
 import { ConversationOrchestrator } from './services/conversation-orchestrator'
 import { ParseOrchestrator } from './services/parse-orchestrator'
 import { GoalRunner } from './services/goal-runner'
@@ -61,6 +62,7 @@ export interface AppContext {
   readonly reminderRepo: ReminderRepository
   readonly scheduleService: ScheduleService
   readonly recommendations: RecommendationService
+  readonly focus: FocusService
   readonly conversation: ConversationOrchestrator
   readonly parser: ParseOrchestrator
   readonly goals: GoalService
@@ -333,6 +335,7 @@ export function createAppContext(options: AppContextOptions): AppContext {
     scheduleService,
     concierge,
     recommendations: new RecommendationService(store, scheduleService, () => registry.current()),
+    focus: new FocusService(() => registry.current().text, web),
     conversation,
     parser,
     goals,

@@ -3,6 +3,9 @@ import React from 'react'
 export type IconName =
   | 'today'
   | 'spark'
+  | 'focus'
+  | 'bubble'
+  | 'globe'
   | 'week'
   | 'settings'
   | 'plus'
@@ -61,6 +64,27 @@ export default function Icon({ name, size = 20, strokeWidth = 1.7, className }: 
         <svg {...common}>
           <circle cx="12" cy="12" r="4" />
           <path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M18.4 5.6L17 7M7 17l-1.4 1.4" />
+        </svg>
+      )
+    case 'focus':
+      return (
+        <svg {...common}>
+          <path d="M3 8V4a1 1 0 0 1 1-1h4m8 0h4a1 1 0 0 1 1 1v4m0 8v4a1 1 0 0 1-1 1h-4m-8 0H4a1 1 0 0 1-1-1v-4" />
+          <circle cx="12" cy="12" r="2" stroke="none" fill="currentColor" />
+        </svg>
+      )
+    case 'bubble':
+      return (
+        <svg {...common}>
+          <path d="M9.5 18.5 4 22l1-5.5A7.5 7.5 0 0 1 10 3h4a7.75 7.75 0 0 1 0 15.5H9.5Z" />
+        </svg>
+      )
+    case 'globe':
+      return (
+        <svg {...common}>
+          <circle cx="12" cy="12" r="9.5" />
+          <ellipse cx="12" cy="12" rx="4.4" ry="9.5" />
+          <path d="M3 9h18M3 15h18" />
         </svg>
       )
     case 'spark':

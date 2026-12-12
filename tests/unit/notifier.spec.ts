@@ -5,15 +5,50 @@ import { IPC_CHANNELS } from '@shared/ipc-contracts'
 import { silentLogger } from '@main/observability/logger'
 import { Notifier } from '@main/reminder/notifier'
 
+const showNotification = vi.hoisted(() => vi.fn())
 vi.mock('electron', () => ({
   Notification: class {
     static isSupported = vi.fn(() => true)
     on = vi.fn()
-    show = vi.fn()
+    show = showNotification
   }
 }))
 
 describe('Notifier', () => {
+  it('专注时暂停主动打扰，仍推送已安排的日程提醒，退出后恢复', () => {
+    vi.mocked(Notification.isSupported).mockReturnValue(true)
+    showNotification.mockClear()
+    const send = vi.fn()
+    let active = true
+    let visible = false
+    const window = {
+      isDestroyed: () => false,
+      isVisible: () => visible,
+      isMinimized: () => false,
+      isFocused: () => visible,
+      webContents: { isDestroyed: () => false, send }
+    } as unknown as BrowserWindow
+    const notifier = new Notifier(() => window, silentLogger, { isFocusMode: () => active })
+    notifier.presentMonitor('扫描', '内容')
+    notifier.presentCare('早安', '内容')
+    notifier.presentConcierge('来信', '内容', true)
+    notifier.presentGoal('目标', '内容')
+    notifier.presentMind('启动包', '内容')
+    expect(showNotification).not.toHaveBeenCalled()
+    visible = true
+    const payload = { eventId: 'fixture', plannedAt: 10, startAt: 20, title: '提醒', remainingMinutes: 10 }
+    notifier.present(payload)
+    expect(send).toHaveBeenCalledWith(IPC_CHANNELS.reminderPresented, payload)
+    expect(showNotification).toHaveBeenCalledOnce()
+
+    active = false
+    notifier.present({ ...payload, eventId: 'next' })
+    expect(showNotification).toHaveBeenCalledOnce()
+    visible = false
+    notifier.presentCare('早安', '内容')
+    expect(showNotification).toHaveBeenCalledTimes(2)
+  })
+
   it.each([true, false])('后台窗口仍接收应用内提醒（系统通知支持：%s）', (systemSupported) => {
     vi.mocked(Notification.isSupported).mockReturnValue(systemSupported)
     const send = vi.fn()

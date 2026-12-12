@@ -2,6 +2,7 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import HomePage from './pages/HomePage'
 import BoardPage from './pages/BoardPage'
 import AgentPage from './pages/AgentPage'
+import FocusPage from './pages/FocusPage'
 import GoalsPage from './pages/GoalsPage'
 import MorePage from './pages/MorePage'
 import WeekPage from './pages/WeekPage'
@@ -86,6 +87,7 @@ export default function App(): React.ReactElement {
   const navPosition = usePreferencesStore((state) => state.navPosition)
 
   const bodyRef = useRef<HTMLDivElement>(null)
+  const [inFocus, setInFocus] = useState(false)
   const lastProactiveToastAtRef = useRef(0)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [summary, setSummary] = useState<number | null>(null)
@@ -97,7 +99,13 @@ export default function App(): React.ReactElement {
 
   useLayoutEffect(() => {
     if (bodyRef.current) bodyRef.current.inert = settingsOpen || detailOpen || tourOpen
-  }, [settingsOpen, detailOpen, tourOpen])
+  }, [settingsOpen, detailOpen, tourOpen, inFocus])
+
+  useEffect(() => {
+    if (!inFocus) return
+    void window.pa.desktop.setFocusMode(true)
+    return () => { void window.pa.desktop.setFocusMode(false) }
+  }, [inFocus])
 
   // Nebula is always a night sky; the main process (splash, mini window) renders it as dark classic.
   const effectiveTheme = uiStyle === 'nebula' ? 'dark' : theme
@@ -155,6 +163,7 @@ export default function App(): React.ReactElement {
       setAiStatus(notice.status, notice.channelStates)
     })
     const showProactiveToast = (toast: ProactiveToast): void => {
+      if (!bodyRef.current) return
       const now = Date.now()
       if (now - lastProactiveToastAtRef.current < PROACTIVE_TOAST_COOLDOWN_MS) return
       lastProactiveToastAtRef.current = now
@@ -207,6 +216,7 @@ export default function App(): React.ReactElement {
       }
     })
     const offNavigate = window.pa.desktop.onNavigate((targetPage) => {
+      if (!bodyRef.current) return
       navigate(targetPage === 'darkroom' ? 'home' : targetPage)
     })
     const offMind = window.pa.mind.onEvent((notice) => {
@@ -245,6 +255,7 @@ export default function App(): React.ReactElement {
   }, [setAiStatus, navigate])
 
   useEffect(() => {
+    if (inFocus) return
     const onKey = (event: KeyboardEvent): void => {
       if (!(event.ctrlKey || event.metaKey) || document.querySelector('[aria-modal="true"]')) return
       const key = event.key.toLowerCase()
@@ -270,7 +281,7 @@ export default function App(): React.ReactElement {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [navigate])
+  }, [navigate, inFocus])
 
   useEffect(() => {
     if (summary === null) return
@@ -284,6 +295,16 @@ export default function App(): React.ReactElement {
     return () => window.clearTimeout(timer)
   }, [proactiveNotice])
 
+  // Leave the regular page and navigation history untouched. Only the focus
+  // workspace is mounted, so global shortcuts, canvases and overlays stay idle.
+  if (inFocus) {
+    return (
+      <ErrorBoundary>
+        <FocusPage onExit={() => setInFocus(false)} />
+      </ErrorBoundary>
+    )
+  }
+
   return (
     <ErrorBoundary>
       <div className={`app-shell ${page === 'home' ? 'is-home-locked' : ''}`}>
@@ -294,6 +315,11 @@ export default function App(): React.ReactElement {
             aiStatus={aiStatus}
             theme={theme}
             onNavigate={navigate}
+            onEnterFocus={() => {
+              setProactiveNotice(null)
+              setSummary(null)
+              setInFocus(true)
+            }}
             onToggleTheme={toggleTheme}
             onShowMini={() => void window.pa.desktop.showMini()}
           />

@@ -51,6 +51,7 @@ import {
 import { errorText } from '@shared/message-catalog'
 import { z } from 'zod'
 import { FOCUS_WINDOW_MS } from '@shared/focus-words'
+import { focusRequestSchema } from '@shared/focus'
 import type { ITextUnderstandingProvider } from '../providers/types'
 import { getWeekStart } from '@shared/time-kit'
 import type { AppContext } from '../app-context'
@@ -67,6 +68,29 @@ function throwWith(message: string): never {
 
 export function registerIpcHandlers(ctx: AppContext): void {
   const presence: { value: PresenceState } = { value: 'foreground' }
+  const focusRequests = new WeakMap<Electron.WebContents, AbortController>()
+
+  ipcMain.handle(IPC_CHANNELS.focusCancel, ({ sender }) => {
+    focusRequests.get(sender)?.abort()
+  })
+
+  ipcMain.handle(IPC_CHANNELS.focusAsk, async ({ sender }, request: unknown) => {
+    const parsed = focusRequestSchema.safeParse(request)
+    if (!parsed.success) throwWith('请检查专注任务和输入内容。')
+    focusRequests.get(sender)?.abort()
+    const controller = new AbortController()
+    const abort = (): void => controller.abort()
+    focusRequests.set(sender, controller)
+    sender.once('destroyed', abort)
+    sender.once('did-start-loading', abort)
+    try {
+      return await ctx.focus.ask(parsed.data, controller.signal)
+    } finally {
+      sender.removeListener('destroyed', abort)
+      sender.removeListener('did-start-loading', abort)
+      if (focusRequests.get(sender) === controller) focusRequests.delete(sender)
+    }
+  })
 
   ipcMain.handle(IPC_CHANNELS.generateFocusGraph, async (_event, request: unknown) => {
     const thoughts = focusThoughtsSchema.safeParse(request)

@@ -48,6 +48,7 @@ export interface ParseCallOptions {
 
 export interface ITextUnderstandingProvider {
   generateFocusGraph?(input: string): Promise<Result<FocusGraph>>
+  answerFocus?(system: string, input: string, signal?: AbortSignal): Promise<Result<string>>
   parse(request: ParseRequest, options?: ParseCallOptions): Promise<Result<ParseResult>>
   recommend?(request: RecommendationRequest): Promise<Result<readonly RecommendationIdea[]>>
   checkGoal?(request: GoalCheckRequest): Promise<Result<GoalCheckResult>>

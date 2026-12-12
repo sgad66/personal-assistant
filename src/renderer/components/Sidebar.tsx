@@ -12,15 +12,19 @@ interface SidebarProps {
   readonly aiStatus: AccessStatus
   readonly theme: 'light' | 'dark'
   readonly onNavigate: (page: Page) => void
+  readonly onEnterFocus: () => void
   readonly onToggleTheme: () => void
   readonly onShowMini: () => void
 }
 
-const NAV_ITEMS: readonly { page: Page; label: string; glyph: string; icon: IconName; shortcut: string }[] = [
+type NavTarget = Page | 'focus'
+
+const NAV_ITEMS: readonly { page: NavTarget; label: string; glyph: string; icon: IconName; shortcut?: string }[] = [
   { page: 'home', label: '今天', glyph: '☀', icon: 'today', shortcut: 'Ctrl+1' },
   { page: 'agent', label: '对话', glyph: '✦', icon: 'spark', shortcut: 'Ctrl+2' },
   { page: 'week', label: '日程', glyph: '📅', icon: 'week', shortcut: 'Ctrl+3' },
   { page: 'goals', label: '目标', glyph: '◎', icon: 'target', shortcut: 'Ctrl+4' },
+  { page: 'focus', label: '专注', glyph: '', icon: 'focus' },
   { page: 'more', label: '更多', glyph: '⊞', icon: 'more', shortcut: 'Ctrl+5' }
 ]
 
@@ -66,6 +70,7 @@ export default function Sidebar({
   aiStatus,
   theme,
   onNavigate,
+  onEnterFocus,
   onToggleTheme,
   onShowMini
 }: SidebarProps): React.ReactElement {
@@ -80,6 +85,10 @@ export default function Sidebar({
   const activeNavPage = SECONDARY_PAGES.includes(page) ? 'more' : page
   const vertical = usePreferencesStore((state) => state.navPosition === 'left')
   const indicator = useNavIndicator(navRef, activeNavPage, uiStyle === 'classic' && !vertical)
+  const go = (target: NavTarget): void => {
+    if (target === 'focus') onEnterFocus()
+    else onNavigate(target)
+  }
 
   if (vertical) {
     return (
@@ -89,7 +98,7 @@ export default function Sidebar({
           {NAV_ITEMS.map(item => (
             <button key={item.page} data-page={item.page}
               aria-current={activeNavPage === item.page ? 'page' : undefined}
-              title={`${item.label}（${item.shortcut}）`} onClick={() => onNavigate(item.page)}>
+              title={item.shortcut ? `${item.label}（${item.shortcut}）` : '专注模式'} onClick={() => go(item.page)}>
               <Icon name={item.icon} size={19} />
               {item.label}
             </button>
@@ -140,6 +149,7 @@ export default function Sidebar({
               </button>
             )
           })}
+          <button type="button" data-page="focus" title="专注模式" onClick={onEnterFocus}>专注</button>
           <button
             type="button"
             data-page="more"
@@ -194,10 +204,10 @@ export default function Sidebar({
                 title={
                   item.page === 'more'
                     ? `更多 · AI ${aiStatusLabel(aiStatus)}（${item.shortcut}）`
-                    : `${item.label}（${item.shortcut}）`
+                    : item.shortcut ? `${item.label}（${item.shortcut}）` : '专注模式'
                 }
                 aria-current={active ? 'page' : undefined}
-                onClick={() => onNavigate(item.page)}
+                onClick={() => go(item.page)}
               >
                 <Icon name={item.icon} size={15} />
                 <span>{item.label}</span>
@@ -250,10 +260,6 @@ export default function Sidebar({
     )
   }
 
-  const go = (target: Page): void => {
-    onNavigate(target)
-  }
-
   return (
     <header className="sidebar top-dock px-topbar app-topbar">
       <button type="button" className="dock-brand px-brand app-topbar-brand" onClick={() => go('home')} aria-label="回到今天">
@@ -285,11 +291,11 @@ export default function Sidebar({
               data-page={item.page}
               className={`pixel-tab ${active ? 'active is-active' : ''}`}
               aria-label={item.label}
-              title={item.page === 'more' ? `更多 · AI ${aiStatusLabel(aiStatus)}` : item.label}
+              title={item.page === 'more' ? `更多 · AI ${aiStatusLabel(aiStatus)}` : item.page === 'focus' ? '专注模式' : item.label}
               aria-current={active ? 'page' : undefined}
               onClick={() => go(item.page)}
             >
-              <span aria-hidden="true">{item.glyph}</span>
+              <span aria-hidden="true">{item.glyph || <Icon name={item.icon} size={14} />}</span>
               <span>{item.label}</span>
               {item.page === 'more' && (
                 <span

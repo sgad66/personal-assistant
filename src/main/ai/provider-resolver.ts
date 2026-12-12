@@ -117,6 +117,22 @@ export class LocalTextProvider implements ITextUnderstandingProvider {
     private readonly logger?: Logger
   ) {}
 
+  async answerFocus(system: string, input: string, signal?: AbortSignal): Promise<Result<string>> {
+    if (!this.localAi?.isReadyFor('lite')) return fail('E_AI_PROVIDER_NOT_CONFIGURED', 'error.aiUnavailable')
+    const completion = await this.localAi.withEngine('lite', port => {
+      signal?.throwIfAborted()
+      return localChatCompletion(port, {
+        temperature: 0.1,
+        max_tokens: 700,
+        messages: [
+          { role: 'system', content: system },
+          { role: 'user', content: input }
+        ]
+      }, { signal })
+    })
+    return completion.ok ? ok(completion.content) : fail('E_AI_UNAVAILABLE', 'error.aiUnavailable', true)
+  }
+
   async generateFocusGraph(input: string): Promise<Result<FocusGraph>> {
     if (!this.localAi?.isReadyFor('lite')) return fail('E_AI_PROVIDER_NOT_CONFIGURED', 'error.aiUnavailable')
     try {

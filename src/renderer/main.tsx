@@ -18,6 +18,7 @@ import './styles/pixel-polish.css'
 import './styles/nebula.css'
 import './styles/topbar-layout.css'
 import './styles/onboarding.css'
+import './styles/focus-mode.css'
 
 const savedTheme = localStorage.getItem('pa-theme-v2')
 document.documentElement.dataset.theme = savedTheme === 'dark' ? 'dark' : 'light'

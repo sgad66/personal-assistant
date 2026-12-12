@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
+import type { FocusReply } from '@shared/focus'
 import {
   CONTRACT_VERSION,
   IPC_CHANNELS,
@@ -112,6 +113,10 @@ const api: PaBridge = {
     onAiConfigChanged: (callback: (notice: AiConfigChangedNotice) => void) =>
       subscribe<AiConfigChangedNotice>(IPC_CHANNELS.aiConfigChanged, callback)
   },
+  focus: {
+    ask: (request) => ipcRenderer.invoke(IPC_CHANNELS.focusAsk, request) as Promise<FocusReply>,
+    cancel: () => ipcRenderer.invoke(IPC_CHANNELS.focusCancel) as Promise<void>
+  },
   agent: {
     submit: (envelope: SubmitEnvelope) =>
       ipcRenderer.invoke(IPC_CHANNELS.agentSubmit, envelope) as Promise<ConversationTurn>,
@@ -202,6 +207,8 @@ const api: PaBridge = {
   desktop: {
     setPresence: (state: PresenceState) =>
       ipcRenderer.invoke(IPC_CHANNELS.desktopPresence, state) as Promise<void>,
+    setFocusMode: (enabled) =>
+      ipcRenderer.invoke(IPC_CHANNELS.desktopSetFocusMode, enabled) as Promise<void>,
     hideToTray: () => ipcRenderer.invoke(IPC_CHANNELS.desktopHideToTray) as Promise<void>,
     setCloseToTray: (enabled: boolean) =>
       ipcRenderer.invoke(IPC_CHANNELS.desktopSetCloseToTray, enabled) as Promise<void>,

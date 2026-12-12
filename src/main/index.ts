@@ -84,7 +84,9 @@ let startupDetail = '正在检查本机运行环境…'
 let startupStepIndex = 0
 let startupHydrated = false
 let ufoCaptureBusy = false
+let focusMode = false
 const DESKTOP_SCAN_SHORTCUT = 'Ctrl+Shift+S'
+const CAPTURE_SHORTCUTS = ['CommandOrControl+Shift+V', 'Alt+V']
 let desktopScanShortcutRegistered = false
 
 const progressFile = process.env.PA_PROGRESS_FILE?.trim() || ''
@@ -1752,10 +1754,49 @@ function createMiniWindow(): BrowserWindow {
 }
 
 function triggerDesktopScan(): void {
+  if (focusMode) return
   void context?.monitor?.scanNow({ force: true })
 }
 
+function registerDesktopShortcuts(): void {
+  try {
+    desktopScanShortcutRegistered = globalShortcut.register(DESKTOP_SCAN_SHORTCUT, triggerDesktopScan)
+  } catch {
+    desktopScanShortcutRegistered = false
+  }
+  for (const key of CAPTURE_SHORTCUTS) {
+    try {
+      globalShortcut.register(key, () => { void triggerGlobalUfoCapture() })
+    } catch {
+      // The shortcut may already belong to another application.
+    }
+  }
+}
+
+function setFocusMode(enabled: boolean): void {
+  if (focusMode === enabled || isQuitting) return
+  focusMode = enabled
+  if (enabled) {
+    // Release Ctrl+Shift+V so plain-text paste works in the focus composer.
+    for (const key of [DESKTOP_SCAN_SHORTCUT, ...CAPTURE_SHORTCUTS]) globalShortcut.unregister(key)
+    context?.monitorScheduler?.stop()
+    hideMiniWindow()
+    destroyUfoOverlays()
+  } else {
+    registerDesktopShortcuts()
+    context?.monitorScheduler?.start()
+  }
+  refreshTrayMenu()
+}
+
 function buildTrayMenu(): Menu {
+  if (focusMode) {
+    return Menu.buildFromTemplate([
+      { label: '返回专注模式', click: () => showMainWindow() },
+      { type: 'separator' },
+      { label: '退出应用', click: () => app.quit() }
+    ])
+  }
   const captureLabel =
     currentUiStyle === 'classic'
       ? '✦ 素笺摘录剪贴板 (Ctrl+Shift+V / Alt+V)'
@@ -1827,6 +1868,7 @@ function showOrbWindow(): void {
 }
 
 function showDesktopMini(mode: MiniMode): void {
+  if (focusMode) return
   createTray()
   miniWantsVisible = true
   if (!miniWindow || miniWindow.isDestroyed()) miniWindow = createMiniWindow()
@@ -1925,6 +1967,7 @@ function readSystemClipboard(): ClipboardSnapshotDto {
 }
 
 async function triggerGlobalUfoCapture(): Promise<void> {
+  if (focusMode) return
   const cursor = screen.getCursorScreenPoint()
   const display = screen.getDisplayNearestPoint(cursor)
   const payload = readSystemClipboard()
@@ -1999,6 +2042,7 @@ async function triggerGlobalUfoCapture(): Promise<void> {
     })()
 
     const [, submitResult] = await Promise.all([animPromise, submitPromise])
+    if (focusMode) return
     showUfoCompletePopup(
       display,
       {
@@ -2114,6 +2158,7 @@ function bootstrapApp(): void {
   const ctx = context
   notifier = new Notifier(() => mainWindow, ctx.logger, {
     isSilentBackground: () => ctx.proactive.silentBackgroundNotify(),
+    isFocusMode: () => focusMode,
     clock: ctx.clock
   })
 
@@ -2143,6 +2188,12 @@ function bootstrapApp(): void {
   ipcMain.handle(IPC_CHANNELS.desktopSetCloseToTray, (_event, enabled: unknown) => {
     closeToTray = enabled !== false
     return undefined
+  })
+
+  ipcMain.handle(IPC_CHANNELS.desktopSetFocusMode, (event, enabled: unknown) => {
+    if (mainWindow && event.sender === mainWindow.webContents && typeof enabled === 'boolean') {
+      setFocusMode(enabled)
+    }
   })
 
   ipcMain.handle(IPC_CHANNELS.desktopShowMini, () => {
@@ -2214,21 +2265,7 @@ function bootstrapApp(): void {
 
   ipcMain.handle(IPC_CHANNELS.desktopReadClipboard, () => readSystemClipboard())
 
-  try {
-    desktopScanShortcutRegistered = globalShortcut.register(DESKTOP_SCAN_SHORTCUT, triggerDesktopScan)
-  } catch {
-    desktopScanShortcutRegistered = false
-  }
-  try {
-    globalShortcut.register('CommandOrControl+Shift+V', () => { void triggerGlobalUfoCapture() })
-  } catch {
-    // ignore shortcut conflict
-  }
-  try {
-    globalShortcut.register('Alt+V', () => { void triggerGlobalUfoCapture() })
-  } catch {
-    // ignore shortcut conflict
-  }
+  registerDesktopShortcuts()
 
   ctx.events.on('ai-config-changed', (notice: unknown) => {
     if (mainWindow && !mainWindow.isDestroyed()) {
@@ -2281,7 +2318,7 @@ function bootstrapApp(): void {
   })
 
   ctx.events.on('goal-run-finished', (result: { goal?: { title?: string }; summary?: string }) => {
-    if (!ctx.proactive.tryConsume('goal', ctx.clock())) return
+    if (focusMode || !ctx.proactive.tryConsume('goal', ctx.clock())) return
     const title = result.goal?.title ?? '目标'
     const summary = result.summary ?? '我完成了一次进度跟进，打开应用查看最新记录。'
     notifier?.presentGoal(title, summary)
@@ -2314,7 +2351,7 @@ function bootstrapApp(): void {
         : notice.kind === 'crystal'
           ? 'mind_crystal'
           : 'mind_spark'
-    const allowPopup = ctx.proactive.tryConsume(channel, ctx.clock())
+    const allowPopup = !focusMode && ctx.proactive.tryConsume(channel, ctx.clock())
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.send(
         IPC_CHANNELS.mindEvent,
@@ -2363,11 +2400,18 @@ function attachMainWindowListeners(win: BrowserWindow, silent: boolean): void {
     clearBlurBgTimer()
     context?.monitor?.setBackground(false)
   }
+  // A session belongs to one renderer document. Hiding to tray keeps it intact.
+  const resetFocusMode = (): void => {
+    if (mainWindow === win) setFocusMode(false)
+  }
+  win.webContents.on('did-navigate', resetFocusMode)
+  win.webContents.on('render-process-gone', resetFocusMode)
   win.on('closed', () => {
     clearBlurBgTimer()
     if (mainWindow === win) {
       mainWindow = null
       context?.monitor?.setBackground(true)
+      setFocusMode(false)
     }
   })
   win.on('close', (event) => {
@@ -2399,7 +2443,7 @@ function attachMainWindowListeners(win: BrowserWindow, silent: boolean): void {
     ctx.scheduler.start(15_000)
     ctx.goalScheduler.start(20_000)
     ctx.careScheduler.start(30_000)
-    ctx.monitorScheduler?.start(30_000)
+    if (!focusMode) ctx.monitorScheduler?.start()
     ctx.mindScheduler.start(60_000)
     ctx.connectors.start()
   })
