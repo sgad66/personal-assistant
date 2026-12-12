@@ -320,7 +320,7 @@ function buildSplashHtml(options) {
   }
   .bar-classic-fill {
     height: 100%;
-    width: ${percent}%;
+    width: 0%;
     border-radius: 999px;
     background: linear-gradient(90deg, #b64a2a 0%, #dd6e45 100%);
     transition: width 240ms cubic-bezier(0.22, 0.8, 0.3, 1);
@@ -638,7 +638,7 @@ function buildSplashHtml(options) {
   }
   html[data-ui-theme="pixel16"] .px-fill {
     height: 100%;
-    width: ${percent}%;
+    width: 0%;
     background: linear-gradient(90deg, var(--px-bar-a) 0%, var(--px-bar-b) 100%);
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.48);
     transition: width 220ms steps(5, end);
@@ -772,12 +772,12 @@ function buildSplashHtml(options) {
       <div class="quote">${uiStyle === 'pixel16' ? '冒险者日历准备中…' : '把要记住的事，交给今天。'}</div>
       <div class="stage-row">
         <span class="stage-text" id="stageText">${stage}</span>
-        <span class="pct" id="pctText">${percent}%</span>
+        <span class="pct" id="pctText">0%</span>
       </div>
       <div class="bar-classic" aria-hidden="true">
         <div class="bar-classic-fill" id="classicFill"></div>
       </div>
-      <div class="bar-pixel" id="pixelBar" role="progressbar" aria-label="启动进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${percent}">
+      <div class="bar-pixel" id="pixelBar" role="progressbar" aria-label="启动进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
         <div class="px-fill" id="pixelFill"></div>
       </div>
       <div class="detail-text" id="detailText">${detail}</div>
@@ -814,6 +814,40 @@ function buildSplashHtml(options) {
       var errMsgEl = document.getElementById('errorMsg');
       var openLogBtn = document.getElementById('openLogBtn');
       var closeBtn = document.getElementById('closeBtn');
+      var pctBarEl = pixelBarEl;
+      var shownPct = 0;
+      var targetPct = 0;
+      var tweenRaf = 0;
+      var pctFills = [classicFillEl, pixelFillEl].filter(Boolean);
+      for (var f = 0; f < pctFills.length; f++) pctFills[f].style.transition = 'none';
+      function paintPct(value) {
+        var rounded = Math.round(value);
+        if (pctEl) pctEl.textContent = rounded + '%';
+        for (var k = 0; k < pctFills.length; k++) pctFills[k].style.width = value + '%';
+        if (pctBarEl) {
+          pctBarEl.style.setProperty('--pct', value + '%');
+          pctBarEl.setAttribute('aria-valuenow', String(rounded));
+        }
+      }
+      function stepPct() {
+        var gap = targetPct - shownPct;
+        if (gap <= 0.05) {
+          shownPct = targetPct;
+          paintPct(shownPct);
+          tweenRaf = 0;
+          return;
+        }
+        shownPct = Math.min(targetPct, shownPct + Math.max(0.35, gap * 0.07));
+        paintPct(shownPct);
+        tweenRaf = requestAnimationFrame(stepPct);
+      }
+      function setTargetPct(pct) {
+        if (pct <= targetPct) return;
+        targetPct = pct;
+        if (!tweenRaf) tweenRaf = requestAnimationFrame(stepPct);
+      }
+      paintPct(0);
+      setTargetPct(${percent});
 
       function applyProgress(payload) {
         if (!payload || typeof payload !== 'object') return;
@@ -838,11 +872,7 @@ function buildSplashHtml(options) {
 
         document.body.classList.remove('is-error');
         if (typeof payload.percent === 'number') {
-          var pct = Math.max(0, Math.min(100, Math.round(payload.percent)));
-          if (pctEl) pctEl.textContent = pct + '%';
-          if (classicFillEl) classicFillEl.style.width = pct + '%';
-          if (pixelFillEl) pixelFillEl.style.width = pct + '%';
-          if (pixelBarEl) pixelBarEl.setAttribute('aria-valuenow', String(pct));
+          setTargetPct(Math.max(0, Math.min(100, Math.round(payload.percent))));
         }
         if (typeof payload.stage === 'string' && payload.stage && stageEl) {
           stageEl.textContent = payload.stage;

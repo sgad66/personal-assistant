@@ -39,7 +39,7 @@ export const TOUR_STEPS: readonly TourStep[] = [
     id: 'nav',
     group: '阶段一 · 认识界面',
     page: 'home',
-    selectors: ['#top-nav-bar', '.dock-nav'],
+    selectors: ['#top-nav-bar', '.dock-nav', '.app-topbar-nav'],
     icon: 'more',
     pad: 6,
     title: '五个入口都在顶部',

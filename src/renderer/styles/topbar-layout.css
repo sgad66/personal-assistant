@@ -1,0 +1,181 @@
+/* =========================================================
+   Shared top bar layout · identical across Classic / Pixel16 / Nebula
+   Brand on the left, tools on the right; the main nav sits either in the
+   exact center or right after the brand (Settings → 外观 → 导航栏位置).
+   ========================================================= */
+
+html[data-nav-pos] .sidebar.app-topbar {
+  display: grid !important;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  column-gap: 16px;
+}
+
+html[data-nav-pos="left"] .sidebar.app-topbar {
+  grid-template-columns: auto auto minmax(0, 1fr);
+  column-gap: 20px;
+}
+
+.app-topbar > .app-topbar-brand {
+  grid-column: 1;
+  justify-self: start;
+  min-width: 0;
+}
+
+.app-topbar > .app-topbar-nav {
+  grid-column: 2;
+  justify-self: center;
+}
+
+html[data-nav-pos="left"] .app-topbar > .app-topbar-nav {
+  justify-self: start;
+}
+
+.app-topbar > .app-topbar-actions {
+  grid-column: 3;
+  justify-self: end;
+  min-width: 0;
+}
+
+/* Same height, edge spacing and full width in every theme */
+@media (min-width: 781px) {
+  html[data-nav-pos] .sidebar.app-topbar {
+    width: 100% !important;
+    max-width: none !important;
+    height: 56px !important;
+    margin: 0 !important;
+    padding: 0 28px !important;
+  }
+}
+
+/* Very narrow windows: let the bar wrap with the nav on its own centered row */
+@media (max-width: 560px) {
+  html[data-nav-pos] .sidebar.app-topbar {
+    grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: 4px;
+    height: auto;
+  }
+
+  .app-topbar > .app-topbar-brand {
+    grid-row: 1;
+  }
+
+  .app-topbar > .app-topbar-actions {
+    grid-row: 1;
+    grid-column: 2;
+  }
+
+  html[data-nav-pos] .app-topbar > .app-topbar-nav {
+    grid-row: 2;
+    grid-column: 1 / -1;
+    justify-self: center;
+  }
+}
+
+/* =========================================================
+   Chat page side rail · one consistent button layout
+   [新对话]  primary action
+   历史对话 / 本周日程  navigation list
+   ───────
+   连接设置  pinned to the bottom
+   ========================================================= */
+
+.page.agent-page .agent-rail {
+  gap: 20px;
+}
+
+.agent-rail .page-top-actions.agent-rail-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 14px;
+  width: 100%;
+}
+
+.agent-rail-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+}
+
+.agent-rail-foot {
+  width: 100%;
+  margin-top: auto;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.agent-rail .agent-rail-btn {
+  width: 100%;
+  height: 38px;
+  padding: 0 14px;
+  justify-content: flex-start;
+  gap: 10px;
+  font-size: 13px;
+  border-radius: 12px;
+}
+
+.agent-rail .agent-rail-btn.btn-quiet {
+  color: var(--muted);
+}
+
+.agent-rail .agent-rail-btn.btn-quiet:hover:not(:disabled) {
+  color: var(--ink);
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
+}
+
+.agent-rail .agent-rail-btn.agent-new-chat-btn {
+  justify-content: center;
+  box-shadow: none;
+}
+
+.agent-rail .agent-history-count {
+  margin-left: auto;
+}
+
+html[data-ui-theme="nebula"] .agent-rail .agent-rail-btn.btn-quiet {
+  color: rgba(208, 218, 248, 0.72);
+}
+
+html[data-ui-theme="nebula"] .agent-rail .agent-rail-btn.btn-quiet:hover:not(:disabled) {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.06);
+}
+
+html[data-ui-theme="pixel16"] .agent-rail-foot {
+  border-top: 3px solid var(--px-border);
+}
+
+html[data-ui-theme="pixel16"] .agent-rail .agent-rail-btn {
+  height: 38px;
+}
+
+@media (max-width: 780px) {
+  .page.agent-page .agent-rail {
+    display: flex;
+  }
+
+  .agent-rail .page-top-actions.agent-rail-actions,
+  .agent-rail-nav {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    width: auto;
+    gap: 6px;
+  }
+
+  .agent-rail-foot {
+    width: auto;
+    margin-top: 0;
+    padding-top: 0;
+    border-top: 0 !important;
+  }
+
+  .agent-rail .agent-rail-btn {
+    width: auto;
+    height: 32px;
+    padding: 0 12px;
+    gap: 6px;
+  }
+}

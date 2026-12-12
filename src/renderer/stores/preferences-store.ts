@@ -8,11 +8,14 @@ export function usesClassicComponents(style: UiStyle): boolean {
   return style !== 'pixel16'
 }
 export type SendKeyMode = 'enter' | 'shift_enter'
+/** Where the main navigation tabs sit in the top bar, shared by every theme. */
+export type NavPosition = 'center' | 'left'
 
 const THEME_KEY = 'pa-theme-v2'
 const UI_STYLE_KEY = 'pa-ui-style-v1'
 const SEND_KEY_MODE_KEY = 'pa-send-key-mode-v1'
 const CLOSE_TO_TRAY_KEY = 'pa-close-to-tray'
+const NAV_POSITION_KEY = 'pa-nav-position-v1'
 const MEMORY_KEY = 'pa-memories-v1'
 
 const MEMORY_LIMIT = 20
@@ -23,12 +26,14 @@ interface PreferencesState {
   uiStyle: UiStyle
   sendKeyMode: SendKeyMode
   closeToTray: boolean
+  navPosition: NavPosition
   memories: readonly string[]
   setTheme: (theme: Theme) => void
   toggleTheme: () => void
   setUiStyle: (style: UiStyle) => void
   setSendKeyMode: (mode: SendKeyMode) => void
   setCloseToTray: (enabled: boolean) => void
+  setNavPosition: (position: NavPosition) => void
   addMemory: (text: string) => boolean
   removeMemory: (text: string) => void
   clearMemories: () => void
@@ -63,6 +68,14 @@ function readUiStyle(): UiStyle {
   }
 }
 
+function readNavPosition(): NavPosition {
+  try {
+    return localStorage.getItem(NAV_POSITION_KEY) === 'left' ? 'left' : 'center'
+  } catch {
+    return 'center'
+  }
+}
+
 function readSendKeyMode(): SendKeyMode {
   try {
     return localStorage.getItem(SEND_KEY_MODE_KEY) === 'shift_enter' ? 'shift_enter' : 'enter'
@@ -76,6 +89,7 @@ export const usePreferencesStore = create<PreferencesState>((set, get) => ({
   uiStyle: readUiStyle(),
   sendKeyMode: readSendKeyMode(),
   closeToTray: localStorage.getItem(CLOSE_TO_TRAY_KEY) !== 'false',
+  navPosition: readNavPosition(),
   memories: readMemories(),
 
   setTheme: (theme) => {
@@ -98,6 +112,11 @@ export const usePreferencesStore = create<PreferencesState>((set, get) => ({
   setCloseToTray: (enabled) => {
     localStorage.setItem(CLOSE_TO_TRAY_KEY, String(enabled))
     set({ closeToTray: enabled })
+  },
+
+  setNavPosition: (navPosition) => {
+    localStorage.setItem(NAV_POSITION_KEY, navPosition)
+    set({ navPosition })
   },
 
   addMemory: (text) => {

@@ -82,12 +82,17 @@ export default function Sidebar({
 
   if (uiStyle === 'nebula') {
     return (
-      <header className="sidebar nebula-topbar">
-        <button type="button" className="nebula-brand" onClick={() => onNavigate('home')} aria-label="回到今日">
+      <header className="sidebar nebula-topbar app-topbar">
+        <button
+          type="button"
+          className="nebula-brand app-topbar-brand"
+          onClick={() => onNavigate('home')}
+          aria-label="回到今日"
+        >
           <span className="nebula-brand-mark" aria-hidden="true" />
           AI 日程 <em>Nebula</em>
         </button>
-        <nav className="nebula-links" aria-label="主导航">
+        <nav className="nebula-links app-topbar-nav" aria-label="主导航">
           {NEBULA_LINKS.map((item) => {
             const active = page === item.page
             return (
@@ -117,18 +122,28 @@ export default function Sidebar({
             <span aria-hidden="true" />
           </button>
         </nav>
+        <div className="app-topbar-actions" />
       </header>
     )
   }
 
   if (uiStyle === 'classic') {
     return (
-      <header className="sidebar top-dock">
-        <button type="button" className="dock-brand" onClick={() => onNavigate('home')} aria-label="回到今天">
+      <header className="sidebar top-dock app-topbar">
+        <button
+          type="button"
+          className="dock-brand app-topbar-brand"
+          onClick={() => onNavigate('home')}
+          aria-label="回到今天"
+        >
           <span className="dock-brand-name">AI 日程</span>
         </button>
 
-        <nav ref={navRef} className={`dock-nav ${indicator ? 'has-indicator' : ''}`} aria-label="主导航">
+        <nav
+          ref={navRef}
+          className={`dock-nav app-topbar-nav ${indicator ? 'has-indicator' : ''}`}
+          aria-label="主导航"
+        >
           {indicator && (
             <span
               className="dock-indicator"
@@ -166,7 +181,7 @@ export default function Sidebar({
           })}
         </nav>
 
-        <div className="dock-actions">
+        <div className="dock-actions app-topbar-actions">
           {SECONDARY_PAGES.includes(page) && (
             <button
               type="button"
@@ -209,8 +224,8 @@ export default function Sidebar({
   }
 
   return (
-    <header className="sidebar top-dock px-topbar">
-      <button type="button" className="dock-brand px-brand" onClick={() => go('home')} aria-label="回到今天">
+    <header className="sidebar top-dock px-topbar app-topbar">
+      <button type="button" className="dock-brand px-brand app-topbar-brand" onClick={() => go('home')} aria-label="回到今天">
         <span className="px-brand-icon pixel-panel" aria-hidden="true">
           <svg viewBox="0 0 12 12" width="18" height="18" fill="none">
             <rect x="3" y="1" width="6" height="1" fill="currentColor" />
@@ -229,7 +244,7 @@ export default function Sidebar({
         <span className="px-version-badge font-pixel-num">16-BIT</span>
       </button>
 
-      <nav id="top-nav-bar" className="dock-nav pixel-panel" aria-label="主导航">
+      <nav id="top-nav-bar" className="dock-nav pixel-panel app-topbar-nav" aria-label="主导航">
         {NAV_ITEMS.map((item) => {
           const active = page === item.page || (item.page === 'more' && SECONDARY_PAGES.includes(page))
           return (
@@ -256,7 +271,7 @@ export default function Sidebar({
         })}
       </nav>
 
-      <div className="dock-actions px-top-actions">
+      <div className="dock-actions px-top-actions app-topbar-actions">
         {SECONDARY_PAGES.includes(page) && (
           <button
             type="button"

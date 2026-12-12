@@ -329,37 +329,51 @@ export default function AgentPage({ onOpenSettings }: AgentPageProps): React.Rea
             {aiStatusShortLabel(aiStatus)} · {inputHintOf(aiStatus, resolvedStates, bindings)}
           </p>
         </div>
-        <div className="page-top-actions">
+        <div className="page-top-actions agent-rail-actions">
           <button
             type="button"
-            className="btn btn-ghost btn-sm agent-new-chat-btn"
+            className="btn btn-primary btn-sm agent-rail-btn agent-new-chat-btn"
             disabled={busy}
             title={busy ? '正在生成回复，请稍候' : '开启新对话 (Ctrl+Shift+N)'}
             onClick={() => void handleNewConversation()}
           >
             <Icon name="plus" size={15} />
-            新对话
+            <span>新对话</span>
           </button>
+          <nav className="agent-rail-nav" aria-label="对话导航">
+            <button
+              ref={historyBtnRef}
+              type="button"
+              className="btn btn-quiet btn-sm agent-rail-btn agent-history-btn"
+              aria-expanded={historyOpen}
+              aria-haspopup="dialog"
+              title="查看并切换历史对话"
+              onClick={handleOpenHistory}
+            >
+              <Icon name="history" size={15} />
+              <span>历史对话</span>
+              {archivedCount > 0 && <span className="agent-history-count">{archivedCount}</span>}
+            </button>
+            <button
+              type="button"
+              className="btn btn-quiet btn-sm agent-rail-btn"
+              title="查看本周日程"
+              onClick={() => navigate('week')}
+            >
+              <Icon name="week" size={15} />
+              <span>本周日程</span>
+            </button>
+          </nav>
+        </div>
+        <div className="agent-rail-foot">
           <button
-            ref={historyBtnRef}
             type="button"
-            className="btn btn-quiet btn-sm agent-history-btn"
-            aria-expanded={historyOpen}
-            aria-haspopup="dialog"
-            title="查看并切换历史对话"
-            onClick={handleOpenHistory}
+            className="btn btn-quiet btn-sm agent-rail-btn"
+            title="配置 AI 连接"
+            onClick={onOpenSettings}
           >
-            <Icon name="history" size={15} />
-            历史
-            {archivedCount > 0 && <span className="agent-history-count">{archivedCount}</span>}
-          </button>
-          <button type="button" className="btn btn-quiet btn-sm" onClick={() => navigate('week')}>
-            <Icon name="week" size={15} />
-            本周
-          </button>
-          <button type="button" className="btn btn-ghost btn-sm" onClick={onOpenSettings}>
             <Icon name="settings" size={15} />
-            连接设置
+            <span>连接设置</span>
           </button>
         </div>
       </header>

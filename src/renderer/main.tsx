@@ -16,6 +16,7 @@ import './styles/classic-adapt.css'
 import './styles/classic-polish.css'
 import './styles/pixel-polish.css'
 import './styles/nebula.css'
+import './styles/topbar-layout.css'
 import './styles/onboarding.css'
 
 const savedTheme = localStorage.getItem('pa-theme-v2')

@@ -14,6 +14,8 @@ export default function GeneralSettings(): React.ReactElement {
   const toggleTheme = usePreferencesStore((state) => state.toggleTheme)
   const uiStyle = usePreferencesStore((state) => state.uiStyle)
   const setUiStyle = usePreferencesStore((state) => state.setUiStyle)
+  const navPosition = usePreferencesStore((state) => state.navPosition)
+  const setNavPosition = usePreferencesStore((state) => state.setNavPosition)
   const sendKeyMode = usePreferencesStore((state) => state.sendKeyMode)
   const setSendKeyMode = usePreferencesStore((state) => state.setSendKeyMode)
   const closeToTray = usePreferencesStore((state) => state.closeToTray)
@@ -88,6 +90,36 @@ export default function GeneralSettings(): React.ReactElement {
                 </button>
               )
             })}
+          </div>
+        </div>
+        <div className="settings-row">
+          <div className="settings-row-copy">
+            <strong>导航栏位置</strong>
+            <p>
+              {navPosition === 'center'
+                ? '「今天 / 对话 / 日程 / 目标 / 更多」放在顶栏正中，三套主题位置一致。'
+                : '「今天 / 对话 / 日程 / 目标 / 更多」紧跟在左上角标题后，三套主题位置一致。'}
+            </p>
+          </div>
+          <div className="segmented" role="radiogroup" aria-label="导航栏位置">
+            <button
+              type="button"
+              role="radio"
+              aria-checked={navPosition === 'center'}
+              className={navPosition === 'center' ? 'is-active' : ''}
+              onClick={() => setNavPosition('center')}
+            >
+              顶部居中
+            </button>
+            <button
+              type="button"
+              role="radio"
+              aria-checked={navPosition === 'left'}
+              className={navPosition === 'left' ? 'is-active' : ''}
+              onClick={() => setNavPosition('left')}
+            >
+              靠左
+            </button>
           </div>
         </div>
         <div className="settings-row">

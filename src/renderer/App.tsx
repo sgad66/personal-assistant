@@ -83,6 +83,7 @@ export default function App(): React.ReactElement {
   const toggleTheme = usePreferencesStore((state) => state.toggleTheme)
   const uiStyle = usePreferencesStore((state) => state.uiStyle)
   const closeToTray = usePreferencesStore((state) => state.closeToTray)
+  const navPosition = usePreferencesStore((state) => state.navPosition)
 
   const bodyRef = useRef<HTMLDivElement>(null)
   const lastProactiveToastAtRef = useRef(0)
@@ -114,6 +115,10 @@ export default function App(): React.ReactElement {
     }
     void window.pa.desktop?.setUiStyle?.(uiStyle)
   }, [uiStyle])
+
+  useEffect(() => {
+    document.documentElement.dataset.navPos = navPosition
+  }, [navPosition])
 
   useEffect(() => {
     setProactiveNotice((current) => {
