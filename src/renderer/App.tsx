@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import HomePage from './pages/HomePage'
 import BoardPage from './pages/BoardPage'
 import AgentPage from './pages/AgentPage'
@@ -28,6 +28,7 @@ import { useGoalStore } from './stores/goal-store'
 import { useMemoryStore } from './stores/memory-store'
 import { useMindStore } from './stores/mind-store'
 import { useOnboardingStore } from './stores/onboarding-store'
+import { PageDraft } from './use-page-draft'
 
 import { careKindLabel } from '@shared/care/schedule'
 
@@ -88,6 +89,7 @@ export default function App(): React.ReactElement {
 
   const bodyRef = useRef<HTMLDivElement>(null)
   const [inFocus, setInFocus] = useState(false)
+  const pageDraft = useMemo(() => ({ current: '' }), [page, uiStyle])
   const lastProactiveToastAtRef = useRef(0)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [summary, setSummary] = useState<number | null>(null)
@@ -295,8 +297,7 @@ export default function App(): React.ReactElement {
     return () => window.clearTimeout(timer)
   }, [proactiveNotice])
 
-  // Leave the regular page and navigation history untouched. Only the focus
-  // workspace is mounted, so global shortcuts, canvases and overlays stay idle.
+  // Unmount the regular workspace so its hotkeys, canvases and overlays stay idle.
   if (inFocus) {
     return (
       <ErrorBoundary>
@@ -323,16 +324,18 @@ export default function App(): React.ReactElement {
             onToggleTheme={toggleTheme}
             onShowMini={() => void window.pa.desktop.showMini()}
           />
-          <div className="app-main">
-            {page === 'home' && (uiStyle === 'nebula' ? <NebulaHome onOpenSettings={() => setSettingsOpen(true)} /> : <HomePage />)}
-            {page === 'agent' && <AgentPage onOpenSettings={() => setSettingsOpen(true)} />}
-            {page === 'week' && <WeekPage />}
-            {page === 'goals' && <GoalsPage />}
-            {page === 'more' && <MorePage />}
-            {page === 'board' && <BoardPage onOpenSettings={() => setSettingsOpen(true)} />}
-            {page === 'memory' && <MemoryPage />}
-            {page === 'settings' && <SettingsPage onOpenAiSettings={() => setSettingsOpen(true)} />}
-          </div>
+          <PageDraft.Provider value={pageDraft}>
+            <div className="app-main">
+              {page === 'home' && (uiStyle === 'nebula' ? <NebulaHome onOpenSettings={() => setSettingsOpen(true)} /> : <HomePage />)}
+              {page === 'agent' && <AgentPage onOpenSettings={() => setSettingsOpen(true)} />}
+              {page === 'week' && <WeekPage />}
+              {page === 'goals' && <GoalsPage />}
+              {page === 'more' && <MorePage />}
+              {page === 'board' && <BoardPage onOpenSettings={() => setSettingsOpen(true)} />}
+              {page === 'memory' && <MemoryPage />}
+              {page === 'settings' && <SettingsPage onOpenAiSettings={() => setSettingsOpen(true)} />}
+            </div>
+          </PageDraft.Provider>
         </div>
 
         {detailOpen && <EventDetail onClose={closeDetail} />}

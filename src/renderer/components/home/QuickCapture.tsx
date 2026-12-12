@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react'
 import type { VoicePart } from '@shared/ipc-contracts'
 import { useNavigationStore } from '../../stores/navigation-store'
+import { usePageDraft } from '../../use-page-draft'
 import { useAgentStore } from '../../stores/agent-store'
 import { usePreferencesStore, usesClassicComponents } from '../../stores/preferences-store'
 import { DOCUMENT_ACCEPT, IMAGE_ACCEPT, readChatAttachment } from '../../chat-attachment'
@@ -39,7 +40,7 @@ export default function QuickCapture({
   const uiStyle = usePreferencesStore((state) => state.uiStyle)
   const sendKeyMode = usePreferencesStore((state) => state.sendKeyMode)
 
-  const [text, setText] = useState('')
+  const [text, setText] = usePageDraft()
   const [feedback, setFeedback] = useState<Feedback | undefined>(undefined)
   const [menuOpen, setMenuOpen] = useState(false)
   const [attachment, setAttachment] = useState<{ file: File; kind: 'file' | 'image'; previewUrl?: string }>()

@@ -39,7 +39,7 @@ export default function FocusPage({ onExit }: { onExit: () => void }): React.Rea
   const confirm = useRef<HTMLDialogElement>(null)
   const leave = (): void => {
     if (!session) onExit()
-    else confirm.current?.showModal?.()
+    else confirm.current?.showModal()
   }
 
   return (
@@ -98,10 +98,12 @@ function FocusDesk({ task, startedAt }: Session): React.ReactElement {
   const sendKey = usePreferencesStore(state => state.sendKeyMode)
   const hasChat = turns.length > 0 || Boolean(pending)
   const text = draft.trim()
-  const canSend = Boolean(text || mode === 'research' || (mode === 'summarize' && turns.length))
+  const tooLong = text.length > FOCUS_TEXT_LIMIT
+  const canSend = !tooLong && Boolean(text || mode === 'research' || (mode === 'summarize' && turns.length))
+  const summaryScope = turns.length > FOCUS_HISTORY_LIMIT / 2 ? `最近 ${FOCUS_HISTORY_LIMIT / 2} 轮对话` : '本次对话'
   const placeholder = mode === 'ask' ? '围绕这件事，问我一个问题…'
     : mode === 'research' ? '输入关键词或网址，留空搜索当前任务…'
-    : turns.length ? '粘贴要总结的内容，留空总结本次对话…' : '粘贴要总结的内容…'
+    : turns.length ? `粘贴要总结的内容，留空总结${summaryScope}…` : '粘贴要总结的内容…'
 
   useEffect(() => () => {
     if (active.current) {
@@ -130,14 +132,14 @@ function FocusDesk({ task, startedAt }: Session): React.ReactElement {
     const history = turns.slice(-FOCUS_HISTORY_LIMIT / 2).flatMap(({ prompt, reply }) => [
       { role: 'user' as const, content: prompt }, { role: 'assistant' as const, content: reply.content }
     ])
-    const prompt = text || (mode === 'research' ? '查资料 · ' + task : '总结本次对话')
+    const prompt = text || (mode === 'research' ? '查资料 · ' + task : '总结' + summaryScope)
     const request = { mode, task, text, history }
     active.current = request
     setPending(prompt)
     setError('')
     try {
       const reply = await window.pa.focus.ask(request)
-      if (active.current !== request) return
+      if (active.current !== request || !reply) return
       setTurns(previous => [...previous, { prompt, reply }])
       setDraft('')
       setMode('ask')
@@ -185,7 +187,8 @@ function FocusDesk({ task, startedAt }: Session): React.ReactElement {
         event.preventDefault()
         void send()
       }}>
-        <textarea ref={input} rows={2} autoFocus aria-label="专注对话" maxLength={FOCUS_TEXT_LIMIT}
+        {tooLong && <p className="focus-error" role="alert">每次最多发送 {FOCUS_TEXT_LIMIT} 字，请分段发送。</p>}
+        <textarea ref={input} rows={2} autoFocus aria-label="专注对话"
           placeholder={pending ? '等待助手回复…' : placeholder} readOnly={!!pending}
           value={pending ? '' : draft}
           onChange={event => { setDraft(event.target.value); setError('') }}

@@ -9,6 +9,7 @@ import { useAppStore } from '../stores/app-store'
 import { useAgentStore } from '../stores/agent-store'
 import { useGoalStore } from '../stores/goal-store'
 import { useNavigationStore } from '../stores/navigation-store'
+import { usePageDraft } from '../use-page-draft'
 import { useScheduleStore } from '../stores/schedule-store'
 import { NebulaScene, type AsteroidDragHud, type ReservedArea, type SceneAsteroid, type SceneSatellite, type ViewPreset } from './nebula-scene'
 import {
@@ -295,7 +296,7 @@ export default function NebulaHome({ onOpenSettings }: NebulaHomeProps): React.R
 
   const [minute, setMinute] = useState(() => Math.floor(Date.now() / 60_000))
   const [dayOffset, setDayOffset] = useState(0)
-  const [text, setText] = useState('')
+  const [text, setText] = usePageDraft()
   const [preferKind, setPreferKind] = useState<'asteroid' | 'satellite' | undefined>(undefined)
   const [toast, setToast] = useState<Toast | null>(null)
   const [focusKey, setFocusKey] = useState<string | null>(null)

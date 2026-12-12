@@ -114,7 +114,7 @@ const api: PaBridge = {
       subscribe<AiConfigChangedNotice>(IPC_CHANNELS.aiConfigChanged, callback)
   },
   focus: {
-    ask: (request) => ipcRenderer.invoke(IPC_CHANNELS.focusAsk, request) as Promise<FocusReply>,
+    ask: (request) => ipcRenderer.invoke(IPC_CHANNELS.focusAsk, request) as Promise<FocusReply | null>,
     cancel: () => ipcRenderer.invoke(IPC_CHANNELS.focusCancel) as Promise<void>
   },
   agent: {

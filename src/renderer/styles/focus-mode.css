@@ -26,11 +26,11 @@
   flex: none;
   min-height: 64px;
   justify-content: space-between;
-  font-size: 16px;
+  font-size: 18px;
   font-weight: 600;
 }
 
-.focus-top span { gap: 12px; font-weight: 500; }
+.focus-top span { gap: 12px; font-weight: 600; }
 .focus-top button { min-height: 40px; }
 .focus-top button:hover, .focus-end button:first-child:hover { color: var(--focus-selected); }
 
@@ -48,7 +48,7 @@
 }
 
 .focus-workspace h1 {
-  font-size: clamp(26px, 4.8vw, 38px);
+  font-size: clamp(26px, 5.1vw, 40px);
   font-weight: 700;
   line-height: 1.38;
   letter-spacing: .015em;
@@ -59,7 +59,7 @@
 
 .focus-setup p {
   margin-top: 30px;
-  font-size: 16px;
+  font-size: 17px;
   color: var(--ink-2);
 }
 
@@ -83,7 +83,7 @@ html[data-ui-theme] .focus-workspace :is(input, textarea) {
   background: transparent;
   padding: 0;
   border: 0;
-  font-size: 17px;
+  font-size: 18px;
   line-height: 1.6;
   outline: none;
   caret-color: var(--accent);
@@ -104,10 +104,10 @@ html[data-ui-theme] .focus-workspace :is(input, textarea) {
 .focus-workspace .focus-primary {
   border-radius: 12px;
   min-height: 44px;
-  padding: 0 17px;
+  padding: 0 21px;
   background: var(--focus-action);
   color: var(--accent-text);
-  font-size: 16px;
+  font-size: 17px;
   font-weight: 600;
 }
 
@@ -118,7 +118,7 @@ html[data-ui-theme] .focus-workspace :is(input, textarea) {
 .focus-desk {
   display: flex;
   flex-direction: column;
-  width: min(100%, 78vw, 704px);
+  width: min(100%, 79vw, 704px);
 }
 
 .focus-elapsed {
@@ -154,11 +154,11 @@ html[data-ui-theme] .focus-workspace :is(input, textarea) {
 
 .focus-tools { margin-top: 11px; }
 .focus-tools button[aria-pressed] {
-  padding: 0 12px;
+  padding: 0 14px;
   height: 40px;
-  gap: 8px;
+  gap: 9px;
   color: var(--ink-2);
-  font-size: 15px;
+  font-size: 17px;
 }
 .focus-tools button[aria-pressed]:hover:not(:disabled) { background: var(--line); }
 .focus-tools button[aria-pressed="true"] {
@@ -275,7 +275,7 @@ html[data-ui-theme="pixel16"] .focus-workspace svg { shape-rendering: crispEdges
 html[data-ui-theme="pixel16"] .focus-elapsed {
   font-family: 'Silkscreen', Consolas, monospace;
   color: var(--ink);
-  font-weight: 700;
+  font-weight: 400;
 }
 html[data-ui-theme="pixel16"] .focus-workspace h1 { letter-spacing: .045em; }
 
@@ -309,7 +309,7 @@ html[data-ui-theme="nebula"] .focus-workspace::before {
     radial-gradient(1px at 94% 78%, #fff, transparent);
   background-size: 360px 290px;
 }
-html[data-ui-theme="nebula"] .focus-workspace h1 { font-family: var(--nebula-serif); }
+html[data-ui-theme="nebula"] .focus-workspace h1 { font-family: var(--nebula-serif); font-weight: 500; letter-spacing: .055em; }
 html[data-ui-theme="nebula"] .focus-workspace :is(input, textarea)::placeholder { color: var(--ink-2); }
 html[data-ui-theme="nebula"] .focus-tools button[aria-pressed="true"] { color: #fff; }
 html[data-ui-theme="nebula"] .focus-surface:focus-within { border-color: #9ba6ff; }
@@ -335,7 +335,7 @@ html[data-ui-theme="nebula"] .focus-surface:focus-within { border-color: #9ba6ff
   .focus-tools button[aria-pressed] svg, .focus-task-input svg { display: none; }
 }
 @media (max-height: 530px) {
-  .focus-workspace h1 { margin-bottom: 24px; }
+  .focus-workspace h1 { margin-bottom: 30px; }
   .focus-desk { padding-top: 0; padding-bottom: 56px; }
   .focus-setup { padding-bottom: 32px; }
   .has-chat .focus-heading { padding-block: 0 8px; }

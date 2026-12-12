@@ -118,6 +118,17 @@ it('requires a task, keeps questions in context, opens research sources and summ
   expect(host.textContent).toContain('小结：日食的形成与分类。')
 })
 
+it('keeps oversized pasted material intact rather than sending only part of it', async () => {
+  await start('阅读')
+  await click('总结')
+  const material = '文'.repeat(12001)
+  change(material)
+  expect(host.querySelector('textarea')?.value).toBe(material)
+  expect(button('发送').disabled).toBe(true)
+  expect(host.querySelector('[role="alert"]')?.textContent).toContain('分段')
+  expect(ask).not.toHaveBeenCalled()
+})
+
 it('retries a pasted summary without adding a failed exchange to the history', async () => {
   ask.mockRejectedValueOnce(new Error('连接失败')).mockResolvedValueOnce({ content: '初稿截止日为明天。' })
   await start('整理纪要')

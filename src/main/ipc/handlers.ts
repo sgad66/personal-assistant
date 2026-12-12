@@ -85,6 +85,9 @@ export function registerIpcHandlers(ctx: AppContext): void {
     sender.once('did-start-loading', abort)
     try {
       return await ctx.focus.ask(parsed.data, controller.signal)
+    } catch (error) {
+      if (controller.signal.aborted) return null
+      throw error
     } finally {
       sender.removeListener('destroyed', abort)
       sender.removeListener('did-start-loading', abort)

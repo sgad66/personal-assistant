@@ -825,7 +825,7 @@ export interface PaBridge {
     onAiConfigChanged(callback: (notice: AiConfigChangedNotice) => void): () => void
   }
   focus: {
-    ask(request: FocusRequest): Promise<FocusReply>
+    ask(request: FocusRequest): Promise<FocusReply | null>
     cancel(): Promise<void>
   }
   agent: {

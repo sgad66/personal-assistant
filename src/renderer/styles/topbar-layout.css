@@ -38,6 +38,18 @@ html[data-nav-pos] .sidebar.app-topbar {
   }
 }
 
+/* Leave room for the sixth tab and the back action on secondary pages. */
+@media (min-width: 781px) and (max-width: 900px) {
+  .app-topbar .dock-tab { padding-inline: 8px; }
+  html[data-ui-theme="pixel16"] .app-topbar .pixel-tab { padding-inline: 5px; }
+  html[data-ui-theme="pixel16"] .px-tool-pill span { display: none; }
+}
+
+@media (min-width: 561px) and (max-width: 680px) {
+  .app-topbar .dock-tab { padding-inline: 8px; }
+  html[data-ui-theme="pixel16"] .app-topbar .pixel-tab > span:first-child { display: none; }
+}
+
 /* Very narrow windows: let the bar wrap with the nav on its own centered row */
 @media (max-width: 560px) {
   html[data-nav-pos] .sidebar.app-topbar {

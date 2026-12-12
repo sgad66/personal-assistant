@@ -19,6 +19,7 @@ import { getLocalMediaPreview, registerLocalMediaPreview, releaseLocalMediaPrevi
 import { useMicrophoneRecording } from '../use-microphone-recording'
 import { compressImageFile } from '../chat-attachment'
 import { usePreferencesStore } from '../stores/preferences-store'
+import { usePageDraft } from '../use-page-draft'
 import Icon from './Icon'
 import VoicePlayer from './VoicePlayer'
 
@@ -55,7 +56,7 @@ export default function InputBar({
   quoted,
   onRemoveQuote
 }: InputBarProps): React.ReactElement {
-  const [text, setText] = useState('')
+  const [text, setText] = usePageDraft()
   const [attachments, setAttachments] = useState<InputPart[]>([])
   const [localError, setLocalError] = useState<string | undefined>(undefined)
   const [sending, setSending] = useState(false)
