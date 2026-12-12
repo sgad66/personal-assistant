@@ -77,6 +77,7 @@ describe('周日程表装配', () => {
     expect(saturday?.items).toHaveLength(1)
     expect(saturday?.items[0]?.continuation).toBe('continues_from_prev')
     expect(week.data.days.flatMap((day) => day.items)).toHaveLength(2)
+    expect(week.data.totalCount).toBe(1)
     expect(harness.store.snapshot().reminders).toHaveLength(1)
   })
 

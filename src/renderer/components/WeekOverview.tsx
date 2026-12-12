@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import type { DayColumn } from '@shared/domain/types'
 import { formatDateLabel, startOfDay } from '@shared/time-kit'
 import { dayTimeLabel, eventWhen } from '../schedule-display'
@@ -19,6 +19,21 @@ interface WeekOverviewProps {
 
 export default function WeekOverview({ days, onSelect, onCreate, highlightEventId }: WeekOverviewProps): React.ReactElement {
   const [expandedDate, setExpandedDate] = useState<number>()
+  const overview = useRef<HTMLDivElement>(null)
+  const highlightedDay = highlightEventId
+    ? days.find((day) => day.items.some((item) => item.eventId === highlightEventId))
+    : undefined
+
+  useEffect(() => {
+    if (highlightedDay && highlightedDay.items.findIndex((item) => item.eventId === highlightEventId) >= 3) {
+      setExpandedDate(highlightedDay.date)
+    }
+  }, [highlightedDay, highlightEventId])
+
+  useEffect(() => {
+    if (!highlightEventId) return
+    overview.current?.querySelector('.overview-event.is-new')?.scrollIntoView?.({ block: 'nearest' })
+  }, [expandedDate, highlightedDay, highlightEventId])
   const theme = usePreferencesStore((state) => state.theme)
   const uiStyle = usePreferencesStore((state) => state.uiStyle)
   const minutesOfDay = usePixelStore((state) => state.minutesOfDay)
@@ -27,7 +42,7 @@ export default function WeekOverview({ days, onSelect, onCreate, highlightEventI
       ? (skyModeOfHour(minutesOfDay / 60) === 'day' && theme !== 'dark' ? 'light' : 'dark')
       : uiStyle === 'nebula' ? 'dark' : theme
   return (
-    <div className="week-overview">
+    <div className="week-overview" ref={overview}>
       {days.map((day) => {
         const minutes = busyMinutesOf(day.items, startOfDay(day.date))
         const expanded = expandedDate === day.date

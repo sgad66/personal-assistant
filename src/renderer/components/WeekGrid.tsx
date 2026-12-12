@@ -25,20 +25,18 @@ export default function WeekGrid({
 
   useEffect(() => {
     const container = scrollRef.current
-    if (highlightEventId) {
-      const highlighted = container?.querySelector<HTMLElement>('.event-card.is-new')
-      if (highlighted) {
-        highlighted.scrollIntoView({ inline: 'center', block: 'nearest' })
-        return
-      }
-    }
     const todayCol = container?.querySelector<HTMLElement>('.day-column.is-today')
     if (!container) return
     container.scrollLeft = todayCol
       ? container.scrollLeft + todayCol.getBoundingClientRect().left - container.getBoundingClientRect().left -
         (container.clientWidth - todayCol.clientWidth) / 2
       : 0
-  }, [firstDay, focusTodaySignal, highlightEventId])
+  }, [firstDay, focusTodaySignal])
+
+  useEffect(() => {
+    if (!highlightEventId) return
+    scrollRef.current?.querySelector('.event-card.is-new')?.scrollIntoView?.({ inline: 'center', block: 'nearest' })
+  }, [firstDay, highlightEventId])
 
   return (
     <div className="week-grid-scroll" ref={scrollRef}>
@@ -47,7 +45,7 @@ export default function WeekGrid({
         <section key={day.date} className={`day-column ${day.isToday ? 'is-today' : ''}`}>
           <header className="day-head">
             <div className="day-head-copy">
-              <span className="day-name">{weekdayShort(day.date)}</span>
+              <span className="day-name">{day.isToday ? '今天' : weekdayShort(day.date)}</span>
               <span className={`day-number ${day.isToday ? 'is-today' : ''}`}>{new Date(day.date).getDate()}</span>
             </div>
             <button

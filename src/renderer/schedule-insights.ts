@@ -200,11 +200,11 @@ function groupTimelineSegments(segments: readonly TimelineSegment[], totalHeight
     const next = groups[index + 1]
     const available = (next ? next.top - 2 : totalHeight) - top
     const rowsHeight = 26 + segments.length * 24
-    const compact = segments.length > 1 && (rowsHeight > available || segments.length > 4)
-    const minHeight = segments.length > 1 && !compact ? rowsHeight : MIN_SEGMENT_HEIGHT
+    const height = Math.min(available, Math.max(bottom - top, MIN_SEGMENT_HEIGHT))
+    const compact = segments.length > 1 && (rowsHeight > height || segments.length > 4)
     return {
       segments, top, compact,
-      height: Math.min(available, Math.max(bottom - top, minHeight)),
+      height,
       overlapping: segments.some((segment) => segment.laneCount > 1)
     }
   })

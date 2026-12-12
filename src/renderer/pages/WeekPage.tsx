@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { addDays, addWeeks, getWeekStart, startOfDay } from '@shared/time-kit'
 import { hasOpenModal } from '../modal'
-import { dateWithYear, initialWeekStartTime, weekRangeLabel } from '../schedule-display'
+import { dateWithYear, eventWeekStart, initialWeekStartTime, weekRangeLabel } from '../schedule-display'
 import { translate } from '@shared/message-catalog'
 import { planWeekRequest, weekNavOf } from '@shared/week-nav'
 import { useNavigationStore } from '../stores/navigation-store'
@@ -329,7 +329,7 @@ export default function WeekPage(): React.ReactElement {
         </div>
       </header>
 
-      <WeekVideoNotice open={videoOpen} onClose={() => setVideoOpen(false)} returnFocusRef={createButtonRef} />
+      {videoOpen && <WeekVideoNotice onClose={() => setVideoOpen(false)} />}
 
       {banner && (
         <div className="banner" role="alert">
@@ -373,7 +373,7 @@ export default function WeekPage(): React.ReactElement {
           </span>
           <div>
             <strong>这一周还没有安排</strong>
-            <p>点日期添加日程，或选个例子让助理帮你安排。</p>
+            <p>点加号新建日程，或选个例子让助理帮你安排。</p>
           </div>
           <div className="empty-week-actions">
             <button
@@ -479,7 +479,7 @@ export default function WeekPage(): React.ReactElement {
           onCreated={({ event, conflicts }) => {
             setCreateStart(undefined)
             setBanner(undefined)
-            const targetWeek = getWeekStart(event.deadlineAt ?? event.startAt)
+            const targetWeek = eventWeekStart(event)
             if (targetWeek !== viewWeekStart) void load(targetWeek)
             setHighlight(event.eventId, Date.now() + 3_000)
             setCreated(`已创建「${event.title}」${conflicts.length ? `，与 ${conflicts.length} 项时间重叠` : ''}`)

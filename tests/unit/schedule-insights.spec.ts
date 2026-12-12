@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { DayColumn, WeekItem } from '@shared/domain/types'
+import { dayTimeLabel, eventWeekStart, eventWhen, initialWeekStartTime, weekRangeLabel } from '@renderer/schedule-display'
 import {
   buildWeekTimeline,
   busyMinutesOf,
@@ -87,6 +88,27 @@ describe('freeBlocksOf', () => {
 })
 
 describe('buildWeekTimeline', () => {
+  it('区分紧邻的短安排和真正的时间重叠，点击区域不会覆盖下一组', () => {
+    const time = (hour: number, minute = 0): number => at(2026, 11, 14, hour, minute)
+    const layout = buildWeekTimeline([makeDay(time(0), [
+      makeItem(time(9), time(9, 5)),
+      makeItem(time(9, 6), time(9, 16)),
+      makeItem(time(10), time(10, 30)),
+      makeItem(time(10), time(10, 20)),
+      makeItem(time(10, 30), time(11)),
+      makeItem(time(23, 59), at(2026, 11, 15, 0))
+    ])])
+    const groups = layout.days[0].groups
+    expect(groups).toHaveLength(4)
+    expect(groups[0]).toMatchObject({ compact: true, overlapping: false })
+    expect(groups[1]).toMatchObject({ compact: true, overlapping: true })
+    expect(groups[2].segments).toHaveLength(1)
+    for (const [index, group] of groups.entries()) {
+      expect(group.height).toBeGreaterThanOrEqual(22)
+      expect(group.top + group.height).toBeLessThanOrEqual(groups[index + 1]?.top ?? layout.totalHeight)
+    }
+  })
+
   it('按时间生成区间，并为重叠事件分配并列车道', () => {
     const day = makeDay(
       at(2026, 11, 14, 0, 0),
@@ -129,6 +151,21 @@ describe('dayBlocksOf', () => {
 })
 
 describe('summarizeWeek', () => {
+  it('跨天不重复计数，已排时长合并重叠区间并按本周裁剪', () => {
+    const night = makeItem(at(2026, 11, 13, 22), at(2026, 11, 14, 2), { hasConflict: true })
+    const days = [
+      makeDay(at(2026, 11, 13, 0), [night]),
+      makeDay(at(2026, 11, 14, 0), [
+        { ...night, continuation: 'continues_from_prev' },
+        makeItem(at(2026, 11, 14, 1), at(2026, 11, 14, 3), { hasConflict: true })
+      ])
+    ]
+    expect(summarizeWeek(days)).toMatchObject({ total: 2, conflicts: 2, timedHours: 5 })
+    expect(summarizeWeek(days.slice(1)).timedHours).toBe(3)
+    expect(dayTimeLabel(night, days[0].date)).toBe('22:00–24:00')
+    expect(dayTimeLabel(night, days[1].date)).toBe('续至 02:00')
+  })
+
   it('统计总数、时长、最忙日与冲突', () => {
     const summary = summarizeWeek([
       makeDay(at(2026, 11, 14, 0, 0), [
@@ -145,6 +182,22 @@ describe('summarizeWeek', () => {
 })
 
 describe('格式化辅助函数', () => {
+  it('新建默认落在所选周，周日晚间不会自动跳到下周', () => {
+    const monday = at(2026, 12, 7, 0)
+    const sunday = at(2026, 12, 13, 23, 45)
+    expect(initialWeekStartTime(monday, sunday)).toBe(at(2026, 12, 13, 23, 59))
+    expect(initialWeekStartTime(monday, at(2026, 12, 8, 13, 5))).toBe(at(2026, 12, 8, 14))
+    expect(initialWeekStartTime(at(2026, 12, 14, 0), sunday)).toBe(at(2026, 12, 14, 9))
+  })
+
+  it('显示跨年日期，午夜截止事项定位到实际可见的周', () => {
+    expect(weekRangeLabel(at(2026, 12, 28, 0))).toBe('2026年12月28日 – 2027年1月3日')
+    const deadline = makeItem(at(2027, 1, 3, 23, 30), at(2027, 1, 4, 0), { isDeadlineOnly: true })
+    expect(eventWeekStart(deadline)).toBe(at(2026, 12, 28, 0))
+    expect(dayTimeLabel(deadline, deadline.startAt)).toBe('次日00:00 截止')
+    expect(eventWhen(deadline)).toContain('截止 2027年1月4日')
+  })
+
   it('格式化时长与倒计时', () => {
     expect(formatDuration(90 * 60_000)).toBe('1 小时 30 分')
     expect(formatDuration(45 * 60_000)).toBe('45 分钟')

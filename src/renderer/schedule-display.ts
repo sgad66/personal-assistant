@@ -16,6 +16,15 @@ export function dateWithYear(date: number): string {
   return `${new Date(date).getFullYear()}年${formatDateShort(date)}`
 }
 
+export function dateWithWeekday(date: number): string {
+  return `${new Date(date).getFullYear()}年${formatDateLabel(date)}`
+}
+
+/** The week query uses an exclusive end. A deadline at Monday 00:00 appears on Sunday. */
+export function eventWeekStart(item: Pick<WeekItem, 'startAt' | 'endAt' | 'isDeadlineOnly'>): number {
+  return getWeekStart(item.isDeadlineOnly ? item.endAt - 1 : item.startAt)
+}
+
 export function weekRangeLabel(weekStart: number): string {
   const start = new Date(weekStart)
   const end = new Date(addDays(weekStart, 6))
@@ -42,10 +51,10 @@ export function eventWhen(item: WeekItem): string {
   if (item.timeLabel === 'all_day_pending') return '时间待定'
   if (item.isDeadlineOnly) {
     const deadline = item.deadlineAt ?? item.endAt
-    return `截止 ${dateWithYear(deadline)} ${formatTime(deadline)}`
+    return `截止 ${dateWithWeekday(deadline)} ${formatTime(deadline)}`
   }
   const end = isSameDay(item.startAt, item.endAt)
     ? formatTime(item.endAt)
     : `${dateWithYear(item.endAt)} ${formatTime(item.endAt)}`
-  return `${new Date(item.startAt).getFullYear()}年${formatDateLabel(item.startAt)} ${formatTime(item.startAt)} – ${end}`
+  return `${dateWithWeekday(item.startAt)} ${formatTime(item.startAt)} – ${end}`
 }

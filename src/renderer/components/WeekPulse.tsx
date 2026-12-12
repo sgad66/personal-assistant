@@ -1,6 +1,6 @@
 import React from 'react'
 import type { DayColumn } from '@shared/domain/types'
-import { startOfDay } from '@shared/time-kit'
+import { formatDateLabel, startOfDay } from '@shared/time-kit'
 import { busyMinutesOf, type WeekSummary } from '../schedule-insights'
 import { workLifeStatsOf } from '../home-layout'
 import { weekdayShort } from '../ui-text'
@@ -30,16 +30,16 @@ export default function WeekPulse({ days, summary, isCurrentWeek, onCreate }: We
         <h2>{translate(isCurrentWeek ? 'week.pulseTitleThisWeek' : 'week.pulseTitleOther')}</h2>
         <div className="pulse-stats">
           <span>
-            <strong>{summary.total}</strong> 项安排
+            <strong>{summary.total}</strong> 日程总数
           </span>
           <span>
-            <strong>{roundHour(summary.timedHours)}h</strong> 已排
+            <strong>{roundHour(summary.timedHours)}h</strong> 已排时长
           </span>
-          <span>
+          <span title="周一至周五 09:00–18:00 未安排日程的时间">
             <strong>{roundHour(stats.workFreeMinutes / 60)}h</strong> 工作空档
           </span>
           <span className={summary.conflicts > 0 ? 'is-warn' : ''}>
-            <strong>{summary.conflicts}</strong> 项有重叠
+            <strong>{summary.conflicts}</strong> 重叠日程
           </span>
         </div>
       </div>
@@ -52,7 +52,8 @@ export default function WeekPulse({ days, summary, isCurrentWeek, onCreate }: We
               key={row.day.date}
               type="button"
               className={`pulse-col ${row.day.isToday ? 'is-today' : ''} ${row.minutes === 0 ? 'is-free' : ''}`}
-              title={`${weekdayShort(row.day.date)} ${row.count} 项 · ${roundHour(row.minutes / 60)} 小时，点击快速安排`}
+              aria-label={`让助理安排${formatDateLabel(row.day.date)}的日程，已有 ${row.count} 项`}
+              title={`${formatDateLabel(row.day.date)} ${row.count} 项 · ${roundHour(row.minutes / 60)} 小时，点击让助理安排`}
               onClick={() => onCreate(row.day.date)}
             >
               <span className="pulse-track" aria-hidden="true">

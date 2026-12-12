@@ -184,7 +184,8 @@ html[data-ui-theme="pixel16"] #fx-canvas {
 }
 
 html[data-ui-theme="pixel16"] #sky-canvas { z-index: 0; }
-html[data-ui-theme="pixel16"] #fx-canvas { z-index: 40; }
+/* Keep shooting stars and pets in the sky, below readable panels and controls. */
+html[data-ui-theme="pixel16"] #fx-canvas { z-index: 1; }
 
 html[data-ui-theme="pixel16"] #crt-overlay {
   position: fixed;
@@ -205,7 +206,7 @@ html[data-ui-theme="pixel16"] #crt-overlay {
 }
 
 html[data-ui-theme="pixel16"] body.crt-on #crt-overlay {
-  opacity: 1;
+  opacity: .52;
 }
 
 /* ==========================================================================
@@ -1055,7 +1056,6 @@ html[data-ui-theme="pixel16"] .board-card,
 html[data-ui-theme="pixel16"] .modal-card,
 html[data-ui-theme="pixel16"] .dialog-card,
 html[data-ui-theme="pixel16"] .week-shell,
-html[data-ui-theme="pixel16"] .week-overview,
 html[data-ui-theme="pixel16"] .empty-week-banner,
 html[data-ui-theme="pixel16"] .day-column,
 html[data-ui-theme="pixel16"] .agent-empty,
@@ -1091,6 +1091,14 @@ html[data-ui-theme="pixel16"] .timeline-event {
   border-width: 2px 2px 2px 5px !important;
   box-shadow: 2px 2px 0 0 rgba(0, 0, 0, 0.36) !important;
   padding: 5px 7px !important;
+}
+
+html[data-ui-theme="pixel16"] .timeline-event.is-tiny {
+  padding: 1px 4px !important;
+}
+
+html[data-ui-theme="pixel16"] .timeline-event.is-short:not(.is-tiny) {
+  padding-block: 2px !important;
 }
 
 html[data-ui-theme="pixel16"] .timeline-event .timeline-event-title,
@@ -1176,6 +1184,15 @@ html[data-ui-theme="pixel16"] .timeline-cluster-title {
   font-weight: 700 !important;
 }
 
+html[data-ui-theme="pixel16"] .timeline-cluster.is-adjacent {
+  border-left-color: var(--px-accent) !important;
+  background-color: var(--px-bg-alt) !important;
+}
+
+html[data-ui-theme="pixel16"] .overview-day.is-today {
+  border-color: var(--px-accent) !important;
+}
+
 html[data-ui-theme="pixel16"] .timeline-col-head,
 html[data-ui-theme="pixel16"] .timeline-gutter-head,
 html[data-ui-theme="pixel16"] .day-head {
@@ -1187,6 +1204,18 @@ html[data-ui-theme="pixel16"] .day-head {
 html[data-ui-theme="pixel16"] .timeline-hour-label {
   color: var(--px-text-sub) !important;
   font-weight: 600;
+}
+
+html[data-ui-theme="pixel16"] .day-add {
+  color: var(--px-accent);
+  background: var(--px-bg);
+  border: 1px solid color-mix(in srgb, var(--px-accent) 40%, transparent);
+  opacity: 1;
+}
+
+html[data-ui-theme="pixel16"] .day-add:hover {
+  background: var(--px-accent);
+  color: var(--accent-text);
 }
 
 html[data-ui-theme="pixel16"] .pending-chip,
@@ -1396,9 +1425,18 @@ html[data-ui-theme="pixel16"] .theme-toggle.is-active {
 }
 
 html[data-ui-theme="pixel16"] .week-controls {
-  padding: 6px 10px !important;
+  padding: 0;
   gap: 8px !important;
   flex-wrap: wrap;
+}
+
+@container planner (max-width: 520px) {
+  html[data-ui-theme="pixel16"] .page-top.week-top { padding: 10px !important; }
+  html[data-ui-theme="pixel16"] .week-top .week-controls { gap: 5px !important; }
+  html[data-ui-theme="pixel16"] .week-top .week-pager .week-nav { padding: 0 5px !important; }
+  html[data-ui-theme="pixel16"] .week-top .week-pager { gap: 0 !important; }
+  html[data-ui-theme="pixel16"] .week-top .view-switch button { padding-inline: 4px !important; }
+  html[data-ui-theme="pixel16"] .week-top .week-create-wrap > .btn { padding-inline: 8px !important; }
 }
 
 html[data-ui-theme="pixel16"] .week-pager {

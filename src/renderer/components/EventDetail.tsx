@@ -5,7 +5,8 @@ import { useScheduleStore } from '../stores/schedule-store'
 import { useNavigationStore } from '../stores/navigation-store'
 import { useAgentStore } from '../stores/agent-store'
 import { formatDuration } from '../schedule-insights'
-import { dateWithYear, eventWhen } from '../schedule-display'
+import { dateWithWeekday, dateWithYear, eventWeekStart, eventWhen } from '../schedule-display'
+import { useImportStore } from '../stores/import-store'
 import { resolveMediaPreviewUrl } from '../media-preview-cache'
 import EventForm from './EventForm'
 import Icon from './Icon'
@@ -194,6 +195,14 @@ export default function EventDetail({ onClose }: EventDetailProps): React.ReactE
                 if (!outcome) {
                   return useScheduleStore.getState().error ?? '保存失败，请重试'
                 }
+                if (useNavigationStore.getState().page === 'week' &&
+                    (detail.startAt !== outcome.event.startAt || detail.endAt !== outcome.event.endAt)) {
+                  const { week, load } = useScheduleStore.getState()
+                  if (week && (outcome.event.startAt >= week.weekEndExclusive || outcome.event.endAt <= week.weekStart)) {
+                    void load(eventWeekStart(outcome.event))
+                  }
+                  useImportStore.getState().setHighlight(outcome.eventId, Date.now() + 3_000)
+                }
                 setEditing(false)
                 setConflictTip(
                   outcome.conflicts.length > 0 ? `与 ${outcome.conflicts.length} 项时间重叠` : undefined
@@ -212,7 +221,7 @@ export default function EventDetail({ onClose }: EventDetailProps): React.ReactE
               {detail.isDeadlineOnly ? (
                 <>
                   <span className="drawer-date">
-                    截止 {dateWithYear(detail.deadlineAt ?? detail.endAt)}
+                    截止 {dateWithWeekday(detail.deadlineAt ?? detail.endAt)}
                   </span>
                   <span className="drawer-range">
                     {formatTime(detail.deadlineAt ?? detail.endAt)}
@@ -220,7 +229,7 @@ export default function EventDetail({ onClose }: EventDetailProps): React.ReactE
                 </>
               ) : (
                 <>
-                  <span className="drawer-date">{dateWithYear(detail.startAt)}</span>
+                  <span className="drawer-date">{dateWithWeekday(detail.startAt)}</span>
                   <span className="drawer-range">
                     {formatTime(detail.startAt)} – {!isSameDay(detail.startAt, detail.endAt) && `${dateWithYear(detail.endAt)} `}{formatTime(detail.endAt)}
                   </span>

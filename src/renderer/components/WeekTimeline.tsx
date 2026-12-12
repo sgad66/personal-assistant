@@ -57,12 +57,6 @@ export default function WeekTimeline({
   useEffect(() => {
     const node = scrollRef.current
     if (!node) return
-    const highlight = highlightEventId && node.querySelector<HTMLElement>('.is-new')
-    if (highlight) {
-      highlight.scrollIntoView({ block: 'center', inline: 'center' })
-      positioned.current = firstDay
-      return
-    }
     if (positioned.current === firstDay && lastSignal.current === focusTodaySignal) return
     positioned.current = firstDay
     lastSignal.current = focusTodaySignal
@@ -80,8 +74,13 @@ export default function WeekTimeline({
       .filter(({ item }) => item.continuation !== 'continues_from_prev')
       .map(({ top }) => top))
     const firstEventTop = starts.length ? Math.min(...starts) : 0
-    node.scrollTop = Math.max(0, nowTop !== undefined ? nowTop - 140 : firstEventTop - hourHeight)
-  }, [firstDay, days, empty, focusTodaySignal, hourHeight, layout, highlightEventId])
+    node.scrollTop = Math.max(0, nowTop !== undefined ? nowTop - 140 : firstEventTop - hourHeight - 10)
+  }, [firstDay, days, empty, focusTodaySignal, hourHeight, layout])
+
+  useEffect(() => {
+    if (!highlightEventId) return
+    scrollRef.current?.querySelector('.is-new')?.scrollIntoView?.({ block: 'center', inline: 'center' })
+  }, [firstDay, highlightEventId])
 
   return (
     <div className="timeline-week">
@@ -122,7 +121,7 @@ export default function WeekTimeline({
               <section key={day.date} className={`timeline-col ${day.isToday ? 'is-today' : ''}`}>
                 <header className="timeline-col-head">
                   <div className="timeline-col-date">
-                    <span className="day-name">{weekdayShort(day.date)}</span>
+                    <span className="day-name">{day.isToday ? '今天' : weekdayShort(day.date)}</span>
                     <span className={`day-number ${day.isToday ? 'is-today' : ''}`}>
                       {new Date(day.date).getDate()}
                     </span>
@@ -199,7 +198,7 @@ export default function WeekTimeline({
                       )
                     }
 
-                    const label = overlapping ? `${cluster.length} 项重叠` : `${cluster.length} 项安排`
+                    const label = overlapping ? `${cluster.length} 项 · 有重叠` : `${cluster.length} 项安排`
                     const isNew = cluster.some(({ item }) => item.eventId === highlightEventId)
                     const groupClass = 'timeline-cluster' + (overlapping ? '' : ' is-adjacent') + (isNew ? ' is-new' : '')
                     if (compact) {

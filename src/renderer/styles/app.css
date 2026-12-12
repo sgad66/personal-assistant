@@ -2194,11 +2194,81 @@
    Week
    ========================================================= */
 .week-page {
-  padding: 30px 32px 36px;
+  container: planner / inline-size;
 }
 
-.week-top {
-  padding: 0 2px 16px;
+.page.week-page {
+  padding: 16px clamp(14px, 3vw, 34px) 22px;
+}
+
+.week-page:has(> .timeline-week, > .week-grid-scroll) {
+  display: flex;
+  flex-direction: column;
+}
+
+.week-page:has(> .timeline-week, > .week-grid-scroll) > * {
+  flex: none;
+}
+
+.page.week-page > :is(.timeline-week, .week-grid-scroll) {
+  flex: 1 0 240px;
+  min-height: 240px;
+}
+
+.week-page .timeline-scroll {
+  min-height: 0;
+  max-height: none;
+  flex: 1;
+}
+
+.week-page .week-grid {
+  height: 100%;
+  min-width: 836px;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+}
+
+.week-page .day-column {
+  height: 100%;
+  min-height: 0;
+}
+
+.week-page .event-card {
+  flex-shrink: 0;
+  padding: 8px;
+  overflow-wrap: anywhere;
+}
+
+.week-page .event-time {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+
+.week-success {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 5px 12px;
+  margin-block: 0 12px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  color: var(--ink);
+  border-left: 3px solid var(--sage);
+}
+
+.week-success .icon-button { margin-left: auto; }
+.week-success > svg { color: var(--sage); flex-shrink: 0; }
+
+.page-top.week-top {
+  gap: 12px;
+  padding: 4px 0 16px;
+}
+
+.week-top .page-top-copy p {
+  color: var(--ink-2);
+  font-size: 13px;
 }
 
 .week-controls {
@@ -2244,7 +2314,6 @@
 }
 
 .empty-week-banner div {
-  flex: 1;
   min-width: 0;
 }
 
@@ -2329,11 +2398,13 @@
 .day-add {
   display: grid;
   place-items: center;
-  width: 24px;
-  height: 24px;
+  flex: none;
+  width: 26px;
+  height: 26px;
   border-radius: 7px;
-  color: var(--muted-2);
-  opacity: 0;
+  color: var(--ink-2);
+  background: var(--surface-2);
+  opacity: .82;
   transition:
     opacity 160ms ease,
     background 160ms ease,
@@ -2341,6 +2412,7 @@
 }
 
 .day-column:hover .day-add,
+.timeline-col:hover .day-add,
 .day-add:focus-visible {
   opacity: 1;
 }
@@ -4308,17 +4380,18 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  height: 26px;
+  height: 30px;
   padding: 0 10px;
   border-radius: 999px;
-  font-size: 11px;
-  color: var(--muted);
+  font-size: 12px;
+  color: var(--ink-2);
   transition:
     background 160ms ease,
     color 160ms ease,
     box-shadow 160ms ease;
 }
 
+.view-switch button:not(.is-active):hover { background: var(--surface-2); }
 .view-switch button.is-active {
   background: var(--paper-2);
   color: var(--ink);
@@ -4374,7 +4447,8 @@
 
 .timeline-canvas {
   display: grid;
-  grid-template-columns: 50px repeat(7, minmax(104px, 1fr));
+  min-width: 856px;
+  grid-template-columns: 50px repeat(7, minmax(0, 1fr));
   gap: 8px;
   padding: 0 8px 14px 2px;
   background: var(--surface);
@@ -4405,9 +4479,9 @@
   position: absolute;
   right: 8px;
   transform: translateY(-50%);
-  font-size: 9.5px;
+  font-size: 11px;
   line-height: 1;
-  color: var(--muted);
+  color: var(--ink-2);
   font-variant-numeric: tabular-nums;
 }
 
@@ -4503,7 +4577,7 @@
 }
 
 .timeline-event-time {
-  font-size: 9px;
+  font-size: 10.5px;
   line-height: 1.2;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
@@ -4513,7 +4587,7 @@
 }
 
 .timeline-event-title {
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1.35;
   font-weight: 600;
   color: var(--ink);
@@ -4528,13 +4602,13 @@
 }
 
 .timeline-event.is-tiny .timeline-event-title {
-  font-size: 10px;
+  font-size: 11px;
   line-height: 1.2;
   -webkit-line-clamp: 1;
 }
 
 .timeline-event-location {
-  font-size: 9px;
+  font-size: 11px;
   color: var(--muted-2);
   white-space: nowrap;
   overflow: hidden;
@@ -4927,7 +5001,7 @@
   z-index: 20;
   width: max-content;
   min-width: 200px;
-  max-width: min(320px, calc(100vw - 24px));
+  max-width: min(320px, calc(100cqw - 18px));
   padding: 6px;
   display: flex;
   flex-direction: column;
@@ -4957,6 +5031,11 @@
 .week-menu-hint {
   font-size: 11px;
   color: var(--muted);
+}
+
+.schedule-drawer:has(> .week-video-notice) {
+  align-items: center;
+  justify-content: center;
 }
 
 .week-video-notice {

@@ -72,14 +72,15 @@ html[data-ui-theme="pixel16"] .focus-view-button[aria-pressed="true"] {
 }
 
 .home-week-panel .timeline-canvas {
-  grid-template-columns: 44px repeat(7, minmax(88px, 1fr));
+  grid-template-columns: 44px repeat(7, minmax(0, 1fr));
+  min-width: 790px;
   gap: 5px;
 }
 
 .home-week-panel .timeline-gutter-head,
 .home-week-panel .timeline-col-head {
-  height: 44px;
-  min-height: 44px;
+  height: 58px;
+  min-height: 58px;
 }
 
 .home-week-panel .timeline-col-head {

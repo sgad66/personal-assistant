@@ -1,4 +1,5 @@
 import React, { useEffect, useRef } from 'react'
+import { hasOpenModal } from '../modal'
 import type { Page } from '../stores/navigation-store'
 import { getSkyBands, skyModeOfHour } from './sky-math'
 import { pixelEvents, usePixelStore } from './pixel-store'
@@ -1649,11 +1650,14 @@ export default function PixelWorldCanvas({ currentPage }: PixelWorldCanvasProps)
       }
     }
 
+    const isSceneTarget = (target: EventTarget | null): boolean =>
+      target instanceof Element && !hasOpenModal() && !target.closest(
+        'button, input, textarea, select, label, nav, a, [contenteditable="true"], [role="button"], [role="menu"], ' +
+        '.panel, .pixel-panel, .modal-layer, .timeline-scroll, .day-column, #solar-arc-container, #word-cloud-stage, #ai-mascot'
+      )
+
     const onPointerDown = (e: PointerEvent): void => {
-      const target = e.target as HTMLElement | null
-      if (target?.closest('input, textarea, [contenteditable="true"]')) {
-        return
-      }
+      if (e.button !== 0 || e.defaultPrevented || !isSceneTarget(e.target)) return
       document.body.classList.add('mouse-down')
       mouse.isDown = true
       mouse.downTime = performance.now()
@@ -1716,14 +1720,7 @@ export default function PixelWorldCanvas({ currentPage }: PixelWorldCanvasProps)
         suppressNextBlankClick = false
         return
       }
-      const target = e.target as HTMLElement | null
-      if (
-        target?.closest(
-          'button, input, textarea, select, nav, a, [role="button"], .pixel-panel, .modal-layer, #solar-arc-container, #word-cloud-stage, #ai-mascot'
-        )
-      ) {
-        return
-      }
+      if (e.defaultPrevented || !isSceneTarget(e.target)) return
 
       const px = e.clientX / PIXEL_SCALE
       const py = e.clientY / PIXEL_SCALE

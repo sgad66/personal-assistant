@@ -911,35 +911,119 @@ body {
 }
 
 /* Event detail inline form & sync pairing UI */
+.schedule-drawer {
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--ink);
+  overflow: hidden;
+  backdrop-filter: none;
+}
+
+.schedule-drawer:not([open]) { display: none; }
+.schedule-drawer::backdrop {
+  background: rgb(12 14 24 / 36%);
+  backdrop-filter: blur(3px);
+}
+
+.schedule-drawer .event-drawer {
+  --inset: clamp(16px, 4vw, 26px);
+  width: min(448px, 100%);
+  padding: 0 var(--inset);
+  background: var(--surface);
+  overscroll-behavior: contain;
+  scroll-padding-block: 80px 108px;
+}
+
+.schedule-drawer .drawer-head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  margin: 0 0 16px;
+  padding: 16px 0 12px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.drawer-caption { font-size: 14px; font-weight: 600; color: var(--ink-2); }
+.schedule-drawer .drawer-title { font-size: 22px; }
+.schedule-drawer .drawer-chips { flex-wrap: wrap; }
+.schedule-drawer .drawer-chips .chip { max-width: 100%; overflow-wrap: anywhere; }
+.schedule-drawer .drawer-range { font-size: 18px; overflow-wrap: anywhere; }
+.schedule-drawer .drawer-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  padding: 12px 0 16px;
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.schedule-drawer .drawer-actions .btn { min-height: 36px; }
+.schedule-drawer .drawer-actions .btn:disabled { opacity: .55; }
+.drawer-edit-error { grid-column: 1 / -1; overflow-wrap: anywhere; }
+
 .drawer-edit-form {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.drawer-edit-fields {
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
   display: flex;
   flex-direction: column;
   gap: 12px;
-  margin-top: 10px;
 }
 
 .drawer-edit-field {
   display: flex;
   flex-direction: column;
   gap: 5px;
-  font-size: 12.5px;
-  color: var(--muted);
+  min-width: 0;
+  font-size: 13px;
+  color: var(--ink-2);
 }
 
 .drawer-edit-field input,
+.drawer-edit-field select,
 .drawer-edit-field textarea {
-  padding: 9px 12px;
+  width: 100%;
+  min-width: 0;
+  min-height: 40px;
+  padding: 8px 10px;
   border-radius: var(--r-sm);
   border: 1px solid var(--line-strong);
   background: var(--surface-2);
   color: var(--ink);
-  font-size: 13.5px;
+  font-size: 14px;
 }
+
+.drawer-edit-field textarea { resize: vertical; min-height: 80px; line-height: 1.55; }
+.drawer-edit-fields .drawer-deadline-toggle { padding: 0; min-height: 26px; }
+.drawer-duration-hint { color: var(--ink-2); font-size: 12px; margin-top: -5px; text-align: right; }
 
 .drawer-edit-row {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
   gap: 10px;
+}
+
+@media (max-height: 560px) {
+  .schedule-drawer .drawer-head { padding: 8px 0; margin-bottom: 10px; }
+  .schedule-drawer .drawer-actions { padding: 8px 0; }
+  .drawer-edit-fields { gap: 8px; }
 }
 
 .drawer-edit-error {
