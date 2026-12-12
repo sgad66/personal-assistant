@@ -1,7 +1,7 @@
 import React, { useEffect, useRef } from 'react'
 import type { Contact, Envelope, Friend, SocialView } from '@shared/social'
 import Icon, { type IconName } from '../Icon'
-import { describe } from '../settings/SocialSettings'
+import { describe } from './Messages'
 
 export const states = { online: '在线', busy: '忙碌', away: '离开', offline: '离线' }
 export const nameOf = (c: Contact) => c.remark || c.nickname

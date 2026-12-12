@@ -14,6 +14,6 @@ export const SETTINGS_SECTIONS: readonly SettingsSectionMeta[] = [
   { key: 'vision', title: '桌面识别', hint: '后台桌面监听、原始截图存档', icon: 'image' },
   { key: 'ai', title: 'AI 与连接', hint: '模型密钥、联网搜索、本地引擎、消息接入', icon: 'spark' },
   { key: 'devices', title: '手机互通', hint: '局域网配对安卓端，同步日程与对话', icon: 'refresh' },
-  { key: 'social', title: '好友互联', hint: '交换名片、聊天、分享日程和知识', icon: 'spark' },
+  { key: 'social', title: '好友互联', hint: '设置昵称和本机地址，开启或关闭好友连接', icon: 'friends' },
   { key: 'data', title: '数据与隐私', hint: '本地存储说明、重置本地记录', icon: 'history' }
 ]

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Contact, ContactPrefs, Entry } from '@shared/social'
 import Icon from '../Icon'
-import { describe, type Run } from '../settings/SocialSettings'
+import { describe, type Run } from './Messages'
 import { parseTags } from './Account'
 import { Avatar, FileLink, Modal, Search, Tool, clock, day, errorText, nameOf, preview, states } from './Common'
 
@@ -108,12 +108,22 @@ export function Profile({ friend: f, run, close, history, drawer }: {
         <span>{preview(m)}</span><small>{day(m.timestamp)}</small>
       </button>) : <small>暂无共同文件记录</small>}
     </div>
-    <details><summary>连接信息</summary><p>{f.address}</p><small>公钥 · {peer}</small>
-      {confirm ? <div><p>移除好友并取消未送达消息？</p><div className="fr-end">
-        <button onClick={() => setConfirm(false)}>取消</button>
-        <button className="fr-danger" onClick={() => run({ op: 'remove', peer })}>确认移除</button>
-      </div></div> : <button className="fr-danger" onClick={() => setConfirm(true)}>移除好友</button>}
-    </details>
+    <details><summary>连接信息</summary><p>{f.address}</p><small>公钥 · {peer}</small></details>
+    <button type="button" className="fr-danger fr-remove" onClick={() => setConfirm(true)}>
+      <Icon name="trash" size={15}/>移除好友
+    </button>
+    {confirm && <Modal title="移除好友" close={() => setConfirm(false)}>
+      <div className="fr-form">
+        <p>确定要移除好友「{nameOf(f)}」吗？未送达的消息将被取消。</p>
+        <div className="fr-end">
+          <button className="fr-secondary" onClick={() => setConfirm(false)}>取消</button>
+          <button className="fr-danger" onClick={() => {
+            setConfirm(false)
+            void run({ op: 'remove', peer })
+          }}>确认移除</button>
+        </div>
+      </div>
+    </Modal>}
   </aside>
 }
 

@@ -32,7 +32,9 @@ export default function FriendsPage() {
   useEffect(() => { showDrawer(false) }, [wide, narrow])
   useEffect(() => {
     if (!drawer || popup) return
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') showDrawer(false) }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !frame.current?.querySelector('dialog[open]')) showDrawer(false)
+    }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
   }, [drawer, popup])

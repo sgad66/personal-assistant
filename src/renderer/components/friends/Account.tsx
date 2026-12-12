@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { Presence, SocialView } from '@shared/social'
-import type { Run } from '../settings/SocialSettings'
+import type { Run } from './Messages'
 import { Avatar, Modal, myState, states } from './Common'
 
 export const parseTags = (value: string) => Array.from(new Set(value.split(/[,，\s]+/).filter(Boolean)))

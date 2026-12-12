@@ -1,7 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Contact, Entry, Payload } from '@shared/social'
 import Icon from '../Icon'
-import { Actions, Composer, describe, status, type Run, type Send } from '../settings/SocialSettings'
+import { Actions, Composer, describe, status, type Run, type Send } from './Messages'
 import { Avatar, FileLink, Modal, Tool, clock, day, errorText, nameOf, preview, states } from './Common'
 
 function ChatInput({ send, peer, entries, reply, clear, error }: {
@@ -92,10 +92,7 @@ function ChatInput({ send, peer, entries, reply, clear, error }: {
       <button className="fr-primary" disabled={busy || (!text.trim() && !file)} title="发送消息">发送<Icon name="send" size={15}/></button>
     </form>
     {card && <Modal title="发送卡片或紧急消息" close={() => showCard(false)}>
-      <div className="social-panel">
-        <Composer entries={entries} send={send} initial="schedule_invite" clear={() => showCard(false)}/>
-        {error && <p role="alert">{error}</p>}
-      </div>
+      <Composer entries={entries} send={send} close={() => showCard(false)} error={error}/>
     </Modal>}
   </div>
 }

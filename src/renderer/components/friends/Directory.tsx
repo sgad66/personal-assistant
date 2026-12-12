@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Contact, SocialView } from '@shared/social'
 import Icon from '../Icon'
-import type { Run } from '../settings/SocialSettings'
+import type { Run } from './Messages'
 import { Avatar, Search, Tool, clock, day, myState, nameOf, preview, states } from './Common'
 
 export default function Directory({ view, pick, add, account, run }: {
