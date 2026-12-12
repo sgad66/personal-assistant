@@ -82,6 +82,13 @@ describe('主题化加载进度界面与启动参数解析', () => {
     mkdirSync(path.join(root, '.app-data'), { recursive: true })
     writeFileSync(path.join(root, '.app-data', 'ui-prefs.json'), JSON.stringify({ uiStyle: 'pixel16', theme: 'dark' }))
     expect(splashTemplate.readUiPrefs(root)).toEqual({ uiStyle: 'pixel16', theme: 'dark' })
+
+    writeFileSync(
+      path.join(root, '.app-data', 'ui-prefs.json'),
+      '\uFEFF' + JSON.stringify({ uiStyle: 'nebula', theme: 'dark' }),
+      'utf-8'
+    )
+    expect(splashTemplate.readUiPrefs(root)).toEqual({ uiStyle: 'nebula', theme: 'dark' })
   })
 
   it('launch.cjs parseArgs 正确解析 --gui / --silent / --external-splash / --progress-file', () => {

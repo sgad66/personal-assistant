@@ -1048,7 +1048,10 @@ function loadInitialUiPrefs(): void {
   for (const file of candidates) {
     try {
       if (!existsSync(file)) continue
-      const parsed = JSON.parse(readFileSync(file, 'utf-8')) as { uiStyle?: unknown; theme?: unknown }
+      const parsed = JSON.parse(readFileSync(file, 'utf-8').replace(/^\uFEFF/, '')) as {
+        uiStyle?: unknown
+        theme?: unknown
+      }
       currentUiStyle = parsed.uiStyle === 'classic' ? 'classic' : parsed.uiStyle === 'nebula' ? 'nebula' : 'pixel16'
       currentTheme = parsed.theme === 'dark' ? 'dark' : 'light'
       return
@@ -1151,10 +1154,33 @@ function extractWakeAckPath(argv: readonly string[]): string | undefined {
   return undefined
 }
 
+function extractProgressPath(argv: readonly string[]): string | undefined {
+  for (const arg of argv) {
+    if (arg.startsWith('--progress-file=')) {
+      const target = arg.slice('--progress-file='.length).trim()
+      if (target.length > 0) return target
+    }
+  }
+  return undefined
+}
+
 function writeWakeAck(argv: readonly string[]): void {
   const ackPath = extractWakeAckPath(argv)
-  if (!ackPath) return
-  writeJsonAtomic(ackPath, { ok: true, mainPid: process.pid, wokenAt: Date.now() })
+  if (ackPath) {
+    writeJsonAtomic(ackPath, { ok: true, mainPid: process.pid, wokenAt: Date.now() })
+  }
+  const remoteProgress = extractProgressPath(argv)
+  if (remoteProgress) {
+    writeJsonAtomic(remoteProgress, {
+      percent: 100,
+      stage: '已唤起窗口',
+      detail: '正在切换到 AI 日程助手…',
+      stepIndex: 3,
+      status: 'done',
+      mainPid: process.pid,
+      updatedAt: Date.now()
+    })
+  }
 }
 
 const gotLock = app.requestSingleInstanceLock()
@@ -1184,13 +1210,13 @@ function createSplashWindow(): void {
     height: 320,
     frame: false,
     resizable: false,
-    minimizable: false,
+    minimizable: true,
     maximizable: false,
     fullscreenable: false,
     show: false,
     center: true,
     skipTaskbar: false,
-    alwaysOnTop: true,
+    alwaysOnTop: false,
     title: 'PA_SPLASH_LOADER',
     backgroundColor: splashBackgroundColor(currentUiStyle, currentTheme),
     webPreferences: {
@@ -1213,7 +1239,7 @@ function revealWindow(window: BrowserWindow): void {
   reportStartupProgress(100, '启动完成', '正在进入 AI 日程助手…', 'done')
   writeWakeAck(process.argv)
   const override = Number.parseInt(process.env.PA_SPLASH_MS ?? '', 10)
-  const minimum = externalSplash ? 0 : Number.isFinite(override) && override > 0 ? override : 700
+  const minimum = externalSplash ? 0 : Number.isFinite(override) && override > 0 ? override : 0
   const wait = Math.max(0, minimum - (Date.now() - splashStartedAt))
   setTimeout(() => {
     if (splashWindow && !splashWindow.isDestroyed()) {

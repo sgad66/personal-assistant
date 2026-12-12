@@ -218,6 +218,30 @@ function spawnElectronSplash(root, progressFile) {
 }
 
 /**
+ * @param {string} root
+ * @param {{ autoSetupMedia?: boolean }} config
+ * @param {LaunchArgs} args
+ * @returns {boolean}
+ */
+function canFastProdLaunch(root, config, args) {
+  if (args.mode !== 'auto' && args.mode !== 'prod') return false
+  const requiredFiles = [
+    path.join(root, 'node_modules', 'electron', 'dist', 'electron.exe'),
+    path.join(root, 'out', 'main', 'index.js'),
+    path.join(root, 'out', 'preload', 'index.js'),
+    path.join(root, 'out', 'renderer', 'index.html'),
+    path.join(root, 'node_modules', 'electron', 'package.json'),
+    path.join(root, 'node_modules', 'electron-vite', 'package.json'),
+    path.join(root, 'node_modules', 'vite', 'package.json'),
+    path.join(root, 'node_modules', 'react', 'package.json'),
+    path.join(root, 'node_modules', 'react-dom', 'package.json')
+  ]
+  if (!requiredFiles.every((file) => fs.existsSync(file))) return false
+  if (config.autoSetupMedia && !args.skipMedia && !probeMediaEnv(root).ready) return false
+  return true
+}
+
+/**
  * @returns {Promise<number>}
  */
 async function main() {
@@ -337,152 +361,164 @@ async function main() {
     launcherVersion: LAUNCHER_VERSION
   })
 
-  section('环境检测')
-  emitProgress(20, '检测运行环境', '正在检查系统版本、Node.js 与项目完整性…', 0)
-  const report = await probeAll({ root, mode: 'launch', startPort: config.portRange, portCount: 5 })
-  for (const probe of report.items) {
-    item(probe.order, probe.name, resultText(probe.result))
-    log(root, {
-      phase: '检测',
-      item: probe.name,
-      result: probe.result === 'pass' ? '通过' : probe.result === 'missing' ? '缺失' : probe.result === 'unknown' ? '未知' : '失败',
-      code: probe.code || '',
-      durationMs: probe.durationMs || 0,
-      detail: probe.detail || ''
-    })
-  }
-  emitProgress(34, '环境检测完成', '正在校验项目依赖与运行文件…', 1)
+  let mode = 'prod'
+  let modeLabel = '生产模式'
+  let reason = '构建产物完整（快速启动）'
+  let port = config.portRange
 
-  let repaired = false
-  const depsItem = report.items.find((entry) => entry.order === 4)
-  if (depsItem && depsItem.result === 'missing') {
-    emitProgress(38, '安装项目依赖', '首次运行将自动安装依赖，请勿关闭窗口…', 1)
-    const result = await repairDeps(root, {
-      autoInstall: config.autoInstall,
-      gui: useGui,
-      onProgress: ({ elapsedSec, message }) => {
-        const pct = Math.min(52, 38 + Math.floor(elapsedSec / 6))
-        emitProgress(pct, '正在安装项目依赖', message ? `${message.slice(0, 48)} (${elapsedSec}s)` : `后台安装进行中 (${elapsedSec}s)…`, 1)
+  if (canFastProdLaunch(root, config, args)) {
+    section('启动模式')
+    line(`启动模式：${modeLabel}（原因：${reason}）`)
+    log(root, { phase: '模式选择', item: '启动模式', result: '通过', detail: `${modeLabel}：${reason}` })
+    emitProgress(72, '快速校验完成', '构建与离线组件就绪，正在拉起主程序…', 2)
+  } else {
+    section('环境检测')
+    emitProgress(20, '检测运行环境', '正在检查系统版本、Node.js 与项目完整性…', 0)
+    const report = await probeAll({ root, mode: 'launch', startPort: config.portRange, portCount: 5 })
+    for (const probe of report.items) {
+      item(probe.order, probe.name, resultText(probe.result))
+      log(root, {
+        phase: '检测',
+        item: probe.name,
+        result: probe.result === 'pass' ? '通过' : probe.result === 'missing' ? '缺失' : probe.result === 'unknown' ? '未知' : '失败',
+        code: probe.code || '',
+        durationMs: probe.durationMs || 0,
+        detail: probe.detail || ''
+      })
+    }
+    emitProgress(34, '环境检测完成', '正在校验项目依赖与运行文件…', 1)
+
+    let repaired = false
+    const depsItem = report.items.find((entry) => entry.order === 4)
+    if (depsItem && depsItem.result === 'missing') {
+      emitProgress(38, '安装项目依赖', '首次运行将自动安装依赖，请勿关闭窗口…', 1)
+      const result = await repairDeps(root, {
+        autoInstall: config.autoInstall,
+        gui: useGui,
+        onProgress: ({ elapsedSec, message }) => {
+          const pct = Math.min(52, 38 + Math.floor(elapsedSec / 6))
+          emitProgress(pct, '正在安装项目依赖', message ? `${message.slice(0, 48)} (${elapsedSec}s)` : `后台安装进行中 (${elapsedSec}s)…`, 1)
+        }
+      })
+      if (result.cancelled) {
+        clear(root)
+        await fail('E_LAUNCH_DEPS_MISSING', root, noPause, progressFile, currentPercent)
+        return 2
       }
-    })
-    if (result.cancelled) {
+      if (!result.ok) {
+        clear(root)
+        await fail(result.code || 'E_LAUNCH_DEPS_MISSING', root, noPause, progressFile, currentPercent)
+        return 2
+      }
+      repaired = true
+    }
+    const binaryItem = report.items.find((entry) => entry.order === 5)
+    if (binaryItem && binaryItem.result === 'missing') {
+      emitProgress(54, '修复 Electron 运行环境', '正在自动补齐桌面端运行文件…', 1)
+      const result = await repairBinary(root, {
+        autoRepairBinary: config.autoRepairBinary,
+        gui: useGui,
+        onProgress: ({ elapsedSec }) => {
+          const pct = Math.min(60, 54 + Math.floor(elapsedSec / 6))
+          emitProgress(pct, '正在下载 Electron 运行文件', `后台配置中 (${elapsedSec}s)…`, 1)
+        }
+      })
+      if (!result.ok) {
+        clear(root)
+        await fail(result.code || 'E_LAUNCH_ELECTRON_BINARY_MISSING', root, noPause, progressFile, currentPercent)
+        return 2
+      }
+      repaired = true
+    }
+
+    const finalReport = repaired ? await probeAll({ root, mode: 'launch', startPort: config.portRange, portCount: 5 }) : report
+    const derived = deriveMode(finalReport)
+
+    const artifactsItem = finalReport.items.find((entry) => entry.order === 6)
+    const autoBuild = args.mode === 'auto' && artifactsItem?.result === 'incomplete'
+    mode = args.mode === 'auto' ? derived.mode : args.mode
+    if (mode === 'blocked' && autoBuild && derived.reason.includes('端口')) mode = 'dev'
+    if (mode === 'blocked') {
+      clear(root)
+      const code = derived.reason.includes('端口') ? 'E_LAUNCH_PORT_IN_USE' : 'E_LAUNCH_SELFCHECK_BLOCKED'
+      await fail(code, root, noPause, progressFile, currentPercent)
+      return 2
+    }
+    if (mode === 'repair') {
       clear(root)
       await fail('E_LAUNCH_DEPS_MISSING', root, noPause, progressFile, currentPercent)
       return 2
     }
-    if (!result.ok) {
-      clear(root)
-      await fail(result.code || 'E_LAUNCH_DEPS_MISSING', root, noPause, progressFile, currentPercent)
-      return 2
-    }
-    repaired = true
-  }
-  const binaryItem = report.items.find((entry) => entry.order === 5)
-  if (binaryItem && binaryItem.result === 'missing') {
-    emitProgress(54, '修复 Electron 运行环境', '正在自动补齐桌面端运行文件…', 1)
-    const result = await repairBinary(root, {
-      autoRepairBinary: config.autoRepairBinary,
-      gui: useGui,
-      onProgress: ({ elapsedSec }) => {
-        const pct = Math.min(60, 54 + Math.floor(elapsedSec / 6))
-        emitProgress(pct, '正在下载 Electron 运行文件', `后台配置中 (${elapsedSec}s)…`, 1)
-      }
-    })
-    if (!result.ok) {
-      clear(root)
-      await fail(result.code || 'E_LAUNCH_ELECTRON_BINARY_MISSING', root, noPause, progressFile, currentPercent)
-      return 2
-    }
-    repaired = true
-  }
 
-  const finalReport = repaired ? await probeAll({ root, mode: 'launch', startPort: config.portRange, portCount: 5 }) : report
-  const derived = deriveMode(finalReport)
-
-  const artifactsItem = finalReport.items.find((entry) => entry.order === 6)
-  const autoBuild = args.mode === 'auto' && artifactsItem?.result === 'incomplete'
-  let mode = args.mode === 'auto' ? derived.mode : args.mode
-  if (mode === 'blocked' && autoBuild && derived.reason.includes('端口')) mode = 'dev'
-  if (mode === 'blocked') {
-    clear(root)
-    const code = derived.reason.includes('端口') ? 'E_LAUNCH_PORT_IN_USE' : 'E_LAUNCH_SELFCHECK_BLOCKED'
-    await fail(code, root, noPause, progressFile, currentPercent)
-    return 2
-  }
-  if (mode === 'repair') {
-    clear(root)
-    await fail('E_LAUNCH_DEPS_MISSING', root, noPause, progressFile, currentPercent)
-    return 2
-  }
-
-  let autoBuilt = false
-  if (autoBuild) {
-    emitProgress(64, '首次构建应用', '正在生成本地运行产物，完成后启动更快…', 2)
-    const built = await buildArtifacts(root, {
-      gui: useGui,
-      onProgress: ({ elapsedSec }) => {
-        const pct = Math.min(73, 64 + Math.floor(elapsedSec / 4))
-        emitProgress(pct, '正在构建应用产物', `首次构建中 (${elapsedSec}s)…`, 2)
-      }
-    })
-    if (built.ok) {
-      mode = 'prod'
-      autoBuilt = true
-    } else {
-      line('首次构建未成功，将改用开发模式启动')
-      log(root, { phase: '修复', item: '首次构建', result: '失败', detail: built.detail || '回退开发模式' })
-    }
-  } else if (mode === 'prod' && artifactsItem && artifactsItem.result === 'incomplete') {
-    emitProgress(64, '构建应用产物', '正在补齐生产模式构建产物…', 2)
-    const built = await buildArtifacts(root, {
-      gui: useGui,
-      onProgress: ({ elapsedSec }) => {
-        const pct = Math.min(73, 64 + Math.floor(elapsedSec / 4))
-        emitProgress(pct, '正在构建应用产物', `构建中 (${elapsedSec}s)…`, 2)
-      }
-    })
-    if (!built.ok) {
-      clear(root)
-      await fail('E_LAUNCH_BUILD_INCOMPLETE', root, noPause, progressFile, currentPercent)
-      return 2
-    }
-  } else {
-    emitProgress(68, '校验应用构建产物', '构建产物完整，准备检查离线识别能力…', 2)
-  }
-
-  if (config.autoSetupMedia && !args.skipMedia) {
-    const media = probeMediaEnv(root)
-    if (!media.ready) {
-      section('离线识别环境配置')
-      line('首次运行将自动配置离线图片识别、语音转写与 PDF/DOCX 读取环境（失败不影响打开应用）')
-      emitProgress(75, '配置离线识别与语音模型', '首次将自动配置本地 OCR/语音组件…', 2)
-      const mediaResult = await repairMedia(root, {
-        autoSetupMedia: config.autoSetupMedia,
+    let autoBuilt = false
+    if (autoBuild) {
+      emitProgress(64, '首次构建应用', '正在生成本地运行产物，完成后启动更快…', 2)
+      const built = await buildArtifacts(root, {
         gui: useGui,
         onProgress: ({ elapsedSec }) => {
-          const pct = Math.min(82, 75 + Math.floor(elapsedSec / 8))
-          emitProgress(pct, '配置离线识别组件', `后台配置进行中 (${elapsedSec}s)…`, 2)
+          const pct = Math.min(73, 64 + Math.floor(elapsedSec / 4))
+          emitProgress(pct, '正在构建应用产物', `首次构建中 (${elapsedSec}s)…`, 2)
         }
       })
-      if (!mediaResult.ok) {
-        line(`提示：离线识别环境暂未完全配置（${mediaResult.detail}），不影响应用正常启动；可在应用设置中配置云端 AI，或联网后再次双击启动自动补齐`)
+      if (built.ok) {
+        mode = 'prod'
+        autoBuilt = true
+      } else {
+        line('首次构建未成功，将改用开发模式启动')
+        log(root, { phase: '修复', item: '首次构建', result: '失败', detail: built.detail || '回退开发模式' })
+      }
+    } else if (mode === 'prod' && artifactsItem && artifactsItem.result === 'incomplete') {
+      emitProgress(64, '构建应用产物', '正在补齐生产模式构建产物…', 2)
+      const built = await buildArtifacts(root, {
+        gui: useGui,
+        onProgress: ({ elapsedSec }) => {
+          const pct = Math.min(73, 64 + Math.floor(elapsedSec / 4))
+          emitProgress(pct, '正在构建应用产物', `构建中 (${elapsedSec}s)…`, 2)
+        }
+      })
+      if (!built.ok) {
+        clear(root)
+        await fail('E_LAUNCH_BUILD_INCOMPLETE', root, noPause, progressFile, currentPercent)
+        return 2
+      }
+    } else {
+      emitProgress(68, '校验应用构建产物', '构建产物完整，准备检查离线识别能力…', 2)
+    }
+
+    if (config.autoSetupMedia && !args.skipMedia) {
+      const media = probeMediaEnv(root)
+      if (!media.ready) {
+        section('离线识别环境配置')
+        line('首次运行将自动配置离线图片识别、语音转写与 PDF/DOCX 读取环境（失败不影响打开应用）')
+        emitProgress(75, '配置离线识别与语音模型', '首次将自动配置本地 OCR/语音组件…', 2)
+        const mediaResult = await repairMedia(root, {
+          autoSetupMedia: config.autoSetupMedia,
+          gui: useGui,
+          onProgress: ({ elapsedSec }) => {
+            const pct = Math.min(82, 75 + Math.floor(elapsedSec / 8))
+            emitProgress(pct, '配置离线识别组件', `后台配置进行中 (${elapsedSec}s)…`, 2)
+          }
+        })
+        if (!mediaResult.ok) {
+          line(`提示：离线识别环境暂未完全配置（${mediaResult.detail}），不影响应用正常启动；可在应用设置中配置云端 AI，或联网后再次双击启动自动补齐`)
+        }
       }
     }
-  }
 
-  const modeLabel = mode === 'prod' ? '生产模式' : '开发模式'
-  const reason = mode === 'prod' ? (autoBuilt ? '首次启动已完成应用构建' : '构建产物完整') : derived.reason
-  section('启动模式')
-  line(`启动模式：${modeLabel}（原因：${reason}）`)
-  log(root, { phase: '模式选择', item: '启动模式', result: '通过', detail: `${modeLabel}：${reason}` })
+    modeLabel = mode === 'prod' ? '生产模式' : '开发模式'
+    reason = mode === 'prod' ? (autoBuilt ? '首次启动已完成应用构建' : '构建产物完整') : derived.reason
+    section('启动模式')
+    line(`启动模式：${modeLabel}（原因：${reason}）`)
+    log(root, { phase: '模式选择', item: '启动模式', result: '通过', detail: `${modeLabel}：${reason}` })
 
-  const portResult = mode === 'dev' ? await findFreePort(config.portRange, 5) : undefined
-  if (portResult?.port === null) {
-    clear(root)
-    await fail('E_LAUNCH_PORT_IN_USE', root, noPause, progressFile, currentPercent)
-    return 2
+    const portResult = mode === 'dev' ? await findFreePort(config.portRange, 5) : undefined
+    if (portResult?.port === null) {
+      clear(root)
+      await fail('E_LAUNCH_PORT_IN_USE', root, noPause, progressFile, currentPercent)
+      return 2
+    }
+    port = portResult?.port ?? config.portRange
   }
-  const port = portResult?.port ?? config.portRange
 
   emitProgress(85, '启动 AI 日程助手', args.silent ? '正在静默启动并驻留系统托盘…' : `正在以${modeLabel}拉起主程序…`, 3)
   const launchNow = Date.now()
@@ -582,6 +618,9 @@ async function startApplication(root, mode, port, opts) {
   const exe = path.join(root, 'node_modules', 'electron', 'dist', 'electron.exe')
   // windowsHide 必须为 false：带 CREATE_NO_WINDOW 拉起 Electron 时，主窗口会被创建但始终不显示
   const electronArgs = opts && opts.silent ? [root, '--silent'] : [root]
+  if (opts && opts.progressFile) {
+    electronArgs.push(`--progress-file=${opts.progressFile}`)
+  }
   const child = spawn(exe, electronArgs, {
     cwd: root,
     detached: true,
