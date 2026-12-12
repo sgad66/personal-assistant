@@ -20,6 +20,18 @@ function mediaRoot(): string {
   }
   return nearestProject ?? resolve(__dirname, '../..')
 }
+
+export async function captureLensPatch(bounds: Electron.Rectangle): Promise<Buffer | null> {
+  const root = mediaRoot()
+  const python = join(root, '.media-env', 'python.exe')
+  if (!existsSync(python)) return null
+  const { x, y, width, height } = bounds
+  const args = [x, y, x + width, y + height].map(String)
+  const { stdout } = await run(python, ['-I', join(root, 'scripts', 'media.py'), 'lens', ...args],
+    { cwd: root, windowsHide: true, timeout: 700, maxBuffer: 8 * 1024 * 1024, encoding: 'buffer' })
+  return stdout
+}
+
 export function extractDocument(format: 'pdf' | 'docx', bytes: ArrayBuffer): Promise<string> {
   const root = mediaRoot()
   return new Promise((resolveText, reject) => {

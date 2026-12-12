@@ -2,7 +2,7 @@ import { BrowserWindow, type Display, type Point } from 'electron'
 import { join } from 'node:path'
 import type { ClipboardSnapshotDto } from '@shared/ipc-contracts'
 import { computeUfoScene } from '@shared/capture/ufo-scene'
-import { captureBackdrop, cropBackdrop, type LensBounds } from './blackhole-backdrop'
+import { captureBackdrop, type LensBounds } from './blackhole-backdrop'
 import { NEBULA_DONE_HTML, NEBULA_OVERLAY_DURATION_MS, NEBULA_OVERLAY_HTML } from './blackhole-overlay-html'
 
 export type OverlayUiStyle = 'pixel16' | 'classic' | 'nebula'
@@ -1401,7 +1401,8 @@ export function showDesktopUfoOverlay(
   activeOverlayWindow = win
   win.setAlwaysOnTop(true, 'screen-saver')
   win.setIgnoreMouseEvents(true)
-  const backdrop = isNebula ? captureBackdrop(display) : null
+  // Windows may initially constrain the transparent window to the work area.
+  if (isNebula) win.setBounds(display.bounds)
 
   return new Promise((resolve) => {
     let settled = false
@@ -1436,17 +1437,11 @@ export function showDesktopUfoOverlay(
         imageDataUrl: payload.kind === 'image' ? (payload.imageDataUrl ?? null) : null
       })
       if (isNebula) {
-        const [lens, image] = await Promise.all([
-          win.webContents.executeJavaScript(`window.__prepareBlackHole(${initData})`) as Promise<LensBounds>,
-          backdrop
-        ]).catch(() => [null, null] as const)
+        const lens: LensBounds | null = await win.webContents
+          .executeJavaScript(`window.__prepareBlackHole(${initData})`).catch(() => null)
+        if (!lens || win.isDestroyed()) return finish()
+        initData = JSON.stringify(await captureBackdrop(display, lens))
         if (win.isDestroyed()) return
-        if (!lens) return finish()
-        try {
-          initData = JSON.stringify(image ? cropBackdrop(image, display, lens) : null)
-        } catch {
-          initData = 'null'
-        }
       }
       win.showInactive()
       const entryFn = isNebula ? '__startBlackHole' : isClassic ? '__startClassicExtract' : '__startUfo'

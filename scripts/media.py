@@ -335,7 +335,12 @@ def document_text(kind):
     return "\n".join(chunks)[:32001]
 
 
-if __name__ == "__main__" and sys.argv[1] in ("pdf", "docx"):
+if __name__ == "__main__" and sys.argv[1] == "lens":
+    from PIL import ImageGrab
+    bounds = tuple(map(int, sys.argv[2:6]))
+    patch = ImageGrab.grab(bbox=bounds, all_screens=True)
+    patch.save(sys.stdout.buffer, format="PNG", compress_level=1)
+elif __name__ == "__main__" and sys.argv[1] in ("pdf", "docx"):
     print(document_text(sys.argv[1]))
 elif __name__ == "__main__":
     recognize = recognize_image if sys.argv[1] == "vision" else recognize_voice
