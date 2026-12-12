@@ -4,7 +4,9 @@
 const path = require('node:path')
 const { LAUNCHER_VERSION, CONTRACT_VERSION } = require('./lib/messages.cjs')
 const { load } = require('./lib/config.cjs')
-const { probeAll, deriveMode } = require('./lib/env-probe.cjs')
+const fs = require('node:fs')
+const { useSharedHome } = require('./lib/shared-home.cjs')
+const { probeAll, probeDeps, probeBinary, deriveMode } = require('./lib/env-probe.cjs')
 const { status: shortcutStatus, projectShortcutSpec } = require('./lib/shell-link.cjs')
 const { probeMediaEnv } = require('./lib/repair.cjs')
 const { log, logPath } = require('./lib/logger.cjs')
@@ -40,6 +42,7 @@ function shortcutText(state) {
  * @returns {Promise<number>}
  */
 async function main() {
+  const home = useSharedHome(ROOT)
   ensureRuntimePath(ROOT)
   const argv = process.argv.slice(2)
   const json = argv.includes('--json')
@@ -47,10 +50,13 @@ async function main() {
   const { config } = load(ROOT)
   const started = Date.now()
 
-  const report = await probeAll({ root: ROOT, mode: 'selfcheck', startPort: config.portRange, portCount: 5 })
+  const store = fs.existsSync(path.join(home, 'npm', 'node_modules')) ? path.join(home, 'npm') : ROOT
+  const report = await probeAll({ root: ROOT, mode: 'selfcheck', startPort: config.portRange, portCount: 5,
+    probes: { deps: () => probeDeps(ROOT, store), binary: () => probeBinary(store) } })
+  const media = probeMediaEnv(fs.existsSync(path.join(home, '.media-env')) ? home : ROOT)
   const shortcut = shortcutStatus(projectShortcutSpec(ROOT, config.shortcutName))
   const derived = deriveMode(report)
-  const conclusion = report.summary
+  const conclusion = report.summary === 'ready' && !media.ready && config.autoSetupMedia ? 'repairable' : report.summary
   const modeLabel = derived.mode === 'prod' ? '生产模式' : derived.mode === 'dev' ? '开发模式' : derived.mode === 'repair' ? '需要修复' : '不启动'
   const conclusionLabel = conclusion === 'ready' ? '就绪' : conclusion === 'repairable' ? '可修复' : '阻断'
   const jsonPayload = {
@@ -62,6 +68,7 @@ async function main() {
     reason: derived.reason,
     selectedPort: report.selectedPort,
     items: report.items,
+    home, media,
     shortcut
   }
 
@@ -74,7 +81,7 @@ async function main() {
       item(probe.order, probe.name, resultText(probe.result) + (probe.detail ? `（${probe.detail}）` : ''))
     }
     item(8, '桌面快捷方式', shortcutText(shortcut))
-    const media = probeMediaEnv(ROOT)
+    line('共享目录：' + home)
     item(9, '离线媒体环境', media.ready ? '已就绪' : `未配置（${media.detail}；首次启动将自动下载，不影响打开应用）`)
     section('自检结论')
     line(`结论：${conclusionLabel}`)

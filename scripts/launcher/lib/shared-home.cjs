@@ -41,7 +41,7 @@ function lockSetup(home) {
   const name = createHash('sha256').update(home.toLowerCase()).digest('hex')
   const server = net.createServer(socket => socket.destroy())
   return new Promise((resolve, reject) => {
-    server.once('error', err => err.code === 'EADDRINUSE' ? resolve(null) : reject(err))
+    server.once('error', err => /** @type {NodeJS.ErrnoException} */ (err).code === 'EADDRINUSE' ? resolve(null) : reject(err))
     server.listen('\\\\.\\pipe\\personal-assistant-' + name, () => {
       server.unref()
       resolve(() => server.close())

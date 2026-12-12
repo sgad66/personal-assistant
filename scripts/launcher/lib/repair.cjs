@@ -5,7 +5,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const { execFileSync, spawn } = require('node:child_process')
 const { describe } = require('./messages.cjs')
-const { probeDeps, probeBinary, probeArtifacts } = require('./env-probe.cjs')
+const { probeDeps, inspectPackages, probeBinary, probeArtifacts } = require('./env-probe.cjs')
 const { countdown } = require('./ui.cjs')
 const { log } = require('./logger.cjs')
 const { ensureRuntimePath } = require('./child-env.cjs')
@@ -182,8 +182,28 @@ async function repairDeps(root, options) {
   const mirror = projectMirror || FALLBACK_MIRROR
   const baseEnv = { ...process.env, ELECTRON_MIRROR: mirror, npm_config_electron_mirror: mirror }
   ensureRuntimePath(root, { env: baseEnv })
-  let result = await runCommandAsync('cmd.exe', ['/d', '/c', 'npm.cmd install --no-audit --no-fund'], {
-    cwd: root,
+  const store = path.join(process.env.PA_SHARED_DIR, 'npm')
+  const modules = path.join(store, 'node_modules')
+  if (fs.realpathSync(modules) !== fs.realpathSync(path.join(root, 'node_modules'))) {
+    throw new Error('共享依赖目录不匹配')
+  }
+  // Install against the physical store. npm may replace a node_modules junction.
+  const { name, version, dependencies, devDependencies, overrides } =
+    JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'))
+  fs.writeFileSync(path.join(store, 'package.json'), JSON.stringify({ name, version, dependencies, devDependencies, overrides }))
+  fs.copyFileSync(path.join(root, 'package-lock.json'), path.join(store, 'package-lock.json'))
+  const quarantine = fs.mkdtempSync(path.join(store, 'repair-'))
+  const invalid = inspectPackages(root, store)
+  for (const [index, key] of invalid.entries()) {
+    const dir = path.join(store, key)
+    if (!fs.existsSync(dir)) continue
+    const relative = path.relative(fs.realpathSync(modules), fs.realpathSync(dir))
+    if (!relative || relative.startsWith('..') || path.isAbsolute(relative)) throw new Error('异常的依赖目录')
+    fs.renameSync(dir, path.join(quarantine, String(index)))
+  }
+  fs.rmSync(path.join(modules, '.package-lock.json'), { force: true })
+  let result = await runCommandAsync('cmd.exe', ['/d', '/c', 'npm.cmd install --include=dev --prefer-offline --no-audit --no-fund'], {
+    cwd: store,
     timeoutMs: INSTALL_TIMEOUT_MS,
     env: baseEnv,
     live: !gui,
@@ -191,8 +211,8 @@ async function repairDeps(root, options) {
   })
   if (!result.ok && !result.timedOut && !process.env.npm_config_registry) {
     if (!gui) console.log('默认源安装失败，正在自动切换国内镜像重试…')
-    result = await runCommandAsync('cmd.exe', ['/d', '/c', 'npm.cmd install --no-audit --no-fund'], {
-      cwd: root,
+    result = await runCommandAsync('cmd.exe', ['/d', '/c', 'npm.cmd install --include=dev --prefer-offline --no-audit --no-fund'], {
+      cwd: store,
       timeoutMs: INSTALL_TIMEOUT_MS,
       env: { ...baseEnv, npm_config_registry: NPM_MIRROR_REGISTRY },
       live: !gui,
@@ -211,6 +231,7 @@ async function repairDeps(root, options) {
   if (check.result !== 'pass') {
     return { ok: false, code: 'E_LAUNCH_DEPS_MISSING', detail: check.detail || '依赖仍不完整' }
   }
+  fs.rmSync(quarantine, { recursive: true, force: true })
   return { ok: true, detail: '依赖安装完成' }
 }
 
@@ -238,6 +259,8 @@ async function repairBinary(root, options) {
   const mirror = projectMirror || FALLBACK_MIRROR
   const source = projectMirror ? 'project' : 'convention'
   const env = { ...process.env, ELECTRON_MIRROR: mirror, npm_config_electron_mirror: mirror }
+  // install.js otherwise short-circuits when a broken executable still exists.
+  fs.rmSync(path.join(path.dirname(installer), 'path.txt'), { force: true })
   const result = await runCommandAsync(process.execPath, [installer], {
     cwd: root,
     timeoutMs: BINARY_TIMEOUT_MS,

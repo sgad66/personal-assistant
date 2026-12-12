@@ -74,7 +74,7 @@ describe('启动器自动配置与批处理脚本', () => {
     }
   })
 
-  it('probeMediaEnv 准确识别缺失项与文件大小阈值', () => {
+  it('probeMediaEnv 拒绝无法运行的 Python、错误词表和伪造的大模型文件', () => {
     const root = mkdtempSync(path.join(tmpdir(), 'launcher-media-probe-'))
     try {
       const emptyProbe = repairMod.probeMediaEnv(root)
@@ -96,12 +96,12 @@ describe('启动器自动配置与批处理脚本', () => {
 
       const smallProbe = repairMod.probeMediaEnv(root)
       expect(smallProbe.ready).toBe(false)
-      expect(smallProbe.missing).toEqual(['语音模型(model.int8.onnx)'])
-
-      truncateSync(onnx, 101 * 1024 * 1024)
-      const readyProbe = repairMod.probeMediaEnv(root)
-      expect(readyProbe.ready).toBe(true)
-      expect(readyProbe.missing).toHaveLength(0)
+      expect(smallProbe.missing).toEqual(emptyProbe.missing)
+      truncateSync(onnx, 239233841)
+      truncateSync(tokens, 315894)
+      const corrupt = repairMod.probeMediaEnv(root)
+      expect(corrupt.ready).toBe(false)
+      expect(corrupt.missing).toEqual(emptyProbe.missing)
     } finally {
       rmSync(root, { recursive: true, force: true })
     }

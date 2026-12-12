@@ -82,12 +82,9 @@
     },
     "extraResources": [
       {
-        "from": ".media-env",
-        "to": ".media-env"
-      },
-      {
-        "from": "models",
-        "to": "models"
+        "from": "scripts/launcher",
+        "to": "scripts/launcher",
+        "filter": ["shared-home.ps1", "bootstrap-media.ps1", "check-media.py", "media-spec.json"]
       },
       {
         "from": "scripts/media.py",

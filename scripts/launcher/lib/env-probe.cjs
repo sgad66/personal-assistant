@@ -226,24 +226,43 @@ function probeNpm(input) {
  * @param {string} root
  * @returns {{ result: ProbeResult, code?: string, detail?: string }}
  */
-function probeDeps(root) {
-  const missing = []
-  for (const name of REQUIRED_DEPS) {
-    const manifest = path.join(root, 'node_modules', name, 'package.json')
-    if (!fs.existsSync(manifest)) {
-      missing.push(name)
-      continue
-    }
+function probeDeps(root, store = root) {
+  const bad = inspectPackages(root, store)
+  if (bad.length) {
+    return { result: 'missing', code: 'E_LAUNCH_DEPS_MISSING', detail: '缺失、损坏或版本不符：' + bad.slice(0, 6).join('、') }
+  }
+  return { result: 'pass', detail: '依赖版本与入口校验通过' }
+}
+
+function inspectPackages(root, store = root) {
+  const read = file => JSON.parse(fs.readFileSync(file, 'utf8'))
+  const manifest = read(path.join(root, 'package.json'))
+  const lock = read(path.join(root, 'package-lock.json')).packages
+  const required = new Set([...REQUIRED_DEPS, ...Object.keys(manifest.dependencies || {}), ...Object.keys(manifest.devDependencies || {})])
+  const bad = new Set()
+  for (const name of required) {
+    if (!lock['node_modules/' + name]) throw new Error('package-lock.json 缺少 ' + name)
+  }
+  for (const [key, spec] of Object.entries(lock)) {
+    if (!key || (spec.os && !spec.os.includes(process.platform)) || (spec.cpu && !spec.cpu.includes(process.arch))) continue
+    if (!/^(?:node_modules\/(?:@[\w.-]+\/)?[\w-][\w.-]*\/?)+$/.test(key)) throw new Error('无效的依赖路径 ' + key)
+    if (spec.optional && !spec.os && !required.has(key.slice(13))) continue
+    const dir = path.join(store, key)
     try {
-      JSON.parse(fs.readFileSync(manifest, 'utf-8'))
-    } catch {
-      return { result: 'unknown', detail: `${name}/package.json 无法解析` }
-    }
+      const pkg = read(path.join(dir, 'package.json'))
+      if (pkg.version !== spec.version) bad.add(key)
+      const entry = pkg.main || (fs.existsSync(path.join(dir, 'index.js')) ? 'index.js' : '')
+      if (entry) {
+        const file = require.resolve(path.resolve(dir, entry))
+        if (!fs.statSync(file).size) bad.add(key)
+      }
+    } catch { bad.add(key) }
   }
-  if (missing.length > 0) {
-    return { result: 'missing', code: 'E_LAUNCH_DEPS_MISSING', detail: `缺少依赖：${missing.join('、')}` }
+  for (const file of ['electron-vite/bin/electron-vite.js', 'sql.js/dist/sql-wasm.wasm', 'electron/install.js']) {
+    const key = 'node_modules/' + file.split('/')[0]
+    if (lock[key] && !fs.statSync(path.join(store, 'node_modules', file), { throwIfNoEntry: false })?.size) bad.add(key)
   }
-  return { result: 'pass', detail: '5 个关键依赖齐全' }
+  return [...bad]
 }
 
 /**
@@ -269,20 +288,23 @@ function probeBinary(root, input) {
       detail: exists ? `文件过小（${size} 字节）` : '未找到 electron.exe'
     }
   }
-  const pathTxt = path.join(root, 'node_modules', 'electron', 'path.txt')
-  if (input && input.pathTxt !== undefined) {
-    if (!input.pathTxt.includes('electron.exe')) {
-      return { result: 'missing', code: 'E_LAUNCH_ELECTRON_BINARY_MISSING', detail: 'path.txt 指向异常' }
+  if (!input) {
+    const dir = path.dirname(binPath)
+    let expected
+    try { expected = JSON.parse(fs.readFileSync(path.join(dir, '..', 'package.json'), 'utf8')).version } catch {
+      return { result: 'missing', code: 'E_LAUNCH_ELECTRON_BINARY_MISSING', detail: 'Electron 包损坏' }
     }
-  } else if (fs.existsSync(pathTxt)) {
-    try {
-      const content = fs.readFileSync(pathTxt, 'utf-8')
-      if (content.trim().length > 0 && !content.includes('electron.exe')) {
-        return { result: 'missing', code: 'E_LAUNCH_ELECTRON_BINARY_MISSING', detail: 'path.txt 指向异常' }
-      }
-    } catch {
-      // 读取失败不作为缺失依据
+    const text = file => { try { return fs.readFileSync(file, 'utf8').trim() } catch { return '' } }
+    if (text(path.join(dir, '..', 'path.txt')) !== 'electron.exe' ||
+        text(path.join(dir, 'version')).replace(/^v/, '') !== expected ||
+        runSafe(binPath, ['-p', 'process.versions.electron'], 8000,
+          { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } }) !== expected) {
+      return { result: 'missing', code: 'E_LAUNCH_ELECTRON_BINARY_MISSING', detail: 'Electron 无法运行或版本不符' }
     }
+    return { result: 'pass', detail: 'Electron ' + expected }
+  }
+  if (input.pathTxt !== undefined && input.pathTxt.trim() !== 'electron.exe') {
+    return { result: 'missing', code: 'E_LAUNCH_ELECTRON_BINARY_MISSING', detail: 'path.txt 指向异常' }
   }
   return { result: 'pass', detail: `electron.exe ${size} 字节` }
 }
@@ -313,6 +335,19 @@ function probeArtifacts(root, input) {
       if (!stat.isFile() || stat.size === 0) missing.push(entry.key)
     } catch {
       missing.push(entry.key)
+    }
+  }
+  if (!missing.length) {
+    const built = fs.statSync(required[0].file).mtimeMs
+    const changed = dir => fs.readdirSync(dir, { withFileTypes: true }).some(entry => {
+      const file = path.join(dir, entry.name)
+      return entry.isDirectory() ? changed(file) : entry.isFile() && fs.statSync(file).mtimeMs > built
+    })
+    if (['src/main', 'src/shared', 'src/preload', 'src/renderer'].some(name => {
+      const dir = path.join(root, name)
+      return fs.existsSync(dir) && changed(dir)
+    }) || ['package-lock.json', 'electron.vite.config.ts'].some(file => fs.statSync(path.join(root, file), { throwIfNoEntry: false })?.mtimeMs > built)) {
+      return { result: 'incomplete', code: 'E_LAUNCH_BUILD_INCOMPLETE', detail: '源码或依赖已更新，需重新构建' }
     }
   }
   if (missing.length > 0) {
@@ -470,6 +505,7 @@ module.exports = {
   probeNpm,
   findNpmCommand,
   probeDeps,
+  inspectPackages,
   probeBinary,
   probeArtifacts,
   probeAll,

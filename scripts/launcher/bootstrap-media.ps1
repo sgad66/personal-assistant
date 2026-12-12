@@ -5,10 +5,13 @@
 $ErrorActionPreference = 'Stop'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
-$MediaDir = Join-Path $Root '.media-env'
+. (Join-Path $PSScriptRoot 'shared-home.ps1')
+$MediaDir = Join-Path $SharedDir '.media-env'
 $PythonExe = Join-Path $MediaDir 'python.exe'
-$ModelsDir = Join-Path $Root 'models'
-$TmpRoot = Join-Path $Root '.launcher\tmp'
+$ModelsDir = Join-Path $SharedDir 'models'
+$TmpRoot = Join-Path $SharedDir 'cache\downloads'
+$Spec = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'media-spec.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+$CheckScript = Join-Path $PSScriptRoot 'check-media.py'
 
 $PythonZipName = 'python-3.11.9-embed-amd64.zip'
 $PythonMirrors = @(
@@ -28,7 +31,20 @@ $PyPiMirrors = @(
     'https://pypi.org/simple'
 )
 
-$VerifyImportCmd = "import rapidocr_onnxruntime, sherpa_onnx, imageio_ffmpeg, numpy, pypdf; print('MEDIA_PY_OK')"
+function Get-MediaHealth {
+    if (-not (Test-Path -LiteralPath $PythonExe)) { return }
+    try {
+        $report = & $PythonExe -I -B -X utf8 $CheckScript 2>$null
+        if ($LASTEXITCODE -eq 0) { return ($report | Select-Object -Last 1 | ConvertFrom-Json) }
+    } catch { return }
+}
+
+function Test-Download([string]$File, [long]$MinBytes, [string]$Hash, [bool]$RejectHtml) {
+    if (-not (Test-Path -LiteralPath $File -PathType Leaf)) { return $false }
+    if ((Get-Item -LiteralPath $File).Length -lt $MinBytes) { return $false }
+    if ($Hash) { return (Get-FileHash -LiteralPath $File -Algorithm SHA256).Hash -eq $Hash }
+    return (-not $RejectHtml -or (Test-NotHtmlFile -FilePath $File))
+}
 
 function Test-NotHtmlFile {
     param([string]$FilePath)
@@ -55,7 +71,8 @@ function Download-FileWithMirrors {
         [string[]]$Mirrors,
         [string]$DestPath,
         [long]$MinBytes,
-        [bool]$RejectHtml = $false
+        [bool]$RejectHtml = $false,
+        [string]$Hash = ''
     )
 
     if (-not (Test-Path -LiteralPath $TmpRoot)) {
@@ -66,6 +83,7 @@ function Download-FileWithMirrors {
         New-Item -ItemType Directory -Path $ParentDir -Force | Out-Null
     }
 
+    if (Test-Download $DestPath $MinBytes $Hash $RejectHtml) { return $true }
     $PartPath = "$DestPath.part"
     $CurlCmd = Get-Command 'curl.exe' -ErrorAction SilentlyContinue
 
@@ -100,19 +118,13 @@ function Download-FileWithMirrors {
             }
         }
 
-        if ($Ok -and (Test-Path -LiteralPath $PartPath)) {
-            $Size = (Get-Item -LiteralPath $PartPath).Length
-            $ContentValid = $true
-            if ($RejectHtml) {
-                $ContentValid = Test-NotHtmlFile -FilePath $PartPath
+        if ($Ok -and (Test-Download $PartPath $MinBytes $Hash $RejectHtml)) {
+            if (Test-Path -LiteralPath $DestPath) {
+                [IO.File]::Replace($PartPath, $DestPath, $null)
+            } else {
+                [IO.File]::Move($PartPath, $DestPath)
             }
-            if ($Size -ge $MinBytes -and $ContentValid) {
-                if (Test-Path -LiteralPath $DestPath) {
-                    Remove-Item -LiteralPath $DestPath -Force -ErrorAction SilentlyContinue
-                }
-                Move-Item -LiteralPath $PartPath -Destination $DestPath -Force
-                return $true
-            }
+            return $true
         }
 
         if (Test-Path -LiteralPath $PartPath) {
@@ -124,85 +136,44 @@ function Download-FileWithMirrors {
     return $false
 }
 
-function Ensure-EmbeddedPythonPth {
-    $PthFiles = Get-ChildItem -LiteralPath $MediaDir -Filter 'python3*._pth' -File -ErrorAction SilentlyContinue
-    if (-not $PthFiles -or $PthFiles.Count -eq 0) {
-        $FallbackPth = Join-Path $MediaDir 'python311._pth'
-        $Lines = @('python311.zip', '.', 'Lib\site-packages', 'import site')
-        [System.IO.File]::WriteAllLines($FallbackPth, $Lines, (New-Object System.Text.UTF8Encoding($false)))
-        return
+function Install-MediaPackages([string[]]$Packages, [switch]$Repair) {
+    if (-not $Packages.Count) { return }
+    $options = @('--no-warn-script-location', '--disable-pip-version-check', '--prefer-binary')
+    if ($Repair) { $options += @('--force-reinstall', '--no-deps') }
+    foreach ($Mirror in $PyPiMirrors) {
+        Write-Host "[离线媒体] 正在补齐 $($Packages -join ' ')"
+        & $PythonExe -I -m pip install @options -i $Mirror @Packages
+        if ($LASTEXITCODE -eq 0) { return }
     }
-
-    foreach ($Pth in $PthFiles) {
-        $RawLines = Get-Content -LiteralPath $Pth.FullName -ErrorAction SilentlyContinue
-        $ZipLine = 'python311.zip'
-        foreach ($Line in $RawLines) {
-            $Trimmed = $Line.Trim()
-            if ($Trimmed -match '^python\d+\.zip$') {
-                $ZipLine = $Trimmed
-                break
-            }
-        }
-        $NewLines = @($ZipLine, '.', 'Lib\site-packages', 'import site')
-        [System.IO.File]::WriteAllLines($Pth.FullName, $NewLines, (New-Object System.Text.UTF8Encoding($false)))
-    }
+    throw 'Python 依赖安装失败'
 }
 
+$mutex = New-Object Threading.Mutex($false, 'Local\PersonalAssistantMediaSetup')
 try {
-    # Part A: Embedded Python 3.11.9 + packages
-    $PythonReady = $false
-    if (Test-Path -LiteralPath $PythonExe) {
-        try {
-            & $PythonExe -I -X utf8 -c $VerifyImportCmd 2>$null | Out-Null
-            if ($LASTEXITCODE -eq 0) {
-                $PythonReady = $true
-            }
-        } catch {
-            $PythonReady = $false
+    try { $locked = $mutex.WaitOne(1800000) } catch [Threading.AbandonedMutexException] { $locked = $true }
+    if (-not $locked) { throw '另一个窗口正在准备媒体组件' }
+    $health = Get-MediaHealth
+    if (-not $health) {
+        $PyZipPath = Join-Path $TmpRoot $PythonZipName
+        if (-not (Download-FileWithMirrors -Mirrors $PythonMirrors -DestPath $PyZipPath -MinBytes (5 * 1024 * 1024) -RejectHtml $true)) {
+            throw '嵌入式 Python 下载失败'
         }
+        # Replace interpreter files only. Keep Lib\site-packages and pip's cache.
+        [IO.Directory]::CreateDirectory($MediaDir) | Out-Null
+        try {
+            Expand-Archive -LiteralPath $PyZipPath -DestinationPath $MediaDir -Force
+        } catch {
+            Remove-Item -LiteralPath $PyZipPath -Force
+            throw
+        }
+        $pth = Join-Path $MediaDir 'python311._pth'
+        [IO.File]::WriteAllLines($pth, @('python311.zip', '.', 'Lib\site-packages', 'import site'), [Text.UTF8Encoding]::new($false))
+        [IO.Directory]::CreateDirectory((Join-Path $MediaDir 'Lib\site-packages')) | Out-Null
+        $health = Get-MediaHealth
+        if (-not $health) { throw 'Python 解释器校验失败' }
     }
 
-    if ($PythonReady) {
-        Write-Host '[离线媒体] Python 离线识别环境已就绪，跳过安装。'
-    } else {
-        if (-not (Test-Path -LiteralPath $PythonExe)) {
-            $PyZipPath = Join-Path $TmpRoot $PythonZipName
-            $PyExtractDir = Join-Path $TmpRoot 'media-env-extract'
-            $PyDownloaded = Download-FileWithMirrors -Mirrors $PythonMirrors -DestPath $PyZipPath -MinBytes (5 * 1024 * 1024) -RejectHtml $true
-            if (-not $PyDownloaded) {
-                Write-Host '[离线媒体] 嵌入式 Python 下载失败。' -ForegroundColor Yellow
-                exit 2
-            }
-
-            Write-Host '[离线媒体] 正在解压嵌入式 Python 3.11…'
-            if (Test-Path -LiteralPath $PyExtractDir) {
-                Remove-Item -LiteralPath $PyExtractDir -Recurse -Force
-            }
-            New-Item -ItemType Directory -Path $PyExtractDir -Force | Out-Null
-            Expand-Archive -LiteralPath $PyZipPath -DestinationPath $PyExtractDir -Force
-
-            if (-not (Test-Path -LiteralPath $MediaDir)) {
-                New-Item -ItemType Directory -Path $MediaDir -Force | Out-Null
-            }
-            Get-ChildItem -LiteralPath $PyExtractDir -Force | ForEach-Object {
-                $Dest = Join-Path $MediaDir $_.Name
-                if (Test-Path -LiteralPath $Dest) {
-                    Remove-Item -LiteralPath $Dest -Recurse -Force -ErrorAction SilentlyContinue
-                }
-                Move-Item -LiteralPath $_.FullName -Destination $Dest -Force
-            }
-
-            Remove-Item -LiteralPath $PyZipPath -Force -ErrorAction SilentlyContinue
-            Remove-Item -LiteralPath $PyExtractDir -Recurse -Force -ErrorAction SilentlyContinue
-        }
-
-        Ensure-EmbeddedPythonPth
-
-        $SitePackages = Join-Path $MediaDir 'Lib\site-packages'
-        if (-not (Test-Path -LiteralPath $SitePackages)) {
-            New-Item -ItemType Directory -Path $SitePackages -Force | Out-Null
-        }
-
+    if ($health.missing.Count -or $health.broken.Count) {
         $HasPip = $false
         try {
             & $PythonExe -m pip --version 2>$null | Out-Null
@@ -230,65 +201,21 @@ try {
                     break
                 }
             }
-            Remove-Item -LiteralPath $GetPipPath -Force -ErrorAction SilentlyContinue
             if (-not $PipInstalled) {
                 Write-Host '[离线媒体] pip 安装失败。' -ForegroundColor Yellow
                 exit 2
             }
         }
 
-        $Packages = @('rapidocr-onnxruntime', 'sherpa-onnx', 'imageio-ffmpeg', 'numpy', 'pypdf')
-        $PkgsInstalled = $false
-        foreach ($Mirror in $PyPiMirrors) {
-            Write-Host "[离线媒体] 正在安装离线识别依赖（镜像：$Mirror）…"
-            & $PythonExe -m pip install --no-warn-script-location --disable-pip-version-check --prefer-binary -i $Mirror @Packages
-            if ($LASTEXITCODE -eq 0) {
-                $PkgsInstalled = $true
-                break
-            }
-            Write-Host '[离线媒体] 当前 PyPI 镜像安装失败，尝试下一个镜像…' -ForegroundColor Yellow
-        }
-
-        if (-not $PkgsInstalled) {
-            Write-Host '[离线媒体] Python 依赖安装失败。' -ForegroundColor Yellow
-            exit 2
-        }
-
-        & $PythonExe -I -X utf8 -c $VerifyImportCmd
-        if ($LASTEXITCODE -ne 0) {
-            Write-Host '[离线媒体] 离线识别库校验失败（若提示缺少 DLL，请安装 Microsoft Visual C++ 2015-2022 Redistributable x64）。' -ForegroundColor Yellow
-            exit 2
-        }
+        Install-MediaPackages -Packages $health.broken -Repair
+        Install-MediaPackages -Packages $health.missing
+        $health = Get-MediaHealth
+        if (-not $health -or $health.missing.Count -or $health.broken.Count) { throw '离线识别库校验失败' }
     }
 
-    # Part B: SenseVoiceSmall ONNX model
-    if (-not (Test-Path -LiteralPath $ModelsDir)) {
-        New-Item -ItemType Directory -Path $ModelsDir -Force | Out-Null
-    }
-
-    $ModelSpecs = @(
-        @{ Name = 'tokens.txt'; MinBytes = [long](100 * 1024); RejectHtml = $true },
-        @{ Name = 'model.int8.onnx'; MinBytes = [long](100 * 1024 * 1024); RejectHtml = $false }
-    )
-
-    foreach ($Spec in $ModelSpecs) {
-        $FileName = $Spec.Name
+    foreach ($model in $Spec.models) {
+        $FileName = $model.name
         $TargetFile = Join-Path $ModelsDir $FileName
-        $NeedsDownload = $true
-        if (Test-Path -LiteralPath $TargetFile) {
-            $Len = (Get-Item -LiteralPath $TargetFile).Length
-            if ($Len -ge $Spec.MinBytes) {
-                if (-not $Spec.RejectHtml -or (Test-NotHtmlFile -FilePath $TargetFile)) {
-                    $NeedsDownload = $false
-                }
-            }
-        }
-
-        if (-not $NeedsDownload) {
-            Write-Host "[离线媒体] 模型文件已就绪：$FileName"
-            continue
-        }
-
         $ModelMirrors = @(
             "https://www.modelscope.cn/models/pengzhendong/sherpa-onnx-sense-voice-zh-en-ja-ko-yue/resolve/master/$FileName",
             "https://modelscope.cn/api/v1/models/pengzhendong/sherpa-onnx-sense-voice-zh-en-ja-ko-yue/repo?Revision=master&FilePath=$FileName",
@@ -296,7 +223,7 @@ try {
             "https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/main/$FileName"
         )
 
-        $ModelOk = Download-FileWithMirrors -Mirrors $ModelMirrors -DestPath $TargetFile -MinBytes $Spec.MinBytes -RejectHtml $Spec.RejectHtml
+        $ModelOk = Download-FileWithMirrors -Mirrors $ModelMirrors -DestPath $TargetFile -MinBytes $model.size -Hash $model.sha256
         if (-not $ModelOk) {
             Write-Host "[离线媒体] 模型文件下载失败：$FileName" -ForegroundColor Yellow
             exit 2
@@ -308,4 +235,7 @@ try {
 } catch {
     Write-Host "[离线媒体] 配置异常：$($_.Exception.Message)" -ForegroundColor Yellow
     exit 2
+} finally {
+    if ($locked) { $mutex.ReleaseMutex() }
+    $mutex.Dispose()
 }

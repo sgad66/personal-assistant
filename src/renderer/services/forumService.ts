@@ -23,7 +23,8 @@ export function selectPosts(posts: ForumPost[], query: Partial<ForumQuery> = {})
   }).sort((a, b) => (sort === '最热' ? heat(b) - heat(a) : 0) || b.createdAt - a.createdAt)
 }
 
-export const configKey = (config: CommunityConfig) => JSON.stringify(config)
+// Normalize field order and defaults for both bundled examples and persisted attachments.
+export const configKey = (config: CommunityConfig) => JSON.stringify(parseConfig(config))
 
 export function createForumService(repo: ForumRepository) {
   // Serialize read-modify-write operations including image writes and resets.

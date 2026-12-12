@@ -7,7 +7,8 @@ const http = require('node:http')
 const { spawn } = require('node:child_process')
 const { CONTRACT_VERSION, LAUNCHER_VERSION, LOG_DIR, TMP_DIR, describe } = require('./lib/messages.cjs')
 const { load } = require('./lib/config.cjs')
-const { probeAll, deriveMode } = require('./lib/env-probe.cjs')
+const { useSharedHome, prepareSharedHome, lockSetup } = require('./lib/shared-home.cjs')
+const { probeAll, probeBinary, deriveMode } = require('./lib/env-probe.cjs')
 const { findFreePort, parsePort } = require('./lib/port-probe.cjs')
 const { repairDeps, repairBinary, buildArtifacts, probeMediaEnv, repairMedia } = require('./lib/repair.cjs')
 const { read, writeAtomic, clear, evaluate, describeSuppression, idleMark } = require('./lib/state-mark.cjs')
@@ -217,29 +218,7 @@ function spawnElectronSplash(root, progressFile) {
   }
 }
 
-/**
- * @param {string} root
- * @param {{ autoSetupMedia?: boolean }} config
- * @param {LaunchArgs} args
- * @returns {boolean}
- */
-function canFastProdLaunch(root, config, args) {
-  if (args.mode !== 'auto' && args.mode !== 'prod') return false
-  const requiredFiles = [
-    path.join(root, 'node_modules', 'electron', 'dist', 'electron.exe'),
-    path.join(root, 'out', 'main', 'index.js'),
-    path.join(root, 'out', 'preload', 'index.js'),
-    path.join(root, 'out', 'renderer', 'index.html'),
-    path.join(root, 'node_modules', 'electron', 'package.json'),
-    path.join(root, 'node_modules', 'electron-vite', 'package.json'),
-    path.join(root, 'node_modules', 'vite', 'package.json'),
-    path.join(root, 'node_modules', 'react', 'package.json'),
-    path.join(root, 'node_modules', 'react-dom', 'package.json')
-  ]
-  if (!requiredFiles.every((file) => fs.existsSync(file))) return false
-  if (config.autoSetupMedia && !args.skipMedia && !probeMediaEnv(root).ready) return false
-  return true
-}
+let releaseSetup
 
 /**
  * @returns {Promise<number>}
@@ -253,6 +232,7 @@ async function main() {
   }
 
   const root = ROOT
+  const home = useSharedHome(root)
   ensureRuntimePath(root)
   const { config, warnings } = load(root, { defaultMode: args.mode, debugWindow: args.debugWindow })
   rotate(root, { retentionDays: config.logRetentionDays, maxFiles: config.logMaxFiles })
@@ -285,6 +265,13 @@ async function main() {
     })
   }
 
+  releaseSetup = await lockSetup(home)
+  if (!releaseSetup) {
+    line('其他启动窗口正在检查共享环境')
+    emitProgress(100, '已有启动任务', '请稍候', 3, { status: 'done' })
+    return 0
+  }
+  prepareSharedHome(root, home)
   if (useGui) {
     emitProgress(6, '初始化启动器', '正在读取配置与主题设置…', 0)
     if (!args.externalSplash) {
@@ -298,7 +285,7 @@ async function main() {
 
   emitProgress(12, '检查运行实例', '确认是否已有 AI 日程助手在运行…', 0)
   const now = Date.now()
-  const mark = read(root)
+  const mark = read(home)
   const status = evaluate(mark, now, mark.state === 'running' ? isElectronPidAlive : isPidAlive)
 
   if (status === 'starting') {
@@ -332,7 +319,7 @@ async function main() {
     if (woken) {
       log(root, { phase: '启动', item: '重复双击', result: '通过', code: '' })
       if (wakeRes.mainPid && wakeRes.mainPid !== mark.pid) {
-        writeRunning(root, wakeRes.mainPid, wakeRes.mainPid, Date.now(), mark.mode === 'dev' ? 'dev' : 'prod', mark.port || config.portRange, mark.fallbackUsed)
+        writeRunning(home, wakeRes.mainPid, wakeRes.mainPid, Date.now(), mark.mode === 'dev' ? 'dev' : 'prod', mark.port || config.portRange, mark.fallbackUsed)
       }
       line('已唤起应用窗口')
       emitProgress(100, '已唤起窗口', 'AI 日程助手已在运行', 3, { status: 'done' })
@@ -348,10 +335,10 @@ async function main() {
     }
   }
   if (resolvedStatus === 'stale') {
-    clear(root)
+    clear(home)
   }
 
-  writeAtomic(root, {
+  writeAtomic(home, {
     ...idleMark(now),
     state: 'starting',
     pid: process.pid,
@@ -361,17 +348,13 @@ async function main() {
     launcherVersion: LAUNCHER_VERSION
   })
 
+  /** @type {string} */
   let mode = 'prod'
   let modeLabel = '生产模式'
   let reason = '构建产物完整（快速启动）'
   let port = config.portRange
 
-  if (canFastProdLaunch(root, config, args)) {
-    section('启动模式')
-    line(`启动模式：${modeLabel}（原因：${reason}）`)
-    log(root, { phase: '模式选择', item: '启动模式', result: '通过', detail: `${modeLabel}：${reason}` })
-    emitProgress(72, '快速校验完成', '构建与离线组件就绪，正在拉起主程序…', 2)
-  } else {
+  {
     section('环境检测')
     emitProgress(20, '检测运行环境', '正在检查系统版本、Node.js 与项目完整性…', 0)
     const report = await probeAll({ root, mode: 'launch', startPort: config.portRange, portCount: 5 })
@@ -401,18 +384,18 @@ async function main() {
         }
       })
       if (result.cancelled) {
-        clear(root)
+        clear(home)
         await fail('E_LAUNCH_DEPS_MISSING', root, noPause, progressFile, currentPercent)
         return 2
       }
       if (!result.ok) {
-        clear(root)
+        clear(home)
         await fail(result.code || 'E_LAUNCH_DEPS_MISSING', root, noPause, progressFile, currentPercent)
         return 2
       }
       repaired = true
     }
-    const binaryItem = report.items.find((entry) => entry.order === 5)
+    const binaryItem = repaired ? probeBinary(root) : report.items.find((entry) => entry.order === 5)
     if (binaryItem && binaryItem.result === 'missing') {
       emitProgress(54, '修复 Electron 运行环境', '正在自动补齐桌面端运行文件…', 1)
       const result = await repairBinary(root, {
@@ -424,7 +407,7 @@ async function main() {
         }
       })
       if (!result.ok) {
-        clear(root)
+        clear(home)
         await fail(result.code || 'E_LAUNCH_ELECTRON_BINARY_MISSING', root, noPause, progressFile, currentPercent)
         return 2
       }
@@ -433,19 +416,24 @@ async function main() {
 
     const finalReport = repaired ? await probeAll({ root, mode: 'launch', startPort: config.portRange, portCount: 5 }) : report
     const derived = deriveMode(finalReport)
+    if (finalReport.items.some(entry => entry.order <= 5 && entry.result !== 'pass')) {
+      clear(home)
+      await fail('E_LAUNCH_SELFCHECK_BLOCKED', root, noPause, progressFile, currentPercent)
+      return 2
+    }
 
     const artifactsItem = finalReport.items.find((entry) => entry.order === 6)
     const autoBuild = args.mode === 'auto' && artifactsItem?.result === 'incomplete'
     mode = args.mode === 'auto' ? derived.mode : args.mode
     if (mode === 'blocked' && autoBuild && derived.reason.includes('端口')) mode = 'dev'
     if (mode === 'blocked') {
-      clear(root)
+      clear(home)
       const code = derived.reason.includes('端口') ? 'E_LAUNCH_PORT_IN_USE' : 'E_LAUNCH_SELFCHECK_BLOCKED'
       await fail(code, root, noPause, progressFile, currentPercent)
       return 2
     }
     if (mode === 'repair') {
-      clear(root)
+      clear(home)
       await fail('E_LAUNCH_DEPS_MISSING', root, noPause, progressFile, currentPercent)
       return 2
     }
@@ -477,7 +465,7 @@ async function main() {
         }
       })
       if (!built.ok) {
-        clear(root)
+        clear(home)
         await fail('E_LAUNCH_BUILD_INCOMPLETE', root, noPause, progressFile, currentPercent)
         return 2
       }
@@ -486,7 +474,7 @@ async function main() {
     }
 
     if (config.autoSetupMedia && !args.skipMedia) {
-      const media = probeMediaEnv(root)
+      const media = probeMediaEnv(home)
       if (!media.ready) {
         section('离线识别环境配置')
         line('首次运行将自动配置离线图片识别、语音转写与 PDF/DOCX 读取环境（失败不影响打开应用）')
@@ -513,7 +501,7 @@ async function main() {
 
     const portResult = mode === 'dev' ? await findFreePort(config.portRange, 5) : undefined
     if (portResult?.port === null) {
-      clear(root)
+      clear(home)
       await fail('E_LAUNCH_PORT_IN_USE', root, noPause, progressFile, currentPercent)
       return 2
     }
@@ -522,6 +510,7 @@ async function main() {
 
   emitProgress(85, '启动 AI 日程助手', args.silent ? '正在静默启动并驻留系统托盘…' : `正在以${modeLabel}拉起主程序…`, 3)
   const launchNow = Date.now()
+  if (mode !== 'dev' && mode !== 'prod') throw new Error('无效的启动模式')
   const started = await startApplication(root, mode, port, { progressFile, useGui, silent: args.silent })
   emitProgress(90, '等待主窗口就绪', '正在加载本地日程与 AI 对话模块…', 3)
   const ready = await waitReady(root, mode, port, started, config.launchTimeoutSec * 1000, {
@@ -536,7 +525,7 @@ async function main() {
       emitProgress(86, '切换开发模式重试', '生产模式启动超时，正在自动改用开发模式…', 3)
       const devPort = await findFreePort(config.portRange, 5)
       if (devPort.port === null) {
-        clear(root)
+        clear(home)
         await fail('E_LAUNCH_PORT_IN_USE', root, noPause, progressFile, currentPercent)
         return 2
       }
@@ -546,23 +535,23 @@ async function main() {
         silent: args.silent
       })
       if (!devReady.ok) {
-        clear(root)
+        clear(home)
         await fail('E_LAUNCH_START_FAILED', root, noPause, progressFile, currentPercent)
         return 2
       }
-      writeRunning(root, devStarted.pid, devReady.mainPid, launchNow, 'dev', devPort.port, true)
+      writeRunning(home, devStarted.pid, devReady.mainPid, launchNow, 'dev', devPort.port, true)
       section('启动成功')
       line('应用已启动')
       emitProgress(100, '启动完成', '正在打开 AI 日程助手…', 3, { status: 'done', mainPid: devReady.mainPid || devStarted.pid })
       await finish(args.debugWindow, useGui || args.silent)
       return 0
     }
-    clear(root)
+    clear(home)
     await fail(ready.code || 'E_LAUNCH_START_FAILED', root, noPause, progressFile, currentPercent)
     return 2
   }
 
-  writeRunning(root, started.pid, ready.mainPid, launchNow, mode, port, false)
+  writeRunning(home, started.pid, ready.mainPid, launchNow, mode, port, false)
   section('启动成功')
   line('应用已启动')
   log(root, { phase: '成功', item: '启动', result: '通过', detail: `${modeLabel}，端口 ${port}` })
@@ -729,16 +718,19 @@ if (require.main === module) {
     .then((code) => {
       process.exitCode = code
     })
-    .catch(() => {
-      clear(ROOT)
+    .catch((error) => {
+      const detail = error instanceof Error ? error.message : '启动器内部异常'
+      if (releaseSetup && read(process.env.PA_SHARED_DIR).pid === process.pid) clear(process.env.PA_SHARED_DIR)
+      console.error(detail)
       console.log('错误码：E_LAUNCH_START_FAILED')
       console.log('原因：启动器内部异常')
       console.log('建议：查看日志后重试')
       console.log(`日志：${path.resolve(logPath(ROOT, 'launch'))}`)
-      log(ROOT, { phase: '失败', item: '启动器', result: '失败', code: 'E_LAUNCH_START_FAILED', detail: '内部异常' })
+      log(ROOT, { phase: '失败', item: '启动器', result: '失败', code: 'E_LAUNCH_START_FAILED', detail })
       process.exitCode = 3
     })
     .finally(() => {
+      releaseSetup?.()
       setTimeout(() => process.exit(process.exitCode || 0), 10)
     })
 }

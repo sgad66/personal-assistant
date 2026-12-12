@@ -1,3 +1,4 @@
+import { app } from 'electron'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { dirname, resolve, join } from 'node:path'
@@ -8,36 +9,36 @@ import { messageKeyOf } from '@shared/error-catalog'
 
 const run = promisify(execFile)
 function mediaRoot(): string {
-  const packaged = process.resourcesPath
-  if (__dirname.includes('app.asar') && packaged) return packaged
-  let nearestProject: string | undefined
+  if (app?.isPackaged) return process.resourcesPath
   for (let dir = resolve(__dirname); ; dir = dirname(dir)) {
-    const hasScript = existsSync(join(dir, 'scripts', 'media.py'))
-    const hasPython = existsSync(join(dir, '.media-env', 'python.exe'))
-    if (hasScript && hasPython) return dir
-    if (hasScript || hasPython) nearestProject ??= dir
-    if (dir === dirname(dir)) break
+    if (existsSync(join(dir, 'scripts', 'media.py'))) return dir
+    if (dir === dirname(dir)) return resolve(__dirname, '../..')
   }
-  return nearestProject ?? resolve(__dirname, '../..')
+}
+
+function mediaHome(root: string): string {
+  const shared = process.env.PA_SHARED_DIR || (app && join(app.getPath('desktop'), '个人助理共享'))
+  if (shared && existsSync(join(shared, '.media-env', 'python.exe'))) return shared
+  return root
 }
 
 export async function captureLensPatch(bounds: Electron.Rectangle): Promise<Buffer | null> {
   const root = mediaRoot()
-  const python = join(root, '.media-env', 'python.exe')
+  const python = join(mediaHome(root), '.media-env', 'python.exe')
   if (!existsSync(python)) return null
   const { x, y, width, height } = bounds
   const args = [x, y, x + width, y + height].map(String)
   const { stdout } = await run(python, ['-I', join(root, 'scripts', 'media.py'), 'lens', ...args],
-    { cwd: root, windowsHide: true, timeout: 700, maxBuffer: 8 * 1024 * 1024, encoding: 'buffer' })
+    { cwd: root, env: { ...process.env, PA_SHARED_DIR: mediaHome(root) }, windowsHide: true, timeout: 700, maxBuffer: 8 * 1024 * 1024, encoding: 'buffer' })
   return stdout
 }
 
 export function extractDocument(format: 'pdf' | 'docx', bytes: ArrayBuffer): Promise<string> {
   const root = mediaRoot()
   return new Promise((resolveText, reject) => {
-    const child = execFile(join(root, '.media-env', 'python.exe'),
+    const child = execFile(join(mediaHome(root), '.media-env', 'python.exe'),
       ['-I', '-X', 'utf8', join(root, 'scripts', 'media.py'), format],
-      { cwd: root, windowsHide: true, timeout: 30000, maxBuffer: 256 * 1024 },
+      { cwd: root, env: { ...process.env, PA_SHARED_DIR: mediaHome(root) }, windowsHide: true, timeout: 30000, maxBuffer: 256 * 1024 },
       (error, stdout) => {
         if (error) reject(new Error('文档读取失败，请检查文件是否损坏或已加密。'))
         else resolveText(stdout.trim())
@@ -51,9 +52,9 @@ async function recognize(channel: 'vision' | 'asr', path: string, logger?: Logge
   const root = mediaRoot()
   const started = Date.now()
   try {
-    const result = await run(join(root, '.media-env', 'python.exe'),
+    const result = await run(join(mediaHome(root), '.media-env', 'python.exe'),
       ['-I', '-X', 'utf8', join(root, 'scripts', 'media.py'), channel, path],
-      { cwd: root, windowsHide: true, timeout: 90000, maxBuffer: 1024 * 1024 })
+      { cwd: root, env: { ...process.env, PA_SHARED_DIR: mediaHome(root) }, windowsHide: true, timeout: 90000, maxBuffer: 1024 * 1024 })
     const text = result.stdout.trim()
     if (text.length === 0) {
       if (channel === 'vision') {

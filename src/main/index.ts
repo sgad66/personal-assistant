@@ -2,6 +2,8 @@ import { app, BrowserWindow, clipboard, globalShortcut, ipcMain, Menu, nativeIma
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { basename, dirname, extname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { execFile } from 'node:child_process'
+import { copyMissing, importProfile } from './shared-storage'
 import { protectWindowNavigation } from './window-navigation'
 import { createAppContext } from './app-context'
 import { registerIpcHandlers } from './ipc/handlers'
@@ -1045,7 +1047,8 @@ function buildMiniHtml(initialStyle: 'pixel16' | 'classic' | 'nebula'): string {
 
 const customUserData = process.env.PA_USER_DATA?.trim()
 const projectRoot = app.isPackaged ? dirname(process.execPath) : app.getAppPath()
-const dataDir = customUserData || join(projectRoot, '.app-data')
+const sharedDir = process.env.PA_SHARED_DIR?.trim() || join(app.getPath('desktop'), '个人助理共享')
+const dataDir = customUserData || join(sharedDir, 'data')
 const oldData = app.getPath('userData')
 mkdirSync(dataDir, { recursive: true })
 app.setPath('userData', dataDir)
@@ -1203,11 +1206,18 @@ if (!gotLock) {
   app.quit()
 } else {
   if (!customUserData) {
-    for (const file of ['data.json', 'ai-config.json', 'ai-diagnostics.json', 'Local State']) {
-      const source = join(oldData, file)
-      const target = join(dataDir, file)
-      if (existsSync(source) && !existsSync(target)) copyFileSync(source, target)
+    const legacy = join(projectRoot, '.app-data')
+    importProfile(dataDir, [legacy, oldData, join(app.getPath('appData'), 'personal-assistant')])
+    for (const base of [legacy, projectRoot, ...(app.isPackaged ? [process.resourcesPath] : [])]) {
+      const models = join(base, 'models')
+      if (existsSync(models) && !existsSync(join(sharedDir, 'models'))) copyMissing(models, join(sharedDir, 'models'))
     }
+  }
+  if (app.isPackaged && process.platform === 'win32' && !process.argv.includes('--skip-media')) {
+    const installer = join(process.resourcesPath, 'scripts', 'launcher', 'bootstrap-media.ps1')
+    execFile('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', installer],
+      { windowsHide: true, timeout: 1800000, env: { ...process.env, PA_SHARED_DIR: sharedDir } },
+      error => { if (error) console.warn('离线识别组件尚未就绪') })
   }
   loadInitialUiPrefs()
   app.on('second-instance', (_event, argv) => {
@@ -2095,7 +2105,7 @@ function bootstrapApp(): void {
     vault = new PlainFileVault()
   }
   reportStartupProgress(16, '准备运行环境', '正在解锁本地凭据与模型目录…', 'running', 0)
-  const modelsDir = app.isPackaged ? join(dataDir, 'models') : join(projectRoot, 'models')
+  const modelsDir = join(sharedDir, 'models')
   const secretBox = {
     seal: (plain: string): string => {
       try {
@@ -2507,7 +2517,7 @@ app.on('before-quit', () => {
   if (tray && !tray.isDestroyed()) tray.destroy()
   if (!app.isPackaged) {
     try {
-      const stateFile = join(projectRoot, '.launcher', 'state', 'launch-state.json')
+      const stateFile = join(sharedDir, '.launcher', 'state', 'launch-state.json')
       if (existsSync(stateFile)) {
         const parsed = JSON.parse(readFileSync(stateFile, 'utf-8')) as { pid?: number }
         if (parsed.pid === process.pid) unlinkSync(stateFile)
