@@ -9,9 +9,9 @@ const formats = {
 }
 const stamp = (t: number) => new Date(t).toLocaleString('zh-CN', { hour12: false })
 const range = (r: Interval) => stamp(r.start) + ' — ' + stamp(r.end)
-const status = { accepted: '已接受', declined: '已拒绝', pending: '待确认' }
+export const status = { accepted: '已接受', declined: '已拒绝', pending: '待确认' }
 
-function describe(m: Envelope, entries: Entry[]): string {
+export function describe(m: Envelope, entries: Entry[]): string {
   function quote(id: string) {
     const original = entries.find(e => e.message.msg_id === id)?.message
     if (!original) return '较早的消息'
@@ -40,10 +40,10 @@ function describe(m: Envelope, entries: Entry[]): string {
   }
 }
 
-type Run = (a: SocialAction) => Promise<boolean>
-type Send = (draft: Draft) => Promise<boolean>
+export type Run = (a: SocialAction) => Promise<boolean>
+export type Send = (draft: Draft) => Promise<boolean>
 
-function Actions({ entry, send, run }: { entry: Entry; send: Send; run: Run }) {
+export function Actions({ entry, send, run }: { entry: Entry; send: Send; run: Run }) {
   const { incoming, message: m } = entry
   const p = m.payload
   if (m.type === 'schedule_invite' && incoming && entry.status === 'pending') {
@@ -90,10 +90,10 @@ function Actions({ entry, send, run }: { entry: Entry; send: Send; run: Run }) {
   return null
 }
 
-function Composer({ send, entries, reply, clear }: {
-  send: Send; entries: Entry[]; reply?: string; clear: () => void
+export function Composer({ send, entries, reply, clear, initial = 'chat' }: {
+  send: Send; entries: Entry[]; reply?: string; clear: () => void; initial?: keyof typeof formats
 }) {
-  const [kind, setKind] = useState<keyof typeof formats>('chat')
+  const [kind, setKind] = useState<keyof typeof formats>(initial)
   const [error, setError] = useState('')
   const mode = reply ? 'chat' : kind
   async function submit(form: HTMLFormElement) {
