@@ -23,7 +23,12 @@ export const BLACK_HOLE_DISK_SCRIPT = `
       let velocity = 1;
       for (let j = 1; j < stride; j++) {
         u += step * velocity;
-        if (u <= 0 || u > 2.598 * b) break; // escaped or crossed the horizon
+        if (u <= 0) break;
+        if (u > 2.598 * b) {
+          // Clamp captured rays so interpolation cannot put gas inside the shadow.
+          rays.fill(2.598, i * stride + j, (i + 1) * stride);
+          break;
+        }
         rays[i * stride + j] = u / b;
         velocity += step * u * (u / (Math.sqrt(3) * b) - 1);
       }
@@ -46,12 +51,13 @@ export const BLACK_HOLE_DISK_SCRIPT = `
         const cloud = Math.sin(a * 3 + ripple * 0.37) * Math.cos(a * 2 - row * 0.43);
         const strand = Math.sin(ripple * 2 + Math.sin(a * 4 + row * 0.12) + cloud);
         const grain = Math.sin(row * 2.73 + a * 7 + Math.sin(5 * a + ripple));
-        texture[row * 256 + col] = Math.exp(0.55 * cloud + 0.46 * strand + 0.28 * grain);
+        const swell = Math.sin(a * 2 + Math.sin(a * 3) + row * 0.17);
+        texture[row * 256 + col] = Math.exp(0.64 * cloud + 0.46 * strand + 0.2 * grain + 0.38 * swell);
       }
     }
 
     const samples = [];
-    const inclination = 0.135;
+    const inclination = 0.094;
     for (let py = 0; py < h; py++) {
       const y = (py + 0.5 - h / 2) / unit;
       for (let px = 0; px < w; px++) {
@@ -62,14 +68,17 @@ export const BLACK_HOLE_DISK_SCRIPT = `
         let inv = inverseRadius(b * steps, phi);
         // The near side occludes the second disk crossing.
         const secondary = inv > 0.87 || inv < 0.24;
-        if (secondary) inv = inverseRadius(b * steps, phi + steps);
+        if (secondary) {
+          if (b < 1 || y < 0) continue;
+          inv = inverseRadius(b * steps, phi + steps);
+        }
         if (inv > 0.87 || inv < 0.24) continue;
         const r = 1 / inv;
         const angle = Math.atan2(y / inclination, x) + (secondary ? Math.PI : 0);
         const speed = inv * Math.sqrt(inv);
-        const beam = 1 / (1 + 0.34 * x * speed);
-        const flux = smooth(1.15, 1.48, r) * (1 - smooth(2.2, 4.15, r))
-          * inv * inv * beam * beam * beam * (secondary ? 1.5 : 3.4);
+        const beam = 1 / (1 + 0.45 * x * speed);
+        const flux = smooth(1.15, 1.37, r) * (1 - smooth(2.2, 4.15, r))
+          * speed * speed * beam * beam * beam * (secondary ? 0.86 : 4.0);
         const row = Math.floor(80 * (r - 1.15));
         samples.push((py * w + px) * 4, row * 256, angle * 128 / Math.PI, speed * 0.12, flux);
       }
@@ -86,9 +95,9 @@ export const BLACK_HOLE_DISK_SCRIPT = `
         const light = cell * map[k + 4] * (1 + 0.24 * feed);
         // Compress highlights gradually from copper to warm white.
         rgba[i] = 255;
-        rgba[i + 1] = 99 + 156 * light / (light + 0.68);
-        rgba[i + 2] = 39 + 216 * light / (light + 1.65);
-        rgba[i + 3] = 255 * (1 - 1 / (1 + light * 2.8));
+        rgba[i + 1] = 83 + 172 * light / (light + 0.52);
+        rgba[i + 2] = 26 + 229 * light / (light + 1.26);
+        rgba[i + 3] = 255 * (1 - 1 / (1 + light * 2.4));
       }
       g.putImageData(pixels, 0, 0);
     }
@@ -99,14 +108,17 @@ export const BLACK_HOLE_DISK_SCRIPT = `
     bloom.width = w;
     bloom.height = h;
     const bg = bloom.getContext('2d');
-    bg.filter = 'blur(' + unit * 0.13 + 'px)';
+    bg.filter = 'blur(' + unit * 0.21 + 'px)';
+    bg.drawImage(disk, 0, 0);
+    bg.filter = 'blur(' + unit * 0.055 + 'px)';
+    bg.globalAlpha = 0.34;
     bg.drawImage(disk, 0, 0);
 
     return function drawDisk(ctx, r, time, feed) {
       expose(time, feed);
       ctx.drawImage(disk, -4.5 * r, -2.5 * r, 9 * r, 5 * r);
       ctx.globalCompositeOperation = 'screen';
-      ctx.globalAlpha *= 0.62 + 0.16 * feed;
+      ctx.globalAlpha *= 0.77 + 0.16 * feed;
       ctx.drawImage(bloom, -4.5 * r, -2.5 * r, 9 * r, 5 * r);
     };
   }

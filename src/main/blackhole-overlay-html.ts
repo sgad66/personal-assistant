@@ -1,32 +1,9 @@
 // Nebula desktop capture. The optional desktop lens sits behind the text and disk.
 import { BLACK_HOLE_DISK_SCRIPT } from './blackhole-disk'
 import { BLACK_HOLE_LENS_SCRIPT } from './blackhole-lens'
+import { captureOverlayHtml } from './capture-overlay-html'
 
-export const NEBULA_OVERLAY_DURATION_MS = 3450
-
-export const NEBULA_OVERLAY_HTML = `<!doctype html>
-<html lang="zh-CN">
-<head>
-<meta charset="utf-8" />
-<style>
-  html, body {
-    margin: 0;
-    width: 100%;
-    height: 100%;
-    overflow: hidden;
-    background: transparent;
-    pointer-events: none;
-    user-select: none;
-  }
-  canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
-</style>
-</head>
-<body>
-<canvas id="stage"></canvas>
-<script>
-(function () {
-  const canvas = document.getElementById('stage');
-  const ctx = canvas.getContext('2d');
+export const NEBULA_OVERLAY_HTML = captureOverlayHtml(`
   const TAU = Math.PI * 2;
   const clamp01 = x => Math.max(0, Math.min(1, x));
   function smooth(a, b, x) {
@@ -37,21 +14,21 @@ export const NEBULA_OVERLAY_HTML = `<!doctype html>
   ${BLACK_HOLE_LENS_SCRIPT}
   ${BLACK_HOLE_DISK_SCRIPT}
 
-  function buildSource(scene, img, dpr) {
+  function buildSource(scene, img) {
     const source = document.createElement('canvas');
     const g = source.getContext('2d');
     const font = '500 20px "HarmonyOS Sans SC", "Microsoft YaHei UI", "PingFang SC", "Segoe UI", sans-serif';
-    const lines = scene.previewLines.length ? scene.previewLines : ['已捕获内容'];
+    const lines = scene.isImage ? ['截图捕获'] : scene.previewLines;
     g.font = font;
     const width = Math.max(56, ...lines.map(line => Math.ceil(g.measureText(line).width)));
     const aspect = img ? img.naturalWidth / img.naturalHeight : 1;
-    const w = img ? Math.round(Math.min(194, 116 * aspect)) + 12 : width + 24;
-    const h = img ? Math.round(Math.min(116, 194 / aspect)) + 12 : lines.length * 29 + 20;
+    const w = img ? Math.max(1, Math.round(Math.min(194, 116 * aspect))) + 12 : width + 24;
+    const h = img ? Math.max(1, Math.round(Math.min(116, 194 / aspect))) + 12 : lines.length * 29 + 20;
     source.width = Math.round(w * dpr);
     source.height = Math.round(h * dpr);
     g.scale(dpr, dpr);
     g.shadowColor = 'rgba(4, 6, 12, 0.8)';
-    g.shadowBlur = 6 * dpr;
+    g.shadowBlur = 4 * dpr;
     g.shadowOffsetY = dpr;
     if (img) {
       g.beginPath();
@@ -86,20 +63,9 @@ export const NEBULA_OVERLAY_HTML = `<!doctype html>
   }
 
   window.__prepareBlackHole = async function ({scene, imageDataUrl}) {
-    const W = scene.width, H = scene.height;
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
-    canvas.width = Math.round(W * dpr);
-    canvas.height = Math.round(H * dpr);
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-
-    let img = null;
-    if (scene.isImage && imageDataUrl) {
-      img = new Image();
-      img.src = imageDataUrl;
-      try { await img.decode(); } catch { img = null; }
-    }
-
-    const { source, heated, w, h } = buildSource(scene, img, dpr);
+    const W = scene.width;
+    const img = await prepare(scene, imageDataUrl);
+    const { source, heated, w, h } = buildSource(scene, img);
     // Reserve space for both the preview and the disk, even on a narrow screen.
     const radius = Math.min(43, 31 + h * 0.1);
     const fit = Math.min(1, (W - 24) / (w + 8.2 * radius));
@@ -109,21 +75,20 @@ export const NEBULA_OVERLAY_HTML = `<!doctype html>
     const margin = width / 2 + 12;
     const cx = Math.max(margin + (side < 0 ? 8.2 * R : 0),
       Math.min(W - margin - (side > 0 ? 8.2 * R : 0), scene.targetX));
-    const cy = scene.targetY;
+    const cy = Math.round((scene.targetY - height / 2) * dpr) / dpr + height / 2;
     const hx = Math.round(cx + side * (width / 2 + 4 * R));
-    const hy = cy - 3;
+    const hy = scene.targetY - 3;
     const distance = side * (hx - cx);
-    const lens = { x: hx, y: hy, radius: Math.round(R * 6.4) };
+    const lens = { x: hx, y: hy, radius: reduced ? 0 : Math.round(R * 6.4) };
     const drawDisk = createDisk(R, dpr);
 
     // Inverse-map physical screen columns to the original preview. Adjacent
     // columns share the same flow field, so stretching cannot tear the glyphs.
     function drawInfall(t) {
-      const pull = smooth(720, 2630, t);
+      const pull = smooth(850, 2670, t);
       if (pull >= 1) return;
       ctx.save();
-      const alpha = smooth(0, 300, t);
-      ctx.globalAlpha = alpha;
+      ctx.globalAlpha = smooth(0, 300, t);
       if (pull === 0) {
         ctx.drawImage(source, cx - width / 2, cy - height / 2, width, height);
       } else {
@@ -134,24 +99,25 @@ export const NEBULA_OVERLAY_HTML = `<!doctype html>
         const inner = Math.sqrt(Math.max(0, Math.pow(near + soft, 2) - fall)) - soft;
         ctx.setTransform(1, 0, 0, dpr, 0, 0);
         const at = Math.round(hx * dpr);
-        const first = Math.max(0, Math.floor(inner * dpr));
+        const first = Math.floor(Math.max(R, inner) * dpr);
         const last = Math.ceil(outer * dpr);
+        const sw = source.width / (width * dpr);
         for (let i = first; i < last; i++) {
           const d = (i + 0.5) / dpr;
           const original = Math.sqrt((d + soft) * (d + soft) + fall) - soft;
           const u = 0.5 - side * (original - distance) / width;
           const stretch = (d + soft) / (original + soft);
-          const bend = (1 - smooth(0.65, 4.8, d / R)) * smooth(0, 0.9 * R, original - d);
+          const bend = (1 - smooth(0.85, 5.3, d / R)) * smooth(0, 1.25 * R, original - d);
           const heat = bend * bend;
-          const y = cy - bend * R * (0.65 + 0.42 * smooth(0.4, 1.6, d / R));
-          const size = height * stretch * (1 - bend * 0.86);
+          const y = cy - bend * R * (0.56 + 0.66 * smooth(0.4, 1.6, d / R));
+          const size = height * Math.sqrt(stretch) * (1 - bend * 0.8);
+          const visible = smooth(1.03, 1.88, d / R);
           const x = side > 0 ? at - i - 1 : at + i;
-          const sw = source.width / (width * dpr);
           const sx = u * source.width - sw / 2;
-          ctx.globalAlpha = 1 - heat * 0.85;
+          ctx.globalAlpha = visible * (1 - heat * 0.85);
           ctx.drawImage(source, sx, 0, sw, source.height, x, y - size / 2, 1, size);
           if (heat > 0.01) {
-            ctx.globalAlpha = heat;
+            ctx.globalAlpha = visible * heat;
             ctx.drawImage(heated, sx, 0, sw, heated.height, x, y - size / 2, 1, size);
           }
         }
@@ -161,25 +127,24 @@ export const NEBULA_OVERLAY_HTML = `<!doctype html>
 
     window.__startBlackHole = function (patch) {
       let drawLens = null;
-      try { drawLens = createLens(lens, patch, dpr, side); } catch { /* The disk also works without WebGL. */ }
-      const start = performance.now();
-      function frame(now) {
-        const t = Math.max(0, now - start);
+      if (patch && !reduced) {
+        try { drawLens = createLens(lens, patch, dpr, side); } catch { /* Keep the disk without the desktop lens. */ }
+      }
+      return play(3280, 850, (t, now) => {
         const grow = smooth(30, 870, t);
         const fade = smooth(2600, 3280, t);
         const mass = grow * (1 - fade);
         const feed = smooth(1120, 1920, t) * (1 - smooth(2410, 2980, t));
         const r = R * Math.sqrt(mass) * (1 + 0.025 * feed);
         const opacity = smooth(0, 0.38, mass);
-        ctx.clearRect(0, 0, W, H);
         if (drawLens) drawLens(now, mass * (0.19 + 0.022 * feed), mass * 0.12);
         if (r > 0) {
           ctx.save();
           ctx.globalAlpha = opacity;
           const shade = ctx.createRadialGradient(hx, hy, r, hx, hy, r * 4.8);
           shade.addColorStop(0, 'rgba(4, 4, 6, 0.98)');
-          shade.addColorStop(0.26, 'rgba(10, 8, 10, 0.65)');
-          shade.addColorStop(0.6, 'rgba(18, 13, 16, 0.2)');
+          shade.addColorStop(0.24, 'rgba(10, 8, 10, 0.6)');
+          shade.addColorStop(0.6, 'rgba(18, 13, 16, 0.12)');
           shade.addColorStop(1, 'rgba(20, 14, 14, 0)');
           ctx.fillStyle = shade;
           ctx.fillRect(hx - 5 * r, hy - 5 * r, 10 * r, 10 * r);
@@ -190,8 +155,15 @@ export const NEBULA_OVERLAY_HTML = `<!doctype html>
           ctx.save();
           ctx.translate(hx, hy);
           ctx.scale(side, 1);
-          ctx.rotate(-0.14);
+          ctx.rotate(-0.115);
           ctx.globalAlpha = opacity;
+          const ring = ctx.createRadialGradient(0, 0, 0.97 * r, 0, 0, 1.14 * r);
+          ring.addColorStop(0, 'rgba(255, 162, 86, 0)');
+          ring.addColorStop(0.24, 'rgba(255, 221, 178, 0.5)');
+          ring.addColorStop(0.36, 'rgba(255, 170, 96, 0.13)');
+          ring.addColorStop(1, 'rgba(255, 138, 74, 0)');
+          ctx.fillStyle = ring;
+          ctx.fillRect(-1.15 * r, -1.15 * r, 2.3 * r, 2.3 * r);
           ctx.beginPath();
           ctx.arc(0, 0, r, 0, TAU);
           ctx.fillStyle = '#000';
@@ -199,16 +171,11 @@ export const NEBULA_OVERLAY_HTML = `<!doctype html>
           drawDisk(ctx, r, t, feed);
           ctx.restore();
         }
-        if (t < 3280) requestAnimationFrame(frame);
-      }
-      requestAnimationFrame(frame);
+      });
     };
     return lens;
   };
-})();
-</script>
-</body>
-</html>`
+`)
 
 export const NEBULA_DONE_HTML = `<!doctype html>
 <html lang="zh-CN">

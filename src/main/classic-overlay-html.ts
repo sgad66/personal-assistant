@@ -1,20 +1,7 @@
+import { captureOverlayHtml } from './capture-overlay-html'
+
 // Desktop capture for 简约暖纸. All motion is sampled from the same elapsed time.
-export const CLASSIC_OVERLAY_HTML = `<!doctype html>
-<html lang="zh-CN">
-<head>
-<meta charset="utf-8" />
-<style>
-  html, body, canvas { margin: 0; width: 100%; height: 100%; overflow: hidden; pointer-events: none; }
-  canvas { display: block; }
-</style>
-</head>
-<body>
-<canvas id="stage"></canvas>
-<script>
-(function () {
-  const canvas = document.getElementById('stage');
-  const ctx = canvas.getContext('2d');
-  const dpr = Math.min(2, window.devicePixelRatio || 1);
+export const CLASSIC_OVERLAY_HTML = captureOverlayHtml(`
   const family = '"HarmonyOS Sans SC", "PingFang SC", "Microsoft YaHei UI", "Segoe UI", sans-serif';
   const font = '500 16px ' + family;
   const accent = '#E06D53';
@@ -119,7 +106,7 @@ export const CLASSIC_OVERLAY_HTML = `<!doctype html>
     ctx.fillText(line.text, pad, y, width);
     if (p <= 0) return;
 
-    // Reveal ink and a translucent stroke together, without splitting glyphs.
+    // Repaint the same shaped text run behind the moving pencil.
     ctx.save();
     ctx.beginPath();
     ctx.rect(pad - 4, y - lineH / 2, edge - pad + 4 + p * 3, lineH);
@@ -211,17 +198,7 @@ export const CLASSIC_OVERLAY_HTML = `<!doctype html>
   }
 
   window.__startClassicExtract = async function ({ scene, imageDataUrl }) {
-    canvas.width = Math.round(scene.width * dpr);
-    canvas.height = Math.round(scene.height * dpr);
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const start = performance.now();
-    let img = null;
-    if (scene.isImage && imageDataUrl) {
-      img = new Image();
-      img.src = imageDataUrl;
-      try { await img.decode(); } catch { img = null; }
-    }
-
+    const img = await prepare(scene, imageDataUrl);
     ctx.font = font;
     const preview = scene.isImage ? ['截图摘录'] : scene.previewLines;
     const lines = (preview?.length ? preview : ['已捕获内容']).map(text => ({
@@ -232,7 +209,6 @@ export const CLASSIC_OVERLAY_HTML = `<!doctype html>
     const margin = width / 2 + 20;
     const originX = Math.max(margin, Math.min(scene.width - margin, scene.targetX));
     const originY = scene.targetY;
-    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
     // Weight each pass by actual ink length so a short last line doesn't stall.
     const total = lines.reduce((n, l) => n + Math.max(70, l.width), 0);
@@ -243,24 +219,21 @@ export const CLASSIC_OVERLAY_HTML = `<!doctype html>
       next += line.duration;
     }
 
-    function frame(now) {
-      const t = now - start;
-      ctx.clearRect(0, 0, scene.width, scene.height);
-      if (t >= 2240) return;
+    return play(2240, 1180, t => {
       const phase = (a, b) => smooth(clamp((t - a) / (b - a)));
       const enter = phase(0, 230);
-      const fold = reduced ? 0 : phase(1220, 1640);
-      const fly = reduced ? 0 : clamp((t - 1760) / 480);
+      const fold = phase(1220, 1640);
+      const fly = clamp((t - 1760) / 480);
       const arc = Math.sin(fly * Math.PI);
       const dx = scene.taskbarX - originX;
       const tilt = Math.sign(dx || 1);
       const cx = originX + dx * fly * fly + tilt * arc * 38;
-      const cy = mix(originY, scene.taskbarY, fly ** 3) - arc * 30 + (reduced ? 0 : (1 - enter) * 10);
+      const cy = mix(originY, scene.taskbarY, fly ** 3) - arc * 30 + (1 - enter) * 10;
       const w = mix(width, 62, fold), h = mix(height, 42, fold);
       const scale = 1 - fly * fly * .54;
 
       ctx.save();
-      ctx.globalAlpha = enter * (1 - phase(reduced ? 1520 : 2120, reduced ? 1770 : 2240));
+      ctx.globalAlpha = enter * (1 - phase(2120, 2240));
       ctx.translate(cx, cy);
       ctx.rotate(tilt * (.23 * arc - .05 * fold));
       ctx.scale(scale, scale);
@@ -272,24 +245,18 @@ export const CLASSIC_OVERLAY_HTML = `<!doctype html>
         ctx.scale(w / width, h / height);
         heading(width);
         if (img) {
-          photo(img, width, reduced ? 1 : phase(210, 1130));
+          photo(img, width, phase(210, 1130));
         } else {
           ctx.font = font;
           lines.forEach((line, i) => {
             const p = clamp((t - line.start) / line.duration);
-            annotate(line, bodyTop + (i + .5) * lineH, reduced ? 1 : mix(p, smooth(p), .45));
+            annotate(line, bodyTop + (i + .5) * lineH, mix(p, smooth(p), .45));
           });
         }
         ctx.restore();
       }
       if (fold > 0) envelope(w, h, phase(1220, 1490), phase(1410, 1620), phase(1580, 1710));
       ctx.restore();
-      if (!reduced || t < 1770) requestAnimationFrame(frame);
-    }
-
-    requestAnimationFrame(frame);
+    });
   };
-})();
-</script>
-</body>
-</html>`
+`)

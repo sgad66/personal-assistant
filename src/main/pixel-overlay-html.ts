@@ -1,18 +1,6 @@
-export const UFO_OVERLAY_HTML = `<!doctype html>
-<html lang="zh-CN">
-<head>
-<meta charset="utf-8" />
-<style>
-  html, body, canvas { margin: 0; width: 100%; height: 100%; overflow: hidden; display: block; pointer-events: none; }
-</style>
-</head>
-<body>
-<canvas id="stage"></canvas>
-<script>
-(function () {
-  const canvas = document.getElementById('stage');
-  const ctx = canvas.getContext('2d');
-  const dpr = Math.min(2, window.devicePixelRatio || 1);
+import { captureOverlayHtml } from './capture-overlay-html'
+
+export const UFO_OVERLAY_HTML = captureOverlayHtml(`
   const ink = '#171933';
   const mint = '#52F6DD';
   const gold = '#FFD467';
@@ -120,7 +108,7 @@ export const UFO_OVERLAY_HTML = `<!doctype html>
       return { w, h, original: image, scanned: sample.canvas, sample, step: 4 };
     }
 
-    const lines = scene.previewLines;
+    const lines = scene.isImage ? ['[截图捕获]'] : scene.previewLines;
     const font = '600 22px "Microsoft YaHei UI", "PingFang SC", "Segoe UI", sans-serif';
     const probe = surface(1, 1);
     probe.font = font;
@@ -259,29 +247,22 @@ export const UFO_OVERLAY_HTML = `<!doctype html>
   }
 
   window.__startUfo = async function ({ scene, imageDataUrl }) {
-    const startAt = performance.now();
-    canvas.width = Math.round(scene.width * dpr);
-    canvas.height = Math.round(scene.height * dpr);
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const image = await prepare(scene, imageDataUrl);
     ctx.imageSmoothingEnabled = false;
-    let image = null;
-    if (imageDataUrl) {
-      image = new Image();
-      image.src = imageDataUrl;
-      try { await image.decode(); } catch { image = null; }
-    }
     const source = buildSource(scene, image);
     const { w, h, step } = source;
     const left = Math.round(Math.max(24, Math.min(scene.width - w - 24, scene.targetX - w / 2)));
     const top = Math.round(scene.targetY - h / 2);
     const center = left + w / 2;
     const hoverY = Math.max(46, top - 90);
-    const pixels = makePixels(source, left, top);
+    const pixels = reduced ? [] : makePixels(source, left, top);
 
-    function frame(now) {
-      const ms = now - startAt;
-      ctx.clearRect(0, 0, scene.width, scene.height);
-      if (ms >= T.end) return;
+    return play(T.end, 0, ms => {
+      if (reduced) {
+        ctx.drawImage(image || source.scanned, left, top, w, h);
+        drawShip(0, center, top - 40, 0, 0);
+        return;
+      }
       const depart = clamp((ms - T.depart) / (T.end - T.depart));
       const travel = Math.pow(1 - clamp(ms / T.arrive), 3) + depart ** 3;
       const arc = 4 * travel * (1 - travel);
@@ -337,11 +318,6 @@ export const UFO_OVERLAY_HTML = `<!doctype html>
         }
         ctx.globalAlpha = 1;
       }
-      requestAnimationFrame(frame);
-    }
-    requestAnimationFrame(frame);
+    });
   };
-})();
-</script>
-</body>
-</html>`
+`)

@@ -35,13 +35,13 @@ export const BLACK_HOLE_LENS_SCRIPT = `
       out vec4 color;
       void main() {
         float r = length(offset);
-        // Sample farther out to drag the visible pixels inward. Keep the radial
-        // mapping monotonic and match the undistorted desktop at the boundary.
+        // Map the apparent radius back to the source plane. The deflection
+        // falls as 1/r near the shadow and gently goes to zero at the crop.
         float falloff = max(0.0, 1.0 - r);
         float angle = -twist * falloff * falloff;
         float c = cos(angle), s = sin(angle);
         vec2 warped = mat2(c, s, -s, c) * offset;
-        warped *= 1.0 + pull * falloff * falloff * falloff / max(0.12, r);
+        warped *= 1.0 - pull * pull * (1.0 - smoothstep(0.28, 1.0, r)) / max(0.014, r * r);
         vec2 uv = patchUV.xy + warped * patchUV.zw;
         vec2 edge = min(uv, 1.0 - uv);
         float alpha = smoothstep(0.0, 0.07, pull) * smoothstep(0.0, 0.23, falloff)

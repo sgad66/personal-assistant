@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import type { ClipboardSnapshotDto } from '@shared/ipc-contracts'
 import { computeUfoScene } from '@shared/capture/ufo-scene'
 import { captureBackdrop, type LensBounds } from './blackhole-backdrop'
-import { NEBULA_DONE_HTML, NEBULA_OVERLAY_DURATION_MS, NEBULA_OVERLAY_HTML } from './blackhole-overlay-html'
+import { NEBULA_DONE_HTML, NEBULA_OVERLAY_HTML } from './blackhole-overlay-html'
 import { CLASSIC_OVERLAY_HTML } from './classic-overlay-html'
 import { UFO_OVERLAY_HTML } from './pixel-overlay-html'
 
@@ -403,19 +403,14 @@ export function showDesktopUfoOverlay(
   win.setAlwaysOnTop(true, 'screen-saver')
   win.setIgnoreMouseEvents(true)
   // Windows may initially constrain the transparent window to the work area.
-  if (isNebula) win.setBounds(display.bounds)
+  win.setBounds(display.bounds)
 
   return new Promise((resolve) => {
     let settled = false
-    let cleanupTimer: ReturnType<typeof setTimeout> | null = null
-
     const finish = (): void => {
       if (settled) return
       settled = true
-      if (cleanupTimer) {
-        clearTimeout(cleanupTimer)
-        cleanupTimer = null
-      }
+      clearTimeout(cleanupTimer)
       if (activeOverlayWindow === win) activeOverlayWindow = null
       if (!win.isDestroyed()) {
         try {
@@ -427,6 +422,9 @@ export function showDesktopUfoOverlay(
       resolve()
     }
 
+    // Loading and playback each get a watchdog. A slow backdrop capture
+    // shouldn't consume the time needed to finish the animation.
+    const cleanupTimer = setTimeout(finish, 5000)
     win.on('closed', finish)
     win.webContents.once('did-finish-load', async () => {
       if (win.isDestroyed()) {
@@ -441,18 +439,15 @@ export function showDesktopUfoOverlay(
         const lens: LensBounds | null = await win.webContents
           .executeJavaScript(`window.__prepareBlackHole(${initData})`).catch(() => null)
         if (!lens || win.isDestroyed()) return finish()
-        initData = JSON.stringify(await captureBackdrop(display, lens))
+        initData = JSON.stringify(lens.radius > 0 ? await captureBackdrop(display, lens) : null)
         if (win.isDestroyed()) return
       }
+      cleanupTimer.refresh()
       win.showInactive()
       const entryFn = isNebula ? '__startBlackHole' : isClassic ? '__startClassicExtract' : '__startUfo'
-      void win.webContents.executeJavaScript(`window.${entryFn}(${initData})`).catch(() => undefined)
-      if (cleanupTimer) clearTimeout(cleanupTimer)
-      cleanupTimer = setTimeout(finish, isNebula ? NEBULA_OVERLAY_DURATION_MS : isClassic ? 2450 : 3800)
+      void win.webContents.executeJavaScript(`window.${entryFn}(${initData})`).then(finish, finish)
     })
 
-    // Safety fallback in case load fails
-    cleanupTimer = setTimeout(finish, 5000)
     const overlayHtml = isNebula ? NEBULA_OVERLAY_HTML : isClassic ? CLASSIC_OVERLAY_HTML : UFO_OVERLAY_HTML
     void win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(overlayHtml))
   })
