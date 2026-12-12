@@ -39,15 +39,13 @@ const MINI_ORB_HOVER_HEIGHT = 208
 const MINI_ORB_SLIDE_MS = 180
 const MINI_FRAME_MS = 16
 const MINI_DRAG_THRESHOLD = 4
-const MINI_ORB_IDLE_MS = 800
 const MINI_ORB_LEAVE_MS = 90
-const MINI_NATIVE_WIDGET_DRAG = process.platform === 'win32'
+const MINI_NATIVE_DRAG = process.platform === 'win32'
 const MINI_ORB_SHAPE = process.platform === 'win32' || process.platform === 'linux'
 let miniMode: MiniMode = 'widget'
 let miniReady = false
 let miniWantsVisible = false
 let miniOrbHovered = false
-let miniOrbTucked = false
 let miniOrbBounds: Rectangle | null = null
 let miniWidgetPos: Rectangle | null = null
 let miniOrbSide: 'left' | 'right' = 'right'
@@ -68,8 +66,7 @@ const miniTimers: {
   motion?: NodeJS.Timeout
   move?: NodeJS.Immediate
   leave?: NodeJS.Timeout
-  idle?: NodeJS.Timeout
-  clip?: NodeJS.Timeout
+  hoverCheck?: NodeJS.Timeout
 } = {}
 let currentUiStyle: 'pixel16' | 'classic' | 'nebula' = 'pixel16'
 let currentTheme: 'light' | 'dark' = 'light'
@@ -124,7 +121,7 @@ function buildMiniHtml(initialStyle: 'pixel16' | 'classic' | 'nebula'): string {
     background: #1b1915; border: 1px solid rgba(244, 239, 228, 0.14);
     box-shadow: 0 22px 55px rgba(0, 0, 0, 0.32);
     cursor: grab; overflow: hidden; touch-action: none;
-    -webkit-app-region: ${MINI_NATIVE_WIDGET_DRAG ? 'drag' : 'no-drag'};
+    -webkit-app-region: ${MINI_NATIVE_DRAG ? 'drag' : 'no-drag'};
   }
   .card button { -webkit-app-region: no-drag; }
   body.is-dragging .card,
@@ -166,6 +163,7 @@ function buildMiniHtml(initialStyle: 'pixel16' | 'classic' | 'nebula'): string {
     width: ${MINI_ORB_SIZE}px; height: ${MINI_ORB_SIZE}px; padding: 0;
     display: grid; place-items: center; border: 0; background: none;
     cursor: grab; touch-action: none;
+    -webkit-app-region: ${MINI_NATIVE_DRAG ? 'drag' : 'no-drag'};
   }
   .orb-visual {
     position: relative; display: grid; place-items: center; width: 60px; height: 60px;
@@ -173,12 +171,7 @@ function buildMiniHtml(initialStyle: 'pixel16' | 'classic' | 'nebula'): string {
     background: #1b1915; color: #f2d6c4;
     box-shadow: 0 2px 4px rgba(0, 0, 0, 0.34), inset 0 0 0 3px rgba(255, 255, 255, 0.06);
     pointer-events: none;
-    transform: translateX(var(--orb-shift, 0px));
-    transition: transform ${MINI_ORB_SLIDE_MS}ms cubic-bezier(0.2, 0.75, 0.25, 1);
   }
-  body.is-orb-tucked { --orb-shift: ${MINI_ORB_SIZE / 2}px; }
-  body.is-orb-tucked.is-orb-left { --orb-shift: -${MINI_ORB_SIZE / 2}px; }
-  body.is-dragging .orb-visual { transition: none; }
   .orb-face { width: 34px; height: 34px; }
   .orb-eye {
     transform-box: fill-box; transform-origin: center;
@@ -662,7 +655,6 @@ function buildMiniHtml(initialStyle: 'pixel16' | 'classic' | 'nebula'): string {
   @keyframes orb-starlight { from { opacity: 0.45; transform: scale(0.8); } to { opacity: 1; transform: scale(1); } }
   @media (prefers-reduced-motion: reduce) {
     .orb-eye, .orb-orbit-spin, .orb-orbit-spin::before, .orb-orbit-spin::after { animation: none; }
-    .orb-visual { transition: none; }
   }
   html[data-ui-theme="nebula"] .orb-visual::before {
     content: '';
@@ -853,7 +845,7 @@ function buildMiniHtml(initialStyle: 'pixel16' | 'classic' | 'nebula'): string {
           style === 'classic' ? 'classic' : style === 'nebula' ? 'nebula' : 'pixel16';
         applySky();
       };
-      window.__setMiniMode = function (mode, hovered, side, up, tucked) {
+      window.__setMiniMode = function (mode, hovered, side, up) {
         if (mode !== currentMode) clearPointerDrag();
         var wasHovered = document.body.classList.contains('is-orb-hover');
         currentMode = mode === 'orb' ? 'orb' : 'widget';
@@ -861,7 +853,6 @@ function buildMiniHtml(initialStyle: 'pixel16' | 'classic' | 'nebula'): string {
         document.body.classList.toggle('is-orb-hover', currentMode === 'orb' && hovered === true);
         document.body.classList.toggle('is-orb-left', currentMode === 'orb' && side === 'left');
         document.body.classList.toggle('is-orb-up', currentMode === 'orb' && up === true);
-        document.body.classList.toggle('is-orb-tucked', currentMode === 'orb' && tucked === true);
         if (!hovered) clearTimeout(hoverLoadTimer);
         else if (!wasHovered) hoverLoadTimer = setTimeout(load, 150);
       };
@@ -935,8 +926,10 @@ function buildMiniHtml(initialStyle: 'pixel16' | 'classic' | 'nebula'): string {
       window.addEventListener('blur', function () { concludePointerDrag('cancel'); });
       updateClock();
 
-      if (!${MINI_NATIVE_WIDGET_DRAG}) attachDrag(document.querySelector('.card'));
-      attachDrag(byId('orbBall'));
+      if (!${MINI_NATIVE_DRAG}) {
+        attachDrag(document.querySelector('.card'));
+        attachDrag(byId('orbBall'));
+      }
 
       byId('open').addEventListener('click', function () {
         window.pa.desktop.showMain();
@@ -1330,10 +1323,10 @@ function dockMiniOrb(bounds: Rectangle, area: Rectangle): Rectangle {
 }
 
 function clearMiniOrbTimers(): void {
+  clearInterval(miniTimers.hoverCheck)
+  miniTimers.hoverCheck = undefined
   clearTimeout(miniTimers.leave)
-  clearTimeout(miniTimers.idle)
-  clearTimeout(miniTimers.clip)
-  miniTimers.leave = miniTimers.idle = miniTimers.clip = undefined
+  miniTimers.leave = undefined
 }
 
 function stopMiniMotion(): void {
@@ -1348,12 +1341,12 @@ function resetMiniInteraction(): void {
   stopMiniMotion()
   clearMiniOrbTimers()
   miniMouseDown = miniMouseUp = null
-  miniOrbHovered = miniOrbTucked = miniOrbUp = false
+  miniOrbHovered = miniOrbUp = false
 }
 
 function syncMiniMode(target: BrowserWindow | null = miniWindow): void {
   if (!target || target.isDestroyed()) return
-  const args = [miniMode, miniOrbHovered, miniOrbSide, miniOrbUp, miniOrbTucked]
+  const args = [miniMode, miniOrbHovered, miniOrbSide, miniOrbUp]
   void target.webContents
     .executeJavaScript(`window.__setMiniMode && window.__setMiniMode(...${JSON.stringify(args)})`)
     .catch(() => undefined)
@@ -1384,33 +1377,39 @@ function placeMiniOrb(win: BrowserWindow, base: Rectangle): void {
   setMiniBounds(win, { x: base.x - miniOrbOffset.x, y: base.y - miniOrbOffset.y, width, height })
 }
 
-function updateMiniOrbRegion(win: BrowserWindow, base: Rectangle, tucked = false): void {
+function updateMiniOrbRegion(win: BrowserWindow, base: Rectangle): void {
   if (miniOrbHovered) {
     if (MINI_ORB_SHAPE) win.setShape([])
     else placeMiniOrb(win, base)
     return
   }
-  const width = tucked ? Math.round(base.width / 2) : base.width
-  const inset = miniOrbSide === 'left' ? 0 : base.width - width
   if (MINI_ORB_SHAPE) {
-    win.setShape([{ x: miniOrbOffset.x + inset, y: miniOrbOffset.y, width, height: base.height }])
+    win.setShape([{ ...miniOrbOffset, width: base.width, height: base.height }])
   } else {
     miniOrbOffset = { x: 0, y: 0 }
-    setMiniBounds(win, { ...base, x: base.x + inset, width })
+    setMiniBounds(win, base)
   }
 }
 
 function setMiniOrbHover(win: BrowserWindow, hovered: boolean): void {
   const base = miniOrbBounds
   if (!base || !canUpdateMiniOrb(win)) return
-  if (!hovered && miniOrbTucked) return
+  if (hovered && miniOrbHovered) {
+    clearTimeout(miniTimers.leave)
+    miniTimers.leave = undefined
+    return
+  }
   clearMiniOrbTimers()
   if (hovered) {
-    if (miniOrbHovered) return
-    miniOrbTucked = false
     miniOrbHovered = true
     updateMiniOrbRegion(win, base)
     syncMiniMode(win)
+    // Caption regions don't dispatch DOM mouseleave. Watch only the open panel.
+    if (MINI_NATIVE_DRAG) {
+      miniTimers.hoverCheck = setInterval(() => {
+        if (canUpdateMiniOrb(win) && !containsCursor(win.getBounds())) setMiniOrbHover(win, false)
+      }, MINI_ORB_LEAVE_MS)
+    }
     return
   }
   if (miniOrbHovered) {
@@ -1418,22 +1417,11 @@ function setMiniOrbHover(win: BrowserWindow, hovered: boolean): void {
     updateMiniOrbRegion(win, base)
     syncMiniMode(win)
   }
-  miniTimers.idle = setTimeout(() => {
-    miniTimers.idle = undefined
-    if (!canUpdateMiniOrb(win) || containsCursor(base)) return
-    miniOrbTucked = true
-    syncMiniMode(win)
-    // Clip the empty part of the hit area after the ball has slid to the work-area boundary.
-    miniTimers.clip = setTimeout(() => {
-      miniTimers.clip = undefined
-      if (!canUpdateMiniOrb(win) || !miniOrbTucked) return
-      updateMiniOrbRegion(win, base, true)
-    }, MINI_ORB_SLIDE_MS)
-  }, MINI_ORB_IDLE_MS)
 }
 
 function requestMiniOrbHover(win: BrowserWindow, hovered: boolean): void {
   if (!miniOrbBounds || !canUpdateMiniOrb(win)) return
+  if (MINI_NATIVE_DRAG && !hovered) return
   if (hovered) {
     // The old widget's last local pointer position can fire an enter on mode change.
     if (miniOrbHovered || containsCursor(miniOrbBounds)) setMiniOrbHover(win, true)
@@ -1490,8 +1478,8 @@ function startMiniDrag(win: BrowserWindow): void {
   if (!bounds || ![cursorStart.x, cursorStart.y].every(Number.isFinite)) return
   stopMiniMotion()
   clearMiniOrbTimers()
-  if (miniMode === 'orb' && (miniOrbHovered || miniOrbTucked)) {
-    miniOrbHovered = miniOrbTucked = false
+  if (miniMode === 'orb' && miniOrbHovered) {
+    miniOrbHovered = false
     updateMiniOrbRegion(win, bounds)
     syncMiniMode(win)
   }
@@ -1588,6 +1576,49 @@ function animateMiniOrbDock(win: BrowserWindow, start: Rectangle, end: Rectangle
   }, MINI_FRAME_MS)
 }
 
+function installNativeOrbDrag(win: BrowserWindow): void {
+  // Windows routes draggable regions to the non-client area, bypassing DOM input.
+  const WM_NCMOUSEMOVE = 0x00a0
+  const WM_NCLBUTTONDOWN = 0x00a1
+  const WM_CAPTURECHANGED = 0x0215
+  const WM_EXITSIZEMOVE = 0x0232
+  const HTCAPTION = 2
+  win.hookWindowMessage(WM_NCMOUSEMOVE, () => {
+    if (!miniOrbHovered && canUpdateMiniOrb(win)) requestMiniOrbHover(win, true)
+  })
+  win.hookWindowMessage(WM_NCLBUTTONDOWN, hit => {
+    if (hit.readInt32LE() !== HTCAPTION || miniMode !== 'orb' || win !== miniWindow) return
+    startMiniDrag(win)
+  })
+  win.on('will-move', () => {
+    if (miniMode === 'orb' && miniDragState) miniDragState.moved = true
+  })
+  function release(): void {
+    const drag = miniDragState
+    if (!drag || miniMode !== 'orb') return
+    // A click releases capture without a move. Let the native move loop unwind
+    // before reading the final position or switching back to the widget.
+    setImmediate(() => {
+      if (drag !== miniDragState || win !== miniWindow || win.isDestroyed()) return
+      const { x, y } = win.getBounds()
+      const bounds = { ...drag.bounds, x: x + miniOrbOffset.x, y: y + miniOrbOffset.y }
+      const cursor = screen.getCursorScreenPoint()
+      stopMiniMotion()
+      if (!drag.moved && Math.hypot(cursor.x - drag.cursorStart.x, cursor.y - drag.cursorStart.y) <= MINI_DRAG_THRESHOLD) {
+        showMiniWindow()
+        return
+      }
+      miniOrbBounds = bounds
+      const area = screen.getDisplayNearestPoint(cursor).workArea
+      const safe = clampToWorkArea(bounds, area)
+      animateMiniOrbDock(win, safe, dockMiniOrb(safe, area))
+    })
+  }
+  win.hookWindowMessage(WM_CAPTURECHANGED, release)
+  win.hookWindowMessage(WM_EXITSIZEMOVE, release)
+  win.on('moved', release)
+}
+
 function createMiniWindow(): BrowserWindow {
   const area = screen.getPrimaryDisplay().workArea
   const initialBounds = clampToWorkArea({
@@ -1620,7 +1651,8 @@ function createMiniWindow(): BrowserWindow {
   win.setAlwaysOnTop(true, 'floating')
   // A Windows caption drag is handled directly by the OS. Remember its final
   // location only on release, keeping the requested size across DPI rounding.
-  if (MINI_NATIVE_WIDGET_DRAG) {
+  if (MINI_NATIVE_DRAG) {
+    installNativeOrbDrag(win)
     let movingWidget = false
     win.on('will-move', () => { movingWidget = miniMode === 'widget' })
     win.on('moved', () => {
@@ -1634,7 +1666,7 @@ function createMiniWindow(): BrowserWindow {
     })
   }
   win.webContents.on('input-event', (_event, input) => {
-    if (miniMode === 'widget' && MINI_NATIVE_WIDGET_DRAG) return
+    if (MINI_NATIVE_DRAG) return
     if (input.type === 'mouseDown') {
       miniMouseDown = screen.getCursorScreenPoint()
       miniMouseUp = null

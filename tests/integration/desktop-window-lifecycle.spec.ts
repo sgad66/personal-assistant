@@ -36,6 +36,9 @@ class FakeWindow extends EventEmitter {
     this.webContents.emit('input-event', {}, { type })
   }
   setAlwaysOnTop = vi.fn()
+  hookWindowMessage(message: number, callback: (hit: Buffer) => void) {
+    this.on(String(message), callback)
+  }
   isVisible = () => this.visible
   isMinimized = () => false
   isDestroyed = () => this.destroyed
@@ -275,10 +278,57 @@ it.runIf(process.platform === 'win32')('remembers the native widget drag positio
   expect(mini.bounds).toEqual({ x: 120, y: 620, width: 320, height: 180 })
 })
 
+it.runIf(process.platform === 'win32')('lets Windows move the orb, docks on release and distinguishes a click', async () => {
+  electron.requestLock.mockReturnValue(true)
+  electron.scaleFactor = 1.25
+  electron.secondaryArea = { x: -1560, y: -50, width: 1560, height: 850 }
+  await import('@main/index')
+  await vi.waitFor(() => expect(electron.windows).toHaveLength(1))
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'setImmediate', 'clearImmediate', 'performance'] })
+  electron.registerIpc.mock.calls.find(([name]) => name === IPC_CHANNELS.desktopShowOrb)![1]({})
+  const mini = electron.windows[1]!
+  mini.emit('ready-to-show')
+  const caption = Buffer.from([2, 0, 0, 0])
+  electron.cursor = { x: 1180, y: 320 }
+  mini.emit(String(0xa0), caption)
+  expect(mini.getHitBounds().width).toBe(340)
+  mini.emit(String(0xa1), caption)
+  expect(mini.getHitBounds().width).toBe(72)
+  mini.setBounds.mockClear()
+  electron.cursor = { x: -1260, y: 405 }
+  mini.emit('will-move')
+  mini.bounds = { ...mini.bounds, x: -1580, y: 376 }
+  mini.input('mouseMove')
+  vi.advanceTimersByTime(500)
+  expect(mini.setBounds).not.toHaveBeenCalled()
+  expect(mini.setPosition).not.toHaveBeenCalled()
+  mini.emit(String(0x215))
+  mini.emit(String(0x232))
+  mini.emit('moved')
+  vi.advanceTimersByTime(200)
+  expect(mini.getHitBounds()).toEqual({ x: -1560, y: 376, width: 72, height: 72 })
+  electron.cursor = { x: -1548, y: 410 }
+  mini.emit(String(0xa1), caption)
+  mini.emit(String(0x215))
+  vi.advanceTimersByTime(1)
+  expect(mini.getBounds().width).toBe(320)
+})
+
+// Exercise the pointer-capture fallback even when the test host uses native caption dragging.
+async function loadPointerDragApp() {
+  if (process.platform !== 'win32') return import('@main/index')
+  vi.stubGlobal('process', Object.create(process, { platform: { value: 'linux' } }))
+  try {
+    return await import('@main/index')
+  } finally {
+    vi.unstubAllGlobals()
+  }
+}
+
 it('coalesces native mouse input without a drag timer, preserves the press offset and cancels pending moves', async () => {
   electron.requestLock.mockReturnValue(true)
   electron.boundsPadding = 1
-  await import('@main/index')
+  await loadPointerDragApp()
   await vi.waitFor(() => expect(electron.windows).toHaveLength(1))
   const handler = (channel: string) => electron.registerIpc.mock.calls.find(([name]) => name === channel)![1]
   vi.useFakeTimers()
@@ -322,10 +372,10 @@ it('coalesces native mouse input without a drag timer, preserves the press offse
   expect(mini.setBounds).not.toHaveBeenCalled()
 })
 
-it('docks the orb on a second display at its release height, tucks it, and opens the widget on a click', async () => {
+it('docks the orb on a second display at its release height, keeps it fully visible while idle, and opens the widget on a click', async () => {
   electron.requestLock.mockReturnValue(true)
   electron.secondaryArea = { x: -1560, y: -50, width: 1560, height: 850 }
-  await import('@main/index')
+  await loadPointerDragApp()
   await vi.waitFor(() => expect(electron.windows).toHaveLength(1))
   const handler = (channel: string) => electron.registerIpc.mock.calls.find(([name]) => name === channel)![1]
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'performance'] })
@@ -339,7 +389,7 @@ it('docks the orb on a second display at its release height, tucks it, and opens
   vi.advanceTimersByTime(800)
   expect(mini.getHitBounds().width).toBe(72)
   vi.advanceTimersByTime(180)
-  expect(mini.getHitBounds()).toEqual({ x: 1164, y: 291, width: 36, height: 72 })
+  expect(mini.getHitBounds()).toEqual({ x: 1128, y: 291, width: 72, height: 72 })
   electron.cursor = { x: 1180, y: 320 }
   hover(true)
   expect(mini.getHitBounds()).toEqual({ x: 860, y: 291, width: 340, height: 208 })
@@ -363,8 +413,8 @@ it('docks the orb on a second display at its release height, tucks it, and opens
   drag('end')
   vi.advanceTimersByTime(192)
   expect(mini.getHitBounds()).toEqual({ x: -1560, y: 376, width: 72, height: 72 })
-  vi.advanceTimersByTime(980)
-  expect(mini.getHitBounds()).toEqual({ x: -1560, y: 376, width: 36, height: 72 })
+  vi.advanceTimersByTime(5000)
+  expect(mini.getHitBounds()).toEqual({ x: -1560, y: 376, width: 72, height: 72 })
 
   electron.cursor = { x: -1548, y: 410 }
   drag('start')
@@ -378,7 +428,7 @@ it('keeps the requested size at fractional DPI and unfolds above a bottom-edge o
   electron.requestLock.mockReturnValue(true)
   electron.scaleFactor = 1.25
   electron.boundsPadding = 1
-  await import('@main/index')
+  await loadPointerDragApp()
   await vi.waitFor(() => expect(electron.windows).toHaveLength(1))
   const handler = (channel: string) => electron.registerIpc.mock.calls.find(([name]) => name === channel)![1]
   vi.useFakeTimers()
