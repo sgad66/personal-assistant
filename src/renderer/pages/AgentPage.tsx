@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react'
 import type { AiChannelKind, InputPart } from '@shared/ipc-contracts'
 import { DEFAULT_CHANNEL_STATES, inputHintOf } from '@shared/ai/capability-gate'
 import { useNavigationStore } from '../stores/navigation-store'
+import { hasOpenModal } from '../modal'
 import { useAgentStore, type RetryState } from '../stores/agent-store'
 import { useAppStore } from '../stores/app-store'
 import { useImportStore } from '../stores/import-store'
@@ -165,7 +166,7 @@ export default function AgentPage({ onOpenSettings }: AgentPageProps): React.Rea
     const onKey = (event: KeyboardEvent): void => {
       if (!(event.ctrlKey || event.metaKey) || !event.shiftKey) return
       if (event.key.toLowerCase() !== 'n') return
-      if (document.querySelector('[aria-modal="true"]')) return
+      if (event.defaultPrevented || event.isComposing || hasOpenModal()) return
       event.preventDefault()
       void newChatActionRef.current()
     }

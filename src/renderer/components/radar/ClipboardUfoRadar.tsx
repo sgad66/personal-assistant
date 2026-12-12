@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
+import { hasOpenModal } from '../../modal'
 import type { ClipboardSnapshotDto } from '@shared/ipc-contracts'
 import { parseClipboardCapture, type UfoCaptureDraft, type UfoCaptureTarget } from '@shared/capture/ufo-capture'
 import { formatDateLabel, formatTime } from '@shared/time-kit'
@@ -210,7 +211,7 @@ export default function ClipboardUfoRadar(): React.ReactElement | null {
     const onKeyDown = (event: KeyboardEvent): void => {
       if (!(event.ctrlKey || event.metaKey) || event.altKey) return
       if (event.key.toLowerCase() !== 'v') return
-      if (document.querySelector('[aria-modal="true"]')) return
+      if (hasOpenModal()) return
       if (!event.shiftKey && (isEditableElement(event.target) || isEditableElement(document.activeElement))) {
         return
       }
@@ -222,7 +223,7 @@ export default function ClipboardUfoRadar(): React.ReactElement | null {
 
     const onPaste = (event: ClipboardEvent): void => {
       if (Date.now() - lastTriggerAtRef.current < 350) return
-      if (document.querySelector('[aria-modal="true"]')) return
+      if (hasOpenModal()) return
       if (isEditableElement(event.target) || isEditableElement(document.activeElement)) return
       const clipboard = event.clipboardData
       if (!clipboard) return

@@ -1,11 +1,13 @@
-import React, { useEffect, useRef, useState } from 'react'
-import type { DayColumn } from '@shared/domain/types'
-import { formatRange, formatTime } from '@shared/time-kit'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
+import type { DayColumn, WeekItem } from '@shared/domain/types'
+import { formatDateLabel, formatTime } from '@shared/time-kit'
+import { dayTimeLabel, eventWhen } from '../schedule-display'
+import ScheduleDrawer from './ScheduleDrawer'
 import { pastelOf, type PastelTheme } from '@shared/pastel'
 import { usePreferencesStore } from '../stores/preferences-store'
 import { usePixelStore } from '../pixel/pixel-store'
 import { skyModeOfHour } from '../pixel/sky-math'
-import { HOUR_HEIGHT, buildWeekTimeline, nowLineTop, type TimelineSegment } from '../schedule-insights'
+import { HOUR_HEIGHT, buildWeekTimeline, nowLineTop } from '../schedule-insights'
 import { weekdayShort } from '../ui-text'
 import Icon from './Icon'
 
@@ -34,10 +36,14 @@ export default function WeekTimeline({
   const effectiveTheme: PastelTheme =
     uiStyle === 'pixel16'
       ? (skyModeOfHour(minutesOfDay / 60) === 'day' && theme !== 'dark' ? 'light' : 'dark')
-      : theme
+      : uiStyle === 'nebula' ? 'dark' : theme
   const [now, setNow] = useState(() => Date.now())
   const scrollRef = useRef<HTMLDivElement | null>(null)
-  const layout = buildWeekTimeline(days, hourHeight)
+  const layout = useMemo(() => buildWeekTimeline(days, hourHeight), [days, hourHeight])
+  const [picker, setPicker] = useState<{ items: readonly WeekItem[]; date: number }>()
+  const firstDay = days[0]?.date
+  const positioned = useRef<number>()
+  const lastSignal = useRef<number>()
   const hours = Array.from(
     { length: layout.rangeEndHour - layout.rangeStartHour + 1 },
     (_unused, index) => layout.rangeStartHour + index
@@ -49,30 +55,33 @@ export default function WeekTimeline({
   }, [])
 
   useEffect(() => {
-    if (!focusTodaySignal) return
-    const container = scrollRef.current
-    const col = container?.querySelector<HTMLElement>('.timeline-col.is-today')
-    if (!container || !col) return
-    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    const behavior: ScrollBehavior = reduce ? 'auto' : 'smooth'
-    const left = col.offsetLeft - (container.clientWidth - col.clientWidth) / 2
-    container.scrollTo({ left: Math.max(0, left), behavior })
-  }, [focusTodaySignal])
-
-  useEffect(() => {
     const node = scrollRef.current
     if (!node) return
-    if (empty) {
-      node.scrollTop = 0
+    const highlight = highlightEventId && node.querySelector<HTMLElement>('.is-new')
+    if (highlight) {
+      highlight.scrollIntoView({ block: 'center', inline: 'center' })
+      positioned.current = firstDay
       return
     }
+    if (positioned.current === firstDay && lastSignal.current === focusTodaySignal) return
+    positioned.current = firstDay
+    lastSignal.current = focusTodaySignal
+
     const today = days.find((day) => day.isToday)
-    if (!today) return
-    const currentLayout = buildWeekTimeline(days, hourHeight)
-    const top = nowLineTop(today, Date.now(), currentLayout.rangeStartHour, currentLayout.totalHeight, hourHeight)
-    if (top === undefined) return
-    node.scrollTop = Math.max(0, top - 140)
-  }, [days, empty, hourHeight])
+    const col = node.querySelector<HTMLElement>('.timeline-col.is-today')
+    node.scrollLeft = col
+      ? node.scrollLeft + col.getBoundingClientRect().left - node.getBoundingClientRect().left -
+        (node.clientWidth - col.clientWidth) / 2
+      : 0
+    const nowTop = today && !empty
+      ? nowLineTop(today, Date.now(), layout.rangeStartHour, layout.totalHeight, hourHeight)
+      : undefined
+    const starts = layout.days.flatMap((day) => day.segments
+      .filter(({ item }) => item.continuation !== 'continues_from_prev')
+      .map(({ top }) => top))
+    const firstEventTop = starts.length ? Math.min(...starts) : 0
+    node.scrollTop = Math.max(0, nowTop !== undefined ? nowTop - 140 : firstEventTop - hourHeight)
+  }, [firstDay, days, empty, focusTodaySignal, hourHeight, layout, highlightEventId])
 
   return (
     <div className="timeline-week">
@@ -86,7 +95,7 @@ export default function WeekTimeline({
             <i className="legend-dot is-conflict" aria-hidden="true" />
             时间重叠
           </span>
-          <span className="legend-hint">滚轮浏览时间 · 点击空白日期的「+」快速安排</span>
+          <span className="legend-hint">滚动查看时间，点日期旁的加号新建</span>
         </div>
       )}
 
@@ -107,7 +116,7 @@ export default function WeekTimeline({
             </div>
           </div>
 
-          {layout.days.map(({ day, segments, pending }) => {
+          {layout.days.map(({ day, groups, pending }) => {
             const nowTop = nowLineTop(day, now, layout.rangeStartHour, layout.totalHeight, hourHeight)
             return (
               <section key={day.date} className={`timeline-col ${day.isToday ? 'is-today' : ''}`}>
@@ -122,7 +131,7 @@ export default function WeekTimeline({
                     type="button"
                     className="day-add"
                     onClick={() => onCreate(day.date)}
-                    aria-label="在这一天添加安排"
+                    aria-label={`在${formatDateLabel(day.date)}添加安排`}
                     title="添加安排"
                   >
                     <Icon name="plus" size={14} />
@@ -131,7 +140,7 @@ export default function WeekTimeline({
                     <button
                       type="button"
                       className="pending-chip"
-                      onClick={() => onSelect(pending[0].eventId)}
+                      onClick={() => pending.length === 1 ? onSelect(pending[0].eventId) : setPicker({ items: pending, date: day.date })}
                       title={`${pending.length} 项时间待定`}
                     >
                       待定 {pending.length}
@@ -143,7 +152,7 @@ export default function WeekTimeline({
                   className="timeline-col-body"
                   style={{ height: layout.totalHeight, backgroundSize: `100% ${hourHeight}px` }}
                 >
-                  {groupSegments(segments).map((cluster) => {
+                  {groups.map(({ segments: cluster, top, height, compact, overlapping }) => {
                     const first = cluster[0]
                     if (!first) return null
                     if (cluster.length === 1) {
@@ -156,8 +165,8 @@ export default function WeekTimeline({
                             first.item.continuation === 'continues_from_prev' ? 'is-continued' : ''
                           } ${first.height < 38 ? 'is-tiny' : ''} ${first.height < 72 ? 'is-short' : ''}`}
                           style={{
-                            top: first.top,
-                            height: first.height,
+                            top,
+                            height,
                             left: '2px',
                             width: 'calc(100% - 4px)',
                             zIndex: 1,
@@ -170,13 +179,12 @@ export default function WeekTimeline({
                                 }
                               : {})
                           }}
-                          title={`${first.item.title} ${formatRange(first.item.startAt, first.item.endAt)}`}
+                          title={`${first.item.title} · ${eventWhen(first.item)}`}
+                          aria-label={`${first.item.title}，${eventWhen(first.item)}`}
                           onClick={() => onSelect(first.item.eventId)}
                         >
                           <span className="timeline-event-time">
-                            {first.item.continuation === 'continues_from_prev'
-                              ? '延续'
-                              : formatRange(first.item.startAt, first.item.endAt)}
+                            {dayTimeLabel(first.item, day.date)}
                             {first.item.hasNote && (
                               <span className="event-has-note" title="含详细内容，点击查看" aria-label="含详细内容">
                                 <Icon name="note" size={10} />
@@ -191,31 +199,49 @@ export default function WeekTimeline({
                       )
                     }
 
-                    const top = Math.min(...cluster.map((segment) => segment.top))
-                    const bottom = Math.max(...cluster.map((segment) => segment.top + segment.height))
-                    const height = Math.max(bottom - top, 26 + cluster.length * 22)
+                    const label = overlapping ? `${cluster.length} 项重叠` : `${cluster.length} 项安排`
+                    const isNew = cluster.some(({ item }) => item.eventId === highlightEventId)
+                    const groupClass = 'timeline-cluster' + (overlapping ? '' : ' is-adjacent') + (isNew ? ' is-new' : '')
+                    if (compact) {
+                      return (
+                        <button
+                          type="button"
+                          key={`compact-${first.startAt}`}
+                          className={groupClass + ' is-compact'}
+                          style={{ top, height }}
+                          title={cluster.map(({ item }) => `${dayTimeLabel(item, day.date)} ${item.title}`).join('\n')}
+                          aria-haspopup="dialog"
+                          aria-label={`${formatDateLabel(day.date)} ${formatTime(first.startAt)}，查看${label}`}
+                          onClick={() => setPicker({ items: cluster.map(({ item }) => item), date: day.date })}
+                        >
+                          <span className="timeline-cluster-head">{label}<Icon name="chevronRight" size={12} /></span>
+                          {height >= 44 && <span className="timeline-cluster-title">{first.item.title}等</span>}
+                        </button>
+                      )
+                    }
                     return (
                       <div
                         key={`cluster-${first.startAt}`}
-                        className="timeline-cluster"
+                        className={groupClass}
                         style={{ top, height }}
                       >
                         <div className="timeline-cluster-head">
-                          <Icon name="alert" size={11} />
-                          时间重叠 · {cluster.length} 项
+                          <Icon name={overlapping ? 'alert' : 'clock'} size={12} />
+                          {label}
                         </div>
-                        {[...cluster].sort((a, b) => a.startAt - b.startAt).map((segment) => (
+                        {cluster.map((segment) => (
                           <button
                             key={`${segment.item.eventId}-${segment.startAt}`}
                             type="button"
                             className="timeline-cluster-event"
-                            title={`${segment.item.title} ${formatRange(segment.item.startAt, segment.item.endAt)}`}
+                            title={`${segment.item.title} · ${eventWhen(segment.item)}`}
+                            aria-label={`${segment.item.title}，${eventWhen(segment.item)}`}
                             onClick={() => onSelect(segment.item.eventId)}
                           >
                             <span className="timeline-cluster-time">
-                              {segment.item.continuation === 'continues_from_prev'
-                                ? '延续'
-                                : formatTime(segment.item.startAt)}
+                              {segment.item.isDeadlineOnly
+                                ? formatTime(segment.item.deadlineAt ?? segment.item.endAt)
+                                : segment.item.continuation === 'continues_from_prev' ? '延续' : formatTime(segment.item.startAt)}
                             </span>
                             <span className="timeline-cluster-title">{segment.item.title}</span>
                           </button>
@@ -235,24 +261,26 @@ export default function WeekTimeline({
           })}
         </div>
       </div>
+      {picker && (
+        <ScheduleDrawer label="查看当天安排" busy={false} onDismiss={() => setPicker(undefined)}>
+          <aside className="event-drawer">
+            <header className="drawer-head">
+              <h2 className="drawer-title">{formatDateLabel(picker.date)} · {picker.items.length} 项</h2>
+              <button type="button" className="icon-button" aria-label="关闭当天安排" onClick={() => setPicker(undefined)}>
+                <Icon name="close" size={18} />
+              </button>
+            </header>
+            {picker.items.map((item) => (
+              <button type="button" key={item.eventId} className="timeline-picker-item"
+                onClick={() => { setPicker(undefined); onSelect(item.eventId) }}>
+                <span>{dayTimeLabel(item, picker.date)}</span>
+                <strong>{item.title}</strong>
+                <Icon name="chevronRight" size={16} />
+              </button>
+            ))}
+          </aside>
+        </ScheduleDrawer>
+      )}
     </div>
   )
-}
-function groupSegments(segments: readonly TimelineSegment[]): TimelineSegment[][] {
-  const sorted = [...segments].sort((a, b) => a.startAt - b.startAt)
-  const groups: TimelineSegment[][] = []
-  let current: TimelineSegment[] = []
-  let end = 0
-
-  for (const segment of sorted) {
-    if (current.length > 0 && segment.startAt >= end) {
-      groups.push(current)
-      current = []
-      end = 0
-    }
-    current.push(segment)
-    end = Math.max(end, segment.endAt)
-  }
-  if (current.length > 0) groups.push(current)
-  return groups
 }

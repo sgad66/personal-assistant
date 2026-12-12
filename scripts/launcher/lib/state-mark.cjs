@@ -23,6 +23,7 @@ const STALE_MS = 300 * 1000
  * @property {number} port
  * @property {boolean} fallbackUsed
  * @property {string} launcherVersion
+ * @property {string} [projectRoot]
  */
 
 /**
@@ -57,6 +58,7 @@ function read(root) {
     return {
       schemaVersion: SCHEMA_VERSION,
       state,
+      projectRoot: typeof raw.projectRoot === 'string' ? raw.projectRoot : undefined,
       pid: Number(raw.pid) || 0,
       devServerPid: Number(raw.devServerPid) || 0,
       startedAt: Number(raw.startedAt) || Date.now(),

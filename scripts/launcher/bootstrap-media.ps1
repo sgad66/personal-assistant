@@ -120,7 +120,8 @@ function Download-FileWithMirrors {
 
         if ($Ok -and (Test-Download $PartPath $MinBytes $Hash $RejectHtml)) {
             if (Test-Path -LiteralPath $DestPath) {
-                [IO.File]::Replace($PartPath, $DestPath, $null)
+                [IO.File]::Replace($PartPath, $DestPath, "$DestPath.old")
+                Remove-Item -LiteralPath "$DestPath.old" -Force -ErrorAction SilentlyContinue
             } else {
                 [IO.File]::Move($PartPath, $DestPath)
             }

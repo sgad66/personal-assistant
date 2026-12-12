@@ -31,7 +31,16 @@ export interface TimelineSegment {
 export interface DayTimeline {
   readonly day: DayColumn
   readonly segments: readonly TimelineSegment[]
+  readonly groups: readonly TimelineGroup[]
   readonly pending: readonly WeekItem[]
+}
+
+export interface TimelineGroup {
+  readonly segments: readonly TimelineSegment[]
+  readonly top: number
+  readonly height: number
+  readonly overlapping: boolean
+  readonly compact: boolean
 }
 
 export interface TimelineLayout {
@@ -132,6 +141,7 @@ export function buildWeekTimeline(
   rangeEndHour = Math.max(rangeStartHour + 6, Math.min(24, rangeEndHour))
 
   const minuteHeight = hourHeight / 60
+  const totalHeight = (rangeEndHour - rangeStartHour) * hourHeight
   const daysLayout: DayTimeline[] = days.map((day) => {
     const dayStart = startOfDay(day.date)
     const dayEnd = dayStart + DAY_MS
@@ -142,7 +152,7 @@ export function buildWeekTimeline(
         const startAt = Math.max(item.startAt, dayStart)
         const endAt = Math.min(item.endAt, dayEnd)
         if (endAt <= startAt) return undefined
-        const top = ((startAt - dayStart) / HOUR_MS - rangeStartHour) * hourHeight
+        const top = Math.min(totalHeight - MIN_SEGMENT_HEIGHT, ((startAt - dayStart) / HOUR_MS - rangeStartHour) * hourHeight)
         const height = Math.max(
           MIN_SEGMENT_HEIGHT,
           ((endAt - startAt) / HOUR_MS) * hourHeight - 2
@@ -159,16 +169,45 @@ export function buildWeekTimeline(
       })
       .filter((segment): segment is TimelineSegment => segment !== undefined)
     assignLanes(segments)
-    return { day, segments, pending }
+    return { day, segments, groups: groupTimelineSegments(segments, totalHeight), pending }
   })
 
   return {
     minuteHeight,
     rangeStartHour,
     rangeEndHour,
-    totalHeight: (rangeEndHour - rangeStartHour) * hourHeight,
+    totalHeight,
     days: daysLayout
   }
+}
+
+/** Short appointments still need a usable hit area. Group visual collisions separately
+ * from real time conflicts and never let the expanded rows cover the next appointment. */
+function groupTimelineSegments(segments: readonly TimelineSegment[], totalHeight: number): TimelineGroup[] {
+  const groups: { top: number; bottom: number; segments: TimelineSegment[] }[] = []
+  const sorted = [...segments].sort((a, b) => a.startAt - b.startAt || a.endAt - b.endAt)
+  for (const segment of sorted) {
+    const current = groups.at(-1)
+    const bottom = segment.top + segment.height
+    if (current && segment.top < current.bottom + 2 - 0.001) {
+      current.segments.push(segment)
+      current.bottom = Math.max(current.bottom, bottom)
+    } else {
+      groups.push({ top: segment.top, bottom, segments: [segment] })
+    }
+  }
+  return groups.map(({ top, bottom, segments }, index) => {
+    const next = groups[index + 1]
+    const available = (next ? next.top - 2 : totalHeight) - top
+    const rowsHeight = 26 + segments.length * 24
+    const compact = segments.length > 1 && (rowsHeight > available || segments.length > 4)
+    const minHeight = segments.length > 1 && !compact ? rowsHeight : MIN_SEGMENT_HEIGHT
+    return {
+      segments, top, compact,
+      height: Math.min(available, Math.max(bottom - top, minHeight)),
+      overlapping: segments.some((segment) => segment.laneCount > 1)
+    }
+  })
 }
 
 export function nowLineTop(
@@ -186,31 +225,27 @@ export function nowLineTop(
 }
 
 export function summarizeWeek(days: readonly DayColumn[]): WeekSummary {
-  let total = 0
+  const events = new Set<string>()
   let timedMinutes = 0
   let busiestDate: number | undefined
   let busiestCount = 0
   let conflicts = 0
 
   for (const day of days) {
-    total += day.items.length
+    timedMinutes += busyMinutesOf(day.items.filter((item) => item.timeLabel === 'timed'), startOfDay(day.date))
     if (day.items.length > busiestCount) {
       busiestCount = day.items.length
       busiestDate = day.date
     }
     for (const item of day.items) {
-      if (item.timeLabel === 'timed') {
-        const dayStart = startOfDay(day.date)
-        const startAt = Math.max(item.startAt, dayStart)
-        const endAt = Math.min(item.endAt, dayStart + DAY_MS)
-        if (endAt > startAt) timedMinutes += (endAt - startAt) / MINUTE_MS
-      }
+      if (events.has(item.eventId)) continue
+      events.add(item.eventId)
       if (item.hasConflict) conflicts += 1
     }
   }
 
   return {
-    total,
+    total: events.size,
     timedHours: timedMinutes / 60,
     busiestDate,
     busiestCount,

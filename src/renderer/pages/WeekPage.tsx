@@ -1,6 +1,7 @@
-import React, { useEffect, useRef, useState } from 'react'
-import { formatDateLabel, getWeekStart } from '@shared/time-kit'
-import type { WeekView } from '@shared/domain/types'
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { addDays, addWeeks, getWeekStart, startOfDay } from '@shared/time-kit'
+import { hasOpenModal } from '../modal'
+import { dateWithYear, initialWeekStartTime, weekRangeLabel } from '../schedule-display'
 import { translate } from '@shared/message-catalog'
 import { planWeekRequest, weekNavOf } from '@shared/week-nav'
 import { useNavigationStore } from '../stores/navigation-store'
@@ -17,16 +18,16 @@ import WeekGrid from '../components/WeekGrid'
 import WeekTimeline from '../components/WeekTimeline'
 import WeekCreateMenu from '../components/WeekCreateMenu'
 import WeekVideoNotice from '../components/WeekVideoNotice'
-import EventForm from '../components/EventForm'
+import CreateEventDrawer from '../components/CreateEventDrawer'
 import Icon from '../components/Icon'
 import Mascot from '../components/Mascot'
 
 type WeekViewMode = 'timeline' | 'list' | 'overview'
 
-function readStoredView(): WeekViewMode {
+function readStoredView(): WeekViewMode | undefined {
   const stored = localStorage.getItem('pa-week-view')
-  if (stored === 'list' || stored === 'overview') return stored
-  return 'timeline'
+  if (stored === 'list' || stored === 'timeline' || stored === 'overview') return stored
+  return undefined
 }
 
 export default function WeekPage(): React.ReactElement {
@@ -34,6 +35,7 @@ export default function WeekPage(): React.ReactElement {
   const weekTimelineRequest = useNavigationStore((state) => state.weekTimelineRequest)
   const week = useScheduleStore((state) => state.week)
   const weekAnchor = useScheduleStore((state) => state.weekAnchor)
+  const requestedWeekStart = useScheduleStore((state) => state.requestedWeekStart)
   const focusTodayToken = useScheduleStore((state) => state.focusTodayToken)
   const loading = useScheduleStore((state) => state.loading)
   const error = useScheduleStore((state) => state.error)
@@ -49,73 +51,96 @@ export default function WeekPage(): React.ReactElement {
   const highlightedEventId = useImportStore((state) => state.highlightedEventId)
   const highlightedUntil = useImportStore((state) => state.highlightedUntil)
 
-  const [view, setView] = useState<WeekViewMode>(readStoredView)
-  const [autoPicked, setAutoPicked] = useState(localStorage.getItem('pa-week-view') !== null)
+  const [selectedView, setSelectedView] = useState(readStoredView)
+  const view = selectedView ?? (week?.totalCount === 0 ? 'overview' : 'timeline')
   const [nowMinute, setNowMinute] = useState(() => Date.now())
   const [menuOpen, setMenuOpen] = useState(false)
-  const [createOpen, setCreateOpen] = useState(false)
-  const [creating, setCreating] = useState(false)
+  const [createStart, setCreateStart] = useState<number>()
   const [videoOpen, setVideoOpen] = useState(false)
   const [banner, setBanner] = useState<string | undefined>(undefined)
-  const createEvent = useScheduleStore((state) => state.createEvent)
+  const [created, setCreated] = useState<string>()
 
-  const navButtonRef = useRef<HTMLButtonElement | null>(null)
   const createButtonRef = useRef<HTMLButtonElement | null>(null)
   const menuRef = useRef<HTMLDivElement | null>(null)
 
   const viewWeekStart = week?.weekStart ?? weekAnchor
   const nav = weekNavOf(viewWeekStart, nowMinute)
-  const navRef = useRef(nav)
-  navRef.current = nav
+  const pager = weekNavOf(requestedWeekStart ?? viewWeekStart, nowMinute)
+  const summary = useMemo(() => week && summarizeWeek(week.days), [week])
+
+  const changeView = (next: WeekViewMode): void => {
+    setSelectedView(next)
+    localStorage.setItem('pa-week-view', next)
+    setMenuOpen(false)
+  }
 
   useEffect(() => {
-    localStorage.setItem('pa-week-view', view)
-  }, [view])
-
-  useEffect(() => {
-    void load(getWeekStart(Date.now()))
+    let today = startOfDay(Date.now())
+    void load(getWeekStart(today))
+    const updateDate = (): void => {
+      if (document.visibilityState !== 'visible') return
+      const now = Date.now()
+      if (startOfDay(now) !== today) {
+        const { weekAnchor, requestedWeekStart } = useScheduleStore.getState()
+        const current = (requestedWeekStart ?? weekAnchor) === getWeekStart(today)
+        today = startOfDay(now)
+        void load(current ? getWeekStart(today) : undefined)
+      }
+      setNowMinute(now)
+    }
+    const timer = window.setInterval(updateDate, 60_000)
+    document.addEventListener('visibilitychange', updateDate)
+    return () => {
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', updateDate)
+    }
   }, [load])
 
   useEffect(() => {
-    const timer = window.setInterval(() => {
-      if (document.visibilityState === 'visible') setNowMinute(Date.now())
-    }, 60_000)
-    return () => window.clearInterval(timer)
-  }, [])
-
-  useEffect(() => {
-    if (autoPicked || !week) return
-    setView(week.totalCount === 0 ? 'overview' : 'timeline')
-    setAutoPicked(true)
-  }, [autoPicked, week])
-
-  useEffect(() => {
-    if (weekTimelineRequest === 0) return
-    setView('timeline')
-    setAutoPicked(true)
+    if (weekTimelineRequest) setSelectedView('timeline')
   }, [weekTimelineRequest])
+
+  useEffect(() => {
+    // Keep the first open view stable while data changes. Only explicit choices are persisted.
+    if (week && !selectedView && !weekTimelineRequest) setSelectedView(view)
+  }, [week, selectedView, view, weekTimelineRequest])
+
+  useEffect(() => {
+    if (!created) return
+    const timer = window.setTimeout(() => setCreated(undefined), 4_500)
+    return () => window.clearTimeout(timer)
+  }, [created])
+
+  const go = useCallback((delta: -1 | 1): void => {
+    setMenuOpen(false)
+    setCreated(undefined)
+    const { requestedWeekStart, weekAnchor } = useScheduleStore.getState()
+    void load(planWeekRequest(requestedWeekStart ?? weekAnchor, { kind: 'step', delta }, Date.now()))
+  }, [load])
+
+  const handleBackToThisWeek = useCallback((): void => {
+    setMenuOpen(false)
+    setCreated(undefined)
+    void goToCurrentWeek()
+  }, [goToCurrentWeek])
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
       if (event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey || event.isComposing) return
-      if (document.querySelector('[aria-modal="true"]')) return
+      if (hasOpenModal()) return
       const target = event.target as HTMLElement | null
       if (target?.closest('input, textarea, select, [contenteditable="true"], [role="menu"]')) return
       if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
         event.preventDefault()
-        const anchor = useScheduleStore.getState().weekAnchor
-        const delta = event.key === 'ArrowLeft' ? -1 : 1
-        setMenuOpen(false)
-        void load(planWeekRequest(anchor, { kind: 'step', delta }, Date.now()))
-      }
-      if (event.key.toLowerCase() === 't') {
-        if (navRef.current.isCurrentWeek) return
-        void goToCurrentWeek()
+        go(event.key === 'ArrowLeft' ? -1 : 1)
+      } else if (event.key.toLowerCase() === 't') {
+        event.preventDefault()
+        handleBackToThisWeek()
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [load, goToCurrentWeek])
+  }, [go, handleBackToThisWeek])
 
   useEffect(() => {
     if (!menuOpen) return
@@ -140,24 +165,9 @@ export default function WeekPage(): React.ReactElement {
     }
   }, [menuOpen])
 
-  useEffect(() => {
-    setMenuOpen(false)
-  }, [view])
-
-  function go(delta: -1 | 1): void {
-    setMenuOpen(false)
-    void load(planWeekRequest(weekAnchor, { kind: 'step', delta }, Date.now()))
-  }
-
-  const handleBackToThisWeek = (): void => {
-    if (nav.isCurrentWeek) return
-    void goToCurrentWeek()
-  }
-
   const createOn = (date: number): void => {
     setMenuOpen(false)
-    setSeedPrompt(`在${formatDateLabel(date)}安排 `)
-    navigate('agent')
+    setCreateStart(new Date(date).setHours(9, 0, 0, 0))
   }
 
   const startPrompt = (text: string): void => {
@@ -205,9 +215,13 @@ export default function WeekPage(): React.ReactElement {
     return () => window.clearTimeout(timer)
   }, [highlightedUntil, setHighlight])
 
-  const rangeLabel = week ? formatRangeLabel(week) : translate('week.loading')
-  const title = nav.isCurrentWeek ? translate('week.currentTitle') : rangeLabel
-  const summary = week ? summarizeWeek(week.days) : undefined
+  const title = nav.isCurrentWeek ? translate('week.currentTitle')
+    : viewWeekStart === addWeeks(nav.currentWeekStart, 1) ? '下周安排'
+      : viewWeekStart === addWeeks(nav.currentWeekStart, -1) ? '上周安排' : '周日程'
+  const rangeLabel = week ? weekRangeLabel(viewWeekStart) : translate('week.loading')
+  const tomorrow = addDays(nowMinute, 1)
+  const suggestionDate = nav.isCurrentWeek && getWeekStart(tomorrow) === viewWeekStart
+    ? tomorrow : nav.isCurrentWeek ? nowMinute : viewWeekStart
 
   return (
     <main
@@ -222,13 +236,8 @@ export default function WeekPage(): React.ReactElement {
     >
       <header className="page-top week-top">
         <div className="page-top-copy">
-          <span className="eyebrow">WEEKLY VIEW</span>
           <h1>{title}</h1>
-          <p>
-            {rangeLabel}
-            {summary ? ` · ${summary.total} 项 · ${roundHour(summary.timedHours)}h · ` : ''}
-            {summary ? (summary.conflicts > 0 ? `${summary.conflicts} 处重叠` : '无冲突') : ''}
-          </p>
+          <p aria-live="polite" aria-atomic="true">{rangeLabel}</p>
         </div>
 
         <div className="week-controls">
@@ -236,7 +245,8 @@ export default function WeekPage(): React.ReactElement {
             <button
               type="button"
               className={view === 'timeline' ? 'is-active' : ''}
-              onClick={() => setView('timeline')}
+              aria-pressed={view === 'timeline'}
+              onClick={() => changeView('timeline')}
               title="时间轴视图"
             >
               <Icon name="clock" size={14} />
@@ -245,7 +255,8 @@ export default function WeekPage(): React.ReactElement {
             <button
               type="button"
               className={view === 'list' ? 'is-active' : ''}
-              onClick={() => setView('list')}
+              aria-pressed={view === 'list'}
+              onClick={() => changeView('list')}
               title="列表视图"
             >
               <Icon name="week" size={14} />
@@ -254,7 +265,8 @@ export default function WeekPage(): React.ReactElement {
             <button
               type="button"
               className={view === 'overview' ? 'is-active' : ''}
-              onClick={() => setView('overview')}
+              aria-pressed={view === 'overview'}
+              onClick={() => changeView('overview')}
               title="概览视图"
             >
               <Icon name="calendar" size={14} />
@@ -263,30 +275,30 @@ export default function WeekPage(): React.ReactElement {
           </div>
 
           <div className="week-pager" role="group" aria-label="切换周">
-            <button type="button" className="icon-button" onClick={() => go(-1)} aria-label="上一周">
+            <button type="button" className="icon-button" onClick={() => go(-1)} aria-label="上一周" title="上一周（←）">
               <Icon name="chevronLeft" size={18} />
             </button>
             <button
-              ref={navButtonRef}
               type="button"
-              className={`btn btn-quiet btn-sm week-nav ${nav.isCurrentWeek ? 'is-current' : ''}`}
-              aria-disabled={nav.ariaDisabled}
-              aria-label={translate(nav.labelKey)}
-              title={translate(nav.hintKey)}
+              className={`btn btn-quiet btn-sm week-nav ${pager.isCurrentWeek ? 'is-current' : ''}`}
+              aria-disabled={pager.ariaDisabled}
+              aria-label={translate(pager.labelKey)}
+              title={translate(pager.hintKey)}
               onClick={handleBackToThisWeek}
             >
-              {translate(nav.labelKey)}
+              {translate(pager.labelKey)}
             </button>
-            <button type="button" className="icon-button" onClick={() => go(1)} aria-label="下一周">
+            <button type="button" className="icon-button" onClick={() => go(1)} aria-label="下一周" title="下一周（→）">
               <Icon name="chevronRight" size={18} />
             </button>
           </div>
 
-          <button type="button" className="icon-button" onClick={() => void refresh()} aria-label="刷新" disabled={loading}>
+          <button type="button" className="icon-button" onClick={() => void refresh()} aria-label="刷新" title="刷新日程" disabled={loading}>
             <Icon name="refresh" size={18} />
           </button>
 
-          <div className="week-create-wrap" ref={menuRef}>
+          <div className="week-create-wrap" ref={menuRef}
+            onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setMenuOpen(false) }}>
             <button
               ref={createButtonRef}
               type="button"
@@ -305,7 +317,7 @@ export default function WeekPage(): React.ReactElement {
               returnFocusRef={createButtonRef}
               onManualCreate={() => {
                 setMenuOpen(false)
-                setCreateOpen(true)
+                setCreateStart(initialWeekStartTime(requestedWeekStart ?? viewWeekStart, Date.now()))
               }}
               onImportFile={onImportFile}
               onImportVideo={() => setVideoOpen(true)}
@@ -329,7 +341,7 @@ export default function WeekPage(): React.ReactElement {
         </div>
       )}
 
-      {error && (
+      {error && createStart === undefined && (
         <div className="banner banner-danger" role="alert">
           <Icon name="alert" size={18} />
           <span>{error}</span>
@@ -339,8 +351,19 @@ export default function WeekPage(): React.ReactElement {
         </div>
       )}
 
-      {week && summary && (
-        <WeekPulse days={week.days} summary={summary} isCurrentWeek={nav.isCurrentWeek} onCreate={createOn} />
+      {created && (
+        <div className="week-success" role="status">
+          <Icon name="check" size={16} />
+          <span>{created}</span>
+          <button type="button" className="icon-button" aria-label="关闭创建提示" onClick={() => setCreated(undefined)}>
+            <Icon name="close" size={16} />
+          </button>
+        </div>
+      )}
+
+      {week && summary && summary.total > 0 && (
+        <WeekPulse days={week.days} summary={summary} isCurrentWeek={nav.isCurrentWeek}
+          onCreate={(date) => startPrompt(`在${dateWithYear(date)}安排 `)} />
       )}
 
       {week && week.totalCount === 0 && (
@@ -350,32 +373,32 @@ export default function WeekPage(): React.ReactElement {
           </span>
           <div>
             <strong>这一周还没有安排</strong>
-            <p>从一个小目标开始，或者直接说一句话交给助理。</p>
+            <p>点日期添加日程，或选个例子让助理帮你安排。</p>
           </div>
           <div className="empty-week-actions">
             <button
               type="button"
               className="empty-suggestion"
-              onClick={() => startPrompt('明天上午 10:00 开会 1 小时')}
+              onClick={() => startPrompt(`${dateWithYear(suggestionDate)}上午 10:00 开会 1 小时`)}
             >
               安排会议
             </button>
             <button
               type="button"
               className="empty-suggestion"
-              onClick={() => startPrompt('明天下午 2:00 专注 2 小时')}
+              onClick={() => startPrompt(`${dateWithYear(suggestionDate)}下午 2:00 专注 2 小时`)}
             >
               专注时间
             </button>
             <button
               type="button"
               className="empty-suggestion"
-              onClick={() => startPrompt('今天晚上 7:00 运动 1 小时')}
+              onClick={() => startPrompt(`${dateWithYear(nav.isCurrentWeek ? nowMinute : viewWeekStart)}晚上 7:00 运动 1 小时`)}
             >
               运动一下
             </button>
-            <button type="button" className="btn btn-ghost btn-sm" onClick={() => navigate('agent')}>
-              去安排
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => startPrompt(`在${dateWithYear(nav.isCurrentWeek ? nowMinute : viewWeekStart)}安排 `)}>
+              问助理
               <Icon name="arrowRight" size={15} />
             </button>
           </div>
@@ -449,75 +472,20 @@ export default function WeekPage(): React.ReactElement {
 
       {picker.input}
 
-      {createOpen && (
-        <div className="drawer-layer" onClick={() => setCreateOpen(false)}>
-          <aside
-            className="event-drawer"
-            role="dialog"
-            aria-modal="true"
-            aria-label="手动新建日程"
-            onClick={(event) => event.stopPropagation()}
-          >
-            <header className="drawer-head">
-              <span className="eyebrow">NEW EVENT</span>
-              <button
-                type="button"
-                className="icon-button"
-                onClick={() => setCreateOpen(false)}
-                aria-label="关闭新建日程"
-              >
-                <Icon name="close" size={18} />
-              </button>
-            </header>
-            <h2 className="drawer-title">手动新建日程</h2>
-            <EventForm
-              submitLabel="创建日程"
-              busy={creating}
-              onCancel={() => setCreateOpen(false)}
-              onSubmit={async (values) => {
-                setCreating(true)
-                const outcome = await createEvent({
-                  title: values.title,
-                  startAt: values.startAt,
-                  endAt: values.endAt,
-                  ...(values.location ? { location: values.location } : {}),
-                  ...(values.note ? { note: values.note } : {}),
-                  ...(values.isDeadlineOnly ? { isDeadlineOnly: true } : {}),
-                  ...(values.deadlineAt !== undefined ? { deadlineAt: values.deadlineAt } : {}),
-                  ...(values.deadlineReminderIntervalHours !== undefined &&
-                  values.deadlineReminderIntervalHours !== null
-                    ? { deadlineReminderIntervalHours: values.deadlineReminderIntervalHours }
-                    : {})
-                })
-                setCreating(false)
-                if (!outcome) {
-                  return useScheduleStore.getState().error ?? '创建失败，请重试'
-                }
-                setCreateOpen(false)
-                if (outcome.conflicts.length > 0) {
-                  setBanner(`已创建「${outcome.event.title}」，与 ${outcome.conflicts.length} 项时间重叠`)
-                }
-                return undefined
-              }}
-            />
-          </aside>
-        </div>
+      {createStart !== undefined && (
+        <CreateEventDrawer
+          startAt={createStart}
+          onClose={() => setCreateStart(undefined)}
+          onCreated={({ event, conflicts }) => {
+            setCreateStart(undefined)
+            setBanner(undefined)
+            const targetWeek = getWeekStart(event.deadlineAt ?? event.startAt)
+            if (targetWeek !== viewWeekStart) void load(targetWeek)
+            setHighlight(event.eventId, Date.now() + 3_000)
+            setCreated(`已创建「${event.title}」${conflicts.length ? `，与 ${conflicts.length} 项时间重叠` : ''}`)
+          }}
+        />
       )}
-
     </main>
   )
-}
-
-function formatRangeLabel(week: WeekView): string {
-  const start = new Date(week.weekStart)
-  const end = new Date(week.weekEndExclusive - 1)
-  const sameMonth = start.getMonth() === end.getMonth() && start.getFullYear() === end.getFullYear()
-  if (sameMonth) {
-    return `${start.getFullYear()}年${start.getMonth() + 1}月${start.getDate()}日 – ${end.getDate()}日`
-  }
-  return `${start.getFullYear()}年${start.getMonth() + 1}月${start.getDate()}日 – ${end.getMonth() + 1}月${end.getDate()}日`
-}
-
-function roundHour(hours: number): number {
-  return Math.round(hours * 10) / 10
 }

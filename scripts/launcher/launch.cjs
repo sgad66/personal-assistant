@@ -211,6 +211,7 @@ function spawnElectronSplash(root, progressFile) {
       stdio: 'ignore',
       env: electronEnv()
     })
+    child.on('error', () => {})
     child.unref()
     return true
   } catch {
@@ -272,10 +273,16 @@ async function main() {
     return 0
   }
   prepareSharedHome(root, home)
+  let checkedBinary
   if (useGui) {
     emitProgress(6, '初始化启动器', '正在读取配置与主题设置…', 0)
     if (!args.externalSplash) {
-      spawnElectronSplash(root, progressFile)
+      // Do not let the splash lock electron.exe during a repair or upgrade.
+      checkedBinary = probeBinary(root)
+      const expected = JSON.parse(fs.readFileSync(path.join(root, 'package-lock.json'), 'utf8')).packages['node_modules/electron']?.version
+      if (checkedBinary.result === 'pass' && checkedBinary.detail === 'Electron ' + expected) {
+        spawnElectronSplash(root, progressFile)
+      }
     }
   }
 
@@ -307,7 +314,8 @@ async function main() {
     line('应用已经在运行，正在尝试唤起已有窗口…')
     emitProgress(78, '应用已在运行', '正在唤起已有窗口…', 3)
     const ackFile = path.join(root, TMP_DIR, `wake-${process.pid}-${Date.now()}.json`)
-    wakeExisting(root, { ackFile, progressFile })
+    const activeRoot = mark.projectRoot && fs.existsSync(path.join(mark.projectRoot, 'out', 'main', 'index.js')) ? mark.projectRoot : root
+    wakeExisting(activeRoot, { ackFile, progressFile })
     const wakeRes = await waitForWake(root, WINDOW_TITLE, 6000, ackFile)
     try {
       if (fs.existsSync(ackFile)) fs.unlinkSync(ackFile)
@@ -349,15 +357,16 @@ async function main() {
   })
 
   /** @type {string} */
-  let mode = 'prod'
+  let mode
   let modeLabel = '生产模式'
-  let reason = '构建产物完整（快速启动）'
+  let reason = ''
   let port = config.portRange
 
   {
     section('环境检测')
     emitProgress(20, '检测运行环境', '正在检查系统版本、Node.js 与项目完整性…', 0)
-    const report = await probeAll({ root, mode: 'launch', startPort: config.portRange, portCount: 5 })
+    const report = await probeAll({ root, mode: 'launch', startPort: config.portRange, portCount: 5,
+      probes: checkedBinary ? { binary: () => checkedBinary } : undefined })
     for (const probe of report.items) {
       item(probe.order, probe.name, resultText(probe.result))
       log(root, {
@@ -371,6 +380,11 @@ async function main() {
     }
     emitProgress(34, '环境检测完成', '正在校验项目依赖与运行文件…', 1)
 
+    if (report.items.some(entry => entry.result === 'unknown' || (entry.order <= 3 && entry.result === 'blocked'))) {
+      clear(home)
+      await fail('E_LAUNCH_SELFCHECK_BLOCKED', root, noPause, progressFile, currentPercent)
+      return 2
+    }
     let repaired = false
     const depsItem = report.items.find((entry) => entry.order === 4)
     if (depsItem && depsItem.result === 'missing') {
@@ -582,7 +596,7 @@ async function finish(debugWindow, fastExit) {
  * @returns {Promise<{ pid: number, logFile?: string, beforePids: number[] }>}
  */
 async function startApplication(root, mode, port, opts) {
-  const before = snapshotElectronPids()
+  const before = mode === 'dev' ? snapshotElectronPids() : { pids: [] }
   const extraEnv = {
     ...electronEnv(),
     ...(opts && opts.progressFile ? { PA_PROGRESS_FILE: opts.progressFile } : {}),
@@ -639,8 +653,8 @@ async function waitReady(root, mode, port, started, timeoutMs, opts) {
   while (Date.now() < deadline) {
     const actualPort = started.logFile ? readPortFromLog(started.logFile) : null
     const targetPort = actualPort || port
-    const after = snapshotElectronPids()
-    const newPid = findNewMainPid({ pids: started.beforePids }, after)
+    // Production starts Electron directly. Another Electron app may launch at the same time.
+    const newPid = mode === 'prod' ? started.pid : findNewMainPid({ pids: started.beforePids }, snapshotElectronPids())
     const alive = newPid !== null && isPidAlive(newPid)
 
     if (progressFile) {
@@ -659,7 +673,7 @@ async function waitReady(root, mode, port, started, timeoutMs, opts) {
     const title = hasWindowTitle(WINDOW_TITLE)
 
     // 判据一：窗口标题命中，最可靠，开发与生产模式通用
-    if (title === 'hit') {
+    if (title === 'hit' && alive) {
       log(root, { phase: '等待', item: '就绪判据', result: '通过', detail: `窗口标题命中（${mode}，端口 ${targetPort}）` })
       return { ok: true, mainPid: newPid || started.pid }
     }
@@ -701,6 +715,7 @@ function writeRunning(root, pid, mainPid, startedAt, mode, port, fallbackUsed) {
   writeAtomic(root, {
     ...idleMark(Date.now()),
     state: 'running',
+    projectRoot: ROOT,
     pid: mainPid || pid,
     devServerPid: mode === 'dev' ? pid : 0,
     startedAt,

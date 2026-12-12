@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from 'react'
 import type { DayColumn } from '@shared/domain/types'
-import { formatRange } from '@shared/time-kit'
+import { formatDateLabel } from '@shared/time-kit'
+import { dayTimeLabel, eventWhen } from '../schedule-display'
 import { weekdayShort } from '../ui-text'
 import Icon from './Icon'
 
@@ -20,16 +21,24 @@ export default function WeekGrid({
   highlightEventId
 }: WeekGridProps): React.ReactElement {
   const scrollRef = useRef<HTMLDivElement | null>(null)
+  const firstDay = days[0]?.date
 
   useEffect(() => {
-    if (!focusTodaySignal) return
     const container = scrollRef.current
+    if (highlightEventId) {
+      const highlighted = container?.querySelector<HTMLElement>('.event-card.is-new')
+      if (highlighted) {
+        highlighted.scrollIntoView({ inline: 'center', block: 'nearest' })
+        return
+      }
+    }
     const todayCol = container?.querySelector<HTMLElement>('.day-column.is-today')
-    if (!todayCol) return
-    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    const behavior: ScrollBehavior = reduce ? 'auto' : 'smooth'
-    todayCol.scrollIntoView({ inline: 'center', block: 'nearest', behavior })
-  }, [focusTodaySignal])
+    if (!container) return
+    container.scrollLeft = todayCol
+      ? container.scrollLeft + todayCol.getBoundingClientRect().left - container.getBoundingClientRect().left -
+        (container.clientWidth - todayCol.clientWidth) / 2
+      : 0
+  }, [firstDay, focusTodaySignal, highlightEventId])
 
   return (
     <div className="week-grid-scroll" ref={scrollRef}>
@@ -45,7 +54,7 @@ export default function WeekGrid({
               type="button"
               className="day-add"
               onClick={() => onCreate(day.date)}
-              aria-label={`在 ${day.date} 添加安排`}
+              aria-label={`在${formatDateLabel(day.date)}添加安排`}
               title="在这一天添加安排"
             >
               <Icon name="plus" size={14} />
@@ -69,11 +78,10 @@ export default function WeekGrid({
                   item.continuation === 'continues_from_prev' ? 'is-continuation' : ''
                 }`}
                 onClick={() => onSelect(item.eventId)}
-                title={`${item.title} ${formatRange(item.startAt, item.endAt)}`}
+                title={`${item.title} · ${eventWhen(item)}`}
               >
                 <span className="event-time">
-                  {item.continuation === 'continues_from_prev' ? '延续' : formatRange(item.startAt, item.endAt)}
-                  {item.continuation === 'starts_here' ? ' →' : ''}
+                  {dayTimeLabel(item, day.date)}
                   {item.hasNote && (
                     <span className="event-has-note" title="含详细内容，点击查看" aria-label="含详细内容">
                       <Icon name="note" size={11} />

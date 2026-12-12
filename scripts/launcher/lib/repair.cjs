@@ -192,47 +192,60 @@ async function repairDeps(root, options) {
     JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'))
   fs.writeFileSync(path.join(store, 'package.json'), JSON.stringify({ name, version, dependencies, devDependencies, overrides }))
   fs.copyFileSync(path.join(root, 'package-lock.json'), path.join(store, 'package-lock.json'))
-  const quarantine = fs.mkdtempSync(path.join(store, 'repair-'))
   const invalid = inspectPackages(root, store)
-  for (const [index, key] of invalid.entries()) {
-    const dir = path.join(store, key)
-    if (!fs.existsSync(dir)) continue
-    const relative = path.relative(fs.realpathSync(modules), fs.realpathSync(dir))
-    if (!relative || relative.startsWith('..') || path.isAbsolute(relative)) throw new Error('异常的依赖目录')
-    fs.renameSync(dir, path.join(quarantine, String(index)))
-  }
-  fs.rmSync(path.join(modules, '.package-lock.json'), { force: true })
-  let result = await runCommandAsync('cmd.exe', ['/d', '/c', 'npm.cmd install --include=dev --prefer-offline --no-audit --no-fund'], {
-    cwd: store,
-    timeoutMs: INSTALL_TIMEOUT_MS,
-    env: baseEnv,
-    live: !gui,
-    onProgress: options && options.onProgress
-  })
-  if (!result.ok && !result.timedOut && !process.env.npm_config_registry) {
-    if (!gui) console.log('默认源安装失败，正在自动切换国内镜像重试…')
-    result = await runCommandAsync('cmd.exe', ['/d', '/c', 'npm.cmd install --include=dev --prefer-offline --no-audit --no-fund'], {
+  const quarantine = fs.mkdtempSync(path.join(store, 'repair-'))
+  const moved = []
+  let success = false
+  try {
+    for (const [index, key] of invalid.entries()) {
+      const dir = path.join(store, key)
+      if (!fs.existsSync(dir)) continue
+      const relative = path.relative(fs.realpathSync(modules), fs.realpathSync(dir))
+      if (!relative || relative.startsWith('..') || path.isAbsolute(relative)) throw new Error('异常的依赖目录')
+      const backup = path.join(quarantine, String(index))
+      fs.renameSync(dir, backup)
+      moved.push({ dir, backup })
+    }
+    fs.rmSync(path.join(modules, '.package-lock.json'), { force: true })
+    let result = await runCommandAsync('cmd.exe', ['/d', '/c', 'npm.cmd install --include=dev --prefer-offline --no-audit --no-fund'], {
       cwd: store,
       timeoutMs: INSTALL_TIMEOUT_MS,
-      env: { ...baseEnv, npm_config_registry: NPM_MIRROR_REGISTRY },
+      env: baseEnv,
       live: !gui,
       onProgress: options && options.onProgress
     })
+    if (!result.ok && !result.timedOut && !process.env.npm_config_registry) {
+      if (!gui) console.log('默认源安装失败，正在自动切换国内镜像重试…')
+      result = await runCommandAsync('cmd.exe', ['/d', '/c', 'npm.cmd install --include=dev --prefer-offline --no-audit --no-fund'], {
+        cwd: store,
+        timeoutMs: INSTALL_TIMEOUT_MS,
+        env: { ...baseEnv, npm_config_registry: NPM_MIRROR_REGISTRY },
+        live: !gui,
+        onProgress: options && options.onProgress
+      })
+    }
+    const durationMs = Date.now() - started
+    log(root, { phase: '修复', item: '依赖安装', result: result.ok ? '已修复' : '失败', durationMs, detail: result.timedOut ? '安装超时' : '' })
+    if (result.timedOut) {
+      return { ok: false, code: 'E_LAUNCH_INSTALL_TIMEOUT', detail: '依赖安装超时' }
+    }
+    if (!result.ok) {
+      return { ok: false, code: 'E_LAUNCH_DEPS_MISSING', detail: '依赖安装失败' }
+    }
+    const check = probeDeps(root)
+    if (check.result !== 'pass') {
+      return { ok: false, code: 'E_LAUNCH_DEPS_MISSING', detail: check.detail || '依赖仍不完整' }
+    }
+    success = true
+    return { ok: true, detail: '依赖安装完成' }
+  } finally {
+    if (!success) {
+      for (const { dir, backup } of moved.reverse()) {
+        if (!fs.existsSync(dir)) fs.renameSync(backup, dir)
+      }
+    }
+    if (success || !fs.readdirSync(quarantine).length) fs.rmSync(quarantine, { recursive: true, force: true })
   }
-  const durationMs = Date.now() - started
-  log(root, { phase: '修复', item: '依赖安装', result: result.ok ? '已修复' : '失败', durationMs, detail: result.timedOut ? '安装超时' : '' })
-  if (result.timedOut) {
-    return { ok: false, code: 'E_LAUNCH_INSTALL_TIMEOUT', detail: '依赖安装超时' }
-  }
-  if (!result.ok) {
-    return { ok: false, code: 'E_LAUNCH_DEPS_MISSING', detail: '依赖安装失败' }
-  }
-  const check = probeDeps(root)
-  if (check.result !== 'pass') {
-    return { ok: false, code: 'E_LAUNCH_DEPS_MISSING', detail: check.detail || '依赖仍不完整' }
-  }
-  fs.rmSync(quarantine, { recursive: true, force: true })
-  return { ok: true, detail: '依赖安装完成' }
 }
 
 /**

@@ -8,13 +8,14 @@ import sys
 
 def inspect_packages(packages):
     missing, broken = [], []
+    modules = {module.split('.')[0] for module, _ in packages.values()}
     try:
         from packaging.specifiers import SpecifierSet
     except ImportError:
         try:
             from pip._vendor.packaging.specifiers import SpecifierSet
         except ImportError:
-            return ["packaging"], []
+            return ["packaging"] + [name + bounds for name, (_, bounds) in packages.items()], []
 
     for name, (module, bounds) in packages.items():
         try:
@@ -41,10 +42,13 @@ def inspect_packages(packages):
         except Exception as error:
             # A missing dependency is repaired by pip's resolver. Reinstall only
             # damaged distributions that pip would otherwise mark satisfied.
-            if isinstance(error, ModuleNotFoundError) and error.name != module.split(".")[0]:
-                missing.append(name + bounds)
-            else:
-                broken.append(name + "==" + version)
+            if isinstance(error, ModuleNotFoundError):
+                dependency = (error.name or "").split(".")[0]
+                if dependency != module.split(".")[0]:
+                    if dependency not in modules:
+                        missing.append(name + bounds)
+                    continue
+            broken.append(name + "==" + version)
     return missing, broken
 
 

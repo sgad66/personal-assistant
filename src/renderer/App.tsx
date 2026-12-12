@@ -31,6 +31,7 @@ import { useMemoryStore } from './stores/memory-store'
 import { useMindStore } from './stores/mind-store'
 import { useOnboardingStore } from './stores/onboarding-store'
 import { PageDraft } from './use-page-draft'
+import { hasOpenModal } from './modal'
 
 import { careKindLabel } from '@shared/care/schedule'
 
@@ -102,8 +103,8 @@ export default function App(): React.ReactElement {
   const finishTour = useOnboardingStore((state) => state.finishTour)
 
   useLayoutEffect(() => {
-    if (bodyRef.current) bodyRef.current.inert = settingsOpen || detailOpen || tourOpen
-  }, [settingsOpen, detailOpen, tourOpen, inFocus])
+    if (bodyRef.current) bodyRef.current.inert = settingsOpen || tourOpen
+  }, [settingsOpen, tourOpen, inFocus])
 
   useEffect(() => {
     if (!inFocus) return
@@ -261,7 +262,8 @@ export default function App(): React.ReactElement {
   useEffect(() => {
     if (inFocus) return
     const onKey = (event: KeyboardEvent): void => {
-      if (!(event.ctrlKey || event.metaKey) || document.querySelector('[aria-modal="true"]')) return
+      if (event.defaultPrevented || event.isComposing || event.altKey || event.shiftKey) return
+      if (!(event.ctrlKey || event.metaKey) || hasOpenModal()) return
       const key = event.key.toLowerCase()
       if (key === '1') {
         event.preventDefault()

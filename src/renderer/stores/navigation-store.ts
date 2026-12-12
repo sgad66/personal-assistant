@@ -29,7 +29,8 @@ export const useNavigationStore = create<NavigationState>((set, get) => ({
 
   navigate: (page, options) => {
     const state = get()
-    const weekTimelineRequest = options?.weekTimeline ? state.weekTimelineRequest + 1 : state.weekTimelineRequest
+    const weekTimelineRequest = options?.weekTimeline ? state.weekTimelineRequest + 1
+      : page === 'week' ? state.weekTimelineRequest : 0
     if (state.page === page) {
       if (weekTimelineRequest !== state.weekTimelineRequest) set({ weekTimelineRequest })
       return false
@@ -54,6 +55,7 @@ export const useNavigationStore = create<NavigationState>((set, get) => ({
     const previous = state.history.at(-1) ?? 'home'
     set({
       page: previous,
+      weekTimelineRequest: 0,
       history: state.history.slice(0, -1)
     })
     return previous

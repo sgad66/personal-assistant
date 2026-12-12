@@ -240,6 +240,11 @@ function inspectPackages(root, store = root) {
   const lock = read(path.join(root, 'package-lock.json')).packages
   const required = new Set([...REQUIRED_DEPS, ...Object.keys(manifest.dependencies || {}), ...Object.keys(manifest.devDependencies || {})])
   const bad = new Set()
+  const ranges = { ...manifest.dependencies, ...manifest.devDependencies }
+  const lockedRanges = { ...lock['']?.dependencies, ...lock['']?.devDependencies }
+  for (const [name, range] of Object.entries(ranges)) {
+    if (lockedRanges[name] !== range) throw new Error('package.json 与锁文件不一致：' + name)
+  }
   for (const name of required) {
     if (!lock['node_modules/' + name]) throw new Error('package-lock.json 缺少 ' + name)
   }
@@ -253,8 +258,9 @@ function inspectPackages(root, store = root) {
       if (pkg.version !== spec.version) bad.add(key)
       const entry = pkg.main || (fs.existsSync(path.join(dir, 'index.js')) ? 'index.js' : '')
       if (entry) {
-        const file = require.resolve(path.resolve(dir, entry))
-        if (!fs.statSync(file).size) bad.add(key)
+        const file = path.resolve(dir, entry)
+        const stat = fs.statSync(file, { throwIfNoEntry: false })
+        if (stat?.isFile() ? !stat.size : !fs.statSync(require.resolve(file)).size) bad.add(key)
       }
     } catch { bad.add(key) }
   }
@@ -295,7 +301,9 @@ function probeBinary(root, input) {
       return { result: 'missing', code: 'E_LAUNCH_ELECTRON_BINARY_MISSING', detail: 'Electron 包损坏' }
     }
     const text = file => { try { return fs.readFileSync(file, 'utf8').trim() } catch { return '' } }
-    if (text(path.join(dir, '..', 'path.txt')) !== 'electron.exe' ||
+    if (!['resources/default_app.asar', 'resources.pak', 'icudtl.dat', 'v8_context_snapshot.bin'].every(name =>
+        fs.statSync(path.join(dir, name), { throwIfNoEntry: false })?.size) ||
+        text(path.join(dir, '..', 'path.txt')) !== 'electron.exe' ||
         text(path.join(dir, 'version')).replace(/^v/, '') !== expected ||
         runSafe(binPath, ['-p', 'process.versions.electron'], 8000,
           { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } }) !== expected) {

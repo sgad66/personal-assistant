@@ -1,7 +1,5 @@
 import React, { useRef } from 'react'
 
-const PICKER_IDLE_MS = 1_200
-
 export interface ImportPickerOptions {
   readonly onPick: (files: File[]) => void
   readonly onPickerFailed: () => void
@@ -14,17 +12,17 @@ export interface ImportPicker {
 
 export function useImportPicker({ onPick, onPickerFailed }: ImportPickerOptions): ImportPicker {
   const inputRef = useRef<HTMLInputElement | null>(null)
-  const timerRef = useRef<number | null>(null)
-  const sawChangeRef = useRef(false)
 
   const open = (): void => {
-    sawChangeRef.current = false
-    inputRef.current?.click()
-    if (timerRef.current !== null) window.clearTimeout(timerRef.current)
-    timerRef.current = window.setTimeout(() => {
-      timerRef.current = null
-      if (!sawChangeRef.current && document.hasFocus()) onPickerFailed()
-    }, PICKER_IDLE_MS)
+    const input = inputRef.current
+    if (!input) return onPickerFailed()
+    // A cancelled picker is not a failure and fires no change event.
+    try {
+      if (input.showPicker) input.showPicker()
+      else input.click()
+    } catch {
+      onPickerFailed()
+    }
   }
 
   const input = (
@@ -35,13 +33,8 @@ export function useImportPicker({ onPick, onPickerFailed }: ImportPickerOptions)
       accept=".txt,.md,.csv,.ics,.json"
       style={{ display: 'none' }}
       onChange={(event) => {
-        sawChangeRef.current = true
-        if (timerRef.current !== null) {
-          window.clearTimeout(timerRef.current)
-          timerRef.current = null
-        }
         const files = Array.from(event.target.files ?? [])
-        onPick(files)
+        if (files.length) onPick(files)
         event.target.value = ''
       }}
     />

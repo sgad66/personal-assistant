@@ -39,7 +39,7 @@ export default function WeekPulse({ days, summary, isCurrentWeek, onCreate }: We
             <strong>{roundHour(stats.workFreeMinutes / 60)}h</strong> 工作空档
           </span>
           <span className={summary.conflicts > 0 ? 'is-warn' : ''}>
-            <strong>{summary.conflicts}</strong> 处重叠
+            <strong>{summary.conflicts}</strong> 项有重叠
           </span>
         </div>
       </div>
@@ -67,7 +67,7 @@ export default function WeekPulse({ days, summary, isCurrentWeek, onCreate }: We
 
       <p className="pulse-hint">
         <Icon name="plus" size={12} />
-        点击某一天，直接让助理在那天安排事项
+        点选日期，让助理安排日程
       </p>
     </section>
   )

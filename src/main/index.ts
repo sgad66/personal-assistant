@@ -1048,6 +1048,7 @@ function buildMiniHtml(initialStyle: 'pixel16' | 'classic' | 'nebula'): string {
 const customUserData = process.env.PA_USER_DATA?.trim()
 const projectRoot = app.isPackaged ? dirname(process.execPath) : app.getAppPath()
 const sharedDir = process.env.PA_SHARED_DIR?.trim() || join(app.getPath('desktop'), '个人助理共享')
+if (process.versions.electron) process.env.PA_SHARED_DIR = sharedDir
 const dataDir = customUserData || join(sharedDir, 'data')
 const oldData = app.getPath('userData')
 mkdirSync(dataDir, { recursive: true })

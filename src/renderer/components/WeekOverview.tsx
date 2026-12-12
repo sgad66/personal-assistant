@@ -1,6 +1,7 @@
 import React, { useState } from 'react'
-import type { DayColumn, WeekItem } from '@shared/domain/types'
-import { formatRange, startOfDay } from '@shared/time-kit'
+import type { DayColumn } from '@shared/domain/types'
+import { formatDateLabel, startOfDay } from '@shared/time-kit'
+import { dayTimeLabel, eventWhen } from '../schedule-display'
 import { pastelOf, type PastelTheme } from '@shared/pastel'
 import { usePreferencesStore } from '../stores/preferences-store'
 import { usePixelStore } from '../pixel/pixel-store'
@@ -24,7 +25,7 @@ export default function WeekOverview({ days, onSelect, onCreate, highlightEventI
   const effectiveTheme: PastelTheme =
     uiStyle === 'pixel16'
       ? (skyModeOfHour(minutesOfDay / 60) === 'day' && theme !== 'dark' ? 'light' : 'dark')
-      : theme
+      : uiStyle === 'nebula' ? 'dark' : theme
   return (
     <div className="week-overview">
       {days.map((day) => {
@@ -45,9 +46,10 @@ export default function WeekOverview({ days, onSelect, onCreate, highlightEventI
 
             <div className="overview-events">
               {day.items.length === 0 ? (
-                <button type="button" className="overview-empty" onClick={() => onCreate(day.date)}>
+                <button type="button" className="overview-empty" onClick={() => onCreate(day.date)}
+                  aria-label={`在${formatDateLabel(day.date)}添加安排`}>
                   <Icon name="plus" size={14} />
-                  空闲，安排一件事
+                  添加安排
                 </button>
               ) : (
                 (expanded ? day.items : day.items.slice(0, 3)).map((item) => {
@@ -63,9 +65,9 @@ export default function WeekOverview({ days, onSelect, onCreate, highlightEventI
                           : undefined
                       }
                       onClick={() => onSelect(item.eventId)}
-                      title={`${item.title} ${formatRange(item.startAt, item.endAt)}`}
+                      title={`${item.title} · ${eventWhen(item)}`}
                     >
-                      <span className="overview-time">{item.timeLabel === 'all_day_pending' ? '待定' : formatTimeLabel(item)}</span>
+                      <span className="overview-time">{dayTimeLabel(item, day.date)}</span>
                       <span className="overview-title">{item.title}</span>
                       {item.hasConflict && <span className="overview-flag">重叠</span>}
                     </button>
@@ -80,22 +82,18 @@ export default function WeekOverview({ days, onSelect, onCreate, highlightEventI
               )}
             </div>
 
-            <button type="button" className="overview-add" onClick={() => onCreate(day.date)}>
-              <Icon name="plus" size={13} />
-              在那天安排
-            </button>
+            {day.items.length > 0 && (
+              <button type="button" className="overview-add" onClick={() => onCreate(day.date)}
+                aria-label={`在${formatDateLabel(day.date)}添加安排`}>
+                <Icon name="plus" size={14} />
+                添加安排
+              </button>
+            )}
           </article>
         )
       })}
     </div>
   )
-}
-
-function formatTimeLabel(item: WeekItem): string {
-  const start = new Date(item.startAt)
-  const end = new Date(item.endAt)
-  const pad = (value: number): string => String(value).padStart(2, '0')
-  return `${pad(start.getHours())}:${pad(start.getMinutes())}–${pad(end.getHours())}:${pad(end.getMinutes())}`
 }
 
 function roundHour(hours: number): number {

@@ -1,13 +1,15 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { DEADLINE_INTERVAL_PRESETS } from '@shared/reminder/deadline-reminder'
-import { formatDateLabel, formatRange, formatTime } from '@shared/time-kit'
+import { formatDateLabel, formatTime, isSameDay } from '@shared/time-kit'
 import { useScheduleStore } from '../stores/schedule-store'
 import { useNavigationStore } from '../stores/navigation-store'
 import { useAgentStore } from '../stores/agent-store'
 import { formatDuration } from '../schedule-insights'
+import { dateWithYear, eventWhen } from '../schedule-display'
 import { resolveMediaPreviewUrl } from '../media-preview-cache'
 import EventForm from './EventForm'
 import Icon from './Icon'
+import ScheduleDrawer from './ScheduleDrawer'
 
 interface EventDetailProps {
   readonly onClose: () => void
@@ -19,9 +21,10 @@ export default function EventDetail({ onClose }: EventDetailProps): React.ReactE
   const cancelEvent = useScheduleStore((state) => state.cancelEvent)
   const navigate = useNavigationStore((state) => state.navigate)
   const setSeedPrompt = useAgentStore((state) => state.setSeedPrompt)
-  const closeButtonRef = useRef<HTMLButtonElement>(null)
+  const editButtonRef = useRef<HTMLButtonElement>(null)
   const [copied, setCopied] = useState<'idle' | 'ok' | 'fail'>('idle')
-  const [detailCopied, setDetailCopied] = useState<'idle' | 'ok'>('idle')
+  const [detailCopied, setDetailCopied] = useState<'idle' | 'ok' | 'fail'>('idle')
+  const [actionError, setActionError] = useState<string>()
   const [editing, setEditing] = useState(false)
   const [saving, setSaving] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
@@ -29,29 +32,11 @@ export default function EventDetail({ onClose }: EventDetailProps): React.ReactE
   const [shotUrl, setShotUrl] = useState<string | null>(null)
   const [shotLoaded, setShotLoaded] = useState(false)
   const [lightboxOpen, setLightboxOpen] = useState(false)
-  const escapeStateRef = useRef({ editing, lightboxOpen })
-  escapeStateRef.current = { editing, lightboxOpen }
-
+  const wasEditing = useRef(false)
   useEffect(() => {
-    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null
-    closeButtonRef.current?.focus()
-    const onKey = (event: KeyboardEvent): void => {
-      if (event.key !== 'Escape' || event.isComposing || event.keyCode === 229) return
-      const state = escapeStateRef.current
-      if (state.lightboxOpen) {
-        setLightboxOpen(false)
-      } else if (state.editing) {
-        setEditing(false)
-      } else {
-        onClose()
-      }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => {
-      window.removeEventListener('keydown', onKey)
-      if (opener?.isConnected) opener.focus({ preventScroll: true })
-    }
-  }, [onClose])
+    if (wasEditing.current && !editing) editButtonRef.current?.focus({ preventScroll: true })
+    wasEditing.current = editing
+  }, [editing])
 
   useEffect(() => {
     if (copied === 'idle') return
@@ -69,6 +54,7 @@ export default function EventDetail({ onClose }: EventDetailProps): React.ReactE
     setEditing(false)
     setConfirmDelete(false)
     setConflictTip(undefined)
+    setActionError(undefined)
     setLightboxOpen(false)
     setDetailCopied('idle')
   }, [detail?.eventId])
@@ -109,7 +95,7 @@ export default function EventDetail({ onClose }: EventDetailProps): React.ReactE
   const copy = async (): Promise<void> => {
     const lines = [
       detail.title,
-      `${formatDateLabel(detail.startAt)} ${formatRange(detail.startAt, detail.endAt)}`,
+      eventWhen(detail),
       detail.location ? `地点：${detail.location}` : '',
       detail.note ? `备注：${detail.note}` : ''
     ].filter((line) => line.length > 0)
@@ -129,7 +115,7 @@ export default function EventDetail({ onClose }: EventDetailProps): React.ReactE
       await navigator.clipboard.writeText(text)
       setDetailCopied('ok')
     } catch {
-      // ignore clipboard error
+      setDetailCopied('fail')
     }
   }
 
@@ -141,29 +127,38 @@ export default function EventDetail({ onClose }: EventDetailProps): React.ReactE
       return
     }
     setSaving(true)
-    await cancelEvent(detail.eventId)
+    const deleted = await cancelEvent(detail.eventId)
+    if (!deleted) {
+      setConfirmDelete(false)
+      setActionError(useScheduleStore.getState().error ?? '删除失败，请重试')
+    }
     setSaving(false)
   }
 
+  const edit = (): void => {
+    setActionError(undefined)
+    setConfirmDelete(false)
+    setEditing(true)
+  }
+
   return (
-    <div className="drawer-layer" onClick={onClose}>
-      <aside
-        className="event-drawer"
-        role="dialog"
-        aria-modal="true"
-        aria-label="事项详情"
-        onClick={(event) => event.stopPropagation()}
-      >
+    <ScheduleDrawer label={editing ? '编辑日程' : '事项详情'} busy={saving} onDismiss={onClose}
+      onEscape={() => {
+        if (lightboxOpen) setLightboxOpen(false)
+        else if (editing) setEditing(false)
+        else if (confirmDelete) setConfirmDelete(false)
+        else onClose()
+      }}>
+      <aside className="event-drawer">
         <header className="drawer-head">
-          <span className="eyebrow">{editing ? 'EDIT EVENT' : 'EVENT'}</span>
-          <button type="button" className="icon-button" ref={closeButtonRef} onClick={onClose} aria-label="关闭详情">
+          {editing ? <h2 className="drawer-title">编辑日程</h2> : <span className="drawer-caption">事项详情</span>}
+          <button type="button" className="icon-button" disabled={saving} onClick={onClose} aria-label="关闭详情">
             <Icon name="close" size={18} />
           </button>
         </header>
 
         {editing ? (
           <>
-            <h2 className="drawer-title">编辑日程</h2>
             <EventForm
               initial={{
                 title: detail.title,
@@ -217,7 +212,7 @@ export default function EventDetail({ onClose }: EventDetailProps): React.ReactE
               {detail.isDeadlineOnly ? (
                 <>
                   <span className="drawer-date">
-                    截止 {formatDateLabel(detail.deadlineAt ?? detail.endAt)}
+                    截止 {dateWithYear(detail.deadlineAt ?? detail.endAt)}
                   </span>
                   <span className="drawer-range">
                     {formatTime(detail.deadlineAt ?? detail.endAt)}
@@ -225,8 +220,10 @@ export default function EventDetail({ onClose }: EventDetailProps): React.ReactE
                 </>
               ) : (
                 <>
-                  <span className="drawer-date">{formatDateLabel(detail.startAt)}</span>
-                  <span className="drawer-range">{formatRange(detail.startAt, detail.endAt)}</span>
+                  <span className="drawer-date">{dateWithYear(detail.startAt)}</span>
+                  <span className="drawer-range">
+                    {formatTime(detail.startAt)} – {!isSameDay(detail.startAt, detail.endAt) && `${dateWithYear(detail.endAt)} `}{formatTime(detail.endAt)}
+                  </span>
                   <span className="drawer-duration">{formatDuration(detail.endAt - detail.startAt)}</span>
                 </>
               )}
@@ -258,7 +255,7 @@ export default function EventDetail({ onClose }: EventDetailProps): React.ReactE
                     className="btn btn-quiet btn-sm"
                     onClick={() => void copyDetailOnly()}
                   >
-                    {detailCopied === 'ok' ? '已复制 ✓' : '复制详情'}
+                    {detailCopied === 'ok' ? '已复制 ✓' : detailCopied === 'fail' ? '复制失败' : '复制详情'}
                   </button>
                 </header>
                 <div className="drawer-detail-body">
@@ -295,10 +292,12 @@ export default function EventDetail({ onClose }: EventDetailProps): React.ReactE
                         const val = event.target.value
                         void (async () => {
                           setSaving(true)
-                          await updateEvent({
+                          setActionError(undefined)
+                          const result = await updateEvent({
                             eventId: detail.eventId,
                             deadlineReminderIntervalHours: val === '' ? null : Number(val)
                           })
+                          if (!result) setActionError(useScheduleStore.getState().error ?? '提醒频率修改失败')
                           setSaving(false)
                         })()
                       }}
@@ -329,7 +328,7 @@ export default function EventDetail({ onClose }: EventDetailProps): React.ReactE
                   </dt>
                   <dd className="drawer-empty-detail">
                     <span>未填写</span>
-                    <button type="button" className="drawer-inline-add" onClick={() => setEditing(true)}>
+                    <button type="button" className="drawer-inline-add" disabled={saving} onClick={edit}>
                       添加
                     </button>
                   </dd>
@@ -393,6 +392,7 @@ export default function EventDetail({ onClose }: EventDetailProps): React.ReactE
               </div>
             )}
 
+            {actionError && <p className="drawer-edit-error" role="alert">{actionError}</p>}
             <footer className="drawer-actions">
               <button
                 type="button"
@@ -403,7 +403,7 @@ export default function EventDetail({ onClose }: EventDetailProps): React.ReactE
                 <Icon name="trash" size={15} />
                 {confirmDelete ? '确认删除' : '删除'}
               </button>
-              <button type="button" className="btn btn-ghost btn-sm" onClick={() => setEditing(true)}>
+              <button type="button" className="btn btn-ghost btn-sm" ref={editButtonRef} disabled={saving} onClick={edit}>
                 编辑
               </button>
               <button
@@ -414,7 +414,7 @@ export default function EventDetail({ onClose }: EventDetailProps): React.ReactE
                 <Icon name={copied === 'ok' ? 'check' : 'note'} size={15} />
                 {copied === 'ok' ? '已复制' : copied === 'fail' ? '复制失败' : '复制'}
               </button>
-              <button type="button" className="btn btn-primary btn-sm" onClick={adjust}>
+              <button type="button" className="btn btn-primary btn-sm" disabled={saving} onClick={adjust}>
                 <Icon name="spark" size={15} />
                 让助理调整
               </button>
@@ -458,7 +458,7 @@ export default function EventDetail({ onClose }: EventDetailProps): React.ReactE
           </div>
         </div>
       )}
-    </div>
+    </ScheduleDrawer>
   )
 }
 

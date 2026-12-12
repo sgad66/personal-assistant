@@ -35,7 +35,8 @@ export function assembleWeekView(input: WeekAssembleInput): WeekView {
     weekStart,
     weekEndExclusive: weekEnd,
     days,
-    totalCount: days.reduce((sum, day) => sum + day.items.length, 0),
+    // An overnight event is visible on both days but is still one appointment.
+    totalCount: active.filter((event) => event.startAt < weekEnd && event.endAt > weekStart).length,
     revision: input.revision
   }
 }

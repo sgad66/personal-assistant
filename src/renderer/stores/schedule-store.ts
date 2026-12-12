@@ -28,6 +28,7 @@ interface ScheduleState {
 }
 
 let loadSeq = 0
+let detailSeq = 0
 
 function errorTextOf(error: unknown, fallback: string): string {
   return error instanceof Error
@@ -45,7 +46,8 @@ export const useScheduleStore = create<ScheduleState>((set, get) => ({
   revision: 0,
 
   load: async (weekStart) => {
-    const target = getWeekStart(weekStart ?? get().weekAnchor)
+    // An IPC change notification may arrive while paging through weeks.
+    const target = getWeekStart(weekStart ?? get().requestedWeekStart ?? get().weekAnchor)
     const seq = ++loadSeq
     set({ loading: true, error: undefined, requestedWeekStart: target })
     try {
@@ -74,16 +76,14 @@ export const useScheduleStore = create<ScheduleState>((set, get) => ({
     }
   },
 
-  refresh: async () => {
-    await get().load(get().weekAnchor)
-  },
+  refresh: () => get().load(),
 
   goToCurrentWeek: async (now) => {
     const current = getWeekStart(now ?? Date.now())
-    const viewStart = get().week?.weekStart ?? get().weekAnchor
+    const viewStart = get().week?.weekStart
     if (viewStart === current && !get().loading) return 'already-current'
     await get().load(current)
-    if (get().week?.weekStart === current) {
+    if (get().week?.weekStart === current && !get().error && !get().loading) {
       set((state) => ({ focusTodayToken: state.focusTodayToken + 1 }))
       return 'loaded'
     }
@@ -96,15 +96,19 @@ export const useScheduleStore = create<ScheduleState>((set, get) => ({
   },
 
   openDetail: async (eventId) => {
+    const seq = ++detailSeq
     try {
       const detail = await window.pa.schedule.detail({ eventId })
-      set({ detail, detailOpen: true })
+      if (seq === detailSeq) set({ detail, detailOpen: true, error: undefined })
     } catch (error) {
-      set({ error: errorTextOf(error, '该事项已不存在') })
+      if (seq === detailSeq) set({ error: errorTextOf(error, '该事项已不存在') })
     }
   },
 
-  closeDetail: () => set({ detailOpen: false, detail: undefined }),
+  closeDetail: () => {
+    ++detailSeq
+    set({ detailOpen: false, detail: undefined })
+  },
 
   createEvent: async (input) => {
     set({ error: undefined })
@@ -122,11 +126,21 @@ export const useScheduleStore = create<ScheduleState>((set, get) => ({
     set({ error: undefined })
     try {
       const outcome = await window.pa.schedule.update(input)
+      const refresh = get().refresh()
       if (get().detailOpen && get().detail?.eventId === input.eventId) {
-        const detail = await window.pa.schedule.detail({ eventId: input.eventId })
-        set((state) => state.detailOpen && state.detail?.eventId === input.eventId ? { detail } : {})
+        const seq = ++detailSeq
+        try {
+          const detail = await window.pa.schedule.detail({ eventId: input.eventId })
+          if (seq === detailSeq) set({ detail })
+        } catch {
+          // The write succeeded. Do not invite a second submission if the read failed.
+          if (seq === detailSeq) {
+            get().closeDetail()
+            set({ error: '已保存修改，详情读取失败，请重新打开。' })
+          }
+        }
       }
-      await get().refresh()
+      await refresh
       return outcome
     } catch (error) {
       set({ error: errorTextOf(error, '更新日程失败') })
@@ -138,7 +152,7 @@ export const useScheduleStore = create<ScheduleState>((set, get) => ({
     set({ error: undefined })
     try {
       await window.pa.schedule.cancel({ eventId })
-      set({ detailOpen: false, detail: undefined })
+      if (get().detail?.eventId === eventId) get().closeDetail()
       await get().refresh()
       return true
     } catch (error) {

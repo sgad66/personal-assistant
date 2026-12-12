@@ -10,7 +10,7 @@ if not errorlevel 1 exit /b 0
 
 :check_portable
 set "PS_EXE=%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe"
-if not defined PA_SHARED_DIR for /f "usebackq delims=" %%I in (`"%PS_EXE%" -NoProfile -ExecutionPolicy Bypass -Command "[Console]::OutputEncoding=[Text.UTF8Encoding]::new(); . '.\scripts\launcher\shared-home.ps1'; $env:PA_SHARED_DIR"`) do set "PA_SHARED_DIR=%%I"
+if not defined PA_SHARED_DIR for /f "usebackq delims=" %%I in (`powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "[Console]::OutputEncoding=[Text.UTF8Encoding]::new(); . '.\scripts\launcher\shared-home.ps1'; $env:PA_SHARED_DIR"`) do set "PA_SHARED_DIR=%%I"
 if not defined PA_SHARED_DIR exit /b 2
 "%PS_EXE%" -NoProfile -ExecutionPolicy Bypass -File "%~dp0bootstrap-node.ps1" -Root "%CD%"
 if errorlevel 1 exit /b 2

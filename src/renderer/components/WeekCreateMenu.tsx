@@ -38,6 +38,7 @@ export default function WeekCreateMenu({
 
   const runAction = (index: number): void => {
     const action = actions[index]
+    returnFocusRef.current?.focus({ preventScroll: true })
     onClose()
     action?.()
   }
@@ -57,17 +58,13 @@ export default function WeekCreateMenu({
     <div
       id="week-create-menu"
       role="menu"
-      aria-label={translate('import.menuManual')}
+      aria-label="新建日程"
       className="week-create-menu panel"
       onKeyDown={(event) => {
         if (event.key === 'ArrowDown' || event.key === 'ArrowUp' || event.key === 'Home' || event.key === 'End' || event.key === 'Escape') {
           event.preventDefault()
           move(event.key as MenuNavKey)
           return
-        }
-        if (event.key === 'Enter' || event.key === ' ') {
-          event.preventDefault()
-          runAction(activeIndex)
         }
       }}
     >
@@ -86,7 +83,7 @@ export default function WeekCreateMenu({
           tabIndex={index === activeIndex ? 0 : -1}
           className="week-menu-item"
           onClick={() => runAction(index)}
-          onMouseEnter={() => setActiveIndex(index)}
+          onFocus={() => setActiveIndex(index)}
         >
           <span>{translate(item.labelKey)}</span>
           {item.hintKey && <span className="week-menu-hint">{translate(item.hintKey)}</span>}
