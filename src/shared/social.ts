@@ -37,7 +37,10 @@ function message<K extends string, P extends z.ZodTypeAny>(type: K, payload: P) 
 }
 
 export const envelopeSchema = z.discriminatedUnion('type', [
-  message('chat', z.object({ text: text(4000), reply_to: id.optional(), urgent: z.boolean().optional() }).strict()),
+  message('chat', z.object({ text: text(4000), reply_to: id.optional(), urgent: z.boolean().optional(),
+    file: z.object({ name: text(160).regex(/^[^\\/\x00-\x1f]+$/), data: z.string().min(4).max(109228)
+      .regex(/^[a-zA-Z0-9+/]+={0,2}$/).refine(s => s.length % 4 === 0) }).strict().optional()
+  }).strict()),
   message('reaction', z.object({ target_id: id, emoji: text(32).regex(/\p{Extended_Pictographic}|\p{Regional_Indicator}/u) }).strict()),
   message('schedule_invite', invite),
   message('schedule_reply', z.object({ invite_id: id, status: z.enum(['accepted','declined']) }).strict()),
@@ -60,8 +63,11 @@ export const envelopeSchema = z.discriminatedUnion('type', [
     z.object({ action: z.literal('on_way'), card_id: id }).strict()
   ]))
 ])
-export const pingSchema = message('ping', z.object({}).strict())
-export const ackSchema = message('ack', z.object({ for_signature: signature }).strict())
+export const presenceSchema = z.object({
+  state: z.enum(['online','busy','away']), bio: z.string().max(80), typing: z.boolean(), read: id.optional()
+}).strict()
+export const pingSchema = message('ping', z.object({ presence: z.literal(true).optional() }).strict())
+export const ackSchema = message('ack', z.object({ for_signature: signature, presence: presenceSchema.optional() }).strict())
 export const cardSchema = z.object({ nickname: text(40), pubkey, address: text(80), signature }).strict()
 export type Card = z.infer<typeof cardSchema>
 export type Envelope = z.infer<typeof envelopeSchema>
@@ -71,7 +77,23 @@ export type Payload<K extends Envelope['type']> = Extract<Envelope, { type: K }>
 export type Draft = { [K in Envelope['type']]: { type: K; payload: Payload<K> } }[Envelope['type']]
 export type Interval = z.infer<typeof windowSchema>
 export type Friend = Pick<Card, 'nickname' | 'address' | 'pubkey'> & { focus_until: number }
+export type Presence = z.infer<typeof presenceSchema>
+export const preferencesSchema = z.object({
+  remark: z.string().trim().max(40), tags: z.array(text(24)).max(12),
+  pinned: z.boolean(), muted: z.boolean()
+}).strict()
+export type ContactPrefs = z.infer<typeof preferencesSchema>
+export type Contact = Friend & ContactPrefs & {
+  state: Presence['state'] | 'offline'
+  bio: string
+  typing: boolean
+  unread: number
+  latest?: Envelope
+  readThrough: number
+}
+export interface HistoryOptions { peer: string; before?: number; query?: string; shared?: boolean }
 export interface Entry {
+  seq: number
   message: Envelope
   incoming: boolean
   pending: boolean
@@ -84,9 +106,15 @@ export interface Entry {
 }
 export type SocialAction =
   | { op: 'view' }
+  | { op: 'inbox'; peer?: string }
+  | { op: 'history'; options: HistoryOptions }
+  | { op: 'seen'; peer: string; seq: number }
+  | { op: 'typing'; peer: string; active: boolean }
+  | { op: 'preferences'; peer: string; prefs: ContactPrefs }
+  | { op: 'status'; state: Presence['state']; bio: string }
   | { op: 'start'; nickname: string; address: string }
   | { op: 'stop' }
-  | { op: 'add'; card: string }
+  | { op: 'add'; card: string; prefs?: Partial<ContactPrefs> }
   | { op: 'remove'; peer: string }
   | { op: 'send'; peer: string; draft: Draft }
   | { op: 'focus'; payload: Payload<'focus_status'> }
@@ -97,7 +125,11 @@ export interface SocialView {
   online: boolean
   card: string
   me: Friend
-  friends: Friend[]
+  friends: Contact[]
+  state: Presence['state']
+  bio: string
+  selected?: string
+  more?: boolean
   history: Entry[]
   matches?: Payload<'knowledge_capsule'>[]
   error?: string

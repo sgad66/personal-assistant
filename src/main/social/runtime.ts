@@ -39,7 +39,13 @@ export function registerSocial(dir: string, hooks: Pick<SocialOptions, 'calendar
         startupError = undefined
         break
       case 'stop': await node.stop(); break
-      case 'add': node.addFriend(action.card); break
+      case 'add': return node.view({ peer: node.addFriend(action.card, action.prefs) })
+      case 'inbox': return { ...node.view(action.peer ? { peer: action.peer } : 'inbox'), error: startupError }
+      case 'history': return node.view(action.options)
+      case 'preferences': node.preferences(action.peer, action.prefs); break
+      case 'seen': node.seen(action.peer, action.seq); break
+      case 'typing': node.typing(action.peer, action.active); break
+      case 'status': node.setStatus(action.state, action.bio); break
       case 'remove': node.removeFriend(action.peer); break
       case 'send': node.send(action.peer, action.draft); break
       case 'decide': node.decide(action.id, action.accept); break

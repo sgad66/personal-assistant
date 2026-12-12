@@ -1,11 +1,13 @@
 import { randomUUID } from 'node:crypto'
-import { cardSchema, envelopeSchema, focusSchema, pingSchema, type Ack, type Draft, type Entry, type Envelope,
+import { cardSchema, envelopeSchema, focusSchema, pingSchema, presenceSchema, type ContactPrefs, type HistoryOptions,
+  type Presence, type Ack, type Draft, type Entry, type Envelope,
   type Friend, type Payload, type SocialView } from '@shared/social'
 import { decodeCard, endpoint, loadIdentity, validSignature, type Identity, type SecretBox } from './identity'
 import { Dispatcher, urgent, type Calendar } from './dispatcher'
 import { SocialStore } from './store'
 import { HttpTransport, maxBytes, type Transport } from './transport'
 import { OutboxWorker } from './worker'
+import { Contacts } from './contacts'
 
 export interface SocialOptions {
   file?: string
@@ -22,6 +24,7 @@ export interface SocialOptions {
 export class SocialNode {
   private readonly identity: Identity
   private readonly worker: OutboxWorker
+  private readonly contacts: Contacts
   private readonly dispatcher: Dispatcher
   private readonly transport: Transport
   private readonly now: () => number
@@ -42,8 +45,9 @@ export class SocialNode {
     this.now = options.now ?? Date.now
     this.dispatcher = new Dispatcher(db, options.calendar)
     this.transport = options.transport ?? new HttpTransport()
+    this.contacts = new Contacts(db, this.now)
     this.worker = new OutboxWorker(db, this.identity, this.transport, options.tickMs ?? 1000,
-      this.now, () => this.notify())
+      this.now, () => this.notify(), this.contacts)
     // Repair the crash window between committing data.json and persisting the signed reply.
     if (options.calendar.wasAccepted) {
       const pending = db.rows<{ msg_id: string }>(`SELECT i.msg_id FROM invitations i
@@ -88,16 +92,43 @@ export class SocialNode {
     this.db.close()
   }
 
-  addFriend(encoded: string): string {
+  addFriend(encoded: string, prefs: Partial<ContactPrefs> = {}): string {
     const { pubkey, address, nickname } = decodeCard(encoded.trim())
     if (pubkey === this.pubkey) throw new Error('不能添加自己')
-    this.db.transaction(() => this.db.run(`INSERT INTO friends(pubkey,nickname,address) VALUES(?,?,?)
-      ON CONFLICT(pubkey) DO UPDATE SET nickname=excluded.nickname,address=excluded.address,trusted=1`,
-      pubkey, nickname, address))
+    this.db.transaction(() => {
+      this.db.run(`INSERT INTO friends(pubkey,nickname,address) VALUES(?,?,?)
+        ON CONFLICT(pubkey) DO UPDATE SET nickname=excluded.nickname,address=excluded.address,trusted=1`,
+        pubkey, nickname, address)
+      this.contacts.save(pubkey, prefs)
+    })
+    this.contacts.reset(pubkey)
     return pubkey
   }
 
+  preferences(peer: string, prefs: ContactPrefs): void {
+    if (!this.trusted(peer)) throw new Error('找不到好友')
+    this.db.transaction(() => this.contacts.save(peer, prefs))
+  }
+
+  seen(peer: string, seq: number): void {
+    if (this.trusted(peer)) this.contacts.markSeen(peer, seq)
+  }
+
+  typing(peer: string, active: boolean): void {
+    if (this.trusted(peer)) this.contacts.setTyping(peer, active)
+  }
+
+  setStatus(state: Presence['state'], bio: string): void {
+    presenceSchema.parse({ state, bio, typing: false })
+    this.db.transaction(() => {
+      this.db.run('UPDATE my_status SET away=?,bio=?', Number(state === 'away'), bio)
+      if (this.contacts.self().state === 'busy' && state !== 'busy') this.focus({ status: 'available', until: 0 })
+      if (state === 'busy' && this.me.focus_until <= this.now()) this.focus({ status: 'dnd', until: this.now()+1500000 })
+    })
+  }
+
   removeFriend(peer: string): void {
+    this.contacts.reset(peer)
     this.db.transaction(() => {
       this.db.run('UPDATE friends SET trusted=0,focus_until=0 WHERE pubkey=?', peer)
       this.db.run('DELETE FROM outbox WHERE peer=?', peer)
@@ -124,7 +155,8 @@ export class SocialNode {
     }
     return this.identity.seal({
       type: 'ack' as const, msg_id: randomUUID(), timestamp: this.now(), sender_pubkey: this.pubkey,
-      recipient_pubkey: peer, payload: { for_signature: packet.signature }
+      recipient_pubkey: peer, payload: { for_signature: packet.signature,
+        ...(packet.type === 'ping' && packet.payload.presence ? { presence: this.contacts.reply(peer) } : {}) }
     })
   }
 
@@ -169,10 +201,12 @@ export class SocialNode {
     if (checked.status !== 'available' && (checked.until <= this.now() || checked.until > this.now() + 86400000)) {
       throw new Error('专注须在未来 24 小时内结束')
     }
-    this.db.transaction(() => {
-      this.db.run('UPDATE identity SET focus_until=?', checked.until)
-      for (const friend of this.friends) this.enqueue(friend.pubkey, { type: 'focus_status', payload: checked })
-    })
+    this.db.transaction(() => this.focus(checked))
+  }
+
+  private focus(payload: Payload<'focus_status'>): void {
+    this.db.run('UPDATE identity SET focus_until=?', payload.until)
+    for (const friend of this.friends) this.enqueue(friend.pubkey, { type: 'focus_status', payload })
   }
 
   private incoming(id: string): Envelope {
@@ -230,10 +264,30 @@ export class SocialNode {
     return row && { ...row, remainingMs: row.state === 'end' ? 0 : Math.max(0, row.ends_at - this.now()) }
   }
 
-  view(): SocialView {
-    const rows = this.db.rows<{ envelope: string; incoming: number; pending: number; conflict: number;
+  view(options?: HistoryOptions | 'inbox'): SocialView {
+    const friends = this.friends.map(friend => this.contacts.describe(friend))
+      .sort((a,b) => Number(b.pinned) - Number(a.pinned) || (b.latest?.timestamp ?? 0) - (a.latest?.timestamp ?? 0))
+    const request = options === 'inbox' ? { peer: friends[0]?.pubkey ?? '' } : options
+    const limit = request ? 40 : 200
+    const clauses: string[] = []
+    const args: (string | number)[] = [this.now()]
+    if (request) {
+      clauses.push('m.peer=?')
+      args.push(request.peer)
+      if (request.before !== undefined) {
+        clauses.push('m.seq<?')
+        args.push(request.before)
+      }
+      if (request.query?.trim()) {
+        clauses.push(`instr(lower(coalesce(json_extract(m.envelope,'$.payload.text'),json_extract(m.envelope,'$.payload'))),lower(?))>0`)
+        args.push(request.query.trim())
+      }
+      if (request.shared) clauses.push(`(m.type IN ('knowledge_capsule','skill_config') OR
+        json_extract(m.envelope,'$.payload.file.name') IS NOT NULL)`)
+    }
+    const rows = this.db.rows<{ seq: number; envelope: string; incoming: number; pending: number; conflict: number;
       status: Entry['status'] | null; imported: string; on_way: number; current_item: number; timer_state: string }>(`
-      SELECT m.envelope,m.incoming,o.seq AS pending,i.conflict,i.status,s.msg_id AS imported,c.on_way,
+      SELECT m.seq,m.envelope,m.incoming,o.seq AS pending,i.conflict,i.status,s.msg_id AS imported,c.on_way,
         EXISTS(SELECT 1 FROM checklist l WHERE l.peer=m.peer AND l.deleted=0
           AND substr(l.version,-36)=m.msg_id) AS current_item,
         (SELECT state FROM pomodoros p WHERE p.peer=m.peer
@@ -241,10 +295,12 @@ export class SocialNode {
       FROM messages m JOIN friends f ON m.peer=f.pubkey LEFT JOIN outbox o ON o.seq=m.seq
       LEFT JOIN invitations i ON i.msg_id=m.msg_id LEFT JOIN skills s ON s.msg_id=m.msg_id
       LEFT JOIN meetups c ON c.msg_id=m.msg_id WHERE f.trusted=1 AND (m.expires_at IS NULL OR m.expires_at>?)
-      ORDER BY m.seq DESC LIMIT 200`, this.now())
-    return { online: this.online, me: this.me, card: this.card, friends: this.friends,
-      history: rows.reverse().map(r => ({
-        message: JSON.parse(r.envelope), incoming: !!r.incoming, pending: !!r.pending,
+      ${clauses.map(c => 'AND ' + c).join(' ')}
+      ORDER BY m.seq DESC LIMIT ?`, ...args, limit + 1)
+    return { online: this.online, me: this.me, card: this.card, friends, ...this.contacts.self(),
+      more: rows.length > limit, selected: request?.peer,
+      history: rows.slice(0,limit).reverse().map(r => ({
+        seq: r.seq, message: JSON.parse(r.envelope), incoming: !!r.incoming, pending: !!r.pending,
         conflict: !!r.conflict, status: r.status ?? undefined, imported: !!r.imported, onWay: !!r.on_way,
         currentItem: !!r.current_item, timerState: r.timer_state ?? undefined
       })) }
@@ -253,7 +309,8 @@ export class SocialNode {
   private notify(): void {
     const hook = this.options.onMessage
     if (!hook) return
-    const rows = this.db.rows<{ envelope: string }>(`SELECT envelope FROM messages JOIN friends ON peer=pubkey
+    const rows = this.db.rows<{ envelope: string; muted: number }>(`SELECT envelope,muted FROM messages
+      JOIN friends ON messages.peer=pubkey LEFT JOIN contact_settings USING(peer)
       WHERE incoming=1 AND notified=0 AND trusted=1 AND (expires_at IS NULL OR expires_at>?) ORDER BY seq`, this.now())
     if (!rows.length) return
     const focus = this.me.focus_until > this.now()
@@ -262,6 +319,9 @@ export class SocialNode {
     this.db.transaction(() => {
       for (const m of ready) this.db.run('UPDATE messages SET notified=1 WHERE msg_id=?', m.msg_id)
     })
-    for (const m of ready) void Promise.resolve().then(() => hook(m)).catch(error => console.warn('社交通知失败', error))
+    const muted = new Set(rows.filter(r => r.muted).map(r => JSON.parse(r.envelope).msg_id))
+    for (const m of ready) if (!muted.has(m.msg_id)) {
+      void Promise.resolve().then(() => hook(m)).catch(error => console.warn('社交通知失败', error))
+    }
   }
 }

@@ -9,6 +9,7 @@ import WeekPage from './pages/WeekPage'
 import SettingsPage from './pages/SettingsPage'
 import MemoryPage from './pages/MemoryPage'
 import Sidebar from './components/Sidebar'
+import FriendsPage from './pages/FriendsPage'
 import EventDetail from './components/EventDetail'
 import ReminderCenter from './components/ReminderCenter'
 import AiSettings from './components/AiSettings'
@@ -276,6 +277,9 @@ export default function App(): React.ReactElement {
       } else if (key === '5') {
         event.preventDefault()
         navigate('more')
+      } else if (key === '6') {
+        event.preventDefault()
+        navigate('friends')
       } else if (key === ',') {
         event.preventDefault()
         navigate('settings')
@@ -330,6 +334,7 @@ export default function App(): React.ReactElement {
               {page === 'agent' && <AgentPage onOpenSettings={() => setSettingsOpen(true)} />}
               {page === 'week' && <WeekPage />}
               {page === 'goals' && <GoalsPage />}
+              {page === 'friends' && <FriendsPage />}
               {page === 'more' && <MorePage />}
               {page === 'board' && <BoardPage onOpenSettings={() => setSettingsOpen(true)} />}
               {page === 'memory' && <MemoryPage />}
