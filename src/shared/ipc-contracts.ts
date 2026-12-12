@@ -245,6 +245,7 @@ export const IPC_CHANNELS = {
   careRunNow: 'care:run-now',
   careRan: 'event:care-ran',
   syncGetState: 'sync:get-state',
+  socialAction: 'social:action',
   syncSetEnabled: 'sync:set-enabled',
   syncBeginPairing: 'sync:begin-pairing',
   syncRevokeDevice: 'sync:revoke-device',
@@ -815,6 +816,7 @@ export interface ResetLocalRecordsResult {
 }
 
 export interface PaBridge {
+  social(action: import('./social').SocialAction): Promise<import('./social').SocialView>
   app: {
     bootstrap(request: BootstrapRequest): Promise<HomeState>
     resetLocalRecords(): Promise<ResetLocalRecordsResult>

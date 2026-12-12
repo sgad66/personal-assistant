@@ -25,6 +25,10 @@ const skill = z.discriminatedUnion('kind', [
 ])
 const pomodoro = { session_id: id, started_at: time, duration_sec: z.number().int().min(1).max(14400) }
 const item = { list_id: id, item_id: id, updated_at: time }
+export const focusSchema = z.discriminatedUnion('status', [
+  z.object({ status: z.enum(['focus','dnd']), until: time }).strict(),
+  z.object({ status: z.literal('available'), until: z.literal(0) }).strict()
+])
 const header = {
   msg_id: id, sender_pubkey: pubkey, recipient_pubkey: pubkey, timestamp: time, signature
 }
@@ -39,10 +43,7 @@ export const envelopeSchema = z.discriminatedUnion('type', [
   message('schedule_reply', z.object({ invite_id: id, status: z.enum(['accepted','declined']) }).strict()),
   message('availability_query', z.object(interval).strict().refine(x => ordered(x) && x.end-x.start <= 7*86400000)),
   message('availability_response', z.object({ query_id: id, windows: z.array(windowSchema).max(512) }).strict()),
-  message('focus_status', z.discriminatedUnion('status', [
-    z.object({ status: z.enum(['focus','dnd']), until: time }).strict(),
-    z.object({ status: z.literal('available'), until: z.literal(0) }).strict()
-  ])),
+  message('focus_status', focusSchema),
   message('knowledge_capsule', capsule),
   message('pomodoro_sync', z.discriminatedUnion('action', [
     z.object({ ...pomodoro, action: z.literal('start') }).strict(),
@@ -78,6 +79,8 @@ export interface Entry {
   status?: 'pending' | 'accepted' | 'declined'
   imported: boolean
   onWay: boolean
+  currentItem?: boolean
+  timerState?: string
 }
 export type SocialAction =
   | { op: 'view' }

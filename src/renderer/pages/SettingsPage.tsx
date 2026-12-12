@@ -7,6 +7,7 @@ import NotifySettings from '../components/settings/NotifySettings'
 import VisionSettings from '../components/settings/VisionSettings'
 import AiConnectSettings from '../components/settings/AiConnectSettings'
 import DeviceSyncSettings from '../components/settings/DeviceSyncSettings'
+import SocialSettings from '../components/settings/SocialSettings'
 import DataSettings from '../components/settings/DataSettings'
 
 interface SettingsPageProps {
@@ -59,6 +60,7 @@ export default function SettingsPage({ onOpenAiSettings }: SettingsPageProps): R
           {current.key === 'vision' && <VisionSettings onOpenAiSettings={onOpenAiSettings} />}
           {current.key === 'ai' && <AiConnectSettings onOpenAiSettings={onOpenAiSettings} />}
           {current.key === 'devices' && <DeviceSyncSettings />}
+          {current.key === 'social' && <SocialSettings />}
           {current.key === 'data' && <DataSettings />}
         </div>
       </div>

@@ -11,6 +11,7 @@
     "preview": "electron-vite preview",
     "typecheck": "tsc -p tsconfig.node.json --noEmit && tsc -p tsconfig.web.json --noEmit && tsc -p tsconfig.mobile.json --noEmit",
     "test": "vitest run",
+    "social:demo": "vite-node --config vitest.config.ts scripts/social-demo.ts",
     "test:node": "tsc -p tsconfig.test.json && node scripts/run-tests.cjs",
     "test:watch": "vitest",
     "test:cov": "vitest run --coverage",
@@ -52,6 +53,7 @@
     "jsdom": "^26.1.0",
     "typescript": "^5.6.3",
     "vite": "^5.4.11",
+    "vite-node": "^2.1.9",
     "vitest": "^2.1.8"
   },
   "build": {

@@ -6,6 +6,8 @@ import { protectWindowNavigation } from './window-navigation'
 import { createAppContext } from './app-context'
 import { registerIpcHandlers } from './ipc/handlers'
 import { createSyncRuntime } from './sync/runtime'
+import { registerSocial } from './social/runtime'
+import { assistantCalendar } from './social/dispatcher'
 import { DesktopMonitorService } from './monitor/monitor-service'
 import type { ConciergeNotice } from './concierge/service'
 import { MonitorScheduler } from './monitor/monitor-scheduler'
@@ -96,6 +98,7 @@ const isSilentStart = process.argv.includes('--silent') || process.env.PA_START_
 const TRAY_ICON = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAJcEhZcwAADsMAAA7DAcdvqGQAAABjSURBVFhH7c6xCQAhFINh57lR3MqJrnMBy9viFtFeQUIUbf4HaR4kfCHHp95M6B+nAwDAFFDevy7dl4bNPgB0gDDmdAAA0AHOAdgKEMacDgAAOsA5AFsBwpjTmQJOBACA64AGPZAyNWzs46oAAAAASUVORK5CYII='
 let context: ReturnType<typeof createAppContext> | null = null
 let autoLaunchService: AutoLaunchService | null = null
+let closeSocial: (() => void) | undefined
 
 function buildAppSplashHtml(): string {
   return buildSplashHtml({
@@ -2177,6 +2180,15 @@ function bootstrapApp(): void {
 
   reportStartupProgress(58, '装配本地服务', '正在启动提醒、监听与消息接入…', 'running', 2)
   registerIpcHandlers(ctx)
+  closeSocial = registerSocial(userDataDir, {
+    calendar: assistantCalendar(ctx.scheduleService, ctx.store),
+    onMessage(message) {
+      if (message.type === 'focus_status') return
+      const urgent = message.type === 'chat' && message.payload.urgent === true
+      const body = message.type === 'schedule_invite' ? '有一条日程邀请待确认' : '收到一条好友消息'
+      notifier?.presentConcierge('好友互联', body + '，请前往设置查看。', urgent)
+    }
+  }, () => mainWindow?.webContents)
   void syncRuntime.init()
   reportStartupProgress(68, '装配本地服务', '本地服务已就绪，正在准备主窗口…', 'running', 2)
 
@@ -2470,6 +2482,7 @@ app.on('will-quit', () => {
 
 app.on('before-quit', () => {
   isQuitting = true
+  closeSocial?.()
   context?.connectors.stop()
   destroyUfoOverlays()
   if (miniWindow && !miniWindow.isDestroyed()) miniWindow.close()

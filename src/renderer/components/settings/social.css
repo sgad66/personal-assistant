@@ -1,0 +1,15 @@
+.social-panel { font-size: 13px; min-width: 0; overflow-wrap: anywhere; }
+.social-stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.social-panel .social-line { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.social-panel :is(input:not([type="checkbox"]), textarea, select, button:not(.btn)) {
+  border: 1px solid var(--line); background: var(--surface); color: var(--ink);
+  padding: 7px 10px; border-radius: 8px; font: inherit; min-width: 0; max-width: 100%;
+}
+.social-panel .social-line > input { flex: 1 1 150px; }
+.social-panel button:not(.btn):hover { background: var(--line); }
+.social-panel textarea { width: 100%; resize: vertical; }
+.social-panel summary { cursor: pointer; padding-block: 6px; font-weight: 600; }
+.social-panel small { color: var(--muted); }
+.social-panel article { padding: 14px 0; border-top: 1px solid var(--line); }
+.social-body { white-space: pre-wrap; line-height: 1.65; max-height: 260px; overflow: auto; }
+.social-panel details .social-line { margin: 10px 0; }

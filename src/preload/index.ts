@@ -97,6 +97,7 @@ function subscribe<T>(channel: string, callback: (payload: T) => void): () => vo
 }
 
 const api: PaBridge = {
+  social: action => ipcRenderer.invoke(IPC_CHANNELS.socialAction, action),
   app: {
     bootstrap: (request: BootstrapRequest) =>
       ipcRenderer.invoke(IPC_CHANNELS.bootstrap, request) as Promise<HomeState>,

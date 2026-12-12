@@ -6,17 +6,20 @@ import type { DataStore } from '../storage/data-store'
 export interface Calendar {
   busy(range: Interval): Interval[]
   accept(id: string, invite: Payload<'schedule_invite'>): void
+  wasAccepted?(id: string): boolean
 }
 
 export function assistantCalendar(schedule: ScheduleService, store: DataStore): Calendar {
+  const wasAccepted = (id: string) => store.snapshot().events.some(event => event.importSourceLabel === '好友邀请 ' + id)
   return {
+    wasAccepted,
     busy: ({ start, end }) => schedule.detectConflict({ startAt: start, endAt: end })
       .map(({ startAt, endAt }) => ({ start: startAt, end: endAt })),
     accept(id, invite) {
       // The calendar and social database are separate files. Retrying a confirmed
       // invitation after a failed SQLite save must not schedule it twice.
       const label = '好友邀请 ' + id
-      if (store.snapshot().events.some(event => event.importSourceLabel === label)) return
+      if (wasAccepted(id)) return
       const result = schedule.createEvent({
         title: invite.title, location: invite.location, note: invite.note, sourceModality: 'text',
         startAt: invite.start, endAt: invite.end, importSourceLabel: label
@@ -54,6 +57,14 @@ export class Dispatcher {
   }
 
   expiration(peer: string, m: Envelope, incoming: boolean): number | null {
+    const target = m.type === 'chat' ? m.payload.reply_to : m.type === 'reaction' ? m.payload.target_id : undefined
+    if (target) {
+      // Dependent messages cannot outlive an undelivered, expiring card in the queue.
+      const row = this.db.one<{ expires_at: number | null }>(
+        'SELECT expires_at FROM messages WHERE peer=? AND msg_id=?', peer, target)
+      if (!row) throw new Error('找不到引用消息')
+      return row.expires_at
+    }
     if (m.type !== 'meetup_card') return null
     if (m.payload.action === 'create') {
       const ttl = m.payload.expires_at - m.timestamp
@@ -71,14 +82,8 @@ export class Dispatcher {
     const id = m.msg_id
     switch (m.type) {
       case 'chat':
-      case 'reaction': {
-        const target = m.type === 'reaction' ? m.payload.target_id : m.payload.reply_to
-        if (target) {
-          if (target === id) throw new Error('不能引用自身')
-          this.reference(peer, target)
-        }
-        break
-      }
+      case 'reaction':
+        break // reference and TTL already checked by expiration()
       case 'schedule_invite': {
         const conflict = incoming && this.calendar.busy(m.payload).length > 0
         db.run("INSERT INTO invitations VALUES(?,?,'pending')", id, Number(conflict))
@@ -106,6 +111,7 @@ export class Dispatcher {
         break
       }
       case 'focus_status':
+        if (m.payload.until > m.timestamp + 86400000) throw new Error('专注时间过长')
         if (incoming) {
           const version = String(m.timestamp).padStart(16, '0')
           db.run('UPDATE friends SET focus_until=?,focus_version=? WHERE pubkey=? AND focus_version<=?',

@@ -2,7 +2,7 @@ import { create } from 'zustand'
 
 export type Page = 'home' | 'agent' | 'week' | 'goals' | 'more' | 'board' | 'memory' | 'settings'
 
-export type SettingsSection = 'general' | 'notify' | 'vision' | 'ai' | 'devices' | 'data'
+export type SettingsSection = 'general' | 'notify' | 'vision' | 'ai' | 'devices' | 'social' | 'data'
 
 export interface NavigateOptions {
   /** 打开周日程时直接切到时间轴视图 */
