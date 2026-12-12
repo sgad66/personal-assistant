@@ -37,6 +37,8 @@ import Icon from '../components/Icon'
 import Mascot from '../components/Mascot'
 import LocalAiSection from '../components/LocalAiSection'
 import ConnectorsSection from '../components/ConnectorsSection'
+import { THOUGHTS_STORAGE_KEY } from '../components/home/thoughts'
+import { FOCUS_GRAPH_KEY, FOCUS_POSITIONS_KEY } from '../components/home/focus-graph-storage'
 
 const KIND_LABELS: Readonly<Record<MemoryKind, string>> = {
   profile: '个人信息',
@@ -341,6 +343,9 @@ export default function SettingsPage({ onOpenAiSettings }: SettingsPageProps): R
         localStorage.removeItem('pa-habits')
         localStorage.removeItem('pa-focus')
         localStorage.removeItem('pa-memories-v1')
+        localStorage.removeItem(THOUGHTS_STORAGE_KEY)
+        localStorage.removeItem(FOCUS_GRAPH_KEY)
+        localStorage.removeItem(FOCUS_POSITIONS_KEY)
       } catch {
         // ignore storage access errors
       }
@@ -1391,7 +1396,7 @@ export default function SettingsPage({ onOpenAiSettings }: SettingsPageProps): R
               <div>
                 <strong>确认清空所有本地记录？</strong>
                 <p>
-                  此操作不可撤销，所有本地日程、对话历史、目标、长期记忆、暗房碎片、习惯打卡与原始截图将被永久清除。
+                  此操作不可撤销，所有本地日程、对话历史、目标、长期记忆、随想、暗房碎片、习惯打卡与原始截图将被永久清除。
                   AI 密钥与偏好设置不受影响。
                 </p>
               </div>

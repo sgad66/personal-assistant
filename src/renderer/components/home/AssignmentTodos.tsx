@@ -1,4 +1,5 @@
 import React, { useId, useRef, useState } from 'react'
+import { DAY_MS, HOUR_MS, MINUTE_MS } from '@shared/time-kit'
 import Icon from '../Icon'
 import './assignment-todos.css'
 
@@ -10,7 +11,26 @@ interface Assignment {
 }
 
 const STORAGE_KEY = 'pa-home-assignments-v1'
+const SORT_STORAGE_KEY = 'pa-home-assignments-sort-v1'
 const deadlineFormat = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'short' })
+
+type AssignmentSort = 'added' | 'due'
+
+function readSort(): AssignmentSort {
+  try {
+    return localStorage.getItem(SORT_STORAGE_KEY) === 'added' ? 'added' : 'due'
+  } catch {
+    return 'due'
+  }
+}
+
+function formatRemaining(ms: number): string {
+  if (ms < MINUTE_MS) return '不足 1 分钟'
+  if (ms < HOUR_MS) return `剩 ${Math.floor(ms / MINUTE_MS)} 分钟`
+  const days = Math.floor(ms / DAY_MS)
+  const hours = Math.floor((ms % DAY_MS) / HOUR_MS)
+  return days > 0 ? `剩 ${days} 天 ${hours} 小时` : `剩 ${hours} 小时`
+}
 
 function readAssignments(): Assignment[] {
   try {
@@ -31,11 +51,25 @@ export default function AssignmentTodos({ now }: { readonly now: number }): Reac
   const titleInput = useRef<HTMLInputElement>(null)
   const headingId = useId()
   const [items, setItems] = useState(readAssignments)
+  const [sort, setSort] = useState(readSort)
   const [title, setTitle] = useState('')
   const [due, setDue] = useState('')
   const [editing, setEditing] = useState<string>()
   const [error, setError] = useState('')
-  const sorted = [...items].sort((a, b) => Number(a.done) - Number(b.done) || a.due.localeCompare(b.due))
+  // The saved array keeps insertion order, including records from earlier versions.
+  const ordered = sort === 'added' ? [...items].reverse() : [...items]
+  const sorted = ordered.sort((a, b) =>
+    Number(a.done) - Number(b.done) || (sort === 'due' ? Date.parse(a.due) - Date.parse(b.due) : 0)
+  )
+
+  function changeSort(value: AssignmentSort): void {
+    setSort(value)
+    try {
+      localStorage.setItem(SORT_STORAGE_KEY, value)
+    } catch {
+      // Sorting still works for the current view.
+    }
+  }
 
   function save(next: Assignment[]): boolean {
     try {
@@ -68,20 +102,19 @@ export default function AssignmentTodos({ now }: { readonly now: number }): Reac
     }
   }
 
-  function renderDeadline(item: Assignment): React.ReactElement {
-    const overdue = !item.done && Date.parse(item.due) < now
-    return (
-      <div className={overdue ? 'assignment-error' : 'assignment-date'}>
-        截止{' '}
-        <time dateTime={item.due}>{deadlineFormat.format(new Date(item.due))}</time>
-        {overdue && <span> · 已逾期</span>}
-      </div>
-    )
-  }
-
   return (
     <section className="assignment-panel" aria-labelledby={headingId}>
-      <h3 id={headingId}>待办事项</h3>
+      <header className="assignment-heading">
+        <h3 id={headingId}>待办事项</h3>
+        <div className="assignment-sort" title={sort === 'due' ? '按截止时间排序' : '按添加时间排序'}>
+          <span aria-hidden="true">▾</span>
+          <select aria-label="待办排序" value={sort}
+            onChange={(event) => changeSort(event.target.value === 'added' ? 'added' : 'due')}>
+            <option value="added">按添加时间（最新优先）</option>
+            <option value="due">按截止时间（最早优先）</option>
+          </select>
+        </div>
+      </header>
       <form className="assignment-form" onSubmit={submit}>
         <label>
           事项
@@ -99,33 +132,42 @@ export default function AssignmentTodos({ now }: { readonly now: number }): Reac
       </form>
       {error && <p role="alert" className="assignment-error">{error}</p>}
       {sorted.length ? (
-        <ul className="assignment-list" aria-label="待办清单">
-          {sorted.map((item) => (
-            <li key={item.id} className={item.done ? 'is-done' : undefined}>
-              <input type="checkbox" checked={item.done} aria-label={'完成：' + item.title}
-                onChange={(event) => {
-                  const done = event.target.checked
-                  save(items.map((row) => row.id === item.id ? { ...row, done } : row))
-                }} />
-              <div className="assignment-text">
-                <strong>{item.title}</strong>
-                {renderDeadline(item)}
-              </div>
-              <button type="button" className="btn btn-quiet btn-sm" aria-label={'编辑：' + item.title}
-                onClick={() => {
-                  setTitle(item.title)
-                  setDue(item.due)
-                  setEditing(item.id)
-                  titleInput.current?.focus()
-                }}>编辑</button>
-              <button type="button" className="btn btn-quiet btn-sm" aria-label={'删除：' + item.title}
-                onClick={() => {
-                  if (save(items.filter((row) => row.id !== item.id)) && editing === item.id) clearForm()
-                }}>
-                <Icon name="trash" size={15} />
-              </button>
-            </li>
-          ))}
+        <ul className="assignment-list todo-list" aria-label="待办清单">
+          {sorted.map((item) => {
+            const remaining = Date.parse(item.due) - now
+            const expired = !item.done && remaining <= 0
+            return (
+              <li key={item.id} className={item.done ? 'is-done' : undefined}>
+                <input type="checkbox" checked={item.done} aria-label={'完成：' + item.title}
+                  onChange={(event) => {
+                    const done = event.target.checked
+                    save(items.map((row) => row.id === item.id ? { ...row, done } : row))
+                  }} />
+                <div className="assignment-text">
+                  <strong>{item.title}</strong>
+                  <div className="assignment-date">
+                    截止 <time dateTime={item.due}>{deadlineFormat.format(new Date(item.due))}</time>
+                  </div>
+                </div>
+                <span className={expired ? 'assignment-remaining is-expired' : 'assignment-remaining'}>
+                  {item.done ? '已完成' : expired ? 'EXPIRED' : formatRemaining(remaining)}
+                </span>
+                <button type="button" className="btn btn-quiet btn-sm" aria-label={'编辑：' + item.title}
+                  onClick={() => {
+                    setTitle(item.title)
+                    setDue(item.due)
+                    setEditing(item.id)
+                    titleInput.current?.focus()
+                  }}>编辑</button>
+                <button type="button" className="btn btn-quiet btn-sm" aria-label={'删除：' + item.title}
+                  onClick={() => {
+                    if (save(items.filter((row) => row.id !== item.id)) && editing === item.id) clearForm()
+                  }}>
+                  <Icon name="trash" size={15} />
+                </button>
+              </li>
+            )
+          })}
         </ul>
       ) : <p className="assignment-empty">暂无待办事项。</p>}
     </section>

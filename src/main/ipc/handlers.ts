@@ -46,10 +46,18 @@ import {
   weekQuerySchema
 } from '@shared/schemas'
 import { errorText } from '@shared/message-catalog'
+import { z } from 'zod'
+import { FOCUS_WINDOW_MS } from '@shared/focus-words'
 import { getWeekStart } from '@shared/time-kit'
 import type { AppContext } from '../app-context'
 import { resetLocalRecords } from '../services/reset-local-records'
 import { checkMonitorStation } from '../web/monitor-station'
+import type { ITextUnderstandingProvider } from '../providers/types'
+
+const focusThoughtsSchema = z.array(z.object({
+  text: z.string().trim().min(1).max(400),
+  updatedAt: z.number().finite()
+})).max(24)
 
 function throwWith(message: string): never {
   throw new Error(message)
@@ -57,6 +65,32 @@ function throwWith(message: string): never {
 
 export function registerIpcHandlers(ctx: AppContext): void {
   const presence: { value: PresenceState } = { value: 'foreground' }
+
+  ipcMain.handle(IPC_CHANNELS.generateFocusGraph, async (_event, request: unknown) => {
+    const thoughts = focusThoughtsSchema.safeParse(request)
+    if (!thoughts.success) return throwWith('随想数据无效，请重新打开首页。')
+    const cutoff = ctx.clock() - FOCUS_WINDOW_MS
+    const recent = ctx.store.read((db) => [...db.messages, ...(db.conversations ?? []).flatMap(({ messages }) => messages)]
+      .filter((message) => message.createdAt >= cutoff && message.content.trim())
+      .sort((a, b) => b.createdAt - a.createdAt)
+      .slice(0, 32)
+      .reverse()
+      .map(({ role, content }) => ({ role, text: content.trim().slice(0, 320) })))
+    if (!recent.ok) return throwWith('读取近期对话失败，请重试。')
+    const notes = thoughts.data.filter(({ updatedAt }) => updatedAt >= cutoff)
+    if (!recent.data.length && !notes.length) return { nodes: [], links: [] }
+
+    const channel = ctx.aiRegistry.current().text
+    const provider = channel.kind === 'ready' ? channel.provider as ITextUnderstandingProvider : undefined
+    if (!provider?.generateFocusGraph) return throwWith('请先在设置中配置可用的文字 AI。')
+    const local = channel.kind === 'ready' && channel.actualPresetId === 'local'
+    const result = await provider.generateFocusGraph(JSON.stringify({
+      conversations: local ? recent.data.slice(-8).map(({ role, text }) => ({ role, text: text.slice(0, 140) })) : recent.data,
+      thoughts: (local ? notes.slice(0, 6).map(({ text }) => text.slice(0, 140)) : notes.map(({ text }) => text))
+    }))
+    if (!result.ok) return throwWith(errorText(result.error.code))
+    return result.data
+  })
 
   ipcMain.handle(IPC_CHANNELS.bootstrap, async (_event, request: BootstrapRequest) => {
     if (ctx.store.loadFailed) {

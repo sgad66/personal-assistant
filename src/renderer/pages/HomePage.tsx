@@ -1,11 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { MINUTE_MS, formatTime, getWeekStart, startOfDay } from '@shared/time-kit'
-import { FOCUS_WINDOW_MS, buildFocusWords, type FocusSource } from '@shared/focus-words'
 import { useAppStore } from '../stores/app-store'
 import { useNavigationStore } from '../stores/navigation-store'
 import { useScheduleStore } from '../stores/schedule-store'
-import { useGoalStore } from '../stores/goal-store'
-import { useMemoryStore } from '../stores/memory-store'
 import { useAgentStore } from '../stores/agent-store'
 import { useMindStore } from '../stores/mind-store'
 import { usePreferencesStore, usesClassicComponents } from '../stores/preferences-store'
@@ -14,11 +11,14 @@ import { pixelEvents, usePixelStore } from '../pixel/pixel-store'
 import { greetingOfMinutes } from '../pixel/sky-math'
 import { greetingOf } from '../ui-text'
 import DayArc from '../components/home/DayArc'
-import QuickCapture from '../components/home/QuickCapture'
+import HomeCapture from '../components/home/HomeCapture'
 import FocusCloud from '../components/home/FocusCloud'
+import { readThoughts } from '../components/home/thoughts'
+import { readHomeLayout } from '../components/home/home-layout'
 import ZenMascotPet from '../components/home/ZenMascotPet'
 import KickoffCard from '../components/mind/KickoffCard'
 import Icon from '../components/Icon'
+import '../styles/home-layout.css'
 
 const MASCOT_QUOTES = [
   '喵！今天也要元气满满~',
@@ -35,9 +35,6 @@ export default function HomePage(): React.ReactElement {
   const scheduleError = useScheduleStore((state) => state.error)
   const load = useScheduleStore((state) => state.load)
   const openDetail = useScheduleStore((state) => state.openDetail)
-  const goals = useGoalStore((state) => state.goals)
-  const memories = useMemoryStore((state) => state.items)
-  const messages = useAgentStore((state) => state.messages)
   const setSeedPrompt = useAgentStore((state) => state.setSeedPrompt)
   const latestKickoff = useMindStore((state) => state.view?.latestKickoff)
   const acknowledgeKickoff = useMindStore((state) => state.acknowledgeKickoff)
@@ -46,6 +43,8 @@ export default function HomePage(): React.ReactElement {
   const minutesOfDay = usePixelStore((state) => state.minutesOfDay)
 
   const [now, setNow] = useState(() => Date.now())
+  const [thoughts, setThoughts] = useState(readThoughts)
+  const [layout, setLayout] = useState(readHomeLayout)
   const [speech, setSpeech] = useState<string | null>(null)
   const [heartId, setHeartId] = useState(0)
   const [kickoffOpen, setKickoffOpen] = useState(false)
@@ -61,11 +60,6 @@ export default function HomePage(): React.ReactElement {
   useEffect(() => {
     void bootstrap()
   }, [bootstrap])
-
-  useEffect(() => {
-    void useGoalStore.getState().init()
-    void useAgentStore.getState().init()
-  }, [])
 
   const currentWeekStart = getWeekStart(now)
   useEffect(() => {
@@ -111,41 +105,6 @@ export default function HomePage(): React.ReactElement {
   const freeBlocks = freeBlocksOf(items, now)
   const focus = focusOf(items, now)
 
-  const focusSources = useMemo(() => {
-    const sources: FocusSource[] = []
-    for (const day of week?.days ?? []) {
-      for (const item of day.items) {
-        sources.push({
-          text: item.title,
-          weight: day.date === dayStart ? 1.8 : 1.4,
-          kind: 'schedule'
-        })
-      }
-    }
-    for (const goal of goals) {
-      if (goal.status !== 'active') continue
-      sources.push({ text: goal.title, weight: 2.4, kind: 'goal' })
-      if (goal.nextStep) sources.push({ text: goal.nextStep, weight: 1.4, kind: 'goal' })
-    }
-    for (const memory of memories) {
-      if (!memory.pinned && now - memory.updatedAt > FOCUS_WINDOW_MS) continue
-      sources.push({ text: memory.content, weight: memory.pinned ? 1.9 : 1.2, kind: 'memory' })
-    }
-    for (const message of messages) {
-      if (message.role !== 'user') continue
-      if (now - message.createdAt > FOCUS_WINDOW_MS) continue
-      sources.push({ text: message.content, weight: 1, kind: 'conversation' })
-    }
-    return sources
-  }, [week, goals, memories, messages, now, dayStart])
-
-  const focusWords = useMemo(() => buildFocusWords(focusSources), [focusSources])
-
-  const talkAbout = (word: string): void => {
-    setSeedPrompt(`帮我深入总结一下近期关于「${word}」的所有记录`)
-    navigate('agent')
-  }
-
   const startWith = (prompt: string): void => {
     setSeedPrompt(prompt)
     navigate('agent')
@@ -155,13 +114,30 @@ export default function HomePage(): React.ReactElement {
     latestKickoff && !latestKickoff.acknowledgedAt && now - latestKickoff.generatedAt < 36 * 60 * MINUTE_MS
   )
 
-  if (usesClassicComponents(uiStyle)) {
+  const classic = usesClassicComponents(uiStyle)
+  const compactClockClass = layout.compactClock ? ' has-compact-clock' : ''
+  const compactClock = layout.compactClock && <time className="home-compact-clock">{formatTime(now)}</time>
+  const capture = <HomeCapture docked={layout.dockedCapture} pixel={!classic} onMore={() => navigate('agent')} />
+  const panels = (
+    <FocusCloud
+      now={now}
+      thoughts={thoughts}
+      onThoughtsChange={setThoughts}
+      onPick={(node) => startWith(`我想继续讨论近期焦点「${node.title}」：${node.detail}`)}
+      week={week?.weekStart === currentWeekStart ? week : undefined}
+      layout={layout}
+      onSaveLayout={setLayout}
+    />
+  )
+
+  if (classic) {
     const hour = new Date(now).getHours()
     const sleepy = hour >= 22 || hour < 7
     return (
-      <main className="page home-page zen-home">
+      <main className={'page home-page zen-home' + compactClockClass}>
+        {compactClock}
         <div className="home-stage zen-stage">
-          <header className="home-hero zen-hero">
+          {!layout.compactClock && <header className="home-hero zen-hero">
             <DayArc now={now} items={items} onSelect={(eventId) => void openDetail(eventId)} />
 
             <div className="zen-greeting-row">
@@ -209,7 +185,7 @@ export default function HomePage(): React.ReactElement {
                 </button>
               )}
             </div>
-          </header>
+          </header>}
 
           {error && (
             <div className="banner banner-danger zen-inline-error" role="alert">
@@ -221,18 +197,8 @@ export default function HomePage(): React.ReactElement {
             </div>
           )}
 
-          <section className="capture-block zen-capture">
-            <QuickCapture onMore={() => navigate('agent')} />
-          </section>
-
-          <FocusCloud
-            now={now}
-            words={focusWords}
-            recordCount={focusSources.length}
-            onPick={talkAbout}
-            onQuickPrompt={startWith}
-            week={week?.weekStart === currentWeekStart ? week : undefined}
-          />
+          {capture}
+          {panels}
         </div>
 
         {kickoffOpen && latestKickoff && (
@@ -257,8 +223,10 @@ export default function HomePage(): React.ReactElement {
   }
 
   return (
-    <main className="page home-page px-home-page">
+    <main className={'page home-page px-home-page' + compactClockClass}>
+      {compactClock}
       <div className="px-home-stage">
+        {!layout.compactClock && <>
         <DayArc now={now} items={items} onSelect={(eventId) => void openDetail(eventId)} />
 
         <div className="px-hero-center">
@@ -360,6 +328,7 @@ export default function HomePage(): React.ReactElement {
           </div>
         </div>
 
+        </>}
         {error && (
           <div className="banner banner-danger px-inline-error" role="alert">
             <Icon name="alert" size={16} />
@@ -370,16 +339,8 @@ export default function HomePage(): React.ReactElement {
           </div>
         )}
 
-        <QuickCapture onMore={() => navigate('agent')} />
-
-        <FocusCloud
-          now={now}
-          words={focusWords}
-          recordCount={focusSources.length}
-          onPick={talkAbout}
-          onQuickPrompt={startWith}
-          week={week?.weekStart === currentWeekStart ? week : undefined}
-        />
+        {capture}
+        {panels}
       </div>
 
       {kickoffOpen && latestKickoff && (

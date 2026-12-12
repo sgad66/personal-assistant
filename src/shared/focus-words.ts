@@ -1,4 +1,4 @@
-export type FocusSourceKind = 'schedule' | 'goal' | 'memory' | 'conversation'
+export type FocusSourceKind = 'schedule' | 'goal' | 'memory' | 'conversation' | 'thought'
 
 export interface FocusSource {
   readonly text: string
@@ -20,7 +20,7 @@ export interface FocusWordOptions {
 export const FOCUS_WINDOW_MS = 14 * 24 * 60 * 60 * 1000
 export const FOCUS_WORD_LIMIT = 24
 
-const KIND_ORDER: readonly FocusSourceKind[] = ['schedule', 'goal', 'memory', 'conversation']
+const KIND_ORDER: readonly FocusSourceKind[] = ['schedule', 'goal', 'memory', 'conversation', 'thought']
 
 const PHRASE_MAX = 12
 const TITLE_PHRASE_MAX = 20

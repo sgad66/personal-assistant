@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { FOCUS_GRAPH_PROMPT, focusGraphSchema, type FocusGraph } from '@shared/focus-graph'
 import { ok, type Result } from '@shared/result'
 import { parseResultSchema } from '@shared/schemas'
 import type { CareKind } from '@shared/domain/types'
@@ -219,6 +220,10 @@ export class LlmProvider implements ITextUnderstandingProvider {
       .filter(Boolean)
       .join('\n')
     return this.requestJson(GOAL_CHECK_PROMPT, input, goalCheckSchema)
+  }
+
+  generateFocusGraph(input: string): Promise<Result<FocusGraph>> {
+    return this.requestJson(FOCUS_GRAPH_PROMPT, input, focusGraphSchema, { maxTokens: 1600 })
   }
 
   async summarizeConversation(request: SummaryRequest): Promise<Result<string>> {

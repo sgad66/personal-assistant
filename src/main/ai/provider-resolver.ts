@@ -1,5 +1,6 @@
 import { z } from 'zod'
-import { ok, type Result } from '@shared/result'
+import { fail, ok, type Result } from '@shared/result'
+import { FOCUS_GRAPH_PROMPT, focusGraphSchema, type FocusGraph } from '@shared/focus-graph'
 import { parseResultSchema } from '@shared/schemas'
 import type { AiChannelKind, PresetCatalog, PresetId } from '@shared/ai/preset-catalog'
 import { findPreset, supportsChannel } from '@shared/ai/preset-catalog'
@@ -115,6 +116,27 @@ export class LocalTextProvider implements ITextUnderstandingProvider {
     private readonly localAi?: LocalAiManager,
     private readonly logger?: Logger
   ) {}
+
+  async generateFocusGraph(input: string): Promise<Result<FocusGraph>> {
+    if (!this.localAi?.isReadyFor('lite')) return fail('E_AI_PROVIDER_NOT_CONFIGURED', 'error.aiUnavailable')
+    try {
+      const completion = await this.localAi.withEngine('lite', (port) => localChatCompletion(port, {
+        temperature: 0.1,
+        max_tokens: 1500,
+        response_format: { type: 'json_object' },
+        messages: [
+          { role: 'system', content: FOCUS_GRAPH_PROMPT },
+          { role: 'user', content: input }
+        ]
+      }))
+      if (!completion.ok) return fail('E_AI_UNAVAILABLE', 'error.aiUnavailable', true)
+      const json = extractJson(completion.content)
+      const graph = focusGraphSchema.safeParse(json ? JSON.parse(json) : undefined)
+      return graph.success ? ok(graph.data) : fail('E_AI_UNAVAILABLE', 'error.aiUnavailable', true)
+    } catch {
+      return fail('E_AI_UNAVAILABLE', 'error.aiUnavailable', true)
+    }
+  }
 
   async parse(request: ParseRequest, options?: ParseCallOptions): Promise<Result<ParseResult>> {
     if (!this.localAi || !this.localAi.isReadyFor('lite')) {

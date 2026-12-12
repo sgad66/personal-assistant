@@ -19,6 +19,7 @@ import type {
   WeekView
 } from './domain/types'
 import type { TrustedDeviceDto } from './sync/protocol'
+import type { FocusGraph } from './focus-graph'
 import type {
   DesktopMonitorSettings,
   DesktopMonitorState,
@@ -185,6 +186,7 @@ export const IPC_CHANNELS = {
   agentSubmit: 'agent:submit',
   agentResolve: 'agent:resolve',
   agentHistory: 'agent:history',
+  generateFocusGraph: 'home:generate-focus-graph',
   agentDeleteMessage: 'agent:delete-message',
   agentListConversations: 'agent:list-conversations',
   agentNewConversation: 'agent:new-conversation',
@@ -848,6 +850,7 @@ export interface PaBridge {
     submit(envelope: SubmitEnvelope): Promise<ConversationTurn>
     resolve(command: ResolutionCommand): Promise<ConversationTurn>
     history(query: HistoryQuery): Promise<ConversationMessageDto[]>
+    generateFocusGraph(thoughts: readonly { readonly text: string; readonly updatedAt: number }[]): Promise<FocusGraph>
     deleteMessage(request: DeleteMessageRequest): Promise<DeleteMessageOutcome>
     listConversations(): Promise<ConversationListResponse>
     newConversation(): Promise<NewConversationOutcome>
