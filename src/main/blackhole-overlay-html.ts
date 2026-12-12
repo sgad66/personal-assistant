@@ -1,9 +1,8 @@
-// Nebula (星云轨道) theme: clipboard capture is swallowed by a black hole that opens beside the text.
-// Choreography: birth & growth -> tidal compression -> spaghettification into the horizon -> shrink & vanish.
-
+// Nebula desktop capture. The optional desktop lens sits behind the text and disk.
+import { BLACK_HOLE_DISK_SCRIPT } from './blackhole-disk'
 import { BLACK_HOLE_LENS_SCRIPT } from './blackhole-lens'
 
-export const NEBULA_OVERLAY_DURATION_MS = 3700
+export const NEBULA_OVERLAY_DURATION_MS = 3450
 
 export const NEBULA_OVERLAY_HTML = `<!doctype html>
 <html lang="zh-CN">
@@ -12,7 +11,6 @@ export const NEBULA_OVERLAY_HTML = `<!doctype html>
 <style>
   html, body {
     margin: 0;
-    padding: 0;
     width: 100%;
     height: 100%;
     overflow: hidden;
@@ -20,635 +18,189 @@ export const NEBULA_OVERLAY_HTML = `<!doctype html>
     pointer-events: none;
     user-select: none;
   }
-  canvas {
-    position: absolute;
-    inset: 0;
-    display: block;
-    width: 100%;
-    height: 100%;
-  }
+  canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
 </style>
 </head>
 <body>
 <canvas id="stage"></canvas>
 <script>
 (function () {
-  var canvas = document.getElementById('stage');
-  var ctx = canvas.getContext('2d');
-  var TAU = Math.PI * 2;
-
-  function clamp01(t) { return Math.max(0, Math.min(1, t)); }
-  function easeOutCubic(t) { return 1 - Math.pow(1 - t, 3); }
-  function easeInCubic(t) { return t * t * t; }
-  function easeInOutCubic(t) { return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; }
-  function easeOutBack(t) {
-    var c1 = 1.4;
-    var c3 = c1 + 1;
-    return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2);
-  }
-  function rand(a, b) { return a + Math.random() * (b - a); }
-
-  var T = {
-    textIn: 260,
-    holeStart: 140,
-    holeGrow: 820,
-    diskIn: 320,
-    compressStart: 900,
-    compressEnd: 1420,
-    stretchStart: 1260,
-    stretchSpread: 720,
-    stretchDur: 680,
-    shrinkStart: 2760,
-    shrinkDur: 560,
-    end: 3560
-  };
-
-  function buildSource(scene, img) {
-    if (scene.isImage && img) {
-      var iw = 188;
-      var ih = 112;
-      var pad = 6;
-      var ic = document.createElement('canvas');
-      ic.width = iw + pad * 2;
-      ic.height = ih + pad * 2;
-      var ig = ic.getContext('2d');
-      ig.save();
-      ig.shadowColor = 'rgba(140, 120, 255, 0.55)';
-      ig.shadowBlur = 6;
-      ig.fillStyle = 'rgba(12, 14, 30, 0.9)';
-      ig.fillRect(pad - 1, pad - 1, iw + 2, ih + 2);
-      ig.restore();
-      ig.drawImage(img, pad, pad, iw, ih);
-      ig.strokeStyle = 'rgba(200, 190, 255, 0.7)';
-      ig.lineWidth = 1;
-      ig.strokeRect(pad - 0.5, pad - 0.5, iw + 1, ih + 1);
-      return { canvas: ic, w: ic.width, h: ic.height };
-    }
-
-    var lines = scene.previewLines && scene.previewLines.length ? scene.previewLines : ['已捕获内容'];
-    var fontSpec = '600 22px "HarmonyOS Sans SC", "Microsoft YaHei UI", "PingFang SC", "Segoe UI", sans-serif';
-    var probe = document.createElement('canvas').getContext('2d');
-    probe.font = fontSpec;
-    var maxW = 0;
-    for (var i = 0; i < lines.length; i++) {
-      var lw = probe.measureText(lines[i]).width;
-      if (lw > maxW) maxW = lw;
-    }
-    var padX = 14;
-    var padY = 10;
-    var lineH = 31;
-    var w = Math.max(80, Math.min(440, Math.ceil(maxW) + padX * 2));
-    var h = Math.max(44, lines.length * lineH + padY * 2);
-    var c = document.createElement('canvas');
-    c.width = w;
-    c.height = h;
-    var g = c.getContext('2d');
-    g.font = fontSpec;
-    g.textBaseline = 'top';
-    g.textAlign = 'center';
-    g.lineJoin = 'round';
-    for (var j = 0; j < lines.length; j++) {
-      var y = padY + j * lineH;
-      g.save();
-      g.shadowColor = 'rgba(120, 100, 255, 0.75)';
-      g.shadowBlur = 8;
-      g.strokeStyle = 'rgba(8, 10, 26, 0.92)';
-      g.lineWidth = 3.4;
-      g.strokeText(lines[j], w / 2, y);
-      g.restore();
-      g.fillStyle = j === 0 ? '#FFFFFF' : '#E4E1FF';
-      g.fillText(lines[j], w / 2, y);
-    }
-    return { canvas: c, w: w, h: h };
-  }
-
-  // Warm, redshifted copy of the source used as the text heats up near the horizon
-  function buildHot(src) {
-    var c = document.createElement('canvas');
-    c.width = src.width;
-    c.height = src.height;
-    var g = c.getContext('2d');
-    g.drawImage(src, 0, 0);
-    g.globalCompositeOperation = 'source-atop';
-    var grad = g.createLinearGradient(0, 0, src.width, src.height);
-    grad.addColorStop(0, '#FFD59A');
-    grad.addColorStop(0.5, '#FF8A4C');
-    grad.addColorStop(1, '#FF4E8A');
-    g.fillStyle = grad;
-    g.fillRect(0, 0, src.width, src.height);
-    return c;
+  const canvas = document.getElementById('stage');
+  const ctx = canvas.getContext('2d');
+  const TAU = Math.PI * 2;
+  const clamp01 = x => Math.max(0, Math.min(1, x));
+  function smooth(a, b, x) {
+    const t = clamp01((x - a) / (b - a));
+    return t * t * (3 - 2 * t);
   }
 
   ${BLACK_HOLE_LENS_SCRIPT}
+  ${BLACK_HOLE_DISK_SCRIPT}
 
-  window.__prepareBlackHole = async function (input) {
-    var scene = input.scene;
-    var W = scene.width;
-    var H = scene.height;
-    var dpr = Math.min(2, window.devicePixelRatio || 1);
+  function buildSource(scene, img, dpr) {
+    const source = document.createElement('canvas');
+    const g = source.getContext('2d');
+    const font = '500 20px "HarmonyOS Sans SC", "Microsoft YaHei UI", "PingFang SC", "Segoe UI", sans-serif';
+    const lines = scene.previewLines.length ? scene.previewLines : ['已捕获内容'];
+    g.font = font;
+    const width = Math.max(56, ...lines.map(line => Math.ceil(g.measureText(line).width)));
+    const aspect = img ? img.naturalWidth / img.naturalHeight : 1;
+    const w = img ? Math.round(Math.min(194, 116 * aspect)) + 12 : width + 24;
+    const h = img ? Math.round(Math.min(116, 194 / aspect)) + 12 : lines.length * 29 + 20;
+    source.width = Math.round(w * dpr);
+    source.height = Math.round(h * dpr);
+    g.scale(dpr, dpr);
+    g.shadowColor = 'rgba(4, 6, 12, 0.8)';
+    g.shadowBlur = 6 * dpr;
+    g.shadowOffsetY = dpr;
+    if (img) {
+      g.beginPath();
+      g.roundRect(6, 6, w - 12, h - 12, 5);
+      g.fillStyle = '#161820';
+      g.fill();
+      g.clip();
+      g.drawImage(img, 6, 6, w - 12, h - 12);
+    } else {
+      g.font = font;
+      g.textBaseline = 'middle';
+      g.textAlign = 'center';
+      g.lineJoin = 'round';
+      g.strokeStyle = 'rgba(10, 12, 18, 0.86)';
+      g.lineWidth = 2.6;
+      g.fillStyle = '#fffaf4';
+      lines.forEach((line, i) => {
+        const y = 24 + i * 29;
+        g.strokeText(line, w / 2, y);
+        g.fillText(line, w / 2, y);
+      });
+    }
+    const heated = document.createElement('canvas');
+    heated.width = source.width;
+    heated.height = source.height;
+    const tint = heated.getContext('2d');
+    tint.drawImage(source, 0, 0);
+    tint.globalCompositeOperation = 'source-atop';
+    tint.fillStyle = '#ffbb80';
+    tint.fillRect(0, 0, source.width, source.height);
+    return { source, heated, w, h };
+  }
+
+  window.__prepareBlackHole = async function ({scene, imageDataUrl}) {
+    const W = scene.width, H = scene.height;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
     canvas.width = Math.round(W * dpr);
     canvas.height = Math.round(H * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.imageSmoothingEnabled = true;
 
-    var img = null;
-    if (input.imageDataUrl) {
+    let img = null;
+    if (scene.isImage && imageDataUrl) {
       img = new Image();
-      img.src = input.imageDataUrl;
+      img.src = imageDataUrl;
       try { await img.decode(); } catch { img = null; }
     }
 
-    var src = buildSource(scene, img);
-    var hot = buildHot(src.canvas);
-    var boxW = src.w;
-    var boxH = src.h;
-    var boxLeft = Math.round(scene.targetX - boxW / 2);
-    var boxTop = Math.round(scene.targetY - boxH / 2);
-    var textCY = boxTop + boxH / 2;
+    const { source, heated, w, h } = buildSource(scene, img, dpr);
+    // Reserve space for both the preview and the disk, even on a narrow screen.
+    const radius = Math.min(43, 31 + h * 0.1);
+    const fit = Math.min(1, (W - 24) / (w + 8.2 * radius));
+    const R = radius * fit;
+    const width = w * fit, height = h * fit;
+    const side = scene.targetX + width / 2 + 8.2 * R <= W - 12 || scene.targetX <= W / 2 ? 1 : -1;
+    const margin = width / 2 + 12;
+    const cx = Math.max(margin + (side < 0 ? 8.2 * R : 0),
+      Math.min(W - margin - (side > 0 ? 8.2 * R : 0), scene.targetX));
+    const cy = scene.targetY;
+    const hx = Math.round(cx + side * (width / 2 + 4 * R));
+    const hy = cy - 3;
+    const distance = side * (hx - cx);
+    const lens = { x: hx, y: hy, radius: Math.round(R * 6.4) };
+    const drawDisk = createDisk(R, dpr);
 
-    // Black hole geometry
-    var R = Math.max(24, Math.min(38, boxH * 0.5));
-    var DISK_IN = R * 1.55;
-    var DISK_OUT = R * 3.1;
-    var FLAT = 0.26;
-    var TILT = -0.16;
-    var gap = R * 3.1 + 14;
-    var side = 1;
-    var hx = boxLeft + boxW + gap;
-    if (hx + R * 3.3 > W - 8) {
-      side = -1;
-      hx = boxLeft - gap;
-      if (hx - R * 3.3 < 8) {
-        side = 1;
-        hx = Math.min(W - R * 3.3 - 8, boxLeft + boxW + gap);
+    // Inverse-map physical screen columns to the original preview. Adjacent
+    // columns share the same flow field, so stretching cannot tear the glyphs.
+    function drawInfall(t) {
+      const pull = smooth(720, 2630, t);
+      if (pull >= 1) return;
+      ctx.save();
+      const alpha = smooth(0, 300, t);
+      ctx.globalAlpha = alpha;
+      if (pull === 0) {
+        ctx.drawImage(source, cx - width / 2, cy - height / 2, width, height);
+      } else {
+        const near = distance - width / 2, far = near + width;
+        const soft = R * 1.35;
+        const fall = pull * (Math.pow(far + soft, 2) - soft * soft);
+        const outer = Math.sqrt(Math.max(0, Math.pow(far + soft, 2) - fall)) - soft;
+        const inner = Math.sqrt(Math.max(0, Math.pow(near + soft, 2) - fall)) - soft;
+        ctx.setTransform(1, 0, 0, dpr, 0, 0);
+        const at = Math.round(hx * dpr);
+        const first = Math.max(0, Math.floor(inner * dpr));
+        const last = Math.ceil(outer * dpr);
+        for (let i = first; i < last; i++) {
+          const d = (i + 0.5) / dpr;
+          const original = Math.sqrt((d + soft) * (d + soft) + fall) - soft;
+          const u = 0.5 - side * (original - distance) / width;
+          const stretch = (d + soft) / (original + soft);
+          const bend = (1 - smooth(0.65, 4.8, d / R)) * smooth(0, 0.9 * R, original - d);
+          const heat = bend * bend;
+          const y = cy - bend * R * (0.65 + 0.42 * smooth(0.4, 1.6, d / R));
+          const size = height * stretch * (1 - bend * 0.86);
+          const x = side > 0 ? at - i - 1 : at + i;
+          const sw = source.width / (width * dpr);
+          const sx = u * source.width - sw / 2;
+          ctx.globalAlpha = 1 - heat * 0.85;
+          ctx.drawImage(source, sx, 0, sw, source.height, x, y - size / 2, 1, size);
+          if (heat > 0.01) {
+            ctx.globalAlpha = heat;
+            ctx.drawImage(heated, sx, 0, sw, heated.height, x, y - size / 2, 1, size);
+          }
+        }
       }
+      ctx.restore();
     }
-    var hy = textCY - 4;
-
-    // Spin direction: matter on the text side swings upward on its way in
-    var SPIN = side > 0 ? 1 : -1;
-    var lens = { x: hx, y: hy, radius: Math.round(R * 7.5) };
 
     window.__startBlackHole = function (patch) {
-      var drawLens = null;
-      try { drawLens = createLens(lens, patch, dpr, SPIN); } catch { /* Keep the 2D animation. */ }
-
-      // Accretion disk streaks
-      var streaks = [];
-      for (var si = 0; si < 84; si++) {
-        var sr = rand(DISK_IN * 1.02, DISK_OUT * 0.96);
-        var heat = 1 - (sr - DISK_IN) / (DISK_OUT - DISK_IN);
-        streaks.push({
-          r: sr,
-          a: rand(0, TAU),
-          len: rand(0.25, 1.1),
-          w: rand(0.6, 1.8),
-          heat: heat,
-          speed: 0.0042 * Math.pow(DISK_IN / sr, 1.5)
-        });
-      }
-
-      // Infalling dust in the disk plane
-      var dust = [];
-      for (var di = 0; di < 46; di++) {
-        dust.push({ r: rand(DISK_IN, DISK_OUT * 1.15), a: rand(0, TAU), size: rand(0.6, 1.6) });
-      }
-
-      // Lensed background stars
-      var stars = [];
-      for (var st = 0; st < 26; st++) {
-        var sa = rand(0, TAU);
-        var sd = rand(R * 1.2, R * 6.5);
-        stars.push({ a: sa, d: sd, size: rand(0.5, 1.4), tw: rand(0, TAU) });
-      }
-
-      // Text strips for tidal compression + spaghettification
-      var STRIP = 3;
-      var nStrips = Math.max(1, Math.ceil(boxW / STRIP));
-      var strips = [];
-      for (var k = 0; k < nStrips; k++) {
-        var sx = k * STRIP;
-        var sw = Math.min(STRIP, boxW - sx);
-        var u = (k + 0.5) / nStrips;
-        var prox = side > 0 ? u : 1 - u;
-        strips.push({
-          sx: sx,
-          sw: sw,
-          cx: boxLeft + sx + sw / 2,
-          prox: prox,
-          delay: (1 - prox) * T.stretchSpread + Math.random() * 60,
-          wob: rand(0, TAU),
-          swirl: rand(0.9, 1.35),
-          done: false
-        });
-      }
-
-      var embers = [];
-      var lastPulseAt = -9999;
-      var absorbed = 0;
-      var startAt = performance.now();
-
-      function compressedState(s, elapsed) {
-        var c = easeInOutCubic(clamp01((elapsed - T.compressStart) / (T.compressEnd - T.compressStart)));
-        var lean = c * (6 + 26 * s.prox * s.prox);
-        var tremble = c * Math.sin(elapsed * 0.045 + s.wob) * (0.4 + s.prox * 0.9);
-        return {
-          x: s.cx + side * lean,
-          y: textCY + (hy - textCY) * c * 0.35 * s.prox + tremble,
-          sy: 1 - 0.48 * c * (0.55 + 0.45 * s.prox),
-          sx: 1 + 0.32 * c * s.prox,
-          c: c
-        };
-      }
-
-      function spiralPos(x0, y0, e, swirl) {
-        var dx = x0 - hx;
-        var dy = y0 - hy;
-        var r0 = Math.sqrt(dx * dx + dy * dy);
-        var a0 = Math.atan2(dy, dx);
-        var r = r0 * (1 - e);
-        var a = a0 + SPIN * swirl * Math.pow(e, 1.35);
-        return { x: hx + Math.cos(a) * r, y: hy + Math.sin(a) * r, r: r, a: a };
-      }
-
-      // ---------- Black hole layers ----------
-      function diskPath(rin, rout) {
-        ctx.beginPath();
-        ctx.arc(0, 0, rout, 0, TAU);
-        ctx.moveTo(rin, 0);
-        ctx.arc(0, 0, rin, 0, TAU, true);
-      }
-
-      function drawDiskHalf(scale, alpha, energy, front, elapsed) {
-        if (alpha <= 0.01 || scale <= 0.01) return;
-        var rin = DISK_IN * scale;
-        var rout = DISK_OUT * scale;
-        ctx.save();
-        ctx.translate(hx, hy);
-        ctx.rotate(TILT);
-        ctx.scale(1, FLAT);
-        ctx.beginPath();
-        if (front) ctx.rect(-rout - 4, 0, rout * 2 + 8, rout + 4);
-        else ctx.rect(-rout - 4, -rout - 4, rout * 2 + 8, rout + 4);
-        ctx.clip();
-        ctx.globalCompositeOperation = 'lighter';
-        ctx.globalAlpha = alpha;
-
-        var g = ctx.createRadialGradient(0, 0, rin * 0.96, 0, 0, rout);
-        g.addColorStop(0, 'rgba(255, 248, 232, ' + (0.82 + 0.18 * energy).toFixed(3) + ')');
-        g.addColorStop(0.1, 'rgba(255, 212, 150, 0.78)');
-        g.addColorStop(0.32, 'rgba(255, 146, 72, 0.5)');
-        g.addColorStop(0.62, 'rgba(222, 72, 104, 0.22)');
-        g.addColorStop(1, 'rgba(110, 70, 220, 0)');
-        diskPath(rin, rout);
-        ctx.fillStyle = g;
-        ctx.fill('evenodd');
-
-        // Doppler beaming: approaching side glows brighter
-        var beam = ctx.createLinearGradient(-rout, 0, rout, 0);
-        var bright = 'rgba(255, 236, 200, ' + (0.32 + 0.2 * energy).toFixed(3) + ')';
-        beam.addColorStop(0, SPIN > 0 ? 'rgba(255, 236, 200, 0)' : bright);
-        beam.addColorStop(1, SPIN > 0 ? bright : 'rgba(255, 236, 200, 0)');
-        diskPath(rin, rout * 0.8);
-        ctx.fillStyle = beam;
-        ctx.fill('evenodd');
-
-        ctx.lineCap = 'round';
-        for (var i = 0; i < streaks.length; i++) {
-          var s = streaks[i];
-          var a = s.a + SPIN * elapsed * s.speed * (1 + energy * 0.8);
-          var doppler = 0.55 + 0.45 * Math.cos(a) * SPIN * -1;
-          var la = (0.18 + 0.5 * s.heat) * (0.6 + doppler * 0.7);
-          ctx.strokeStyle = s.heat > 0.6
-            ? 'rgba(255, 244, 222, ' + la.toFixed(3) + ')'
-            : (s.heat > 0.3 ? 'rgba(255, 178, 104, ' + la.toFixed(3) + ')' : 'rgba(236, 96, 128, ' + (la * 0.8).toFixed(3) + ')');
-          ctx.lineWidth = s.w * scale;
-          ctx.beginPath();
-          if (SPIN > 0) ctx.arc(0, 0, s.r * scale, a - s.len, a);
-          else ctx.arc(0, 0, s.r * scale, a, a + s.len);
-          ctx.stroke();
+      let drawLens = null;
+      try { drawLens = createLens(lens, patch, dpr, side); } catch { /* The disk also works without WebGL. */ }
+      const start = performance.now();
+      function frame(now) {
+        const t = Math.max(0, now - start);
+        const grow = smooth(30, 870, t);
+        const fade = smooth(2600, 3280, t);
+        const mass = grow * (1 - fade);
+        const feed = smooth(1120, 1920, t) * (1 - smooth(2410, 2980, t));
+        const r = R * Math.sqrt(mass) * (1 + 0.025 * feed);
+        const opacity = smooth(0, 0.38, mass);
+        ctx.clearRect(0, 0, W, H);
+        if (drawLens) drawLens(now, mass * (0.19 + 0.022 * feed), mass * 0.12);
+        if (r > 0) {
+          ctx.save();
+          ctx.globalAlpha = opacity;
+          const shade = ctx.createRadialGradient(hx, hy, r, hx, hy, r * 4.8);
+          shade.addColorStop(0, 'rgba(4, 4, 6, 0.98)');
+          shade.addColorStop(0.26, 'rgba(10, 8, 10, 0.65)');
+          shade.addColorStop(0.6, 'rgba(18, 13, 16, 0.2)');
+          shade.addColorStop(1, 'rgba(20, 14, 14, 0)');
+          ctx.fillStyle = shade;
+          ctx.fillRect(hx - 5 * r, hy - 5 * r, 10 * r, 10 * r);
+          ctx.restore();
         }
-
-        for (var d = 0; d < dust.length; d++) {
-          var p = dust[d];
-          var py = Math.sin(p.a) * p.r;
-          if ((py >= 0) !== front) continue;
-          ctx.fillStyle = 'rgba(255, 226, 180, 0.7)';
-          ctx.beginPath();
-          ctx.arc(Math.cos(p.a) * p.r * scale, py * scale, p.size * 1.4, 0, TAU);
-          ctx.fill();
-        }
-        ctx.restore();
-      }
-
-      function drawHoleBack(scale, diskAlpha, energy, elapsed, presence) {
-        if (presence <= 0.01) return;
-        var r = R * scale;
-
-        // Gravitational shadow: keeps the hole legible on bright desktops
-        ctx.save();
-        var vg = ctx.createRadialGradient(hx, hy, r * 0.8, hx, hy, r * 5.2);
-        vg.addColorStop(0, 'rgba(4, 4, 14, ' + (0.62 * presence).toFixed(3) + ')');
-        vg.addColorStop(0.35, 'rgba(10, 8, 28, ' + (0.36 * presence).toFixed(3) + ')');
-        vg.addColorStop(1, 'rgba(14, 10, 40, 0)');
-        ctx.fillStyle = vg;
-        ctx.beginPath();
-        ctx.arc(hx, hy, r * 5.2, 0, TAU);
-        ctx.fill();
-        ctx.restore();
-
-        // Einstein-lensed starfield: stars are pushed away from the horizon
-        ctx.save();
-        ctx.globalCompositeOperation = 'lighter';
-        for (var i = 0; i < stars.length; i++) {
-          var s = stars[i];
-          var d = s.d * Math.max(0.4, scale);
-          var dApp = Math.sqrt(d * d + Math.pow(r * 1.7, 2));
-          var tw = 0.55 + 0.45 * Math.sin(elapsed * 0.006 + s.tw);
-          ctx.globalAlpha = presence * tw * clamp01(1 - dApp / (r * 7.5 + 1));
-          ctx.fillStyle = '#DCD8FF';
-          ctx.beginPath();
-          ctx.arc(hx + Math.cos(s.a) * dApp, hy + Math.sin(s.a) * dApp, s.size, 0, TAU);
-          ctx.fill();
-        }
-        ctx.restore();
-
-        // Soft nebular halo
-        ctx.save();
-        ctx.globalCompositeOperation = 'lighter';
-        var halo = ctx.createRadialGradient(hx, hy, r, hx, hy, r * 4.4);
-        halo.addColorStop(0, 'rgba(255, 170, 100, ' + ((0.2 + energy * 0.18) * diskAlpha).toFixed(3) + ')');
-        halo.addColorStop(0.45, 'rgba(150, 90, 255, ' + (0.12 * diskAlpha).toFixed(3) + ')');
-        halo.addColorStop(1, 'rgba(80, 60, 200, 0)');
-        ctx.fillStyle = halo;
-        ctx.beginPath();
-        ctx.arc(hx, hy, r * 4.4, 0, TAU);
-        ctx.fill();
-        ctx.restore();
-
-        drawDiskHalf(scale, diskAlpha, energy, false, elapsed);
-
-        // Lensed image of the far side of the disk, bent over and under the shadow
-        if (diskAlpha > 0.01) {
+        drawInfall(t);
+        if (r > 0) {
           ctx.save();
           ctx.translate(hx, hy);
-          ctx.rotate(TILT);
-          ctx.globalCompositeOperation = 'lighter';
-          ctx.globalAlpha = diskAlpha;
-          var lg = ctx.createLinearGradient(-r * 1.6, 0, r * 1.6, 0);
-          lg.addColorStop(0, SPIN > 0 ? 'rgba(255, 150, 90, 0.35)' : 'rgba(255, 236, 205, 0.85)');
-          lg.addColorStop(0.5, 'rgba(255, 205, 150, 0.7)');
-          lg.addColorStop(1, SPIN > 0 ? 'rgba(255, 236, 205, 0.85)' : 'rgba(255, 150, 90, 0.35)');
-          ctx.shadowColor = 'rgba(255, 160, 90, 0.9)';
-          ctx.shadowBlur = 10 * scale;
-          ctx.strokeStyle = lg;
-          ctx.lineWidth = r * 0.3;
+          ctx.scale(side, 1);
+          ctx.rotate(-0.14);
+          ctx.globalAlpha = opacity;
           ctx.beginPath();
-          ctx.ellipse(0, 0, r * 1.42, r * 1.3, 0, Math.PI * 1.02, Math.PI * 1.98);
-          ctx.stroke();
-          ctx.lineWidth = r * 0.1;
-          ctx.strokeStyle = 'rgba(255, 246, 230, ' + (0.55 + energy * 0.35).toFixed(3) + ')';
-          ctx.beginPath();
-          ctx.ellipse(0, 0, r * 1.3, r * 1.2, 0, Math.PI * 1.05, Math.PI * 1.95);
-          ctx.stroke();
-          ctx.shadowBlur = 0;
-          ctx.lineWidth = r * 0.12;
-          ctx.strokeStyle = 'rgba(255, 180, 120, 0.42)';
-          ctx.beginPath();
-          ctx.ellipse(0, 0, r * 1.16, r * 1.1, 0, Math.PI * 0.08, Math.PI * 0.92);
-          ctx.stroke();
-          ctx.restore();
-        }
-      }
-
-      function drawHoleFront(scale, diskAlpha, energy, elapsed, presence) {
-        if (presence <= 0.01) return;
-        var r = R * scale;
-
-        // Event horizon
-        ctx.save();
-        var core = ctx.createRadialGradient(hx, hy, 0, hx, hy, r * 1.08);
-        core.addColorStop(0, 'rgba(0, 0, 0, 1)');
-        core.addColorStop(0.9, 'rgba(0, 0, 0, 1)');
-        core.addColorStop(1, 'rgba(0, 0, 0, 0)');
-        ctx.globalAlpha = presence;
-        ctx.fillStyle = core;
-        ctx.beginPath();
-        ctx.arc(hx, hy, r * 1.08, 0, TAU);
-        ctx.fill();
-        ctx.restore();
-
-        // Photon ring
-        ctx.save();
-        ctx.globalCompositeOperation = 'lighter';
-        ctx.globalAlpha = presence * (0.45 + 0.55 * diskAlpha);
-        ctx.shadowColor = 'rgba(255, 200, 140, 0.95)';
-        ctx.shadowBlur = 8 + energy * 10;
-        ctx.strokeStyle = 'rgba(255, 238, 214, 0.95)';
-        ctx.lineWidth = Math.max(0.8, 1.3 * scale + energy * 0.8);
-        ctx.beginPath();
-        ctx.arc(hx, hy, r * 1.04, 0, TAU);
-        ctx.stroke();
-        ctx.shadowBlur = 0;
-        ctx.strokeStyle = 'rgba(170, 140, 255, 0.35)';
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.arc(hx, hy, r * 1.12, 0, TAU);
-        ctx.stroke();
-        ctx.restore();
-
-        drawDiskHalf(scale, diskAlpha, energy, true, elapsed);
-      }
-
-      function frame(now) {
-        var elapsed = now - startAt;
-        ctx.clearRect(0, 0, W, H);
-
-        // Hole scale: birth with soft overshoot, hold, then collapse
-        var grow = clamp01((elapsed - T.holeStart) / T.holeGrow);
-        var scale = grow > 0 ? easeOutBack(grow) : 0;
-        var shrinkP = clamp01((elapsed - T.shrinkStart) / T.shrinkDur);
-        if (shrinkP > 0) scale *= 1 - easeInCubic(shrinkP);
-        var presence = clamp01(grow * 3) * (1 - clamp01((shrinkP - 0.85) / 0.15));
-        var diskAlpha = clamp01((elapsed - T.holeStart - T.diskIn * 0.4) / T.diskIn) * (1 - easeInCubic(shrinkP));
-        var energy = nStrips > 0 ? absorbed / nStrips : 0;
-        var pulse = Math.max(0, 1 - (elapsed - lastPulseAt) / 220);
-        energy = Math.min(1, energy * 0.6 + pulse * 0.5) * (1 - shrinkP);
-
-        if (drawLens) {
-          var capture = easeInOutCubic(clamp01((elapsed - T.compressStart) / (T.stretchSpread + T.stretchDur)));
-          var mass = easeOutCubic(grow) * (1 - easeInOutCubic(shrinkP));
-          drawLens(now, mass * (0.14 + 0.13 * capture + 0.025 * energy), mass * (0.18 + 0.42 * capture));
-        }
-
-        // Dust motion (accelerates while the hole collapses)
-        var dustSpeed = 1 + shrinkP * 4 + energy;
-        for (var d = 0; d < dust.length; d++) {
-          var p = dust[d];
-          p.a += SPIN * 0.02 * Math.pow(DISK_IN / p.r, 1.5) * dustSpeed;
-          p.r -= 0.12 * dustSpeed;
-          if (p.r < DISK_IN * 0.95) {
-            p.r = rand(DISK_OUT * 0.9, DISK_OUT * 1.15);
-            p.a = rand(0, TAU);
-          }
-        }
-
-        // Birth: a pinpoint of light and a gravitational shockwave
-        if (elapsed >= T.holeStart - 80 && elapsed < T.holeStart + 520) {
-          var bp = clamp01((elapsed - T.holeStart + 80) / 600);
-          ctx.save();
-          ctx.globalCompositeOperation = 'lighter';
-          var spark = ctx.createRadialGradient(hx, hy, 0, hx, hy, 18 + 10 * bp);
-          spark.addColorStop(0, 'rgba(255, 255, 255, ' + (0.9 * (1 - bp)).toFixed(3) + ')');
-          spark.addColorStop(0.35, 'rgba(200, 170, 255, ' + (0.45 * (1 - bp)).toFixed(3) + ')');
-          spark.addColorStop(1, 'rgba(120, 90, 255, 0)');
-          ctx.fillStyle = spark;
-          ctx.beginPath();
-          ctx.arc(hx, hy, 28, 0, TAU);
+          ctx.arc(0, 0, r, 0, TAU);
+          ctx.fillStyle = '#000';
           ctx.fill();
-          ctx.globalAlpha = (1 - bp) * 0.7;
-          ctx.strokeStyle = 'rgba(190, 170, 255, 0.9)';
-          ctx.lineWidth = 1.4;
-          ctx.beginPath();
-          ctx.arc(hx, hy, R * (0.6 + easeOutCubic(bp) * 4.2), 0, TAU);
-          ctx.stroke();
+          drawDisk(ctx, r, t, feed);
           ctx.restore();
         }
-
-        drawHoleBack(scale, diskAlpha, energy, elapsed, presence);
-
-        // ---------- Text: intro -> tidal compression -> stretched & swallowed ----------
-        var textIn = easeOutCubic(clamp01(elapsed / T.textIn));
-        if (elapsed < T.compressStart - 200) {
-          ctx.save();
-          ctx.globalAlpha = textIn;
-          ctx.drawImage(src.canvas, boxLeft, boxTop + (1 - textIn) * 8);
-          ctx.restore();
-        } else {
-          for (var i = 0; i < strips.length; i++) {
-            var s = strips[i];
-            if (s.done) continue;
-            var cs = compressedState(s, elapsed);
-            var t = clamp01((elapsed - T.stretchStart - s.delay) / T.stretchDur);
-
-            if (t <= 0) {
-              ctx.save();
-              ctx.globalAlpha = textIn;
-              ctx.translate(cs.x, cs.y);
-              ctx.scale(cs.sx, cs.sy);
-              ctx.drawImage(src.canvas, s.sx, 0, s.sw, boxH, -s.sw / 2, -boxH / 2, s.sw + 0.6, boxH);
-              if (cs.c > 0.3) {
-                ctx.globalAlpha = (cs.c - 0.3) * 0.5 * s.prox;
-                ctx.drawImage(hot, s.sx, 0, s.sw, boxH, -s.sw / 2, -boxH / 2, s.sw + 0.6, boxH);
-              }
-              ctx.restore();
-              continue;
-            }
-
-            if (t >= 1) {
-              s.done = true;
-              absorbed++;
-              lastPulseAt = elapsed;
-              if (Math.random() < 0.7) {
-                var ea = rand(0, TAU);
-                embers.push({ a: ea, r: R * 1.08, life: 1, speed: rand(0.06, 0.12) });
-              }
-              continue;
-            }
-
-            var e = Math.pow(t, 2.1);
-            var pos = spiralPos(cs.x, cs.y, e, s.swirl);
-            var prev = spiralPos(cs.x, cs.y, Math.pow(Math.max(0, t - 0.08), 2.1), s.swirl);
-            var radial = Math.atan2(hy - pos.y, hx - pos.x);
-            var mdx = pos.x - prev.x;
-            var mdy = pos.y - prev.y;
-            // Align with the direction of travel once moving, so the strips read as one ribbon
-            var moveW = clamp01(Math.sqrt(mdx * mdx + mdy * mdy) / 6);
-            var travel = Math.atan2(mdy, mdx);
-            var dRot = Math.atan2(Math.sin(travel - radial), Math.cos(travel - radial));
-            var rot = radial + dRot * moveW;
-            var stretch = 1 + 6.5 * Math.pow(Math.sin(t * Math.PI * 0.5), 1.4);
-            var len = Math.min(s.sw * cs.sx * stretch, pos.r + R * 0.7);
-            var thick = boxH * cs.sy * Math.pow(1 - e, 1.6) * (1 - 0.35 * clamp01(t * 2));
-            var heatA = clamp01(t * 1.5);
-            var alpha = textIn * (1 - clamp01((R * 1.15 - pos.r) / (R * 0.6)));
-
-            // Glowing wake along the infall spiral
-            ctx.save();
-            ctx.globalCompositeOperation = 'lighter';
-            ctx.globalAlpha = alpha * 0.22 * heatA;
-            ctx.strokeStyle = 'rgba(255, 170, 110, 1)';
-            ctx.lineWidth = Math.max(0.6, thick * 0.35);
-            ctx.lineCap = 'round';
-            ctx.beginPath();
-            ctx.moveTo(prev.x, prev.y);
-            ctx.lineTo(pos.x, pos.y);
-            ctx.stroke();
-            ctx.restore();
-
-            ctx.save();
-            ctx.translate(pos.x, pos.y);
-            ctx.rotate(rot);
-            ctx.globalAlpha = alpha * (1 - heatA * 0.65);
-            ctx.drawImage(src.canvas, s.sx, 0, s.sw, boxH, -len / 2, -thick / 2, len, thick);
-            ctx.globalAlpha = alpha * heatA;
-            ctx.drawImage(hot, s.sx, 0, s.sw, boxH, -len / 2, -thick / 2, len, thick);
-            ctx.restore();
-          }
-        }
-
-        drawHoleFront(scale, diskAlpha, energy, elapsed, presence);
-
-        // Embers circling the horizon after each swallow
-        ctx.save();
-        ctx.globalCompositeOperation = 'lighter';
-        for (var em = embers.length - 1; em >= 0; em--) {
-          var eb = embers[em];
-          eb.a += SPIN * eb.speed;
-          eb.r *= 0.992;
-          eb.life -= 0.035;
-          if (eb.life <= 0) {
-            embers.splice(em, 1);
-            continue;
-          }
-          var er = eb.r * Math.max(0.05, scale);
-          ctx.globalAlpha = eb.life;
-          ctx.fillStyle = eb.life > 0.6 ? '#FFF4E0' : '#FFB070';
-          ctx.beginPath();
-          ctx.arc(hx + Math.cos(eb.a) * er, hy + Math.sin(eb.a) * er * 0.92, 1.3, 0, TAU);
-          ctx.fill();
-        }
-        ctx.restore();
-
-        // Final collapse: a tiny flash and a thin ring fading out
-        if (shrinkP > 0.82 && elapsed < T.end) {
-          var fp = clamp01((elapsed - (T.shrinkStart + T.shrinkDur * 0.82)) / (T.end - T.shrinkStart - T.shrinkDur * 0.82));
-          ctx.save();
-          ctx.globalCompositeOperation = 'lighter';
-          var flash = ctx.createRadialGradient(hx, hy, 0, hx, hy, 14);
-          flash.addColorStop(0, 'rgba(255, 255, 255, ' + (0.85 * (1 - fp)).toFixed(3) + ')');
-          flash.addColorStop(0.4, 'rgba(210, 180, 255, ' + (0.4 * (1 - fp)).toFixed(3) + ')');
-          flash.addColorStop(1, 'rgba(140, 110, 255, 0)');
-          ctx.fillStyle = flash;
-          ctx.beginPath();
-          ctx.arc(hx, hy, 14, 0, TAU);
-          ctx.fill();
-          ctx.globalAlpha = (1 - fp) * 0.6;
-          ctx.strokeStyle = 'rgba(220, 200, 255, 0.9)';
-          ctx.lineWidth = 1;
-          ctx.beginPath();
-          ctx.arc(hx, hy, 4 + easeOutCubic(fp) * R * 1.6, 0, TAU);
-          ctx.stroke();
-          ctx.restore();
-        }
-
-        if (elapsed < T.end) {
-          requestAnimationFrame(frame);
-        } else {
-          ctx.clearRect(0, 0, W, H);
-        }
+        if (t < 3280) requestAnimationFrame(frame);
       }
-
       requestAnimationFrame(frame);
     };
     return lens;
