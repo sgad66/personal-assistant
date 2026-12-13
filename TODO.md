@@ -4,11 +4,14 @@
 
 | 编号 | 状态与依据 | 下次处理入口及验收条件 |
 | --- | --- | --- |
-| F29 | 独立制作，经典和星云 | `loops/{classic,nebula}/library、code`，翻页沿书脊、手随纸走，打字左右手交替。 |
-| F30 | 独立制作，经典和星云 | 同目录 study、studio，笔尖与笔迹同步，保留画室 48fps 和环境运动。 |
-| F31 | 独立制作，经典和星云 | 同目录 cafe、trail，茶杯贴合手与唇，树下坐姿有放松动作。 |
-| F32 | 独立制作，像素 | `renderer/focus/pixel-scene.ts` 与像素片源，六种动作视频化，保留室内动作迁移与完成伸展。 |
-| F33 | 接入依赖 F32，验收依赖 F29–32 | `SceneBackdrop.tsx`、`scenes.ts`、专注单测与 e2e。逐景解码查动作和循环，实测暂停、切景、人物开关和降动态。 |
+| F34 | 专注参考图，先做截图所示星云端杯及打字 | 按 scenes.ts 的超新星咖啡馆、脉冲星控制室全新绘制，检查肘部轮廓、握杯和指尖落键，交用户审图。 |
+| F35 | 依赖 F34 的用户反馈 | 按反馈调整后再制作全新整景视频，核对连续动作、手部接触与循环。不得在旧片上修改。 |
+| C1 | 待办、地图与路线 | AssignmentTodos、context/TripPanel，旧记录兼容，无截止地点待办、步行路线和空档算出顺路链并确认写入。 |
+| C2 | 共用日程服务 | schedule-service、context/DelayPanel，模拟天气/延误，区分刚性与弹性，联动预览、原子写入和单独确认发信。 |
+| C3 | 对话与来源 | providers、conversation、日程卡。端侧提取、脱敏云输入、来源高亮和风险确认。 |
+| C4 | 独立协作 | context/GatherPanel、主进程临时网页。免安装填报、约束求解、定稿同步与停用。 |
+| C5 | 依赖 C2 的日程标记 | reminder、focus、context/ShieldPanel，静默、暂停恢复、摘要及节奏建议确认。 |
+| C6 | 依赖 C1–5 | MorePage、App、WeekPage、文档与隔离 Electron，检查入口、实际交互、类型、测试、构建及窄屏。 |
 | H1 | 独立 HTML，和专注页无依赖 | 根目录 `croc-ride.html`。自行车在游泳的鳄鱼背上行驶，离线打开，验收播放控制和窄屏构图。 |
 | DOC-1 | 已确认文档差异。README 的教程有 11 步和 10 步两种写法，当前 `TOUR_STEPS` 有 9 项。 | 核对 `src/renderer/components/onboarding/onboarding-steps.ts`。若更新说明，按实际入口和交互统一文案。 |
 | DOC-2 | 已确认说明不完整。README 对密钥加密的描述未覆盖回退路径，`docs/social.md` 仍称开发默认目录为 `.app-data`。 | 参照 [D3、D7](DECISIONS.md) 和 `src/main/index.ts`。更新说明时区分默认目录、环境变量覆盖、AI 凭据与好友私钥的处理。 |

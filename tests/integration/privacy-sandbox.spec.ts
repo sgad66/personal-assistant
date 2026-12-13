@@ -1,0 +1,152 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { MemoryVault } from '@main/ai/credential-vault'
+import { resolveAccess } from '@main/ai/provider-resolver'
+import { protectedCloudText } from '@main/ai/privacy-sandbox'
+import { silentLogger } from '@main/observability/logger'
+import { localMedia } from '@main/providers/local-media'
+import { localParse } from '@main/providers/local-parser'
+import type { ParseRequest } from '@main/providers/types'
+import { sourceEvidence } from '@main/services/source-evidence'
+import { emptyShellConfig } from '@shared/ai/access-config'
+import { getPresetCatalog } from '@shared/ai/preset-catalog'
+import { redactSensitiveText, modelExcerpt } from '@shared/privacy'
+import { fail, ok } from '@shared/result'
+import { at, createHarness } from '../helpers/harness'
+
+const now = at(2026, 11, 10, 10)
+const region = { top: 0.2, left: 0.1, bottom: 0.3, right: 0.8 }
+
+function cloudHarness() {
+  const cloud = vi.fn(async (input: ParseRequest) => ok(localParse(input.description, input.referenceTime)))
+  const vault = new MemoryVault()
+  const sealed = vault.seal('custom', 'fixture')
+  const config = emptyShellConfig(now)
+  const binding = { ...config.channels.text, mode: 'ai' as const }
+  const factory = vi.fn(() => ({ parse: cloud }))
+  const access = resolveAccess({
+    ...config,
+    channels: { text: binding, vision: { ...binding, channel: 'vision' }, asr: { ...binding, channel: 'asr' } },
+    keys: [{ ...sealed, keyMask: sealed.masked }]
+  }, 1, { vault, catalog: getPresetCatalog(), logger: silentLogger, providerFactory: factory })
+  const harness = createHarness(now, { access })
+  const image = () => harness.submitParts([{
+    kind: 'image', tempFilePath: harness.tempFiles.stageBytes('shot.png', Buffer.from('fixture'), 'image'),
+    byteSize: 7, mimeType: 'image/png'
+  }], 'image')
+  return { harness, cloud, factory, image }
+}
+
+afterEach(() => vi.restoreAllMocks())
+
+describe('隐私沙盒和来源凭证', () => {
+  it('原始截图只经本机 OCR 和本机解析，区域随日程保留，后续云请求不含原始媒体文本', async () => {
+    const { harness, cloud, factory, image } = cloudHarness()
+    const ocr = vi.spyOn(localMedia, 'extract').mockResolvedValue(ok({
+      text: '明天下午三点开会',
+      regions: [{ text: '明天下午三点开会', ...region }]
+    }))
+    expect(await image()).toMatchObject({ ok: true, data: { state: 'idle' } })
+    expect(ocr).toHaveBeenCalledOnce()
+    expect(factory).toHaveBeenCalledOnce()
+    expect(cloud).not.toHaveBeenCalled()
+    const event = harness.store.snapshot().events[0]!
+    expect(harness.schedule.getDetail(event.eventId)).toMatchObject({
+      ok: true, data: { evidence: { label: '截图识别', highlight: '开会', region } }
+    })
+    await harness.submit('你好')
+    expect(cloud).toHaveBeenCalledOnce()
+    expect(JSON.stringify(cloud.mock.calls)).not.toContain('明天下午三点开会')
+  })
+
+  it('OCR 失败时禁止自动切换为云识图', async () => {
+    const { image, cloud, factory } = cloudHarness()
+    vi.spyOn(localMedia, 'extract').mockResolvedValue(fail('E_OCR_NO_TEXT', 'error.ocrNoText'))
+    expect(await image()).toMatchObject({ ok: true, data: { state: 'failed' } })
+    expect(factory).toHaveBeenCalledOnce()
+    expect(cloud).not.toHaveBeenCalled()
+  })
+
+  it('敏感文字本机解析，历史、引用和后台摘要在云端前遮盖，保留本机原件及时间', async () => {
+    const { harness, cloud } = cloudHarness()
+    const original = '取件码 7-08-9812，订单号 AB-23456，138 1234 5678，sample@demo.test'
+    await harness.submit(original)
+    expect(cloud).not.toHaveBeenCalled()
+    expect(harness.conversation.history()[0]?.content).toBe(original)
+    await harness.conversation.submit({
+      ...harness.envelope('请帮我归纳'), quotes: [{ messageId: 'quote', role: 'user', excerpt: original }]
+    })
+    expect(cloud).toHaveBeenCalledOnce()
+    const payload = JSON.stringify(cloud.mock.calls)
+    expect(payload).not.toMatch(/9812|23456|5678|sample/)
+    expect(cloud.mock.calls[0]?.[0].referenceTime).toBe(now)
+    const summary = vi.fn(async () => ok('已摘要'))
+    const protectedProvider = protectedCloudText({ parse: cloud, summarizeConversation: summary })
+    await protectedProvider.summarizeConversation!({ messages: [{ role: 'user', content: original }] })
+    expect(JSON.stringify(summary.mock.calls)).not.toMatch(/9812|23456|5678|sample/)
+    expect(modelExcerpt({ modality: 'text', content: '13812345678' }, 8)).not.toContain('138123')
+    expect(redactSensitiveText('明天 15:40 开会，验证码是5021')).toBe('明天 15:40 开会，验证码〔已隐藏〕')
+  })
+
+  it('只高亮原文中存在的片段，删除消息时一并移除留存凭证', async () => {
+    expect(sourceEvidence('今天上课', '消息', { title: '模型猜测的地点' }).highlight).toBeUndefined()
+    const h = createHarness(now)
+    const turn = await h.submit('明天下午三点开会')
+    if (!turn.ok) throw new Error('缺少日程')
+    expect(turn.data.parsePreview?.evidence).toMatchObject({ highlight: '开会', excerpt: '明天下午三点开会' })
+    h.conversation.removeMessage(turn.data.userMessage.messageId)
+    expect(h.store.snapshot().events[0]?.evidence).toBeUndefined()
+  })
+})
+
+describe('对话变更确认', () => {
+  it('允许保留安排、确认取消和拒绝重复确认，未批准前保留提醒', async () => {
+    const h = createHarness(now)
+    await h.submit('明天下午三点开会')
+    for (const choice of ['discard', 'apply'] as const) {
+      const card = await h.submit('取消明天的会议')
+      const change = card.ok && card.data.parsePreview?.change
+      if (!change) throw new Error('无变更卡')
+      expect(change.action).toBe('cancel')
+      expect(h.store.snapshot().events[0]?.status).toBe('active')
+      expect(h.store.snapshot().reminders[0]?.handled).toBe(false)
+      const command = { kind: 'review_change' as const, choice, token: change.token }
+      expect(await h.conversation.resolve(command)).toMatchObject({ ok: true, data: { state: 'idle' } })
+      if (choice === 'apply') {
+        expect(h.store.snapshot().events[0]?.status).toBe('cancelled')
+        expect(h.store.snapshot().reminders.filter(r => !r.handled)).toHaveLength(0)
+        expect(await h.conversation.resolve(command)).toMatchObject({ ok: true, data: { state: 'failed' } })
+      }
+    }
+  })
+
+  it('换时间后需要重审，其他入口已修改的日程不能被旧卡覆盖', async () => {
+    const h = createHarness(now)
+    await h.submit('明天下午三点开会')
+    const first = await h.submit('改到明天下午四点')
+    const token = first.ok && first.data.parsePreview?.change?.token
+    if (!token) throw new Error('无变更卡')
+    await h.conversation.resolve({ kind: 'review_change', token, choice: 'reschedule' })
+    const second = await h.submit('明天下午五点')
+    const renewed = second.ok && second.data.parsePreview?.change?.token
+    if (!renewed) throw new Error('调整后无变更卡')
+    expect(renewed).not.toBe(token)
+    const event = h.store.snapshot().events[0]!
+    expect(event.startAt).toBe(at(2026, 11, 11, 15))
+    h.schedule.updateEvent(event.eventId, { title: '已另行改动' })
+    const result = await h.conversation.resolve({ kind: 'review_change', token: renewed, choice: 'apply' })
+    expect(result.ok && result.data.assistantMessage.content).toContain('失效')
+    expect(h.store.snapshot().events[0]).toMatchObject({ title: '已另行改动', startAt: event.startAt })
+  })
+
+  it('普通确认指令不能越过改期审核，付款类意图只提议创建提醒', async () => {
+    const h = createHarness(now)
+    await h.submit('明天下午三点开会')
+    await h.submit('改到明天下午四点')
+    expect(await h.conversation.resolve({ kind: 'confirm_understanding' })).toMatchObject({ data: { state: 'failed' } })
+    expect(h.store.snapshot().events[0]?.startAt).toBe(at(2026, 11, 11, 15))
+    const reminder = await h.submit('明天下午六点付款')
+    expect(reminder).toMatchObject({ data: { state: 'confirming', parsePreview: { reminderOnly: true } } })
+    await h.conversation.resolve({ kind: 'discard_understanding' })
+    expect(h.store.snapshot().events).toHaveLength(1)
+  })
+})

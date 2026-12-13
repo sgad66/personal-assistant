@@ -72,9 +72,9 @@ function AssignmentsPreview({ items, now }: {
           <span key={item.id} className="classic-home-preview-row">
             <span className="classic-home-task-box" aria-hidden="true" />
             <span className="classic-home-preview-label">{item.title}</span>
-            <time className="classic-home-preview-time" dateTime={item.due} data-overdue={Date.parse(item.due) <= now || undefined}>
+            {item.due ? <time className="classic-home-preview-time" dateTime={item.due} data-overdue={Date.parse(item.due) <= now || undefined}>
               {formatDateShort(Date.parse(item.due))}
-            </time>
+            </time> : <span className="classic-home-preview-time">{item.location?.slice(0, 8) || '不限时间'}</span>}
           </span>
         )) : <PreviewEmpty icon="checkCircle">{items.length ? '待办已全部完成' : '暂无未完成待办'}</PreviewEmpty>}
       </span>

@@ -9,6 +9,7 @@ import { dateWithWeekday, dateWithYear, eventWeekStart, eventWhen } from '../sch
 import { useImportStore } from '../stores/import-store'
 import { resolveMediaPreviewUrl } from '../media-preview-cache'
 import EventForm from './EventForm'
+import SourceProof from './SourceProof'
 import Icon from './Icon'
 import DrawerLayer from './DrawerLayer'
 
@@ -18,6 +19,7 @@ interface EventDetailProps {
 
 export default function EventDetail({ onClose }: EventDetailProps): React.ReactElement | null {
   const detail = useScheduleStore((state) => state.detail)
+  const expandEvidence = useScheduleStore((state) => state.expandEvidence)
   const updateEvent = useScheduleStore((state) => state.updateEvent)
   const cancelEvent = useScheduleStore((state) => state.cancelEvent)
   const navigate = useNavigationStore((state) => state.navigate)
@@ -359,6 +361,10 @@ export default function EventDetail({ onClose }: EventDetailProps): React.ReactE
               </div>
             </dl>
 
+            <SourceProof key={detail.eventId} evidence={detail.evidence} mediaId={detail.sourceMediaId} expanded={expandEvidence} />
+            {expandEvidence && !detail.evidence && !detail.sourceMediaId && (
+              <p className="drawer-shot-expired">原消息已移除，或这条旧日程没有来源记录。</p>
+            )}
             {detail.sourceMediaId && (
               <div className="drawer-shot-card">
                 <div className="drawer-shot-head">

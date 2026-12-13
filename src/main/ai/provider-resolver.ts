@@ -33,6 +33,8 @@ import { buildLocalImageDataUrl, localChatCompletion } from './local-ai-client'
 import type { LocalAiManager } from './local-ai-manager'
 import type { Logger } from '../observability/logger'
 import type { ICredentialVault } from './credential-vault'
+import { protectedCloudText } from './privacy-sandbox'
+import { localMediaBinding } from '@shared/ai/access-config'
 
 export type ProviderInstance =
   | ITextUnderstandingProvider
@@ -68,6 +70,8 @@ export type ResolvedChannel =
     }
 
 export interface ResolvedAccess {
+  /** Local-only handler for media, scans and detected sensitive text. */
+  readonly privateText?: ResolvedChannel
   readonly revision: number
   readonly status: AiAccessConfig['status']
   readonly timeouts?: TimeoutPreferences
@@ -281,7 +285,7 @@ function createLocalVisionProvider(
                 : ocrFallbackText
             const res = await textProvider.parse({ ...request, description: combined }, options)
             if (res.ok) {
-              return ok({ ...res.data, extractedText: ocrFallbackText })
+              return ok({ ...res.data, extractedText: ocrFallbackText, regions: ocr.data.regions })
             }
           }
         }
@@ -369,13 +373,27 @@ export function resolveAccess(
   deps: ResolverDeps
 ): ResolvedAccess {
   const localText = new LocalTextProvider(deps.localAi, deps.logger)
+  const sandbox = config.privacySandbox !== false
+  const text = resolveChannel('text', config.channels.text, config, deps, localText)
+  const media = (channel: 'vision' | 'asr'): ResolvedChannel => {
+    const binding = config.channels[channel]
+    if (sandbox && binding.enabled && binding.mode === 'ai') {
+      return resolveChannel(channel, { ...localMediaBinding(channel), presetId: binding.presetId }, config, deps, localText)
+    }
+    return resolveChannel(channel, binding, config, deps, localText)
+  }
   return {
     revision,
     status: config.status,
     timeouts: effectiveTimeoutPreferences(config.timeouts),
-    text: resolveChannel('text', config.channels.text, config, deps, localText),
-    vision: resolveChannel('vision', config.channels.vision, config, deps, localText),
-    asr: resolveChannel('asr', config.channels.asr, config, deps, localText)
+    ...(sandbox ? {
+      privateText: resolveChannel('text', { ...config.channels.text, mode: 'local' }, config, deps, localText)
+    } : {}),
+    text: sandbox && text.kind === 'ready' && text.actualPresetId !== 'local'
+      ? { ...text, provider: protectedCloudText(text.provider as ITextUnderstandingProvider) }
+      : text,
+    vision: media('vision'),
+    asr: media('asr')
   }
 }
 

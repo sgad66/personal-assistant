@@ -85,6 +85,7 @@ export interface PresetKeyRecord {
 }
 
 export interface AiAccessConfig {
+  readonly privacySandbox?: boolean
   readonly version: number
   readonly channels: Readonly<Record<AiChannelKind, ChannelBinding>>
   readonly keys: readonly PresetKeyRecord[]
@@ -121,6 +122,7 @@ export interface AiConfigWarning {
 }
 
 export interface AiAccessConfigView {
+  readonly privacySandbox?: boolean
   readonly contractVersion: number
   readonly version: number
   readonly status: AccessStatus
@@ -141,6 +143,7 @@ export interface AiAccessConfigView {
 }
 
 export interface AiAccessConfigInput {
+  readonly privacySandbox?: boolean
   readonly expectedVersion: number
   readonly channels: Readonly<Record<AiChannelKind, ChannelBindingInput>>
   readonly keyOps: readonly KeyOp[]
@@ -360,6 +363,7 @@ export function migrateLegacyConfig(raw: unknown, now = Date.now(), catalog?: Pr
         keys,
         status,
         lastSavedAt: typeof record.lastSavedAt === 'number' ? record.lastSavedAt : now,
+        privacySandbox: record.privacySandbox !== false,
         ...(typeof record.solution === 'string' ? { solution: record.solution as SolutionId } : {}),
         ...(Array.isArray(record.confirmations)
           ? { confirmations: record.confirmations as CapabilityGapConfirmation[] }
@@ -541,6 +545,7 @@ export function projectView(config: AiAccessConfig, options: ProjectViewOptions)
     asrModel: config.channels.asr.model,
     ...(config.solution ? { solution: config.solution } : {}),
     timeouts: effectiveTimeoutPreferences(config.timeouts),
+    privacySandbox: config.privacySandbox !== false,
     ...(options.diagnostics ? { diagnostics: options.diagnostics } : {}),
     storedKeys
   }

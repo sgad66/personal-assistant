@@ -192,6 +192,9 @@ export const IPC_CHANNELS = {
   focusStart: 'focus:start',
   focusAction: 'focus:action',
   focusChanged: 'focus:changed',
+  shieldRead: 'shield:read',
+  shieldAction: 'shield:action',
+  shieldChanged: 'shield:changed',
   agentResolve: 'agent:resolve',
   agentHistory: 'agent:history',
   generateFocusGraph: 'home:generate-focus-graph',
@@ -203,6 +206,10 @@ export const IPC_CHANNELS = {
   agentDeleteConversation: 'agent:delete-conversation',
   agentStream: 'event:agent-stream',
   scheduleWeek: 'schedule:week',
+  travelRoute: 'context:route',
+  travelCreate: 'context:trip',
+  travelDelay: 'context:delay',
+  travelDraft: 'context:draft',
   scheduleDetail: 'schedule:detail',
   scheduleCreate: 'schedule:create',
   scheduleUpdate: 'schedule:update',
@@ -254,6 +261,7 @@ export const IPC_CHANNELS = {
   careRan: 'event:care-ran',
   syncGetState: 'sync:get-state',
   socialAction: 'social:action',
+  gatherAction: 'gather:action',
   communitySettings: 'community:settings',
   communityKeywords: 'community:keywords',
   communityTimeout: 'community:timeout',
@@ -515,6 +523,7 @@ export interface GoalStatusRequest {
 export type GoalChangeReason = 'created' | 'updated' | 'run'
 
 export interface GoalChangeNotice {
+  readonly silent?: boolean
   readonly revision: number
   readonly reason: GoalChangeReason
   readonly goal?: GoalView
@@ -558,6 +567,7 @@ export interface MemoryChangeNotice {
 }
 
 export interface CareNotice {
+  readonly silent?: boolean
   readonly kind: CareKind
   readonly at: number
   readonly message: ConversationMessageDto
@@ -630,6 +640,8 @@ export type ResolutionCommand =
   | { readonly kind: 'confirm_candidates'; readonly selectedIndexes: readonly number[] }
   | { readonly kind: 'reject_candidates' }
   | { readonly kind: 'confirm_understanding' }
+  | { readonly kind: 'discard_understanding' }
+  | { readonly kind: 'review_change'; readonly token: string; readonly choice: 'apply' | 'discard' | 'reschedule' }
   | { readonly kind: 'reparse' }
   | {
       readonly kind: 'conflict_decision'
@@ -668,6 +680,7 @@ export interface ScheduleCreateInput {
 }
 
 export interface ScheduleUpdateInput {
+  readonly mobility?: import('./domain/types').Mobility
   readonly eventId: string
   readonly title?: string
   readonly startAt?: number
@@ -717,6 +730,7 @@ export interface MonitorScanResultDto {
 }
 
 export interface MonitorNoticeDto {
+  readonly silent?: boolean
   readonly kind: 'auto_scheduled' | 'detected' | 'checkin'
   readonly title: string
   readonly body: string
@@ -853,6 +867,7 @@ export interface PaBridge {
     orbSkin(style?: import('./forum').OrbSkin): Promise<import('./forum').OrbSkin>
   }
   social(action: import('./social').SocialAction): Promise<import('./social').SocialView>
+  gather(action: import('./gather').GatherAction): Promise<import('./gather').GatherView>
   app: {
     bootstrap(request: BootstrapRequest): Promise<HomeState>
     resetLocalRecords(): Promise<ResetLocalRecordsResult>
@@ -868,6 +883,7 @@ export interface PaBridge {
     act(action: FocusTimerAction): Promise<void>
     onChanged(callback: (timer: FocusTimer | null) => void): () => void
   }
+  shield: import('./shield').ShieldBridge
   agent: {
     submit(envelope: SubmitEnvelope): Promise<ConversationTurn>
     resolve(command: ResolutionCommand): Promise<ConversationTurn>
@@ -886,6 +902,10 @@ export interface PaBridge {
     readMedia(mediaId: string): Promise<ReadMediaResponse | null>
   }
   schedule: {
+    route(input: import('./context/travel').MapQuery): Promise<import('./context/travel').Route>
+    bookTrip(input: import('./context/travel').Booking): Promise<CreateOutcome>
+    delay(input: import('./context/travel').DelayRequest): Promise<void>
+    draft(input: import('./context/travel').DraftRequest): Promise<string>
     week(query: WeekQuery): Promise<WeekView>
     detail(query: EventDetailQuery): Promise<ScheduleEventDetail>
     create(input: ScheduleCreateInput): Promise<CreateOutcome>

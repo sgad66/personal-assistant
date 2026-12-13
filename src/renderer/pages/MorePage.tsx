@@ -28,6 +28,13 @@ const GROUPS: readonly Group[] = [
     title: '工具',
     entries: [
       {
+        key: 'context',
+        title: '情境助手',
+        hint: '顺路任务、延误调整、多人邀约、护盾与隐私',
+        icon: 'orbit',
+        page: 'context'
+      },
+      {
         key: 'board',
         title: '自定义看板',
         hint: '选择并排列今日节奏、打卡和专注计时等组件',

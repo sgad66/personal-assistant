@@ -1,4 +1,5 @@
 import { extractDocument } from '../providers/local-media'
+import { registerTravelHandlers } from './travel'
 import { ipcMain, Notification, shell } from 'electron'
 import type {
 
@@ -71,6 +72,7 @@ function throwWith(message: string): never {
 }
 
 export function registerIpcHandlers(ctx: AppContext): void {
+  registerTravelHandlers(ctx)
   const presence: { value: PresenceState } = { value: 'foreground' }
 
   ipcMain.handle(IPC_CHANNELS.generateDailyReview, (_event, request: unknown) => {
@@ -260,6 +262,7 @@ export function registerIpcHandlers(ctx: AppContext): void {
       parsed.data.eventId,
       {
         ...(parsed.data.title !== undefined ? { title: parsed.data.title } : {}),
+        ...(parsed.data.mobility !== undefined ? { mobility: parsed.data.mobility } : {}),
         ...(parsed.data.startAt !== undefined ? { startAt: parsed.data.startAt } : {}),
         ...(parsed.data.endAt !== undefined ? { endAt: parsed.data.endAt } : {}),
         ...(parsed.data.location !== undefined ? { location: parsed.data.location } : {}),

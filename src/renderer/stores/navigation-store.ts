@@ -1,15 +1,18 @@
 import { create } from 'zustand'
 
-export type Page = 'home' | 'agent' | 'week' | 'goals' | 'friends' | 'community' | 'more' | 'board' | 'memory' | 'settings'
+export type Page = 'home' | 'agent' | 'week' | 'goals' | 'friends' | 'community' | 'more' | 'board' | 'memory' | 'settings' | 'context'
+export type ContextTab = 'trip' | 'delay' | 'gather' | 'shield' | 'privacy'
 
 export type SettingsSection = 'general' | 'notify' | 'vision' | 'ai' | 'devices' | 'social' | 'data'
 
 export interface NavigateOptions {
+  readonly contextTab?: ContextTab
   /** 打开周日程时直接切到时间轴视图 */
   readonly weekTimeline?: boolean
 }
 
 interface NavigationState {
+  contextTab: ContextTab
   page: Page
   history: Page[]
   settingsSection: SettingsSection
@@ -23,6 +26,7 @@ interface NavigationState {
 
 export const useNavigationStore = create<NavigationState>((set, get) => ({
   page: 'home',
+  contextTab: 'trip',
   history: [],
   settingsSection: 'general',
   weekTimelineRequest: 0,
@@ -32,11 +36,13 @@ export const useNavigationStore = create<NavigationState>((set, get) => ({
     const weekTimelineRequest = options?.weekTimeline ? state.weekTimelineRequest + 1
       : page === 'week' ? state.weekTimelineRequest : 0
     if (state.page === page) {
+      if (page === 'context' && options?.contextTab) set({ contextTab: options.contextTab })
       if (weekTimelineRequest !== state.weekTimelineRequest) set({ weekTimelineRequest })
       return false
     }
     set({
       page,
+      contextTab: options?.contextTab ?? state.contextTab,
       history: [...state.history, state.page].slice(-10),
       weekTimelineRequest
     })

@@ -1,4 +1,5 @@
 import type { CareSettings, CareState, Goal, ScheduleEvent } from '@shared/domain/types'
+import { modelExcerpt } from '@shared/privacy'
 import type { CareNotice } from '@shared/ipc-contracts'
 import { careKindLabel, careDueKind, dateKey, normalizeCareSettings } from '@shared/care/schedule'
 import { fail, ok, type Result } from '@shared/result'
@@ -139,7 +140,7 @@ export class CareService {
     const recent = recentResult.ok
       ? recentResult.data.slice(-6).map((message) => ({
           role: message.role,
-          content: message.content.slice(0, 300)
+          content: modelExcerpt(message, 300)
         }))
       : []
     const summary = this.deps.summary.summary()

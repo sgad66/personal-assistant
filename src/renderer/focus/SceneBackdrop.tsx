@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react'
 import type { FocusTimer } from '@shared/focus-timer'
 import type { UiStyle } from '../stores/preferences-store'
 import { catalog, type FocusScene } from './scenes'
-import { emptySceneVideos, sceneVideos, type SceneVideo } from './scene-videos'
+import { actionRate, emptySceneVideos, sceneVideos, type SceneVideo } from './scene-videos'
 import { gesture, pixelSeed, restAfter } from './gesture'
 import { drawScene } from './scene-effects'
 import { drawPixelScene } from './pixel-scene'
@@ -20,8 +20,7 @@ interface BackdropProps {
 
 function videoRate(scene: FocusScene, motion: number): number {
   if (!motion) return 0
-  // Keep the natural cadence of hand movements at either end of the slider.
-  if (scene !== 'studio') return motion <= 55 ? .8 + .2 * motion / 55 : 1 + .2 * (motion - 55) / 45
+  if (scene !== 'studio') return actionRate(motion)
   // Both studios have 48 distinct frames per second. Map the slider to
   // 30–60 fps, keeping the default (55) at the original speed.
   const fps = motion <= 55 ? 30 + 18 * motion / 55 : 48 + 12 * (motion - 55) / 45
@@ -106,6 +105,7 @@ function CanvasScene({ scene, activity, style, motion, progress, phase, companio
     if (!ctx || !image) return
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)')
     const complete = phase === 'complete'
+    if (!complete) finish.current = 0
     let timeout = 0
 
     const paint = (): void => {

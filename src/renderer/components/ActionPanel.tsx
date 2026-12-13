@@ -6,6 +6,7 @@ import { detectEndTimeNeed } from '@shared/conversation/end-time'
 import { useAgentStore } from '../stores/agent-store'
 import ImportContextBlock, { type ImportPanelContext } from './ImportContextBlock'
 import Icon from './Icon'
+import SourceProof from './SourceProof'
 
 interface ActionPanelProps {
   readonly conversationState: ConversationState
@@ -32,6 +33,42 @@ export default function ActionPanel({
       setSelected([])
     }
   }, [candidates])
+
+  if ((conversationState === 'confirming' || conversationState === 'conflict') && preview?.change) {
+    const { action, token, before } = preview.change
+    const cancel = action === 'cancel'
+    const review = (choice: 'apply' | 'discard' | 'reschedule'): void =>
+      onResolve({ kind: 'review_change', token, choice })
+    return (
+      <section className="decision-card is-conflict" aria-label="日程变更确认">
+        <div className="decision-head">
+          <span className="decision-icon"><Icon name="alert" size={18} /></span>
+          <div>
+            <h3>{cancel ? '确认取消日程？' : '确认修改日程？'}</h3>
+            <p>{cancel ? '这条日程及关联提醒将被取消。' : `原安排 · ${before}`}</p>
+          </div>
+        </div>
+        <PreviewBlock preview={preview} />
+        <SourceProof evidence={preview.evidence} mediaId={preview.sourceMediaId} />
+        {!!conflicts?.length && (
+          <ul className="conflict-list">
+            {conflicts.map(item => <li key={item.eventId}>
+              <strong>与「{item.title}」重叠</strong>
+              <span>{formatDateLabel(item.startAt)} {formatRange(item.startAt, item.endAt)}</span>
+            </li>)}
+          </ul>
+        )}
+        <div className="decision-actions">
+          <button type="button" className="btn btn-ghost" onClick={() => review('discard')}>保留原安排</button>
+          {!cancel && <button type="button" className="btn btn-quiet" onClick={() => review('reschedule')}>另选时间</button>}
+          <span className="decision-spacer" />
+          <button type="button" className={cancel ? 'btn btn-danger' : 'btn btn-primary'} onClick={() => review('apply')}>
+            {cancel ? '确认取消日程' : conflicts?.length ? '仍然修改' : '确认修改'}
+          </button>
+        </div>
+      </section>
+    )
+  }
 
   if (conversationState === 'clarifying') {
     if (preview && preview.missingFields.includes('endAt') && preview.startAt !== undefined) {
@@ -66,6 +103,7 @@ export default function ActionPanel({
               </p>
             </div>
           </div>
+          <SourceProof evidence={preview.evidence} mediaId={preview.sourceMediaId} />
           <div className="decision-quick-row">
             {quickOptions.map((option) => (
               <button
@@ -100,6 +138,7 @@ export default function ActionPanel({
             <p>请直接输入补充内容，我会把它合并到刚才这件事里。</p>
           </div>
         </div>
+        <SourceProof evidence={preview?.evidence} mediaId={preview?.sourceMediaId} />
       </section>
     )
   }
@@ -113,17 +152,21 @@ export default function ActionPanel({
           </span>
           <div>
             <h3>我理解的是这样</h3>
-            <p>确认后就会写入日程。</p>
+            <p>{preview.reminderOnly ? '只写入日程提醒，不会发送消息、下单或付款。' : '确认后就会写入日程。'}</p>
           </div>
         </div>
         {importContext && <ImportContextBlock {...importContext} />}
         <PreviewBlock preview={preview} />
+        <SourceProof evidence={preview.evidence} mediaId={preview.sourceMediaId} />
         <div className="decision-actions">
           <button type="button" className="btn btn-primary" onClick={() => onResolve({ kind: 'confirm_understanding' })}>
             确认安排
           </button>
           <button type="button" className="btn btn-ghost" onClick={onReparse}>
             重新描述
+          </button>
+          <button type="button" className="btn btn-quiet" onClick={() => onResolve({ kind: 'discard_understanding' })}>
+            放弃
           </button>
         </div>
       </section>
@@ -169,6 +212,7 @@ export default function ActionPanel({
                     <em>{describe(candidate)}</em>
                   </span>
                 </label>
+                <SourceProof evidence={candidate.evidence} mediaId={candidate.sourceMediaId} />
               </li>
             )
           })}
@@ -217,6 +261,8 @@ export default function ActionPanel({
             <p>可以换个时间，也可以仍然创建。</p>
           </div>
         </div>
+        {preview && <PreviewBlock preview={preview} />}
+        <SourceProof evidence={preview?.evidence} mediaId={preview?.sourceMediaId} />
         <ul className="conflict-list">
           {conflicts.map((conflict) => (
             <li key={conflict.eventId}>
@@ -267,6 +313,7 @@ export default function ActionPanel({
             <p>没有重复写入。如果要调整，可以直接告诉我新的时间。</p>
           </div>
         </div>
+        <SourceProof evidence={preview?.evidence} mediaId={preview?.sourceMediaId} />
       </section>
     )
   }

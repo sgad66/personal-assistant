@@ -33,7 +33,28 @@ export type OriginDevice = 'desktop' | 'mobile'
 export type SyncStatus = 'synced' | 'pending_upload' | 'conflict'
 export type EventVariant = 'authoritative' | 'conflict'
 
+export interface SourceRegion {
+  readonly left: number
+  readonly top: number
+  readonly right: number
+  readonly bottom: number
+}
+
+export interface SourceEvidence {
+  readonly label: string
+  readonly excerpt: string
+  readonly highlight?: string
+  readonly messageId?: string
+  readonly region?: SourceRegion
+}
+
+export type Mobility = 'fixed' | 'flexible' | 'low'
+
 export interface ScheduleEvent {
+  evidence?: SourceEvidence
+  mobility?: Mobility
+  tripFor?: string
+  errandIds?: string[]
   eventId: string
   title: string
   startAt: number
@@ -208,6 +229,7 @@ export interface ReminderRecord {
 }
 
 export interface PendingIntent {
+  evidence?: SourceEvidence
   title: string
   startAt?: number
   endAt?: number
@@ -232,6 +254,9 @@ export interface ConversationSession {
   pendingConflictIds?: string[]
   pendingConflictCandidates?: PendingIntent[]
   pendingModification?: {
+    readonly token: string
+    readonly action: 'modify' | 'cancel'
+    readonly snapshot: string
     readonly eventId: string
     readonly patch: Partial<Pick<ScheduleEvent, 'title' | 'startAt' | 'endAt' | 'location' | 'note'>>
   }
@@ -253,6 +278,10 @@ export interface ConflictItem {
 }
 
 export interface ParsePreview {
+  change?: { readonly token: string; readonly action: 'modify' | 'cancel'; readonly before: string }
+  reminderOnly?: boolean
+  evidence?: SourceEvidence
+  sourceMediaId?: string
   title?: string
   startAt?: number
   endAt?: number
@@ -264,6 +293,9 @@ export interface ParsePreview {
 }
 
 export interface WeekItem {
+  mobility?: Mobility
+  tripFor?: string
+  errandIds?: string[]
   eventId: string
   title: string
   startAt: number
@@ -293,6 +325,7 @@ export interface WeekView {
 }
 
 export interface ScheduleEventDetail extends WeekItem {
+  evidence?: SourceEvidence
   note?: string
   sourceModality: InputModality
   reminderStatus: ReminderStatus

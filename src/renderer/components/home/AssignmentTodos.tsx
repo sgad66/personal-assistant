@@ -1,13 +1,11 @@
 import React, { useId, useRef, useState } from 'react'
 import { DAY_MS, HOUR_MS, MINUTE_MS } from '@shared/time-kit'
+import { inferPlace, type Errand } from '@shared/context/travel'
+import { useNavigationStore } from '../../stores/navigation-store'
 import DeleteHomeItem from './DeleteHomeItem'
 import './assignment-todos.css'
 
-interface Assignment {
-  readonly id: string
-  readonly title: string
-  readonly due: string
-  readonly done: boolean
+interface Assignment extends Errand {
   readonly completedAt?: number
 }
 
@@ -39,7 +37,9 @@ export function readAssignments(): Assignment[] {
     if (Array.isArray(saved)) {
       return saved.filter((item): item is Assignment =>
         item && typeof item.id === 'string' && typeof item.title === 'string' &&
-        typeof item.due === 'string' && Number.isFinite(Date.parse(item.due)) && typeof item.done === 'boolean'
+        typeof item.due === 'string' && (!item.due || Number.isFinite(Date.parse(item.due))) && typeof item.done === 'boolean' &&
+        (item.location === undefined || typeof item.location === 'string') &&
+        (item.minutes === undefined || Number.isInteger(item.minutes) && item.minutes >= 1 && item.minutes <= 120)
       )
     }
   } catch {
@@ -52,17 +52,20 @@ export function sortAssignments(items: readonly Assignment[], sort = readSort())
   // The saved array keeps insertion order, including records from earlier versions.
   const ordered = sort === 'added' ? [...items].reverse() : [...items]
   return ordered.sort((a, b) =>
-    Number(a.done) - Number(b.done) || (sort === 'due' ? Date.parse(a.due) - Date.parse(b.due) : 0)
+    Number(a.done) - Number(b.done) || (sort === 'due' ? (a.due ? Date.parse(a.due) : Infinity) - (b.due ? Date.parse(b.due) : Infinity) : 0)
   )
 }
 
-export default function AssignmentTodos({ now }: { readonly now: number }): React.ReactElement {
+export default function AssignmentTodos({ now, embedded = false }: { readonly now: number; readonly embedded?: boolean }): React.ReactElement {
   const titleInput = useRef<HTMLInputElement>(null)
   const headingId = useId()
   const [items, setItems] = useState(readAssignments)
   const [sort, setSort] = useState(readSort)
   const [title, setTitle] = useState('')
   const [due, setDue] = useState('')
+  const [place, setPlace] = useState<string>()
+  const [minutes, setMinutes] = useState('5')
+  const location = place ?? inferPlace(title)
   const [editing, setEditing] = useState<string>()
   const [error, setError] = useState('')
   const sorted = sortAssignments(items, sort)
@@ -79,6 +82,7 @@ export default function AssignmentTodos({ now }: { readonly now: number }): Reac
   function save(next: Assignment[]): boolean {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(next))
+      window.dispatchEvent(new Event('pa:assignments'))
       setItems(next)
       setError('')
       return true
@@ -91,16 +95,19 @@ export default function AssignmentTodos({ now }: { readonly now: number }): Reac
   function clearForm(): void {
     setTitle('')
     setDue('')
+    setPlace(undefined)
+    setMinutes('5')
     setEditing(undefined)
   }
 
   function submit(event: React.FormEvent<HTMLFormElement>): void {
     event.preventDefault()
     const cleanTitle = title.trim()
-    if (!cleanTitle || !Number.isFinite(Date.parse(due))) return
+    if (!cleanTitle || (due && !Number.isFinite(Date.parse(due)))) return
+    const fields = { title: cleanTitle, due, location: location.trim() || undefined, minutes: location.trim() ? Number(minutes) : undefined }
     const next = editing
-      ? items.map((item) => item.id === editing ? { ...item, title: cleanTitle, due } : item)
-      : [...items, { id: crypto.randomUUID(), title: cleanTitle, due, done: false }]
+      ? items.map((item) => item.id === editing ? { ...item, ...fields } : item)
+      : [...items, { id: crypto.randomUUID(), ...fields, done: false }]
     if (save(next)) {
       clearForm()
       titleInput.current?.focus()
@@ -111,6 +118,8 @@ export default function AssignmentTodos({ now }: { readonly now: number }): Reac
     <section className="assignment-panel" aria-labelledby={headingId}>
       <header className="assignment-heading">
         <h3 id={headingId}>待办事项</h3>
+        {!embedded && <button type="button" className="btn btn-quiet btn-sm"
+          onClick={() => useNavigationStore.getState().navigate('context', { contextTab: 'trip' })}>顺路安排</button>}
         <select className="assignment-sort" aria-label="待办排序" value={sort}
           onChange={(event) => changeSort(event.target.value === 'added' ? 'added' : 'due')}>
           <option value="due">最早截止优先</option>
@@ -124,10 +133,17 @@ export default function AssignmentTodos({ now }: { readonly now: number }): Reac
             onChange={(event) => setTitle(event.target.value)} />
         </label>
         <label>
-          截止时间
-          <input type="datetime-local" value={due} required onChange={(event) => setDue(event.target.value)} />
+          地点或场景{place === undefined && location ? ' · 自动识别' : ''}
+          <input value={location} maxLength={100} placeholder="如南门驿站" onChange={e => setPlace(e.target.value)} />
         </label>
-        <button type="submit" className="btn btn-primary btn-sm" disabled={!title.trim() || !due}>
+        {location.trim() && <label className="assignment-stay">办理分钟
+          <input type="number" value={minutes} min={1} max={120} required onChange={e => setMinutes(e.target.value)} />
+        </label>}
+        <label>
+          截止时间（可选）
+          <input type="datetime-local" value={due} onChange={(event) => setDue(event.target.value)} />
+        </label>
+        <button type="submit" className="btn btn-primary btn-sm" disabled={!title.trim()}>
           {editing ? '保存修改' : '添加待办'}
         </button>
         {editing && <button type="button" className="btn btn-quiet btn-sm" onClick={clearForm}>取消编辑</button>}
@@ -149,16 +165,19 @@ export default function AssignmentTodos({ now }: { readonly now: number }): Reac
                 <div className="assignment-text">
                   <strong>{item.title}</strong>
                   <div className="assignment-date">
-                    截止 <time dateTime={item.due}>{deadlineFormat.format(new Date(item.due))}</time>
+                    {item.location && <span>{item.location} · {item.minutes ?? 5} 分钟　</span>}
+                    {item.due && <>截止 <time dateTime={item.due}>{deadlineFormat.format(new Date(item.due))}</time></>}
                   </div>
                 </div>
                 <span className={expired ? 'assignment-remaining is-expired' : 'assignment-remaining'}>
-                  {item.done ? '已完成' : expired ? '已逾期' : formatRemaining(remaining)}
+                  {item.done ? '已完成' : !item.due ? '不限时间' : expired ? '已逾期' : formatRemaining(remaining)}
                 </span>
                 <button type="button" className="btn btn-quiet btn-sm" aria-label={'编辑：' + item.title}
                   onClick={() => {
                     setTitle(item.title)
                     setDue(item.due)
+                    setPlace(item.location)
+                    setMinutes(String(item.minutes ?? 5))
                     setEditing(item.id)
                     titleInput.current?.focus()
                   }}>编辑</button>

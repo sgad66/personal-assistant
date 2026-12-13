@@ -1,6 +1,7 @@
 import type { BrowserWindow } from 'electron'
 import { Notification } from 'electron'
 import type { ReminderPayload } from '@shared/ipc-contracts'
+import type { ShieldDigest } from '@shared/shield'
 import { IPC_CHANNELS } from '@shared/ipc-contracts'
 import { formatDeadlineRemaining } from '@shared/reminder/deadline-reminder'
 import { formatScheduleReminderStatus, type ReminderPresentation } from '@shared/reminder/presentation'
@@ -12,6 +13,7 @@ const SYSTEM_NOTIFY_FLOOR_MS = 10 * 60_000
 export interface NotifierOptions {
   readonly isSilentBackground?: () => boolean
   readonly isFocusMode?: () => boolean
+  readonly allowUrgentInFocus?: () => boolean
   readonly reminderPresentation?: () => ReminderPresentation
   readonly showMainWindow?: () => void
   readonly clock?: () => number
@@ -114,24 +116,30 @@ export class Notifier {
     this.presentSystem(title, body, targetPage)
   }
 
+  presentDigest(digest: ShieldDigest): void {
+    this.presentSystem(`专注摘要 · ${digest.count} 条更新`, digest.lines.map(line => line.text).join('\n'), undefined, false, true)
+  }
+
   private presentSystem(
     title: string,
     body: string,
     targetPage?: 'agent' | 'week' | 'home',
-    urgent = false
+    urgent = false,
+    digest = false
   ): void {
-    if (this.options?.isFocusMode?.()) return
+    const interrupt = urgent && this.options?.allowUrgentInFocus?.() && this.options?.isFocusMode?.()
+    if (!interrupt && !digest && this.options?.isFocusMode?.()) return
     const window = this.getWindow()
-    if (window && !window.isDestroyed() && window.isVisible() && window.isFocused()) return
+    if (!interrupt && window && !window.isDestroyed() && window.isVisible() && window.isFocused()) return
     if (!Notification.isSupported()) return
     const now = this.options?.clock ? this.options.clock() : Date.now()
-    if (!urgent && this.lastSystemNotifyAt > 0 && now - this.lastSystemNotifyAt < SYSTEM_NOTIFY_FLOOR_MS) {
+    if (!urgent && !digest && this.lastSystemNotifyAt > 0 && now - this.lastSystemNotifyAt < SYSTEM_NOTIFY_FLOOR_MS) {
       return
     }
     this.lastSystemNotifyAt = now
     const silent = this.options?.isSilentBackground ? this.options.isSilentBackground() : true
     try {
-      const notification = new Notification({ title, body, silent: urgent ? false : silent })
+      const notification = new Notification({ title, body, silent: digest || (!urgent && silent) })
       notification.on('click', () => {
         const current = this.getWindow()
         if (!current || current.isDestroyed()) return

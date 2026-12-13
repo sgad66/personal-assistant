@@ -5,6 +5,14 @@ import { existsSync } from 'node:fs'
 import type { Logger } from '../observability/logger'
 import { ok, fail } from '@shared/result'
 import { messageKeyOf } from '@shared/error-catalog'
+import type { OcrResult } from './types'
+import { z } from 'zod'
+
+const coordinate = z.number().min(0).max(1)
+const layoutSchema = z.object({
+  text: z.string(),
+  regions: z.array(z.object({ text: z.string(), left: coordinate, top: coordinate, right: coordinate, bottom: coordinate }))
+})
 
 const run = promisify(execFile)
 function mediaRoot(): string {
@@ -52,9 +60,12 @@ async function recognize(channel: 'vision' | 'asr', path: string, logger?: Logge
   const started = Date.now()
   try {
     const result = await run(join(mediaHome(root), '.media-env', 'python.exe'),
-      ['-I', '-X', 'utf8', join(root, 'scripts', 'media.py'), channel, path],
+      ['-I', '-X', 'utf8', join(root, 'scripts', 'media.py'), channel, path, ...(channel === 'vision' ? ['--layout'] : [])],
       { cwd: root, windowsHide: true, timeout: 90000, maxBuffer: 1024 * 1024 })
-    const text = result.stdout.trim()
+    const recognized: OcrResult = channel === 'vision'
+      ? layoutSchema.parse(JSON.parse(result.stdout))
+      : { text: result.stdout.trim() }
+    const text = recognized.text.trim()
     if (text.length === 0) {
       if (channel === 'vision') {
         return fail('E_OCR_NO_TEXT', messageKeyOf('E_OCR_NO_TEXT'), true, {
@@ -64,7 +75,7 @@ async function recognize(channel: 'vision' | 'asr', path: string, logger?: Logge
       }
       return fail('E_ASR_FAIL', messageKeyOf('E_ASR_FAIL'), true)
     }
-    return ok({ text })
+    return ok({ ...recognized, text })
   } catch (error) {
     const processError = error as { code?: number | string; killed?: boolean; stderr?: string }
     const timeout = processError.killed === true

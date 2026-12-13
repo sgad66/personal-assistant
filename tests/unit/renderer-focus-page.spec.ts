@@ -421,6 +421,22 @@ it.each(['classic', 'nebula'] as const)('keeps both %s studio clips smooth at lo
   }
 })
 
+it.each(['classic', 'nebula'] as const)('keeps %s gestures near real time across the motion range', async uiStyle => {
+  usePreferencesStore.setState({ uiStyle })
+  await render()
+  change('input[maxlength]', '喝茶')
+  const film = currentLoop()
+  expect(film.src).toContain('/cafe.webm')
+  expect(film.playbackRate).toBe(1)
+  act(() => button('场景设置，' + catalog[uiStyle].cafe.title).click())
+  change('input[aria-label="动态强度"]', '1')
+  expect(film.playbackRate).toBeGreaterThanOrEqual(.8)
+  expect(film.playbackRate).toBeLessThan(1)
+  change('input[aria-label="动态强度"]', '100')
+  expect(currentLoop()).toBe(film)
+  expect(film.playbackRate).toBe(1.2)
+})
+
 it('respects reduced motion, background visibility and motion controls on a single loop', async () => {
   const reduced = Object.assign(new EventTarget(), { matches: true })
   vi.stubGlobal('matchMedia', () => reduced)

@@ -172,6 +172,7 @@ export class AiConfigService {
       ...(input.solution ? { solution: input.solution } : {}),
       ...(input.confirmations ? { confirmations: input.confirmations.slice(-20) } : {}),
       ...(timeoutPrefs ? { timeouts: timeoutPrefs } : {}),
+      privacySandbox: input.privacySandbox ?? current.privacySandbox ?? true,
       ...(current.legacy ? { legacy: current.legacy } : {})
     }
 

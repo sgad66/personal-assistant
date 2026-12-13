@@ -34,6 +34,7 @@ export interface KeyDraft {
 }
 
 export interface AiDraft {
+  readonly privacySandbox?: boolean
   readonly expectedVersion: number
   readonly bindings: Readonly<Record<AiChannelKind, ChannelBindingInput>>
   readonly keyDrafts: readonly KeyDraft[]
@@ -88,6 +89,7 @@ export function createDraft(view: AiAccessConfigView): AiDraft {
   })
   return {
     expectedVersion: view.version,
+    privacySandbox: view.privacySandbox !== false,
     bindings,
     keyDrafts,
     touchedChannels: [],
@@ -274,6 +276,7 @@ export function recommendedDraft(catalog: PresetCatalog, previous: AiDraft): AiD
     advancedChannels: [],
     solution: 'groq_free',
     timeouts: effectiveTimeoutPreferences(previous.timeouts),
+    privacySandbox: previous.privacySandbox,
     ...(previous.confirmations ? { confirmations: previous.confirmations } : {})
   }
 }
@@ -320,6 +323,7 @@ export function toConfigInput(draft: AiDraft): AiAccessConfigInput {
   return {
     expectedVersion: draft.expectedVersion,
     channels: draft.bindings,
+    privacySandbox: draft.privacySandbox !== false,
     keyOps,
     timeouts: effectiveTimeoutPreferences(draft.timeouts),
     ...(draft.solution ? { solution: draft.solution } : {}),
@@ -337,6 +341,7 @@ export function appendConfirmation(draft: AiDraft, confirmation: CapabilityGapCo
 }
 
 export function isDirty(draft: AiDraft, view: AiAccessConfigView): boolean {
+  if ((draft.privacySandbox !== false) !== (view.privacySandbox !== false)) return true
   if (draft.solution !== view.solution) return true
   if ((draft.timeouts?.relaxed ?? false) !== view.timeouts.relaxed) return true
   for (const channel of AI_CHANNELS) {

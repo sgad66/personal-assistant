@@ -15,12 +15,13 @@ interface ScheduleState {
   error?: string
   detail: ScheduleEventDetail | undefined
   detailOpen: boolean
+  expandEvidence?: boolean
   revision: number
   load: (weekStart?: number) => Promise<void>
   refresh: () => Promise<void>
   goToCurrentWeek: (now?: number) => Promise<GoToCurrentWeekResult>
   invalidate: (revision: number) => void
-  openDetail: (eventId: string) => Promise<void>
+  openDetail: (eventId: string, expandEvidence?: boolean) => Promise<void>
   closeDetail: () => void
   createEvent: (input: ScheduleCreateInput) => Promise<CreateOutcome | undefined>
   updateEvent: (input: ScheduleUpdateInput) => Promise<UpdateOutcome | undefined>
@@ -95,11 +96,11 @@ export const useScheduleStore = create<ScheduleState>((set, get) => ({
     void get().load()
   },
 
-  openDetail: async (eventId) => {
+  openDetail: async (eventId, expandEvidence = false) => {
     const seq = ++detailSeq
     try {
       const detail = await window.pa.schedule.detail({ eventId })
-      if (seq === detailSeq) set({ detail, detailOpen: true, error: undefined })
+      if (seq === detailSeq) set({ detail, detailOpen: true, expandEvidence, error: undefined })
     } catch (error) {
       if (seq === detailSeq) set({ error: errorTextOf(error, '该事项已不存在') })
     }

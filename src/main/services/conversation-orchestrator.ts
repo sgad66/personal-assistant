@@ -5,7 +5,8 @@ import type {
   InputModality,
   MessageMediaAttachment,
   MessageQuote,
-  PendingIntent
+  PendingIntent,
+  ScheduleEvent
 } from '@shared/domain/types'
 import type {
   ConversationListResponse,
@@ -23,6 +24,7 @@ import type {
   RetryAffordance
 } from '@shared/ipc-contracts'
 import { messageKeyOf } from '@shared/error-catalog'
+import { containsSensitiveText, modelExcerpt } from '@shared/privacy'
 import { errorText, translate } from '@shared/message-catalog'
 import { goalCadenceLabel } from '@shared/goals/schedule'
 import { fail, ok, type Result } from '@shared/result'
@@ -41,6 +43,7 @@ import type { ConversationRepository } from '../storage/conversation-repository'
 import type { DataStore } from '../storage/data-store'
 import type { ParseOrchestrator, ParseLastFailure, ParseOutcome } from './parse-orchestrator'
 import { updatedEventInterval, type ScheduleService } from './schedule-service'
+import { sourceEvidence } from './source-evidence'
 import type { GoalService } from './goal-service'
 import type { ContextAssembler } from './context-assembler'
 import type { ConversationSummaryService } from './conversation-summary-service'
@@ -82,6 +85,19 @@ export interface ConversationDeps {
 }
 
 const CONFIRM_THRESHOLD = 0.6
+
+type PendingChange = NonNullable<ConversationSession['pendingModification']>
+
+function changeSnapshot(event: ScheduleEvent): string {
+  return JSON.stringify([event.status, event.title, event.startAt, event.endAt, event.location, event.note,
+    event.isDeadlineOnly, event.deadlineAt, event.updatedAt])
+}
+
+function reminderOnly(candidate: PendingIntent): boolean {
+  return /付款|转账|支付|打款|扣款|下单|购买|缴费|汇款|发(?:送)?(?:消息|短信|邮件|微信)|发给|通知(?:他|她|对方)/.test(
+    candidate.title + ' ' + candidate.originalText
+  )
+}
 
 const CONTEXT_HINTS_MAX = 6
 const CONTEXT_HINT_CHARS = 200
@@ -236,7 +252,8 @@ export class ConversationOrchestrator {
         }
       }
 
-      if (plainText && this.deps.web) {
+      const webSafe = plainText && !containsSensitiveText(plainText)
+      if (webSafe && this.deps.web) {
         const openIntent = detectOpenWebIntent(plainText)
         if (openIntent) {
           hooks?.onProgress?.('正在打开网页…')
@@ -273,7 +290,7 @@ export class ConversationOrchestrator {
       }
 
       const webHints: string[] = []
-      if (plainText && this.deps.web && this.deps.web.getSettings().enabled) {
+      if (webSafe && this.deps.web && this.deps.web.getSettings().enabled) {
         const urls = extractHttpUrls(plainText)
         if (urls.length > 0) {
           hooks?.onProgress?.('正在读取网页正文…')
@@ -369,9 +386,10 @@ export class ConversationOrchestrator {
       }
 
       const outcome = parsed.data
+      const imageAttachments = userMessage.media?.filter(media => media.kind === 'image') ?? []
       if (this.activeSourceMediaId && this.deps.screenshots) {
         const enriched = this.deps.screenshots.enrich(this.activeSourceMediaId, {
-          contentText: outcome.description || outcome.replyText || '',
+          contentText: outcome.images?.[0]?.text || outcome.description || '',
           now
         })
         if (enriched.removedDuplicateId && enriched.canonicalId !== this.activeSourceMediaId) {
@@ -379,9 +397,20 @@ export class ConversationOrchestrator {
           this.activeSourceMediaId = enriched.canonicalId
           this.replaceMessageMediaId(userMessage.messageId, oldId, enriched.canonicalId)
         }
-        for (const cand of outcome.candidates) {
-          if (!cand.sourceMediaId) cand.sourceMediaId = this.activeSourceMediaId
-        }
+      }
+      for (const item of outcome.candidates) {
+        const images = outcome.images ?? []
+        const match = images.findIndex(image => image.text.includes(item.title))
+        const index = match < 0 ? 0 : match
+        const source = images[index]
+        const mediaId = index === 0 ? this.activeSourceMediaId : imageAttachments[index]?.mediaId
+        if (mediaId) item.sourceMediaId = mediaId
+        const label = source ? '截图识别' : envelope.attachment || outcome.importSource ? '导入文件' :
+          envelope.modality === 'voice' ? '语音转写' : '对话原文'
+        item.evidence = sourceEvidence(
+          source?.text ?? outcome.description, label, item, userMessage.messageId,
+          index === 0 && mediaId !== turnImageMediaId ? undefined : source?.regions
+        )
       }
       const outcomeQuotes: MessageQuote[] = [
         ...(envelope.quotes ?? []),
@@ -422,6 +451,7 @@ export class ConversationOrchestrator {
         return ok(this.turn('idle', userMessage, assistant))
       }
       if (envelope.attachment && outcome.intentKind === 'schedule' && outcome.candidates.length > 1 &&
+          !outcome.candidates.some(reminderOnly) &&
           outcome.confidence >= CONFIRM_THRESHOLD) {
         const remaining: PendingIntent[] = []
         const lines: string[] = []
@@ -492,6 +522,34 @@ export class ConversationOrchestrator {
     this.activeQuotes = undefined
     const session = this.deps.store.session
     const userMessage = this.appendUserMessage(describeCommand(command), 'text', now)
+
+    if (command.kind === 'review_change') {
+      const change = session.pendingModification
+      const intent = session.pendingIntent
+      if (!change || !intent || change.token !== command.token ||
+          (session.state !== 'confirming' && session.state !== 'conflict')) {
+        return this.stateMismatch(userMessage, now)
+      }
+      if (command.choice === 'discard') {
+        this.setSession({ state: 'idle' }, now)
+        return ok(this.turn('idle', userMessage, this.appendAssistant('已保留原日程和提醒。', 'parsed', now)))
+      }
+      const current = this.deps.schedule.findEvent(change.eventId)
+      if (!current || changeSnapshot(current) !== change.snapshot) return this.staleChange(userMessage, now)
+      if (command.choice === 'reschedule') {
+        if (change.action !== 'modify') return this.stateMismatch(userMessage, now)
+        this.setSession({ state: 'clarifying', pendingConflictIds: [] }, now)
+        return ok(this.turn('clarifying', userMessage, this.appendAssistant('请告诉我新的时间。', 'clarifying', now)))
+      }
+      if (change.action === 'cancel') return this.applyCancellation(change.eventId, userMessage, now)
+      const conflicts = this.deps.schedule.detectConflict(updatedEventInterval(current, change.patch), change.eventId)
+      if (conflicts.some(item => !session.pendingConflictIds?.includes(item.eventId))) {
+        return ok(this.reviewModification(current, change.patch, intent, userMessage, now))
+      }
+      return ok(this.writeModification(change, userMessage, now, conflicts.length > 0))
+    }
+
+    if (session.pendingModification && command.kind !== 'supplement') return this.stateMismatch(userMessage, now)
 
     if (command.kind === 'supplement') {
       if (session.state !== 'clarifying' && session.state !== 'failed') {
@@ -667,6 +725,12 @@ export class ConversationOrchestrator {
       return ok(this.writeCandidateTurn(session.pendingIntent, userMessage, false, now))
     }
 
+    if (command.kind === 'discard_understanding') {
+      if (session.state !== 'confirming') return this.stateMismatch(userMessage, now)
+      this.setSession({ state: 'idle' }, now)
+      return ok(this.turn('idle', userMessage, this.appendAssistant('已放弃，未写入日程。', 'parsed', now)))
+    }
+
     if (command.kind === 'reparse') {
       if (session.state !== 'confirming' && session.state !== 'failed') {
         return this.stateMismatch(userMessage, now)
@@ -700,9 +764,6 @@ export class ConversationOrchestrator {
         this.setSession({ state: 'clarifying', pendingConflictIds: session.pendingConflictIds ?? [] }, now)
         const assistant = this.appendAssistant('请告诉我新的时间，例如“改到明天下午四点”。', 'clarifying', now)
         return ok(this.turn('clarifying', userMessage, assistant))
-      }
-      if (session.pendingModification) {
-        return ok(this.writeModification(session.pendingModification, session.pendingIntent, userMessage, now, true))
       }
       return ok(this.writeCandidateTurn(session.pendingIntent, userMessage, true, now))
     }
@@ -802,7 +863,7 @@ export class ConversationOrchestrator {
       .slice(-CONTEXT_HINTS_MAX)
       .map((message) => {
         const who = message.role === 'user' ? '用户' : '助手'
-        return `${who}：${message.content.slice(0, CONTEXT_HINT_CHARS)}`
+        return `${who}：${modelExcerpt(message, CONTEXT_HINT_CHARS)}`
       })
       .filter((line) => line.length > 3)
   }
@@ -1010,7 +1071,7 @@ export class ConversationOrchestrator {
       )
     }
 
-    if (step === 'confirm_recap') {
+    if (step === 'confirm_recap' || reminderOnly(candidate)) {
       this.setSession({ state: 'confirming', pendingIntent: candidate }, now)
       const assistant = this.appendAssistant(
         `我理解的是：${describeIntent(candidate)}，对吗？`,
@@ -1053,12 +1114,22 @@ export class ConversationOrchestrator {
 
   private handleCancel(userMessage: ConversationMessage, now: number): Result<ConversationTurn> {
     const lastEventId = this.deps.store.session.lastEventId
-    if (!lastEventId) {
+    const event = lastEventId ? this.deps.schedule.findEvent(lastEventId) : undefined
+    if (!event || event.status !== 'active') {
       this.setSession({ state: 'idle' }, now)
       const assistant = this.appendAssistant('当前没有可以取消的安排。', 'parsed', now)
       return ok(this.turn('idle', userMessage, assistant))
     }
-    const cancelled = this.deps.schedule.cancelEvent(lastEventId, now)
+    const intent: PendingIntent = {
+      title: event.title, startAt: event.startAt, endAt: event.endAt, location: event.location,
+      sourceModality: userMessage.modality, originalText: userMessage.content, confidence: 1, missingFields: [],
+      evidence: sourceEvidence(userMessage.content, '取消请求', { title: userMessage.content }, userMessage.messageId)
+    }
+    return ok(this.reviewModification(event, {}, intent, userMessage, now, 'cancel'))
+  }
+
+  private applyCancellation(eventId: string, userMessage: ConversationMessage, now: number): Result<ConversationTurn> {
+    const cancelled = this.deps.schedule.cancelEvent(eventId, now)
     if (!cancelled.ok) {
       this.setSession({ state: 'failed' }, now)
       const assistant = this.appendAssistant(errorText(cancelled.error.code), 'failed', now)
@@ -1096,12 +1167,50 @@ export class ConversationOrchestrator {
       const assistant = this.appendAssistant('请告诉我需要调整的时间或备注内容，例如“改到明天下午四点”。', 'clarifying', now)
       return ok(this.turn('clarifying', userMessage, assistant))
     }
-    return ok(this.writeModification({ eventId: lastEventId, patch }, candidate, userMessage, now))
+    const current = this.deps.schedule.findEvent(lastEventId)
+    if (!current || current.status !== 'active') return this.staleChange(userMessage, now)
+    return ok(this.reviewModification(current, patch, candidate, userMessage, now))
+  }
+
+  private staleChange(userMessage: ConversationMessage, now: number): Result<ConversationTurn> {
+    this.setSession({ state: 'idle' }, now)
+    const assistant = this.appendAssistant('原日程已经变动，这张确认卡已失效。请核对后重新提出调整。', 'parsed', now)
+    return ok(this.turn('idle', userMessage, assistant))
+  }
+
+  private reviewModification(
+    current: ScheduleEvent,
+    patch: PendingChange['patch'],
+    candidate: PendingIntent,
+    userMessage: ConversationMessage,
+    now: number,
+    action: PendingChange['action'] = 'modify'
+  ): ConversationTurn {
+    const token = crypto.randomUUID()
+    const interval = updatedEventInterval(current, patch)
+    const intent: PendingIntent = {
+      ...candidate, ...interval, title: patch.title ?? current.title, missingFields: [],
+      location: patch.location ?? current.location, note: patch.note ?? current.note
+    }
+    const conflicts = action === 'modify' ? this.deps.schedule.detectConflict(interval, current.eventId) : []
+    const state = conflicts.length ? 'conflict' : 'confirming'
+    this.setSession({
+      state, pendingIntent: intent,
+      pendingConflictIds: conflicts.map(item => item.eventId),
+      pendingModification: { eventId: current.eventId, token, snapshot: changeSnapshot(current), action, patch }
+    }, now)
+    const before = describeIntent({ ...intent, title: current.title, startAt: current.startAt,
+      endAt: current.endAt, location: current.location })
+    const assistant = this.appendAssistant(action === 'cancel'
+      ? '取消后将同时停止这条日程的提醒。请核对后确认。'
+      : '请核对要修改的日程，确认前不会更改原安排。', 'clarifying', now)
+    return this.turn(state, userMessage, assistant, {
+      parsePreview: { ...previewOf(intent), change: { action, before, token } }, conflicts
+    })
   }
 
   private writeModification(
-    modification: NonNullable<ConversationSession['pendingModification']>,
-    candidate: PendingIntent,
+    modification: PendingChange,
     userMessage: ConversationMessage,
     now: number,
     allowConflict = false
@@ -1109,22 +1218,6 @@ export class ConversationOrchestrator {
     const { eventId, patch } = modification
     const updated = this.deps.schedule.updateEvent(eventId, patch, { now, allowConflict })
     if (!updated.ok) {
-      if (updated.error.code === 'E_CONFLICT_EXISTS') {
-        const current = this.deps.schedule.findEvent(eventId)
-        const conflicts = current ? this.deps.schedule.detectConflict(updatedEventInterval(current, patch), eventId) : []
-        this.setSession({
-          state: 'conflict',
-          pendingIntent: candidate,
-          pendingConflictIds: conflicts.map((item) => item.eventId),
-          pendingModification: modification
-        }, now)
-        const assistant = this.appendAssistant(
-          `与已有事项《${conflicts[0]?.title ?? ''}》时间冲突。请选择：改时间 / 仍然修改 / 放弃。`,
-          'parsed',
-          now
-        )
-        return this.turn('conflict', userMessage, assistant, { conflicts })
-      }
       this.setSession({ state: 'failed' }, now)
       const assistant = this.appendAssistant(errorText(updated.error.code), 'failed', now)
       return this.turn('failed', userMessage, assistant, { errorCode: updated.error.code })
@@ -1161,10 +1254,14 @@ export class ConversationOrchestrator {
         : undefined
     const revised = { ...candidate, startAt: time.startAt, endAt, deadlineAt: candidate.isDeadlineOnly ? endAt : undefined }
     if (session.pendingModification) {
-      return this.writeModification({
-        eventId: session.pendingModification.eventId,
-        patch: { ...session.pendingModification.patch, startAt: time.startAt, endAt }
-      }, revised, userMessage, now)
+      const current = this.deps.schedule.findEvent(session.pendingModification.eventId)
+      if (!current || changeSnapshot(current) !== session.pendingModification.snapshot) {
+        this.setSession({ state: 'idle' }, now)
+        return this.turn('idle', userMessage, this.appendAssistant('原日程已变化，请重新提出调整。', 'parsed', now))
+      }
+      revised.evidence = sourceEvidence(text, '改期请求', { title: text }, userMessage.messageId)
+      return this.reviewModification(current, { ...session.pendingModification.patch, startAt: time.startAt, endAt },
+        revised, userMessage, now)
     }
     return this.writeCandidateTurn(revised, userMessage, false, now)
   }
@@ -1278,7 +1375,7 @@ export class ConversationOrchestrator {
       })
     }
 
-    if (step === 'confirm_recap') {
+    if (step === 'confirm_recap' || reminderOnly(completed)) {
       this.setSession({ state: 'confirming', pendingIntent: completed }, now)
       const assistant = this.appendAssistant(
         `我理解的是：${describeIntent(completed)}，对吗？`,
@@ -1367,6 +1464,7 @@ export class ConversationOrchestrator {
           ? { deadlineReminderIntervalHours: candidate.deadlineReminderIntervalHours }
           : {}),
         sourceModality: candidate.sourceModality,
+        ...(candidate.evidence ? { evidence: candidate.evidence } : {}),
         ...(this.deps.store.session.importContext?.label
           ? { importSourceLabel: this.deps.store.session.importContext.label }
           : {}),
@@ -1689,6 +1787,10 @@ function describeCommand(command: ResolutionCommand): string {
       return '放弃本次识别的全部候选'
     case 'confirm_understanding':
       return '确认理解正确'
+    case 'discard_understanding':
+      return '放弃本次安排'
+    case 'review_change':
+      return command.choice === 'apply' ? '确认这次变更' : command.choice === 'discard' ? '保留原安排' : '另选时间'
     case 'reparse':
       return '重新描述'
     case 'conflict_decision':
@@ -1712,6 +1814,9 @@ function describeIntent(intent: PendingIntent): string {
 
 function previewOf(intent: PendingIntent): import('@shared/domain/types').ParsePreview {
   return {
+    ...(reminderOnly(intent) ? { reminderOnly: true } : {}),
+    ...(intent.evidence ? { evidence: intent.evidence } : {}),
+    ...(intent.sourceMediaId ? { sourceMediaId: intent.sourceMediaId } : {}),
     title: intent.title,
     ...(intent.startAt !== undefined ? { startAt: intent.startAt } : {}),
     ...(intent.endAt !== undefined ? { endAt: intent.endAt } : {}),

@@ -19,9 +19,12 @@ export interface Transcript {
 }
 
 export interface OcrResult {
+  readonly regions?: readonly OcrRegion[]
   readonly text: string
   readonly layoutHints?: readonly string[]
 }
+
+export type OcrRegion = import('@shared/domain/types').SourceRegion & { readonly text: string }
 
 export interface SerendipityStitchInput {
   readonly older: string
@@ -172,7 +175,7 @@ export interface IImageToTextProvider {
     mimeType: string,
     request: ParseRequest,
     options?: ParseCallOptions
-  ): Promise<Result<ParseResult & { readonly extractedText?: string }>>
+  ): Promise<Result<ParseResult & { readonly extractedText?: string; readonly regions?: readonly OcrRegion[] }>>
 }
 
 export interface ProviderConfig {

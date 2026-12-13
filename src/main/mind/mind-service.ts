@@ -1,4 +1,5 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { modelExcerpt } from '@shared/privacy'
 import { dirname, join } from 'node:path'
 import { dateKey } from '@shared/care/schedule'
 import { errorText } from '@shared/message-catalog'
@@ -514,7 +515,7 @@ export class MindService {
           const todayMsgs = snapshot.messages
             .filter((m) => dateKey(m.createdAt) === currentKey)
             .slice(-16)
-            .map((m) => `${m.role === 'user' ? '用户' : '助理'}：${m.content.slice(0, 120)}`)
+            .map((m) => `${m.role === 'user' ? '用户' : '助理'}：${modelExcerpt(m, 120)}`)
           const todayFrags = this.state.fragments
             .filter((f) => dateKey(f.createdAt) === currentKey)
             .slice(-12)

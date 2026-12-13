@@ -5,6 +5,7 @@ import AgentPage from './pages/AgentPage'
 import FocusPage from './pages/FocusPage'
 import GoalsPage from './pages/GoalsPage'
 import MorePage from './pages/MorePage'
+import { ContextNotice } from './context/ContextNotice'
 import WeekPage from './pages/WeekPage'
 import SettingsPage from './pages/SettingsPage'
 import MemoryPage from './pages/MemoryPage'
@@ -22,6 +23,7 @@ import PixelWorldCanvas from './pixel/PixelWorldCanvas'
 import NebulaHome from './nebula/NebulaHome'
 import { useNavigationStore } from './stores/navigation-store'
 import { useReminderStore } from './stores/reminder-store'
+import { connectShield, useShieldStore } from './stores/shield-store'
 import { useScheduleStore } from './stores/schedule-store'
 import { useAppStore } from './stores/app-store'
 import { usePreferencesStore, usesClassicComponents } from './stores/preferences-store'
@@ -34,6 +36,8 @@ import { PageDraft } from './use-page-draft'
 import { hasOpenModal } from './modal'
 
 import { careKindLabel } from '@shared/care/schedule'
+
+const ContextPage = React.lazy(() => import('./context/ContextPage'))
 
 interface ProactiveToast {
   readonly className: string
@@ -96,6 +100,7 @@ export default function App(): React.ReactElement {
   const lastProactiveToastAtRef = useRef(0)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [summary, setSummary] = useState<number | null>(null)
+  const digest = useShieldStore(state => state.toast)
   const [proactiveNotice, setProactiveNotice] = useState<ProactiveToast | null>(null)
   const activeRescue = useMindStore((state) => state.view?.activeRescue)
   const dismissRescue = useMindStore((state) => state.dismissRescue)
@@ -154,6 +159,14 @@ export default function App(): React.ReactElement {
     void bootstrap()
   }, [bootstrap])
 
+  useEffect(connectShield, [])
+
+  useEffect(() => {
+    if (!digest) return
+    const timer = window.setTimeout(() => useShieldStore.setState({ toast: undefined }), 10_000)
+    return () => window.clearTimeout(timer)
+  }, [digest])
+
   useEffect(() => {
     const offChanged = window.pa.schedule.onChanged((notice) => {
       useScheduleStore.getState().invalidate(notice.revision)
@@ -178,7 +191,7 @@ export default function App(): React.ReactElement {
     const offGoal = window.pa.goal.onChanged((notice) => {
       useGoalStore.getState().applyNotice(notice)
       if (notice.message) useAgentStore.getState().appendMessage(notice.message)
-      if (notice.reason === 'run' && notice.goal && notice.message) {
+      if (!notice.silent && notice.reason === 'run' && notice.goal && notice.message) {
         if (useNavigationStore.getState().page !== 'agent') {
           showProactiveToast({
             className: 'goal-toast',
@@ -195,7 +208,7 @@ export default function App(): React.ReactElement {
     })
     const offCare = window.pa.care.onRan((notice) => {
       useAgentStore.getState().appendMessage(notice.message)
-      if (useNavigationStore.getState().page !== 'agent') {
+      if (!notice.silent && useNavigationStore.getState().page !== 'agent') {
         showProactiveToast({
           className: 'care-toast',
           title: careKindLabel(notice.kind),
@@ -210,7 +223,7 @@ export default function App(): React.ReactElement {
     })
     const offMonitor = window.pa.monitor.onNotice((notice) => {
       useAgentStore.getState().appendMessage(notice.message)
-      if (useNavigationStore.getState().page !== 'agent') {
+      if (!notice.silent && useNavigationStore.getState().page !== 'agent') {
         showProactiveToast({
           className: 'monitor-toast',
           title: notice.title,
@@ -307,11 +320,30 @@ export default function App(): React.ReactElement {
     return () => window.clearTimeout(timer)
   }, [proactiveNotice])
 
+  const closeDigest = (): void => useShieldStore.setState({ toast: undefined })
+  const digestToast = digest && (
+    <div className="summary-toast" role="status">
+      <span className="toast-mark" aria-hidden="true" />
+      <div>
+        <strong>专注摘要 · {digest.count} 条更新</strong>
+        {digest.lines.map(line => <p key={line.target}>{line.text}</p>)}
+        {!inFocus && (
+          <button type="button" className="toast-link" onClick={() => {
+            closeDigest()
+            navigate('context', { contextTab: 'shield' })
+          }}>查看摘要</button>
+        )}
+      </div>
+      <button type="button" className="toast-close" onClick={closeDigest} aria-label="关闭专注摘要">×</button>
+    </div>
+  )
+
   // Unmount the regular workspace so its hotkeys, canvases and overlays stay idle.
   if (inFocus) {
     return (
       <ErrorBoundary>
         <FocusPage onExit={() => setInFocus(false)} />
+        {digestToast}
       </ErrorBoundary>
     )
   }
@@ -336,6 +368,7 @@ export default function App(): React.ReactElement {
           />
           <PageDraft.Provider value={pageDraft}>
             <div className="app-main">
+              {page === 'home' && <ContextNotice />}
               {page === 'home' && (uiStyle === 'nebula' ? <NebulaHome onOpenSettings={() => setSettingsOpen(true)} /> : <HomePage />)}
               {page === 'agent' && <AgentPage onOpenSettings={() => setSettingsOpen(true)} />}
               {page === 'week' && <WeekPage />}
@@ -343,6 +376,9 @@ export default function App(): React.ReactElement {
               {page === 'friends' && <FriendsPage />}
               {page === 'community' && <CommunityPage />}
               {page === 'more' && <MorePage />}
+              {page === 'context' && <React.Suspense fallback={<main className="page">正在打开情境助手…</main>}>
+                <ContextPage onSettings={() => setSettingsOpen(true)} />
+              </React.Suspense>}
               {page === 'board' && <BoardPage onOpenSettings={() => setSettingsOpen(true)} />}
               {page === 'memory' && <MemoryPage />}
               {page === 'settings' && <SettingsPage onOpenAiSettings={() => setSettingsOpen(true)} />}
@@ -369,7 +405,8 @@ export default function App(): React.ReactElement {
           />
         )}
 
-        {proactiveNotice !== null && (
+        {digestToast}
+        {!digest && proactiveNotice !== null && (
           <div className={`summary-toast ${proactiveNotice.className}`} role="status">
             <span className="toast-mark" aria-hidden="true" />
             <div>
@@ -398,7 +435,7 @@ export default function App(): React.ReactElement {
           </div>
         )}
 
-        {summary !== null && (
+        {!digest && summary !== null && (
           <div className="summary-toast" role="status">
             <span className="toast-mark" aria-hidden="true" />
             <div>

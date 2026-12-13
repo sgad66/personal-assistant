@@ -1,4 +1,5 @@
 import { extractLocalMemories } from '@shared/memory/extract'
+import { modelExcerpt } from '@shared/privacy'
 
 import type { ConversationRepository } from '../storage/conversation-repository'
 import type { Logger } from '../observability/logger'
@@ -44,7 +45,7 @@ export class MemoryLearner {
           recent: messages.ok
             ? messages.data.map((message) => ({
                 role: message.role,
-                content: message.content.slice(0, 400)
+                content: modelExcerpt(message, 400)
               }))
             : [],
           existing: this.deps.memories

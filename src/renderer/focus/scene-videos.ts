@@ -5,9 +5,15 @@ export interface SceneVideo {
   poster: string
 }
 
+// Keep hand gestures within a natural speed range, with 55 at real time.
+export function actionRate(motion: number): number {
+  if (!motion) return 0
+  return motion <= 55 ? .8 + .2 * motion / 55 : 1 + .2 * (motion - 55) / 45
+}
+
 // Vite resolves the local URLs for both development and file:// builds.
 // The browser only requests the pair assigned to the current video.
-const files = import.meta.glob<string>('../assets/focus/loops/*/*.{webm,webp}', {
+const files = import.meta.glob<string>('../assets/focus/loops/{classic,nebula}/*.{webm,webp}', {
   eager: true, import: 'default'
 })
 

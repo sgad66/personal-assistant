@@ -17,5 +17,6 @@
 | D6 | 经典与星云复用部分组件，像素风格有独立分支。通用组件用 `usesClassicComponents` 判断，星云场景仍有独立渲染。引导定位使用可见性检查，避免固定定位元素被 `offsetParent` 误判。 | `renderer/stores/preferences-store.ts`、`renderer/components/onboarding/OnboardingTour.tsx` |
 | D7 | AI 凭据优先使用 Electron safeStorage，不可用时可能回退到仅作 Base64 包装的 PlainFileVault。好友私钥在系统加密不可用时会报错。两条路径的保密保证不同。 | `main/index.ts`、`main/ai/credential-vault.ts`、`main/social/runtime.ts` |
 | D8 | 目标页先预览计划，确认才保存。对话建议存为待确认草稿，避免切换页面后丢失。确认后步骤固定顺序，以勾选数占比四舍五入，全部完成才停止。未配置模型或生成失败时明确提示模板来源。旧无步骤目标按原逻辑处理，避免重算历史记录。 | `main/services/goal-service.ts`、`shared/goals/plan.ts` |
-| D9 | 三套专注页共用计时与操作，经典用暖金衬线、大圆角和细线，像素用点阵数字、阶梯边与分段进度，星云用细字、渐变和轨道刻度。经典与星云用本地无声循环视频，保持手、工具与人物的接触关系。布料、行星与星云离线渲染，另配独立空景视频。两画室以 48fps 制作，非零强度映射至 30～60fps，默认 55 保持原速，避免低速跳帧。暂停、完成、后台、静态偏好停播，失败保留对应海报。像素动作共用时钟，结束伸展按窗口可见时间推进，树下保持坐姿。人物开关沿用本地场景偏好，纯色时不加载人物。 | `renderer/focus/`、`renderer/styles/focus-*.css` |
+| D9 | 三套专注页共用计时与操作，经典用暖金衬线、大圆角和细线，像素用点阵数字、阶梯边与分段进度，星云用细字、渐变和轨道刻度。经典与星云用本地无声整景视频，布料、行星、星云另配空景片。两画室 48fps，非零强度映射至 30～60fps，其他人物片限制为 0.8～1.2 倍以保留动作节奏，默认 55 原速。像素用透明视频保留室内跨景动作，计时结束从当前姿势收手后衔接一次伸展，树下保持坐姿。暂停、后台、静态偏好停播，解码失败回退到海报或像素绘制。人物开关沿用本地偏好，纯色不加载人物。 | `renderer/focus/`、`renderer/styles/focus-*.css` |
 | D10 | 今日真实行星到期退出交互，减弱动态时立即隐藏。全天分轨后筛选以避免邻星跳位，历史日期、示例和演示可回看。核心、星芒和光环错峰提亮，反光沿弯曲轨道传播。星尘沿投影切线减速，单独计时到 1600ms。850ms 后只供画布绘制，避免延迟移除标签和转移卫星，不写日程或待办。 | `renderer/nebula/planet-expiry.ts`、`planet-expiry-light.ts`、`NebulaHome.tsx` |
+| D11 | 旧日程缺省固定，显式标记弹性或低优先级弹性才允许自动推演顺延。日程调整、好友发送分别确认。顺路仅在明确查询后调用高德，离线可用自填路线，估值需注明依据。 | `shared/context/`、`renderer/context/`、`main/services/schedule-service.ts` |

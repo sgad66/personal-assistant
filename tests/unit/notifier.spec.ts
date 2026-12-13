@@ -18,6 +18,22 @@ vi.mock('electron', () => ({
 }))
 
 describe('Notifier', () => {
+  it('启用护盾时仅紧急消息可打断专注，结束摘要在后台静音发送', () => {
+    vi.mocked(Notification.isSupported).mockReturnValue(true)
+    showNotification.mockClear()
+    notificationOptions.mockClear()
+    const notifier = new Notifier(() => null, silentLogger, {
+      isFocusMode: () => true, allowUrgentInFocus: () => true, isSilentBackground: () => false
+    })
+    notifier.presentConcierge('普通', '普通消息', false)
+    expect(showNotification).not.toHaveBeenCalled()
+    notifier.presentConcierge('紧急', '尽快查看', true)
+    expect(notificationOptions).toHaveBeenLastCalledWith(expect.objectContaining({ silent: false, title: '紧急' }))
+    notifier.presentDigest({ at: 10, count: 4, lines: [{ target: 'friends', text: '好友消息' }] })
+    expect(notificationOptions).toHaveBeenLastCalledWith(expect.objectContaining({ silent: true, body: '好友消息' }))
+    expect(showNotification).toHaveBeenCalledTimes(2)
+  })
+
   it('专注时暂停主动打扰，仍推送已安排的日程提醒，退出后恢复', () => {
     vi.mocked(Notification.isSupported).mockReturnValue(true)
     showNotification.mockClear()

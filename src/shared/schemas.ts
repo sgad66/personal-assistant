@@ -76,6 +76,12 @@ export const resolutionCommandSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('confirm_candidates'), selectedIndexes: z.array(z.number().int().min(0)).min(1) }),
   z.object({ kind: z.literal('reject_candidates') }),
   z.object({ kind: z.literal('confirm_understanding') }),
+  z.object({ kind: z.literal('discard_understanding') }),
+  z.object({
+    kind: z.literal('review_change'),
+    token: z.string().uuid(),
+    choice: z.enum(['apply', 'discard', 'reschedule'])
+  }),
   z.object({ kind: z.literal('reparse') }),
   z.object({
     kind: z.literal('conflict_decision'),
@@ -108,6 +114,7 @@ export const scheduleCreateInputSchema = z
 
 export const scheduleUpdateInputSchema = z
   .object({
+    mobility: z.enum(['fixed', 'flexible', 'low']).optional(),
     eventId: z.string().min(1).max(128),
     title: z.string().trim().min(1).max(LIMITS.titleChars).optional(),
     startAt: z.number().int().optional(),
@@ -312,6 +319,7 @@ export const aiAccessConfigInputSchema = z
         asr: confirmationChannelSchema
       })
     })).optional(),
+    privacySandbox: z.boolean().optional(),
     timeouts: z.object({ relaxed: z.boolean() }).optional()
   })
   .superRefine((value, ctx) => {

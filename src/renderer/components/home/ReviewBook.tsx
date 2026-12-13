@@ -41,13 +41,13 @@ export default function ReviewBook({ now, thoughts }: Props): React.ReactElement
     const inReview = (time: number): boolean => time >= from && time < nextDay
     const assignments = readAssignments().map(({ title, due, done, completedAt }) => ({
       title: title.trim().slice(0, 120),
-      dueAt: Date.parse(due),
+      dueAt: due ? Date.parse(due) : undefined,
       done,
       completedAt: typeof completedAt === 'number' && Number.isFinite(completedAt) ? completedAt : undefined
     })).filter(({ title, dueAt, completedAt }) =>
-      title && (inReview(dueAt) || (dueAt >= nextDay && dueAt < upcomingEnd) ||
+      title && ((dueAt !== undefined && (inReview(dueAt) || (dueAt >= nextDay && dueAt < upcomingEnd))) ||
         (completedAt !== undefined && inReview(completedAt)))
-    ).sort((a, b) => a.dueAt - b.dueAt).slice(0, 48)
+    ).sort((a, b) => (a.dueAt ?? Infinity) - (b.dueAt ?? Infinity)).slice(0, 48)
     const recentThoughts = thoughts.filter(({ updatedAt }) => inReview(updatedAt))
       .sort((a, b) => b.updatedAt - a.updatedAt)
       .slice(0, 16)

@@ -293,11 +293,16 @@ describe('会话解析主链路（T1~T5、T22、T23）', () => {
     const result = await harness.submit('改到下午四点')
     expect(result.ok).toBe(true)
     if (!result.ok) return
-    expect(result.data.state).toBe('idle')
+    expect(result.data.state).toBe('confirming')
+    expect(harness.store.snapshot().events[0]?.startAt).toBe(at(2026, 11, 10, 15, 0))
+    const token = result.data.parsePreview?.change?.token
+    if (!token) throw new Error('缺少确认凭证')
+    const confirmed = await harness.conversation.resolve({ kind: 'review_change', token, choice: 'apply' })
+    expect(confirmed).toMatchObject({ ok: true, data: { state: 'idle' } })
     const events = harness.store.snapshot().events
     expect(events).toHaveLength(1)
     expect(events[0]?.startAt).toBe(at(2026, 11, 9, 16, 0))
-    expect(result.data.assistantMessage.content).toContain('已修改')
+    expect(confirmed.ok && confirmed.data.assistantMessage.content).toContain('已修改')
   })
 
   it('追问后补充信息可继续完成写入', async () => {
@@ -365,7 +370,9 @@ describe('冲突与重复（T6、T8）', () => {
     const result = await harness.submit('改到明天上午九点，换新标题和会议室')
     expect(result).toMatchObject({ ok: true, data: { state: 'conflict', conflicts: [{ eventId: conflictId, title: '后半段冲突' }] } })
     expect(harness.store.session.pendingModification).toMatchObject({ eventId, patch: { title: '新标题', note: '带资料' } })
-    const confirmed = await harness.conversation.resolve({ kind: 'conflict_decision', choice: 'create_anyway' })
+    const token = result.ok && result.data.parsePreview?.change?.token
+    if (!token) throw new Error('缺少确认凭证')
+    const confirmed = await harness.conversation.resolve({ kind: 'review_change', token, choice: 'apply' })
     expect(confirmed).toMatchObject({ ok: true, data: { state: 'idle', createdEventId: eventId } })
     expect(harness.store.snapshot().events).toHaveLength(2)
     expect(harness.schedule.findEvent(eventId)).toMatchObject({

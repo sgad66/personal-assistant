@@ -1,4 +1,6 @@
 import { createHash } from 'node:crypto'
+import { sourceEvidence } from '../services/source-evidence'
+import type { OcrResult } from '../providers/types'
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import type {
@@ -279,6 +281,7 @@ export class DesktopMonitorService {
       const ocrProvider = vision.provider as IImageToTextProvider
       let rawCandidates: PendingIntent[] | undefined
       let dedupText = ''
+      let regions: OcrResult['regions']
       let resolvedViaSingleHop = false
       let routedResult: MonitorScanResult | undefined
 
@@ -291,6 +294,7 @@ export class DesktopMonitorService {
           contextHints: [...DESKTOP_SCAN_HINTS]
         })
         if (directRes.ok) {
+          regions = directRes.data.regions
           dedupText = sanitizeScreenText(
             directRes.data.extractedText ||
               directRes.data.candidates.map((c) => `${c.title ?? ''} ${c.startExpression ?? ''}`).join('\n') ||
@@ -356,6 +360,7 @@ export class DesktopMonitorService {
         }
 
         const extractedText = sanitizeScreenText(ocrResult.data.text).trim()
+        regions = ocrResult.data.regions
         if (extractedText.length < 4) {
           const summary = '桌面未检测到有效文字'
           this.state = {
@@ -398,6 +403,7 @@ export class DesktopMonitorService {
             parts: [{ kind: 'text', text: snippet }]
           },
           {
+            fromScreen: true,
             referenceTime: now,
             timeZone: this.options.ctx.timeZone,
             contextHints: [...DESKTOP_SCAN_HINTS]
@@ -516,6 +522,7 @@ export class DesktopMonitorService {
               ...(candidate.deadlineAt !== undefined ? { deadlineAt: candidate.deadlineAt } : {}),
               sourceModality: 'image',
               importSourceLabel: '桌面监听',
+              evidence: sourceEvidence(dedupText, '桌面截图', candidate, undefined, savedShot.deduplicated ? undefined : regions),
               sourceMediaId: screenshotId
             },
             { allowConflict: true, allowPast: false, now }

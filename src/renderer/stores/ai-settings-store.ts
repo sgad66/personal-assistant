@@ -54,6 +54,7 @@ interface AiSettingsState {
   pickPreset: (channel: AiChannelKind, presetId: PresetId) => void
   toggleChannel: (channel: AiChannelKind, enabled: boolean) => void
   toggleRelaxed: () => void
+  setPrivacySandbox: (enabled: boolean) => void
   changeMode: (channel: AiChannelKind, mode: 'ai' | 'local') => void
   overrideBinding: (channel: AiChannelKind, patch: Partial<Pick<ChannelBindingInput, 'endpoint' | 'model'>>) => void
   setKey: (presetId: PresetId, secret: string) => void
@@ -190,6 +191,13 @@ export const useAiSettingsStore = create<AiSettingsState>((set, get) => ({
     const { draft, view, catalog } = get()
     if (!draft) return
     const next = setChannelEnabledWithCatalog(draft, channel, enabled, catalog)
+    set({ draft: next, dirty: view ? isDirty(next, view) : true })
+  },
+
+  setPrivacySandbox: (enabled) => {
+    const { draft, view } = get()
+    if (!draft) return
+    const next = { ...draft, privacySandbox: enabled }
     set({ draft: next, dirty: view ? isDirty(next, view) : true })
   },
 

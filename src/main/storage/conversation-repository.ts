@@ -156,6 +156,9 @@ export class ConversationRepository {
     if (!exists.data) return fail('E_VALIDATION_FAILED', '该对话已不存在')
     return this.store.write((draft) => {
       draft.messages = draft.messages.filter((message) => message.messageId !== messageId)
+      for (const event of draft.events) {
+        if (event.evidence?.messageId === messageId) delete event.evidence
+      }
       draft.summary = undefined
       draft.session = { state: 'idle', updatedAt: now }
       return { messageId }
@@ -277,6 +280,12 @@ export class ConversationRepository {
     }
     return this.store.write((draft) => {
       const activeId = draft.activeConversationId ?? LEGACY_ACTIVE_ID
+      const messages = conversationId === activeId ? draft.messages :
+        draft.conversations?.find(item => item.conversationId === conversationId)?.messages ?? []
+      const removed = new Set(messages.map(item => item.messageId))
+      for (const event of draft.events) {
+        if (event.evidence?.messageId && removed.has(event.evidence.messageId)) delete event.evidence
+      }
       if (conversationId === activeId) {
         draft.messages = []
         delete draft.summary

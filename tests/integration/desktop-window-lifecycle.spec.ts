@@ -242,6 +242,29 @@ it.each(['exit', 'did-navigate', 'render-process-gone', 'closed'])('restores des
   stop.mockRestore()
 })
 
+it('only accepts shield controls from the main window and releases them on focus completion', async () => {
+  electron.requestLock.mockReturnValue(true)
+  await import('@main/index')
+  await vi.waitFor(() => expect(electron.windows).toHaveLength(1))
+  const win = electron.windows[0]!
+  Object.assign(win.webContents, { isDestroyed: () => false })
+  const handler = (channel: string) => electron.registerIpc.mock.calls.find(([name]) => name === channel)![1]
+  const source = { sender: win.webContents }
+  const action = { kind: 'enabled', value: true }
+  const read = () => handler(IPC_CHANNELS.shieldRead)(source)
+  expect(() => handler(IPC_CHANNELS.shieldAction)({ sender: {} }, action)).toThrow()
+  expect(read().enabled).toBe(false)
+  handler(IPC_CHANNELS.shieldAction)(source, action)
+  handler(IPC_CHANNELS.focusStart)(source, { task: '测试', minutes: 10 })
+  expect(read().active).toBe(true)
+  handler(IPC_CHANNELS.focusAction)(source, 'pause')
+  expect(read().active).toBe(false)
+  handler(IPC_CHANNELS.focusAction)(source, 'resume')
+  expect(read().active).toBe(true)
+  handler(IPC_CHANNELS.focusAction)(source, 'end')
+  expect(read().active).toBe(false)
+})
+
 it('rebuilds a closed main window with the same listeners and protects both renderer windows', async () => {
   electron.requestLock.mockReturnValue(true)
   const { app } = await import('electron')

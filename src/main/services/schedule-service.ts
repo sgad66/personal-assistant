@@ -28,6 +28,9 @@ const DEFAULT_DEADLINE_CONFIG: DeadlineReminderConfig = {
 }
 
 export interface ConfirmedIntent {
+  readonly evidence?: ScheduleEvent['evidence']
+  readonly tripFor?: string
+  readonly errandIds?: string[]
   readonly title: string
   readonly startAt?: number
   readonly endAt?: number
@@ -48,6 +51,7 @@ export interface CreateOptions {
 }
 
 export interface UpdatePatch {
+  readonly mobility?: ScheduleEvent['mobility']
   readonly title?: string
   readonly startAt?: number
   readonly endAt?: number
@@ -142,6 +146,7 @@ export class ScheduleService {
     const isDeadlineOnly = intent.isDeadlineOnly === true
     const deadlineAt = isDeadlineOnly ? truncateToMinute(intent.deadlineAt ?? endAt) : undefined
     const event: ScheduleEvent = {
+      ...(intent.tripFor ? { tripFor: intent.tripFor, errandIds: intent.errandIds } : {}),
       eventId,
       title,
       startAt,
@@ -154,6 +159,7 @@ export class ScheduleService {
         ? { deadlineReminderIntervalHours: intent.deadlineReminderIntervalHours }
         : {}),
       sourceModality: intent.sourceModality,
+      ...(intent.evidence ? { evidence: intent.evidence } : {}),
       hasConflict: conflicts.length > 0,
       status: 'active',
       reminderStatus: 'not_reminded',
@@ -223,6 +229,7 @@ export class ScheduleService {
       const event = draft.events.find((item) => item.eventId === eventId)
       if (!event) throw new Error('event not found')
       event.title = title
+      if (patch.mobility) event.mobility = event.isDeadlineOnly || event.tripFor ? 'fixed' : patch.mobility
       event.startAt = startAt
       event.endAt = endAt
       if (patch.location !== undefined) event.location = clampText(patch.location, LIMITS.locationChars)
@@ -237,6 +244,7 @@ export class ScheduleService {
         }
       }
       if (event.isDeadlineOnly && nextDeadlineAt !== undefined) {
+        delete event.mobility
         event.deadlineAt = nextDeadlineAt
       }
       if (event.isDeadlineOnly && patch.deadlineReminderIntervalHours !== undefined) {
@@ -270,6 +278,51 @@ export class ScheduleService {
     }
     this.emitChange(current.startAt, startAt)
     return ok({ eventId, event: written.data.event, conflicts })
+  }
+
+  /** Validate against the final layout, so a move may use a slot vacated by the same batch. */
+  rescheduleBatch(moves: readonly import('@shared/context/travel').Move[]): Result<void> {
+    const now = this.store.now()
+    const events = this.store.snapshot().events.filter(e => e.status === 'active')
+    const byId = new Map(moves.map(move => [move.eventId, move]))
+    const moving = events.filter(e => byId.has(e.eventId))
+    if (!moves.length || moves.length !== byId.size || moving.length !== moves.length) {
+      return fail('E_VALIDATION_FAILED', messageKeyOf('E_VALIDATION_FAILED'))
+    }
+    const weeks = new Set<number>()
+    for (const event of moving) {
+      const move = byId.get(event.eventId)!
+      const duration = event.endAt - event.startAt
+      if (event.isDeadlineOnly || event.tripFor || event.variant === 'conflict' ||
+          (event.mobility !== 'low' && event.mobility !== 'flexible') || event.mobility !== move.mobility ||
+          event.startAt !== move.from || event.endAt !== move.endAt || move.from <= now ||
+          move.to <= move.from || duration <= 0 || !Number.isFinite(new Date(move.to + duration).getTime()) ||
+          move.to !== truncateToMinute(move.to)) {
+        return fail('E_VALIDATION_FAILED', messageKeyOf('E_VALIDATION_FAILED'))
+      }
+      event.startAt = move.to
+      event.endAt = move.to + duration
+      for (const ts of [move.from, move.endAt, event.startAt, event.endAt]) weeks.add(getWeekStart(ts))
+    }
+    if (moving.some(a => events.some(b => a !== b && overlapsWith(a, b)))) {
+      return fail('E_CONFLICT_EXISTS', messageKeyOf('E_CONFLICT_EXISTS'))
+    }
+    const config = this.deadlineConfig()
+    const written = this.store.write(draft => {
+      for (const event of draft.events) {
+        const move = byId.get(event.eventId)
+        if (!move || event.status !== 'active') continue
+        event.startAt = move.to
+        event.endAt = move.to + (move.endAt - move.from)
+        event.updatedAt = now
+        event.snoozeCount = 0
+        event.reminderStatus = 'not_reminded'
+        scheduleEventReminder(draft.reminders, event, now, config)
+      }
+      recalcConflictFlags(draft.events)
+    })
+    if (written.ok) this.onChange?.({ revision: this.store.revision, affectedWeekStarts: [...weeks] })
+    return written
   }
 
   rescheduleDeadlineReminders(now = this.store.now()): number {

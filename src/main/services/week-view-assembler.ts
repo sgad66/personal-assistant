@@ -50,6 +50,8 @@ function toWeekItem(event: ScheduleEvent, dayStart: number, dayEnd: number): Wee
       : 'none'
     : 'continues_from_prev'
   return {
+    ...(event.mobility ? { mobility: event.mobility } : {}),
+    ...(event.tripFor ? { tripFor: event.tripFor, errandIds: event.errandIds } : {}),
     eventId: event.eventId,
     title: event.title,
     startAt: event.startAt,
@@ -74,6 +76,7 @@ export function toEventDetail(event: ScheduleEvent): ScheduleEventDetail {
     ...item,
     ...(event.note ? { note: event.note } : {}),
     sourceModality: event.sourceModality,
+    ...(event.evidence ? { evidence: event.evidence } : {}),
     reminderStatus: event.reminderStatus,
     ...(event.isDeadlineOnly ? { isDeadlineOnly: true } : {}),
     ...(event.deadlineAt !== undefined ? { deadlineAt: event.deadlineAt } : {}),

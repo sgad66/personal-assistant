@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import type { FocusTimer } from '@shared/focus-timer'
 import type { FocusScene } from './scenes'
+import { actionRate } from './scene-videos'
 
 const films = import.meta.glob<string>('../assets/focus/loops/pixel16/*.webm', {
   eager: true, import: 'default'
@@ -57,10 +58,9 @@ function useTile(src: string | undefined, rate: number, loop: boolean) {
 }
 
 export function usePixelVideo(activity: FocusScene | undefined, phase: FocusTimer['phase'] | 'preview', motion: number) {
-  const path = '../assets/focus/loops/pixel16/' + activity
-  const rate = motion <= 55 ? .8 + .2 * motion / 55 : 1 + .2 * (motion - 55) / 45
+  const path = activity && '../assets/focus/loops/pixel16/' + activity
   const working = phase === 'preview' || phase === 'running'
-  const actor = useTile(films[path + '.webm'], working && motion ? rate : 0, true)
-  const stretch = useTile(phase === 'complete' ? films[path + '-finish.webm'] : undefined, motion ? 1 : 0, false)
+  const actor = useTile(path && films[path + '.webm'], working ? actionRate(motion) : 0, true)
+  const stretch = useTile(path && phase === 'complete' ? films[path + '-finish.webm'] : undefined, motion ? 1 : 0, false)
   return { actor, stretch }
 }
