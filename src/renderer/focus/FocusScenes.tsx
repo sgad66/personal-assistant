@@ -64,7 +64,8 @@ export default function FocusScenes({ task, timer, now }: FocusScenesProps): Rea
   // outdoor pose is anchored to the roots in the landscape.
   const portable = style === 'pixel16' && scene !== 'trail' && matched !== 'trail'
   const activity = portable ? matched : scene
-  const right = scene === 'trail' || (style === 'classic' && (scene === 'code' || scene === 'studio'))
+  const right = scene === 'trail' || (style === 'classic' && (scene === 'code' || scene === 'studio')) ||
+    (settings.companion && style === 'nebula' && (scene === 'cafe' || scene === 'code'))
   const toolsSide = right && !settings.plain ? 'left' : 'right'
   const playing = !timer || timer.phase === 'running'
   const failed = useFocusAmbience(scene, sound && playing, style)

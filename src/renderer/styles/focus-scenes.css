@@ -213,6 +213,7 @@ html[data-ui-theme] .focus-scene-menu input {
   /* The companion and the animated window occupy opposite ends of these films.
      Centre the full 16:9 frame below the timer, keeping the toolbar clear. */
   .focus-backdrop[data-style="classic"][data-scene="studio"] .focus-landscape,
+  .focus-backdrop[data-style="nebula"][data-companion="true"][data-scene="code"] .focus-landscape,
   .focus-backdrop[data-style="nebula"]:is([data-scene="study"], [data-scene="studio"], [data-scene="cafe"]) .focus-landscape {
     width: 100%;
     height: 56.25vw;

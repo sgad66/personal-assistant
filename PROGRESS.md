@@ -2,6 +2,7 @@
 
 ## 最新检查点
 
+- 2026-12-14 00:55 北京时间 · main / 65b23a6。F35 审图通过，用户选本机生成。已核对自动同步差异。%LOCALAPPDATA%/pa-focus-video/f35 下 Wan2.2 TI2V 5B、UMT5 Q4_K_M 与 VAE 均验 SHA256，sd-cli 786ac39 Vulkan 识别独显。loop.dgl --check 通过。render.py 正依次生成 tea.avi、typing.avi，896×512、81 帧、20 步，首尾均约束到审阅图。恢复先看 tea.log、typing.log、进程与视频，勿重复开任务。待审片、编码、在专注页验收，尚未替换媒体。
 - 2026-12-14 00:43 北京时间 · main / 01b75f9，按钮 B1–4 完成，入口与策略见 ARCHITECTURE、D13。codex/theme-buttons-dec13 独立开发后按增量归入 32 个文件，5 个交叠文件保留情境逻辑，逐文件核对。未改专注背景或暂存，未手动提交。
 - 主目录 npm run build、typecheck、npm test（138 文件 1014 项）和 desktop.spec.ts 3 项通过。隔离 Electron 合并副本 e2e 9 项、三主题双布局 630 组检查及主目录 45 张巡检图通过，含 374×349、键盘连点、轴心与减弱动态。证据 %TEMP%/pa-button-review-13。未测实体触屏、未打包。无按钮在途任务，其他工作见下。
 - 2026-12-14 00:33 北京时间 · main / 8c0189d。专注 F34 已按反馈生成耳侧双叶发夹及带柄杯。端杯与打字审阅 PNG 在 TODO F35 所列目录，文件名 tea-v3、typing-v3。目视核对肘弯、杯柄、发夹位置与落键，System.Drawing 解码均为 1672×941。端杯下方三指收拢较紧，打字近侧手指弯曲幅度接近。此阶段为静态审图，连续动作待 F35，用户反馈前停在审图。仅写审阅图和开发记录，保留并行工作。

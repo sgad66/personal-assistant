@@ -154,7 +154,7 @@ test('写代码自动匹配场景，暂停冻结动画，浮窗与主窗口共�
       expect(panel.y + panel.height).toBeLessThanOrEqual(844)
       await page.keyboard.press('Escape')
       // In portrait the window and the companion must both remain in frame.
-      const tasks = theme === 'classic' ? ['画画'] : ['做题', '写小说', '画画']
+      const tasks = theme === 'classic' ? ['画画'] : ['做题', '喝茶', '打字', '画画']
       for (const task of tasks) {
         await page.getByLabel('专注事项', { exact: true }).fill(task)
         const film = await resizeFilm(390, 844)
@@ -180,16 +180,13 @@ test('写代码自动匹配场景，暂停冻结动画，浮窗与主窗口共�
       }
       await page.getByLabel('专注事项', { exact: true }).fill('写代码')
       await expect(scene).toBeVisible()
+      await expect(scene).toHaveAttribute('data-side', 'right')
       for (const [width, height] of [[650, 660], [941, 557], [1366, 768]]) {
         const plate = await resizeFilm(width, height)
         // Keep the workspace controls clear of the animated desk.
         for (const selector of ['.focus-task', '.focus-durations']) {
           const controls = (await page.locator(selector).boundingBox())!
-          if (theme === 'classic') {
-            expect(controls.x + controls.width).toBeLessThan(plate.x + plate.width * .7)
-          } else {
-            expect(controls.x).toBeGreaterThan(plate.x + plate.width * .31)
-          }
+          expect(controls.x + controls.width).toBeLessThan(plate.x + plate.width * .7)
         }
       }
       await page.emulateMedia({ reducedMotion: 'no-preference' })
