@@ -85,6 +85,25 @@ export function formatDateLabel(ts: number): string {
   return `${d.getMonth() + 1}月${d.getDate()}日 ${WEEKDAY_CN[d.getDay()]}`
 }
 
+/** 对话中的截止点与占位时段含义不同。跨天时同时展示两端的日期。 */
+export function formatScheduleTime(item: {
+  readonly startAt?: number
+  readonly endAt?: number
+  readonly isDeadlineOnly?: boolean
+  readonly deadlineAt?: number
+}): string {
+  const { startAt, endAt, isDeadlineOnly, deadlineAt } = item
+  if (isDeadlineOnly) {
+    const at = deadlineAt ?? endAt ?? startAt
+    return at === undefined ? '截止时间待定' : `截止 ${formatDateLabel(at)} ${formatTime(at)}`
+  }
+  if (startAt === undefined) return '时间待定'
+  if (endAt === undefined || isSameDay(startAt, endAt)) {
+    return `${formatDateLabel(startAt)} ${formatRange(startAt, endAt)}`
+  }
+  return `${formatDateLabel(startAt)} ${formatTime(startAt)} 至 ${formatDateLabel(endAt)} ${formatTime(endAt)}`
+}
+
 export function formatDateShort(ts: number): string {
   const d = toDate(ts)
   return `${d.getMonth() + 1}月${d.getDate()}日`

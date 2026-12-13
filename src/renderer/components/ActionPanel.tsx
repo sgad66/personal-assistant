@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import type { ResolutionCommand } from '@shared/ipc-contracts'
 import type { ConversationState, ParsePreview } from '@shared/domain/types'
-import { formatDateLabel, formatRange, formatTime } from '@shared/time-kit'
+import { formatDateLabel, formatScheduleTime, formatTime } from '@shared/time-kit'
 import { detectEndTimeNeed } from '@shared/conversation/end-time'
 import { useAgentStore } from '../stores/agent-store'
 import ImportContextBlock, { type ImportPanelContext } from './ImportContextBlock'
@@ -22,6 +22,7 @@ export default function ActionPanel({
   importContext
 }: ActionPanelProps): React.ReactElement | null {
   const candidates = useAgentStore((state) => state.candidates)
+  const busy = useAgentStore((state) => state.busy)
   const conflicts = useAgentStore((state) => state.conflicts)
   const preview = useAgentStore((state) => state.parsePreview)
   const [selected, setSelected] = useState<number[]>([])
@@ -54,15 +55,15 @@ export default function ActionPanel({
           <ul className="conflict-list">
             {conflicts.map(item => <li key={item.eventId}>
               <strong>与「{item.title}」重叠</strong>
-              <span>{formatDateLabel(item.startAt)} {formatRange(item.startAt, item.endAt)}</span>
+              <span>{formatScheduleTime(item)}</span>
             </li>)}
           </ul>
         )}
         <div className="decision-actions">
-          <button type="button" className="btn btn-ghost" onClick={() => review('discard')}>保留原安排</button>
-          {!cancel && <button type="button" className="btn btn-quiet" onClick={() => review('reschedule')}>另选时间</button>}
+          <button type="button" disabled={busy} className="btn btn-ghost" onClick={() => review('discard')}>保留原安排</button>
+          {!cancel && <button type="button" disabled={busy} className="btn btn-quiet" onClick={() => review('reschedule')}>另选时间</button>}
           <span className="decision-spacer" />
-          <button type="button" className={cancel ? 'btn btn-danger' : 'btn btn-primary'} onClick={() => review('apply')}>
+          <button type="button" disabled={busy} className={cancel ? 'btn btn-danger' : 'btn btn-primary'} onClick={() => review('apply')}>
             {cancel ? '确认取消日程' : conflicts?.length ? '仍然修改' : '确认修改'}
           </button>
         </div>
@@ -108,6 +109,7 @@ export default function ActionPanel({
             {quickOptions.map((option) => (
               <button
                 key={option.text}
+                disabled={busy}
                 type="button"
                 className="btn btn-ghost btn-sm"
                 onClick={() => onResolve({ kind: 'supplement', text: option.text })}
@@ -118,6 +120,7 @@ export default function ActionPanel({
             <button
               type="button"
               className="btn btn-quiet btn-sm"
+              disabled={busy}
               onClick={() => onResolve({ kind: 'supplement', text: '取消' })}
             >
               取消
@@ -159,13 +162,13 @@ export default function ActionPanel({
         <PreviewBlock preview={preview} />
         <SourceProof evidence={preview.evidence} mediaId={preview.sourceMediaId} />
         <div className="decision-actions">
-          <button type="button" className="btn btn-primary" onClick={() => onResolve({ kind: 'confirm_understanding' })}>
+          <button type="button" disabled={busy} className="btn btn-primary" onClick={() => onResolve({ kind: 'confirm_understanding' })}>
             确认安排
           </button>
-          <button type="button" className="btn btn-ghost" onClick={onReparse}>
+          <button type="button" disabled={busy} className="btn btn-ghost" onClick={onReparse}>
             重新描述
           </button>
-          <button type="button" className="btn btn-quiet" onClick={() => onResolve({ kind: 'discard_understanding' })}>
+          <button type="button" disabled={busy} className="btn btn-quiet" onClick={() => onResolve({ kind: 'discard_understanding' })}>
             放弃
           </button>
         </div>
@@ -195,6 +198,7 @@ export default function ActionPanel({
                 <label className={`candidate-item ${checked ? 'is-checked' : ''}`}>
                   <input
                     type="checkbox"
+                    disabled={busy}
                     checked={checked}
                     onChange={(event) => {
                       setSelected((current) =>
@@ -221,6 +225,7 @@ export default function ActionPanel({
           <button
             type="button"
             className="btn btn-quiet btn-sm"
+            disabled={busy}
             onClick={() => setSelected(allSelected ? [] : candidates.map((_item, index) => index))}
           >
             {allSelected ? '取消全选' : '全选'}
@@ -229,6 +234,7 @@ export default function ActionPanel({
           <button
             type="button"
             className="btn btn-ghost"
+            disabled={busy}
             onClick={() => onResolve({ kind: 'reject_candidates' })}
           >
             全部放弃
@@ -236,11 +242,8 @@ export default function ActionPanel({
           <button
             type="button"
             className="btn btn-primary"
-            disabled={selected.length === 0}
-            onClick={() => {
-              onResolve({ kind: 'confirm_candidates', selectedIndexes: selected })
-              setSelected([])
-            }}
+            disabled={busy || selected.length === 0}
+            onClick={() => onResolve({ kind: 'confirm_candidates', selectedIndexes: selected })}
           >
             写入 {selected.length} 项
           </button>
@@ -268,7 +271,7 @@ export default function ActionPanel({
             <li key={conflict.eventId}>
               <strong>{conflict.title}</strong>
               <span>
-                {formatDateLabel(conflict.startAt)} {formatRange(conflict.startAt, conflict.endAt)}
+                {formatScheduleTime(conflict)}
               </span>
             </li>
           ))}
@@ -277,6 +280,7 @@ export default function ActionPanel({
           <button
             type="button"
             className="btn btn-ghost"
+            disabled={busy}
             onClick={() => onResolve({ kind: 'conflict_decision', choice: 'reschedule' })}
           >
             改时间
@@ -285,6 +289,7 @@ export default function ActionPanel({
           <button
             type="button"
             className="btn btn-quiet"
+            disabled={busy}
             onClick={() => onResolve({ kind: 'conflict_decision', choice: 'abandon' })}
           >
             放弃
@@ -292,6 +297,7 @@ export default function ActionPanel({
           <button
             type="button"
             className="btn btn-primary"
+            disabled={busy}
             onClick={() => onResolve({ kind: 'conflict_decision', choice: 'create_anyway' })}
           >
             仍然创建
@@ -322,7 +328,6 @@ export default function ActionPanel({
 }
 
 function PreviewBlock({ preview }: { readonly preview: ParsePreview }): React.ReactElement {
-  const startAt = preview.startAt
   return (
     <dl className="preview-block">
       <div>
@@ -331,11 +336,7 @@ function PreviewBlock({ preview }: { readonly preview: ParsePreview }): React.Re
       </div>
       <div>
         <dt>时间</dt>
-        <dd>
-          {startAt !== undefined
-            ? `${formatDateLabel(startAt)} ${formatRange(startAt, preview.endAt)}`
-            : '时间待定'}
-        </dd>
+        <dd>{formatScheduleTime(preview)}</dd>
       </div>
       {preview.location && (
         <div>
@@ -354,9 +355,5 @@ function PreviewBlock({ preview }: { readonly preview: ParsePreview }): React.Re
 }
 
 function describe(preview: ParsePreview): string {
-  const time =
-    preview.startAt !== undefined
-      ? `${formatDateLabel(preview.startAt)} ${formatRange(preview.startAt, preview.endAt)}`
-      : '时间待定'
-  return `${time}${preview.location ? ` · ${preview.location}` : ''}`
+  return `${formatScheduleTime(preview)}${preview.location ? ` · ${preview.location}` : ''}`
 }

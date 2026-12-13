@@ -28,7 +28,7 @@ import { containsSensitiveText, modelExcerpt } from '@shared/privacy'
 import { errorText, translate } from '@shared/message-catalog'
 import { goalCadenceLabel } from '@shared/goals/schedule'
 import { fail, ok, type Result } from '@shared/result'
-import { formatDateLabel, formatRange, formatTime, normalizeExpression, truncateToMinute } from '@shared/time-kit'
+import { formatScheduleTime, formatTime, normalizeExpression, truncateToMinute } from '@shared/time-kit'
 import { formatDeadlineIntervalLabel } from '@shared/reminder/deadline-reminder'
 import { presentFailure } from '@shared/ai/failure-text'
 import { judgeNextStep } from '@shared/conversation/rules'
@@ -643,6 +643,7 @@ export class ConversationOrchestrator {
       const createdItems: PendingIntent[] = []
       let lastEventId = session.lastEventId
       const conflictingCandidates: PendingIntent[] = []
+      let duplicates = 0
       let lastError: string | undefined
       const lines: string[] = []
       const importContext = session.importContext
@@ -657,6 +658,7 @@ export class ConversationOrchestrator {
           conflictingCandidates.push(candidate)
           if (importContext) lines.push(`时间冲突未决：${describeIntent(candidate)}`)
         } else if (result.error.code === 'E_DUPLICATE_EVENT') {
+          duplicates++
           if (importContext) lines.push(`已存在：${describeIntent(candidate)}`)
         } else {
           lastError = result.error.code
@@ -667,9 +669,15 @@ export class ConversationOrchestrator {
         ? candidates.filter((_candidate, index) => !command.selectedIndexes.includes(index))
         : []
       const [firstConflict, ...otherConflicts] = conflictingCandidates
+      const failed = selected.length - createdItems.length - conflictingCandidates.length - duplicates
+      const skipped = [
+        duplicates ? `${duplicates} 项已存在，未重复写入。` : '',
+        failed ? `${failed} 项未写入。${lastError ? errorText(lastError) : ''}` : ''
+      ].filter(Boolean).join('\n')
       if (firstConflict) {
         this.setSession({ pendingCandidates: remaining, lastEventId }, now)
-        const message = `已安排 ${createdItems.length} 项，有 ${conflictingCandidates.length} 项时间冲突。`
+        const message = [`已安排 ${createdItems.length} 项，有 ${conflictingCandidates.length} 项时间冲突。`, skipped]
+          .filter(Boolean).join('\n')
         return ok(this.nextConflictTurn(firstConflict, otherConflicts, userMessage, now, message))
       }
 
@@ -707,9 +715,11 @@ export class ConversationOrchestrator {
               missed: selected.length - createdItems.length
             })
           ].join('\n')
-        : createdItems.length > 0
-          ? [`已安排 ${createdItems.length} 项：`, ...createdItems.map((item) => describeIntent(item))].join('\n')
-          : '未写入任何安排。'
+        : [
+            createdItems.length ? `已安排 ${createdItems.length} 项：` : '未写入任何安排。',
+            ...createdItems.map(describeIntent),
+            skipped
+          ].filter(Boolean).join('\n')
       this.setSession(
         {
           state: lastError ? 'failed' : 'idle',
@@ -1201,9 +1211,17 @@ export class ConversationOrchestrator {
     action: PendingChange['action'] = 'modify'
   ): ConversationTurn {
     const token = crypto.randomUUID()
+    // A new clock for a deadline refers to the due time, not the start of its display slot.
+    if (current.isDeadlineOnly && patch.startAt !== undefined && patch.endAt === undefined) {
+      const deadlineAt = candidate.deadlineAt ?? patch.startAt
+      patch = { ...patch, startAt: deadlineAt - (current.endAt - current.startAt), endAt: deadlineAt }
+    }
     const interval = updatedEventInterval(current, patch)
     const intent: PendingIntent = {
       ...candidate, ...interval, title: patch.title ?? current.title, missingFields: [],
+      isDeadlineOnly: current.isDeadlineOnly,
+      deadlineAt: current.isDeadlineOnly
+        ? (patch.endAt ?? current.deadlineAt ?? interval.endAt) : undefined,
       location: patch.location ?? current.location, note: patch.note ?? current.note
     }
     const conflicts = action === 'modify' ? this.deps.schedule.detectConflict(interval, current.eventId) : []
@@ -1213,8 +1231,7 @@ export class ConversationOrchestrator {
       pendingConflictIds: conflicts.map(item => item.eventId),
       pendingModification: { eventId: current.eventId, token, snapshot: changeSnapshot(current), action, patch }
     }, now)
-    const before = describeIntent({ ...intent, title: current.title, startAt: current.startAt,
-      endAt: current.endAt, location: current.location })
+    const before = describeIntent(current)
     const assistant = this.appendAssistant(action === 'cancel'
       ? '取消后将同时停止这条日程的提醒。请核对后确认。'
       : '请核对要修改的日程，确认前不会更改原安排。', 'clarifying', now)
@@ -1238,10 +1255,7 @@ export class ConversationOrchestrator {
     }
     this.setSession({ state: 'idle', lastEventId: eventId }, now)
     const assistant = this.appendAssistant(
-      `已修改：${updated.data.event.title}，${formatDateLabel(updated.data.event.startAt)} ${formatRange(
-        updated.data.event.startAt,
-        updated.data.event.endAt
-      )}`,
+      `已修改：${updated.data.event.title}，${formatScheduleTime(updated.data.event)}`,
       'parsed',
       now
     )
@@ -1266,7 +1280,8 @@ export class ConversationOrchestrator {
       : before.endAt !== undefined && before.startAt !== undefined
         ? time.startAt + (before.endAt - before.startAt)
         : undefined
-    const revised = { ...candidate, startAt: time.startAt, endAt, deadlineAt: candidate.isDeadlineOnly ? endAt : undefined }
+    const revised = { ...candidate, startAt: time.startAt, endAt,
+      deadlineAt: candidate.isDeadlineOnly ? time.deadlineAt ?? time.startAt : undefined }
     if (session.pendingModification) {
       const current = this.deps.schedule.findEvent(session.pendingModification.eventId)
       if (!current || changeSnapshot(current) !== session.pendingModification.snapshot) {
@@ -1274,7 +1289,8 @@ export class ConversationOrchestrator {
         return this.turn('idle', userMessage, this.appendAssistant('原日程已变化，请重新提出调整。', 'parsed', now))
       }
       revised.evidence = sourceEvidence(text, '改期请求', { title: text }, userMessage.messageId)
-      return this.reviewModification(current, { ...session.pendingModification.patch, startAt: time.startAt, endAt },
+      return this.reviewModification(current, { ...session.pendingModification.patch, startAt: time.startAt,
+        endAt: current.isDeadlineOnly ? undefined : endAt },
         revised, userMessage, now)
     }
     return this.writeCandidateTurn(revised, userMessage, false, now)
@@ -1433,13 +1449,12 @@ export class ConversationOrchestrator {
     const event = result.data.event
     const baseReply = event.isDeadlineOnly
       ? (() => {
-          const dl = event.deadlineAt ?? event.endAt
           const cadenceLabel = formatDeadlineIntervalLabel(event.deadlineReminderIntervalHours)
-          return `已安排截止事项：${event.title}，截止 ${formatDateLabel(dl)} ${formatTime(dl)}，将${cadenceLabel}提醒你${
+          return `已安排截止事项：${event.title}，${formatScheduleTime(event)}，将${cadenceLabel}提醒你${
             event.location ? `，地点：${event.location}` : ''
           }`
         })()
-      : `已安排：${event.title}，${formatDateLabel(event.startAt)} ${formatRange(event.startAt, event.endAt)}${
+      : `已安排：${event.title}，${formatScheduleTime(event)}${
           event.location ? `，地点：${event.location}` : ''
         }`
     const replyBody = companionReply ? `${companionReply}\n\n${baseReply}` : baseReply
@@ -1819,12 +1834,8 @@ function describeCommand(command: ResolutionCommand): string {
   }
 }
 
-function describeIntent(intent: PendingIntent): string {
-  const time =
-    intent.startAt !== undefined
-      ? `${formatDateLabel(intent.startAt)} ${formatRange(intent.startAt, intent.endAt)}`
-      : '时间待定'
-  return `${intent.title}，${time}${intent.location ? `，地点：${intent.location}` : ''}`
+function describeIntent(intent: PendingIntent | ScheduleEvent): string {
+  return `${intent.title}，${formatScheduleTime(intent)}${intent.location ? `，地点：${intent.location}` : ''}`
 }
 
 function previewOf(intent: PendingIntent): import('@shared/domain/types').ParsePreview {

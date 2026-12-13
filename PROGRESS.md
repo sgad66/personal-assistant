@@ -2,15 +2,14 @@
 
 ## 最新检查点
 
-- 2026-12-14 01:39 北京时间 · main / c157862 合并 origin/main / 35a906c。定时同步已收录 01:31 的本地进度。四份开发记录按内容整合，字体决策改为 D17，保留远端 D14–16、W1 及待办。代码自动合并。npm run typecheck、npm run build、npm test -- --maxWorkers=4 --minWorkers=1（143 文件 1054 项）与 Git 空白检查通过。本次未跑桌面 E2E，未手动推送。无剩余冲突，后续见 TODO 和下方 F35 恢复入口。
-
-## 并行工作
-
-- 2026-12-14 01:31 北京时间 · main / f5edc7d。F35 本机生成。缓存 %LOCALAPPDATA%/pa-focus-video/f35。Wan2.2 TI2V 5B、UMT5、VAE 与 sd-cli 已校验散列。Vulkan 大块解码失败后改用 CUDA，render-split.py 将采样与解码分开，已有 .latent 可单独解码。tea.avi 成功解码 81 帧 896×512。tea-detail.jpg 查到啜饮时唇接近拇指，末 4 帧提亮。该试片留在缓存。接着用本机 FLUX.2 klein 生成可信的中间啜饮姿势，见 sip-pose.py、sip.log。typing-sample.log 正在生成第二景，待解码。恢复先查进程和文件。布局与 e2e 见 c39f420。typecheck、专注 47 项、全量 1019 项通过。待编片、检查循环和专注页验收。
+- 2026-12-14 01:42 北京时间 · 录入排障 A1–3，personal-assistant-main / main / 0199ae5。核实合并差异，保留并行 F36 改动。仅已改三份记录。下一步 A1 复用近期构建，独立资料跑 `npm run e2e -- tests/e2e/desktop.spec.ts`，截图、日志和脚本放仓库外 %TEMP%/pa-input-0199ae5。无在途测试，尚未验证。Browser plugin not available，采用仓库 Playwright。
+- 2026-12-14 01:45 北京时间 · F36，personal-assistant-main / main / 0199ae5。接手 c157862，原有合并由并行会话完成，已核对 diff，保留专注接续与复盘。验收见 TODO、D9，用户已明确像素人物保留动作，像素代码和素材未动。
+- 已恢复 `src/renderer/assets/focus/loops/{classic,nebula}` 12 对片源与海报、`FocusScenes.tsx` 工具方位。`git diff 7240aa9 --` 上述路径为空。更新 renderer-focus-page 和 focus-scenes 位置断言。%TEMP%/pa-f36-37bb6eff/motion.log 记录 OpenCV 解码 3648 帧，间隔 0.25 秒采样，人物区域特征点位移 P95 最高 0.895px，12 景均有环境变化。F35 原试片仅留缓存，无需续作。
+- `npm test -- renderer-focus` 6 文件 84 项、`npm run build`、`npm run typecheck`、`npm run e2e -- tests/e2e/focus-scenes.spec.ts` 通过。正在运行 `npm test -- --maxWorkers=4 --minWorkers=1`，中断时查上述目录 all.log。接下来检查构建中的像素角色和影片散列。无阻塞，改动与开发记录在工作树，未提交或推送。
 
 ## 近期里程碑
 
-- 35a906c · 周日程反馈、监控站、交付检查、专注接续和复盘。远端合并 d948d3b 后类型、构建、1050 项测试与桌面回归记录见此提交。
+- 0199ae5 · 合并 35a906c 的周日程反馈、监控站、交付检查、专注接续和复盘。类型、构建与 1054 项测试通过。
 - ea6a6a0 · 字体预设 T1–3，入口见 D17。三主题、窄屏、浮窗及重启验证见 c157862 的检查点。
 - c39f420 · 星云专注页根据人物场景调整工具位置，F35 生成参数和恢复入口见该提交检查点。
 - 01d4a36 · 关闭主窗口且已关闭托盘常驻时退出应用。

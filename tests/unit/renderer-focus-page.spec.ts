@@ -385,6 +385,9 @@ it.each(['classic', 'pixel16', 'nebula'] as const)('uses six local %s thumbnails
     }
     expect(backdrop.dataset.scene).toBe(id)
     expect(backdrop.dataset.activity).toBe(id)
+    if (uiStyle === 'nebula' && (id === 'code' || id === 'cafe')) {
+      expect(backdrop.dataset.side).toBe('left')
+    }
     expect(tools.dataset.side).toBe('right')
   }
   act(() => button(scenes.trail.title).click())
@@ -447,7 +450,7 @@ it.each(['classic', 'nebula'] as const)('keeps both %s studio clips smooth at lo
   }
 })
 
-it.each(['classic', 'nebula'] as const)('keeps %s gestures near real time across the motion range', async uiStyle => {
+it.each(['classic', 'nebula'] as const)('keeps %s café ambience near real time across the motion range', async uiStyle => {
   usePreferencesStore.setState({ uiStyle })
   await render()
   change('input[maxlength]', '喝茶')

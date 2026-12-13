@@ -495,7 +495,7 @@ export const useAgentStore = create<AgentState>((set, get) => {
     sendText: (text) => get().sendParts([{ kind: 'text', text }]),
 
     sendParts: async (parts, options) => {
-      if (parts.length === 0 || transitioning) return false
+      if (parts.length === 0 || transitioning || (get().busy && submissions.size === 0)) return false
       const quoted = options?.quotes && options.quotes.length > 0 ? options.quotes : get().quoted
       const envelope: SubmitEnvelope = {
         ...buildEnvelope(parts),
@@ -563,15 +563,24 @@ export const useAgentStore = create<AgentState>((set, get) => {
     },
 
     resolve: async (command) => {
-      set({ error: undefined })
+      if (get().busy || transitioning) return false
+      const seq = transitionSeq
+      historySeq += 1
+      set({ busy: true, error: undefined })
       try {
         const turn = await window.pa.agent.resolve(command)
+        if (seq !== transitionSeq) return false
         applyTurn(set, turn)
         void get().loadConversations()
         return true
       } catch (error) {
-        set({ error: errorMessage(error) })
+        if (seq === transitionSeq) set({ error: errorMessage(error) })
         return false
+      } finally {
+        if (seq === transitionSeq) {
+          set({ busy: false })
+          flushReload()
+        }
       }
     },
 

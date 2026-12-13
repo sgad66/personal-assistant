@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { AiChannelKind, InputPart } from '@shared/ipc-contracts'
 import { DEFAULT_CHANNEL_STATES, inputHintOf } from '@shared/ai/capability-gate'
 import { useNavigationStore } from '../stores/navigation-store'
@@ -83,11 +83,30 @@ export default function AgentPage({ onOpenSettings }: AgentPageProps): React.Rea
     void init()
   }, [init])
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const node = scrollRef.current
-    if (!node || messages.length === 0) return
-    node.scrollTo({ top: node.scrollHeight, behavior: 'auto' })
-  }, [messages.length, pending.length, pending[0]?.stage, pending[0]?.streamingText?.length, conversationState])
+    if (!node || !messages.length) return
+    // Replies reveal progressively, and a narrower window reflows already rendered text.
+    // Follow those changes only while the reader stays at the bottom.
+    let follow = true
+    const rememberPosition = (): void => {
+      follow = node.scrollHeight - node.clientHeight - node.scrollTop <= 24
+    }
+    const scrollToLatest = (): void => {
+      if (follow) node.scrollTop = node.scrollHeight
+    }
+    scrollToLatest()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(scrollToLatest)
+    observer.observe(node)
+    const list = node.querySelector('.message-list')
+    if (list) observer.observe(list)
+    node.addEventListener('scroll', rememberPosition, { passive: true })
+    return () => {
+      observer.disconnect()
+      node.removeEventListener('scroll', rememberPosition)
+    }
+  }, [messages.length, messages.at(-1)?.messageId, conversationState])
 
   useEffect(() => {
     if (!busy || retryStartedAt === undefined) {
@@ -475,7 +494,7 @@ export default function AgentPage({ onOpenSettings }: AgentPageProps): React.Rea
       )}
 
       <InputBar
-        disabled={false}
+        disabled={busy && pending.length === 0}
         onSend={handleSend}
         seedText={seedText}
         onSeedConsumed={handleSeedConsumed}

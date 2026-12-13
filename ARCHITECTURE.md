@@ -31,7 +31,7 @@
 
 - `renderer/components/home/home-layout.ts` 定义首页板块顺序与停靠，`renderer/home-layout.ts` 定义看板组件和预设。手动回顾本在 `renderer/components/home/review-book-storage.ts`，定时回顾由 `main/services/care-service.ts` 处理。
 - 星云首页 `renderer/nebula/NebulaHome.tsx` 组装日程和卫星，`orbit-math.ts` 分轨、投影，`planet-expiry.ts` 分别计算可交互行星、标签、含余辉的画布列表及退场曲线，`planet-expiry-light.ts` 绘制弧光、星芒和切线星尘，`nebula-scene.ts` 同步画布与 DOM 标签。
-- 专注页的事项匹配和三套场景目录在 `renderer/focus/scenes.ts`。经典和星云整景视频在 `renderer/assets/focus/loops/{classic,nebula}/`，同名 WebM 与 WebP 海报由 `scene-videos.ts` 配对。原始空景按 1672×941 对齐，像素场景按 418×235 网格绘制。
+- 专注页的事项匹配和三套场景目录在 `renderer/focus/scenes.ts`。经典和星云的静止人物与动态环境合在 `renderer/assets/focus/loops/{classic,nebula}/`，同名 WebM 与 WebP 海报由 `scene-videos.ts` 配对。原始空景按 1672×941 对齐，像素场景按 418×235 网格绘制。
 - `FocusPage.tsx` 复用主进程计时，`focus/FocusDial.tsx` 绘制主题数字和进度环，`focus/FocusScenes.tsx` 管场景菜单、人物偏好和环境音。页面、浮窗及场景样式在 `styles/focus-mode.css` 与 `styles/focus-scenes.css`。
 - `SceneBackdrop.tsx` 管视频、暂停、减弱动态和回退。两画室的片源帧率与 `videoRate` 同步调整，见 D9。关闭人物时，经典 studio、星云 study/studio/cafe 读取同目录 `-empty` 片源与海报。其他非像素空景用 `scene-effects.ts`。
 - 像素由 `pixel-video.ts` 读取 `loops/pixel16/` 的透明人物视频与室内 `-finish` 收尾片，`pixel-scene.ts` 负责合成，`companion.ts` 与 `gesture.ts` 负责原始动作、过渡及回退。重制见 `scripts/render-focus-pixel.cjs`。验证见 `renderer-focus-page`、`-gesture`、`-companion`、`-pixel-video`、`-motion` 和 `tests/e2e/focus-scenes.spec.ts`。

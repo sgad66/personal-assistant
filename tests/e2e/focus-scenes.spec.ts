@@ -180,15 +180,19 @@ test('写代码自动匹配场景，暂停冻结动画，浮窗与主窗口共�
       }
       await page.getByLabel('专注事项', { exact: true }).fill('写代码')
       await expect(scene).toBeVisible()
-      await expect(scene).toHaveAttribute('data-side', 'right')
+      await expect(scene).toHaveAttribute('data-side', theme === 'classic' ? 'right' : 'left')
       for (const [width, height] of [[650, 660], [941, 557], [1366, 768]]) {
         const plate = await resizeFilm(width, height)
-        // Keep the workspace controls clear of the animated desk.
+        // The desk is on the right in the classic scene and on the left in orbit.
         const fields = page.locator('.focus-task, .focus-durations')
         await expect(fields).toHaveCount(3)
         for (const field of await fields.all()) {
           const controls = (await field.boundingBox())!
-          expect(controls.x + controls.width).toBeLessThan(plate.x + plate.width * .7)
+          if (theme === 'classic') {
+            expect(controls.x + controls.width).toBeLessThan(plate.x + plate.width * .7)
+          } else {
+            expect(controls.x).toBeGreaterThan(plate.x + plate.width * .31)
+          }
         }
       }
       await page.emulateMedia({ reducedMotion: 'no-preference' })
