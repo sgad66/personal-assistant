@@ -6,6 +6,7 @@ import type {
   EmailProviderId
 } from '@shared/ipc-contracts'
 import { formatDateLabel, formatTime } from '@shared/time-kit'
+import { STATION_INTERVALS } from '@shared/connectors'
 import Icon from './Icon'
 
 const STATE_LABEL: Readonly<Record<ConnectorStatusView['state'], string>> = {
@@ -164,7 +165,7 @@ export default function ConnectorsSection(): React.ReactElement {
     <section className="settings-card connector-card">
       <header className="settings-head">
         <h2>消息接入</h2>
-        <p>连接后，新邮件、飞书消息和订阅文章会自动进入收件箱。</p>
+        <p>新邮件和飞书消息会进入收件箱，订阅动态可在监控站查看。</p>
       </header>
 
       {tip && (
@@ -248,7 +249,7 @@ export default function ConnectorsSection(): React.ReactElement {
         <div className="feed-list">
           <div className="feed-list-head">
             <span>已订阅 {view.feeds.length} 个源</span>
-            <span>每 15 分钟自动检查</span>
+            <span>{view.station && STATION_INTERVALS[view.station.intervalMinutes]}</span>
           </div>
           {view.feeds.map((feed) => (
             <div key={feed.id} className="feed-item">

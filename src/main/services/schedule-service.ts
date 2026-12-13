@@ -1,6 +1,7 @@
 import type {
   ConflictItem,
   CreateOutcome,
+  EventFeedback,
   InputModality,
   ScheduleEvent,
   ScheduleEventDetail,
@@ -13,6 +14,7 @@ import { getWeekStart, overlapsWith, truncateToMinute } from '@shared/time-kit'
 import { recalcConflictFlags } from '@shared/schedule-conflicts'
 import { fail, ok, type Result } from '@shared/result'
 import type { DataStore } from '../storage/data-store'
+import { normalizeConcierge } from '../concierge/inbox'
 import {
   DEFAULT_DEADLINE_REMINDER_INTERVAL_HOURS,
   DEFAULT_DEADLINE_REMINDER_TIME,
@@ -309,16 +311,41 @@ export class ScheduleService {
     return ok(undefined)
   }
 
+  setFeedback(eventId: string, feedback: EventFeedback | null): Result<void> {
+    const event = this.findEvent(eventId)
+    if (event?.status !== 'active') return fail('E_EVENT_NOT_FOUND', messageKeyOf('E_EVENT_NOT_FOUND'))
+    const written = this.store.write((draft) => {
+      const state = draft.concierge ??= normalizeConcierge()
+      state.completedEvents = state.completedEvents.filter(id => id !== eventId)
+      if (feedback?.status === 'done') state.completedEvents.push(eventId)
+      if (feedback) {
+        state.eventFeedback[eventId] = {
+          progress: feedback.status === 'done' ? undefined : feedback.status,
+          note: feedback.note
+        }
+      } else delete state.eventFeedback[eventId]
+    })
+    if (written.ok) this.emitChange(event.startAt, event.endAt)
+    return written
+  }
+
   getWeek(weekStart: number): Result<WeekView> {
     const snapshot = this.store.snapshot()
-    return ok(
-      assembleWeekView({
-        events: snapshot.events,
-        weekStart,
-        now: this.store.now(),
-        revision: snapshot.revision
-      })
-    )
+    const week = assembleWeekView({
+      events: snapshot.events,
+      weekStart,
+      now: this.store.now(),
+      revision: snapshot.revision
+    })
+    const completed = new Set(snapshot.concierge?.completedEvents)
+    for (const day of week.days) {
+      for (const item of day.items) {
+        const feedback = snapshot.concierge?.eventFeedback[item.eventId]
+        const status = completed.has(item.eventId) ? 'done' : feedback?.progress
+        if (status) item.feedback = { status, note: feedback?.note ?? '' }
+      }
+    }
+    return ok(week)
   }
 
   getDetail(eventId: string): Result<ScheduleEventDetail> {

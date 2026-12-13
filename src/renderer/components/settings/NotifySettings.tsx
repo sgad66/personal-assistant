@@ -13,6 +13,7 @@ import {
   DEFAULT_DEADLINE_REMINDER_TIME
 } from '@shared/reminder/deadline-reminder'
 import { PROACTIVE_PRESETS } from '@shared/proactive/pacing'
+import { STATION_INTERVALS, STATION_NOTIFICATIONS, type StationSettings } from '@shared/connectors'
 import { REMINDER_PRESENTATIONS, type ReminderPresentation } from '@shared/reminder/presentation'
 import Toggle from './Toggle'
 
@@ -39,6 +40,64 @@ function checkinPresetKeyOf(times: readonly string[] | undefined): string {
   if (count <= 1) return '1'
   if (count === 2) return '2'
   return '3'
+}
+
+function StationPreferences(): React.ReactElement {
+  const [settings, setSettings] = useState<StationSettings>()
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+  useEffect(() => {
+    void window.pa.connectors.getView().then(view => {
+      if (view.station) setSettings(view.station)
+      else setError('请从系统托盘退出并重新启动助手，以启用监控站设置。')
+    }).catch(() => setError('读取监控站设置失败。'))
+  }, [])
+
+  async function save(next: StationSettings) {
+    setSaving(true)
+    setError('')
+    try {
+      const result = await window.pa.connectors.setStation(next)
+      setSettings(result.view.station)
+      if (!result.ok) setError(result.message)
+    } catch {
+      setError('保存监控站设置失败，请重试。')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return <section className="settings-card" aria-label="监控站">
+    <header className="settings-head">
+      <h2>监控站</h2>
+      <p>统一检查 GitHub 仓库、订阅源和已登录的微信公众号。</p>
+    </header>
+    <div className="settings-row">
+      <div className="settings-row-copy">
+        <strong>监测频率</strong>
+        <p>{settings?.intervalMinutes ? '助手运行时自动检查，也可以随时手动监测。' : '在监控站点击「立即监测」时检查全部来源。'}</p>
+      </div>
+      <select className="monitor-select" aria-label="监控站监测频率" value={settings?.intervalMinutes ?? 0}
+        disabled={!settings || saving} onChange={e => settings && void save({
+          ...settings, intervalMinutes: Number(e.target.value) as StationSettings['intervalMinutes']
+        })}>
+        {Object.entries(STATION_INTERVALS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+      </select>
+    </div>
+    <div className="settings-row">
+      <div className="settings-row-copy">
+        <strong>通知方式</strong>
+        <p>新消息会在监控站图标上显示红点，打开监控站后清除。</p>
+      </div>
+      <select className="monitor-select" aria-label="监控站通知方式" value={settings?.notification ?? 'station'}
+        disabled={!settings || saving} onChange={e => settings && void save({
+          ...settings, notification: e.target.value as StationSettings['notification']
+        })}>
+        {Object.entries(STATION_NOTIFICATIONS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+      </select>
+    </div>
+    {error && <p className="settings-note is-danger" role="alert">{error}</p>}
+  </section>
 }
 
 export default function NotifySettings(): React.ReactElement {
@@ -136,6 +195,7 @@ export default function NotifySettings(): React.ReactElement {
 
   return (
     <>
+      <StationPreferences />
       <section className="settings-card">
         <header className="settings-head">
           <h2>防打扰</h2>

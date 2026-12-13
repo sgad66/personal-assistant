@@ -52,6 +52,17 @@ html[data-nav-pos="left"][data-ui-theme="nebula"] .app-shell .page.agent-page { 
   min-height: clamp(36px, 5.6vh, 52px);
   font-weight: 500;
 }
+.station-nav-icon { display: inline-flex; position: relative; }
+.station-dot {
+  position: absolute;
+  top: -2px;
+  right: -3px;
+  width: 8px;
+  height: 8px;
+  background: #e34844;
+  box-shadow: 0 0 0 1.5px var(--paper);
+  border-radius: 50%;
+}
 .side-dock button:hover, .side-tool[aria-pressed="true"] { background: var(--surface-2); color: var(--ink); }
 .side-dock nav [aria-current] { color: var(--accent); background: var(--accent-soft); font-weight: 650; }
 .side-tools {
@@ -91,13 +102,18 @@ html[data-ui-theme="nebula"] .side-dock nav [aria-current] { background: #393763
 @media (max-height: 620px) {
   .side-dock { padding-block: 6px; --tool-size: 29px; }
   .side-dock .side-brand { margin-bottom: 8px; padding: 3px; }
-  .side-dock .side-entry { flex-direction: row; min-height: clamp(28px, calc((100vh - 166px) / 8), 44px); }
+  .side-dock .side-entry { flex-direction: row; gap: 5px; min-height: clamp(28px, calc((100vh - 166px) / 9), 44px); }
   .side-pages { gap: 2px; }
   .side-entry svg { width: 15px; height: 15px; }
 }
+@media (max-height: 620px) and (max-width: 1060px) {
+  /* Keep the globe, unread dot and three-character station label on one row. */
+  html[data-nav-pos="left"] .app-body { --dock-width: 68px; }
+  html[data-ui-theme] .side-dock { padding-inline: 4px; }
+}
 @media (max-height: 495px) {
   .side-dock .side-brand { display: none; }
-  .side-dock .side-entry { min-height: clamp(25px, calc((100vh - 120px) / 8), 42px); }
+  .side-dock .side-entry { min-height: clamp(25px, calc((100vh - 122px) / 9), 42px); }
 }
 
 html[data-nav-pos] .sidebar.app-topbar {
@@ -124,6 +140,8 @@ html[data-ui-theme="pixel16"] .app-topbar .dock-brand-name { color: inherit; }
 html[data-ui-theme="pixel16"] .app-topbar .pixel-tab { padding-inline: 9px; }
 
 @media (max-width: 1110px) {
+  .app-topbar-nav [data-page="station"] { position: relative; }
+  .app-topbar-nav .station-nav-icon { position: absolute; top: 4px; right: 5px; }
   html[data-nav-pos] .sidebar.app-topbar { padding-inline: 10px; }
   .app-topbar-nav button svg, .app-topbar-nav .dock-status-dot { display: none; }
   html[data-ui-theme] .app-topbar-nav .pixel-tab { padding-inline: 7px; }

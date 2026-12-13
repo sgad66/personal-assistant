@@ -6,6 +6,7 @@ import type {
   ConversationState,
   CreateOutcome,
   DayColumn,
+  EventFeedback,
   GoalCadence,
   GoalCheckpoint,
   GoalCreatedBy,
@@ -189,6 +190,9 @@ export const IPC_CHANNELS = {
   resetLocalRecords: 'app:reset-local-records',
   agentSubmit: 'agent:submit',
   focusRead: 'focus:read',
+  progressVoice: 'focus:progress-voice',
+  pickResource: 'input:pick-resource',
+  deliveries: 'home:deliveries',
   focusStart: 'focus:start',
   focusAction: 'focus:action',
   focusChanged: 'focus:changed',
@@ -207,6 +211,7 @@ export const IPC_CHANNELS = {
   scheduleCreate: 'schedule:create',
   scheduleUpdate: 'schedule:update',
   scheduleCancel: 'schedule:cancel',
+  scheduleFeedback: 'schedule:feedback',
   scheduleRecommendations: 'schedule:recommendations',
   scheduleAddRecommendation: 'schedule:add-recommendation',
   reminderRespond: 'reminder:respond',
@@ -298,7 +303,13 @@ export const IPC_CHANNELS = {
   connectorsConnectFeishu: 'connectors:connect-feishu',
   connectorsAddFeed: 'connectors:add-feed',
   connectorsRemoveFeed: 'connectors:remove-feed',
+  connectorsReadPull: 'connectors:read-pull',
+  connectorsWeRead: 'connectors:weread',
+  connectorsLatestWechat: 'connectors:latest-wechat',
   connectorsCheckFeeds: 'connectors:check-feeds',
+  connectorsSetStation: 'connectors:set-station',
+  connectorsSeen: 'connectors:seen',
+  stationPopup: 'event:station-popup',
   connectorsDisconnect: 'connectors:disconnect',
   connectorsChanged: 'event:connectors-changed',
   localAiGetStatus: 'local-ai:get-status',
@@ -781,6 +792,26 @@ export interface StageTempFileRequest {
   readonly bytes: ArrayBuffer
 }
 
+export interface DeliveryExcerpt {
+  readonly quote: string
+  readonly text?: string
+}
+
+export interface DeliveryReview {
+  readonly source: string
+  readonly draft: string
+}
+
+export interface DeliveryNote extends DeliveryExcerpt {
+  readonly status?: 'missing' | 'manual' | 'found'
+  readonly evidence?: string
+}
+
+export interface DeliveryExtraction {
+  readonly materials: DeliveryExcerpt[]
+  readonly notes: DeliveryNote[]
+}
+
 export interface StageTempFileResponse {
   readonly tempFilePath: string
 }
@@ -863,6 +894,7 @@ export interface PaBridge {
     onAiConfigChanged(callback: (notice: AiConfigChangedNotice) => void): () => void
   }
   focus: {
+    transcribe(bytes: ArrayBuffer, duration: number): Promise<string>
     read(): Promise<FocusTimer | null>
     start(request: FocusStart): Promise<void>
     act(action: FocusTimerAction): Promise<void>
@@ -873,6 +905,8 @@ export interface PaBridge {
     resolve(command: ResolutionCommand): Promise<ConversationTurn>
     history(query: HistoryQuery): Promise<ConversationMessageDto[]>
     generateFocusGraph(thoughts: readonly { readonly text: string; readonly updatedAt: number }[]): Promise<FocusGraph>
+    deliveries(input: string | DeliveryReview): Promise<DeliveryExtraction>
+    pickResource(): Promise<string | undefined>
     generateDailyReview(request: DailyReviewRequest): Promise<string>
     deleteMessage(request: DeleteMessageRequest): Promise<DeleteMessageOutcome>
     listConversations(): Promise<ConversationListResponse>
@@ -891,6 +925,7 @@ export interface PaBridge {
     create(input: ScheduleCreateInput): Promise<CreateOutcome>
     update(input: ScheduleUpdateInput): Promise<UpdateOutcome>
     cancel(query: ScheduleCancelInput): Promise<{ readonly eventId: string }>
+    feedback(input: { eventId: string; feedback: EventFeedback | null }): Promise<void>
     recommendations(): Promise<ScheduleRecommendations>
     addRecommendation(query: { readonly id: string }): Promise<{ eventId: string }>
     onChanged(callback: (notice: ScheduleChangeNotice) => void): () => void
@@ -942,7 +977,7 @@ export interface PaBridge {
     readClipboard(): Promise<ClipboardSnapshotDto>
     onClipboardUfo(callback: (payload: ClipboardSnapshotDto) => void): () => void
     openAgent(): Promise<void>
-    onNavigate(callback: (page: 'home' | 'agent' | 'darkroom' | 'week' | 'board' | 'goals' | 'settings') => void): () => void
+    onNavigate(callback: (page: 'home' | 'agent' | 'darkroom' | 'week' | 'board' | 'goals' | 'settings' | 'station') => void): () => void
   }
   web: {
     getSettings(): Promise<WebSettings>
@@ -965,7 +1000,13 @@ export interface PaBridge {
     connectFeishu(input: FeishuConnectInput): Promise<ConnectorActionResult>
     addFeed(input: FeedAddInput): Promise<ConnectorActionResult>
     removeFeed(feedId: string): Promise<ConnectorActionResult>
-    checkFeeds(): Promise<ConnectorActionResult>
+    weRead(action: 'confirm' | 'cancel' | 'disconnect' | 'status' | 'saved'): Promise<import('./connectors').WechatLatest | boolean>
+    latestWechat(target?: string | { name: string }): Promise<import('./connectors').WechatLatest>
+    readPull(id: string, link: string, time: number): Promise<ConnectorActionResult>
+    checkFeeds(feedId?: string): Promise<ConnectorActionResult>
+    setStation(settings: import('./connectors').StationSettings): Promise<ConnectorActionResult>
+    markStationSeen(id: string): Promise<void>
+    onStationPopup(callback: (message: string) => void): () => void
     disconnect(id: ConnectorId): Promise<ConnectorActionResult>
     onChanged(callback: (view: ConnectorsView) => void): () => void
   }

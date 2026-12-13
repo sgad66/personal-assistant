@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
-import { _electron as electron, type Page } from 'playwright'
+import { _electron as electron, type ElectronApplication, type Page } from 'playwright'
+import type { PaBridge } from '@shared/ipc-contracts'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -11,7 +12,7 @@ function nextWeekDate(offset: number): string {
   return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}`
 }
 
-async function withDesktop(run: (page: Page) => Promise<void>): Promise<void> {
+async function withDesktop(run: (page: Page, app: ElectronApplication) => Promise<void>): Promise<void> {
   const dir = mkdtempSync(join(tmpdir(), 'pa-desktop-flow-'))
   // Scheduled check-ins run at startup and would replace the empty conversation.
   writeFileSync(join(dir, 'monitor-state.json'), JSON.stringify({ settings: { checkinEnabled: false } }))
@@ -25,13 +26,295 @@ async function withDesktop(run: (page: Page) => Promise<void>): Promise<void> {
     const errors: string[] = []
     page.on('pageerror', error => errors.push(error.message))
     await page.getByText('跳过教程', { exact: true }).click()
-    await run(page)
+    await run(page, app)
     expect(errors).toEqual([])
   } finally {
     await app.close()
     rmSync(dir, { recursive: true, force: true, maxRetries: 5 })
   }
 }
+
+test('监控站校验公众号地址，按全称监控 GitHub，切换通知并查看未读', async () => {
+  await withDesktop(async (page, app) => {
+    await app.evaluate(() => {
+      const original = globalThis.fetch
+      let version = 0
+      globalThis.fetch = async (url, options) => {
+        if (!String(url).startsWith('https://api.github.com/repos/microsoft/vscode/releases')) return original(url, options)
+        const tag = 'v' + ++version
+        return Response.json([{ tag_name: tag, html_url: 'https://github.com/microsoft/vscode/releases/tag/' + tag }])
+      }
+    })
+    const nav = page.locator('.side-pages [data-page="station"]')
+    const dot = nav.locator('.station-dot')
+    const check = () => page.evaluate(() => (globalThis as typeof globalThis & { pa: PaBridge }).pa.connectors.checkFeeds())
+    await nav.click()
+    const station = page.locator('.station')
+    for (const name of ['北京邮电大学', '北邮青年']) {
+      await expect(station.getByRole('region', { name, exact: true }).getByText('查询最新推文')).toBeVisible()
+    }
+    const publishers = station.getByRole('region', { name: '微信公众号' })
+    const repos = station.getByRole('region', { name: '仓库与订阅' })
+    const addRepo = repos.getByRole('button', { name: '添加仓库或订阅' })
+    const addPublisher = publishers.getByRole('button', { name: '添加公众号' })
+    await expect(addRepo).toHaveAttribute('aria-expanded', 'false')
+    await expect(addPublisher).toHaveAttribute('aria-expanded', 'false')
+    await expect(station.locator('form')).toHaveCount(0)
+    await expect(publishers.locator('article')).toHaveCount(0)
+    await addPublisher.click()
+    await expect(repos.locator('form')).toHaveCount(0)
+    await publishers.getByLabel('公众号全称').fill(' 北邮青年 ')
+    await publishers.getByRole('button', { name: '添加并查询' }).click()
+    await expect(publishers.getByRole('alert')).toContainText('已在列表')
+    await publishers.getByRole('button', { name: '移除 北邮青年' }).click()
+    await publishers.getByText('确认移除公众号').click()
+    await expect(publishers.getByRole('region', { name: '北邮青年' })).toHaveCount(0)
+    await publishers.getByRole('button', { name: '公众号 RSS' }).click()
+    const bridge = publishers.getByLabel('公众号 RSS 桥地址')
+    await bridge.fill('https://mp.weixin.qq.com/s/test')
+    await publishers.getByText('保存公众号').click()
+    await expect(publishers.getByRole('alert')).toContainText('RSS 桥')
+    await expect(bridge).toHaveValue('https://mp.weixin.qq.com/s/test')
+    await publishers.getByRole('button', { name: '收起添加公众号' }).click()
+    await expect(publishers.getByRole('alert')).toHaveCount(0)
+    await addPublisher.click()
+    await publishers.getByRole('button', { name: '公众号 RSS' }).click()
+    await bridge.fill('https://example.org/official.xml')
+    await publishers.getByLabel('名称', { exact: true }).fill('示例公众号')
+    await publishers.getByText('保存公众号').click()
+    const rssAccount = publishers.getByRole('region', { name: '示例公众号' })
+    await expect(rssAccount.getByText('查询最新推文')).toBeVisible()
+    await expect(addPublisher).toHaveAttribute('aria-expanded', 'false')
+    await expect(repos.getByText('示例公众号')).toHaveCount(0)
+    await rssAccount.getByRole('button', { name: '移除 示例公众号' }).click()
+    await rssAccount.getByText('确认移除公众号').click()
+    await expect(rssAccount).toHaveCount(0)
+    await addRepo.click()
+    await expect(publishers.locator('form')).toHaveCount(0)
+    await expect(repos.getByRole('button', { name: '公众号 RSS' })).toHaveCount(0)
+    await repos.getByLabel('GitHub 仓库全称').fill('microsoft/vscode')
+    await repos.getByLabel('监控事件').selectOption('releases')
+    await repos.getByRole('button', { name: '开启监控' }).click()
+    await expect(repos.locator('strong').first()).toHaveText('microsoft/vscode · 版本发布')
+    await expect(repos.getByText('v1 ↗')).toBeVisible()
+    await expect(dot).toHaveCount(0)
+    await expect(addRepo).toHaveAttribute('aria-expanded', 'false')
+    await expect(repos.locator('form')).toHaveCount(0)
+    await expect(repos.getByRole('button', { name: '查询', exact: true })).toBeVisible()
+    await station.getByText('监控设置').click()
+    const frequency = page.getByLabel('监控站监测频率')
+    const channel = page.getByLabel('监控站通知方式')
+    await expect(frequency).toHaveValue('0')
+    await expect(channel).toHaveValue('station')
+    await check()
+    await expect(dot).toBeVisible()
+    await expect(page.locator('.station-toast')).toHaveCount(0)
+    await nav.click()
+    await expect(dot).toHaveCount(0)
+    await expect(station.getByText('v2 ↗')).toBeVisible()
+    await station.getByText('监控设置').click()
+    await frequency.selectOption('60')
+    await expect(frequency).toHaveValue('60')
+    await channel.selectOption('app')
+    await expect(channel).toHaveValue('app')
+    await check()
+    await expect(dot).toBeVisible()
+    await page.getByText('查看监控站').click()
+    await expect(dot).toHaveCount(0)
+    await expect(station.getByText('每 1 小时 · 应用内弹窗')).toBeVisible()
+    await expect(station.getByText('v3 ↗')).toBeVisible()
+    await station.getByText('立即监测').click()
+    await expect(station.getByText('v4 ↗')).toBeVisible()
+    await page.locator('.station-toast').getByRole('button', { name: '关闭' }).click()
+    await station.getByText('监控设置').click()
+    await channel.selectOption('desktop')
+    await expect(channel).toHaveValue('desktop')
+    // Exercise native notification routing without displaying a test alert on the user's desktop.
+    await app.evaluate(({ Notification }) => {
+      Notification.isSupported = () => true
+      Notification.prototype.show = function () { this.emit('click') }
+    })
+    await check()
+    await expect(station.getByText('v5 ↗')).toBeVisible()
+    await expect(page.locator('.station-toast')).toHaveCount(0)
+    await expect(dot).toHaveCount(0)
+    await page.setViewportSize({ width: 420, height: 680 })
+    await addRepo.click()
+    await repos.getByRole('button', { name: 'RSS / Atom' }).click()
+    await expect(repos.getByLabel('订阅地址')).toBeVisible()
+    expect(await station.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+    await repos.getByRole('button', { name: '收起添加仓库或订阅' }).click()
+    await expect(publishers.getByText('北京邮电大学')).toBeVisible()
+    await station.getByRole('button', { name: /移除 microsoft/ }).click()
+    await station.getByText('确认移除订阅').click()
+    await expect(repos.locator('article')).toHaveCount(0)
+    await expect(addRepo).toBeVisible()
+    await expect(station.locator('form')).toHaveCount(0)
+  })
+})
+
+test('简约首页输入框独占一行，卡片和展开面板不被挤压', async () => {
+  await withDesktop(async page => {
+    await page.evaluate(() => {
+      localStorage.setItem('pa-ui-style-v1', 'classic')
+      localStorage.setItem('pa-home-assignments-v1', JSON.stringify([
+        { id: 'example', title: '实验报告与运行截图'.repeat(8), due: '2030-12-13T12:00', done: false }
+      ]))
+    })
+    await page.reload()
+    const cover = page.locator('.classic-home-content')
+    await expect(cover.locator('.classic-home-tile')).toHaveCount(4)
+    for (const width of [1162, 860, 400]) {
+      await page.setViewportSize({ width, height: 779 })
+      const bounds = await cover.evaluate(element => {
+        const rect = (selector: string) => element.querySelector(selector)!.getBoundingClientRect()
+        const grid = rect('.classic-home-grid')
+        return {
+          stacked: grid.top >= rect('.home-capture').bottom,
+          centered: Math.abs(rect('.classic-home-clock').left + rect('.classic-home-clock').width / 2 - grid.left - grid.width / 2) < 1,
+          fits: [...element.querySelectorAll('.classic-home-tile')].every(tile => tile.scrollWidth <= tile.clientWidth),
+          fullWidth: grid.width === element.getBoundingClientRect().width
+        }
+      })
+      expect(bounds, String(width)).toEqual({ stacked: true, centered: true, fits: true, fullWidth: true })
+    }
+    await cover.locator('.tile-assignments').click()
+    await expect(cover.locator('.assignment-panel')).toBeVisible()
+    await cover.getByText('返回封面').click()
+    await expect(cover.locator('.tile-assignments')).toBeFocused()
+  })
+})
+
+test('交付检查保留导入文件名和正文，替换失败可重选同一文件', async () => {
+  await withDesktop(async page => {
+    await page.evaluate(() => {
+      localStorage.setItem('pa-ui-style-v1', 'classic')
+      localStorage.setItem('pa-home-assignments-v1', JSON.stringify([
+        { id: 'lab', title: '实验', due: '2030-12-13T12:00', done: false,
+          delivery: { source: '旧要求', materials: [], receipt: false } }
+      ]))
+    })
+    const dialog = page.locator('.delivery-check')
+    const status = dialog.getByRole('status')
+    const open = async () => {
+      await page.reload()
+      await page.locator('.tile-assignments').click()
+      await page.getByRole('button', { name: '交付检查' }).click()
+    }
+    const choose = async (button: string, name: string, text: string) => {
+      const chooser = page.waitForEvent('filechooser')
+      await dialog.getByRole('button', { name: button }).click()
+      await (await chooser).setFiles({ name, mimeType: 'text/plain', buffer: Buffer.from(text) })
+    }
+    await open()
+    await expect(status).toHaveText('已有原文 · 3 字')
+    await choose('选择文件', '实验要求.txt', '提交报告\n运行截图')
+    await expect(status).toHaveText('已导入 实验要求.txt · 8 字')
+    await expect(dialog.locator('input[type=file]')).toBeHidden()
+    await open()
+    await expect(status).toHaveText('已导入 实验要求.txt · 8 字')
+    await choose('更换文件', '补充要求.txt', '')
+    await expect(dialog.getByRole('alert')).toContainText('文件为空')
+    await expect(status).toContainText('实验要求.txt')
+    await expect(dialog.getByRole('textbox')).toHaveValue('提交报告\n运行截图')
+    await choose('更换文件', '补充要求.txt', '源代码')
+    await expect(status).toHaveText('已导入 补充要求.txt · 3 字')
+    await dialog.getByRole('textbox').fill('手动输入')
+    await expect(status).toHaveText('已有原文 · 4 字')
+  })
+})
+
+test('交付检查过滤目录及操作步骤，临时导入提交稿关闭后不保存', async () => {
+  await withDesktop(async page => {
+    const source = [
+      '1.1.4 提交的实验报告 11', '采集实验', '1. 监控平台温湿度记录结果：截图', '传感器必须配置在同一网段。',
+      '仪表与平台记录合照，需增加一张合照，允许误差温度±0.2℃，湿度±0.5%RH。',
+      '以“学号-姓名.docx”的形式命名并交由各班学委收齐，各班学委收齐后打包为“班级报告.zip”。',
+      '编码与压缩：芯片依据标准的视频编码格式进行压缩编码。'
+    ].join('\r\n')
+    await page.evaluate(text => {
+      localStorage.setItem('pa-ui-style-v1', 'classic')
+      localStorage.setItem('pa-home-assignments-v1', JSON.stringify([{
+        id: 'example', title: '实验', due: '2030-12-13T12:00', done: false,
+        delivery: { source: text, materials: [{ quote: '采集实验', confirmed: true }], receipt: false }
+      }]))
+    }, source)
+    await page.reload()
+    await page.locator('.tile-assignments').click()
+    const open = page.getByRole('button', { name: '交付检查' })
+    await open.click()
+    const dialog = page.locator('.delivery-check')
+    const notes = dialog.getByRole('region', { name: '注意事项' })
+    await expect(notes.locator('li')).toHaveCount(5)
+    await expect(notes).toContainText('是否附上了监控平台温湿度记录结果的截图？')
+    await expect(notes).not.toContainText('班级报告.zip')
+    await expect(notes).not.toContainText('压缩编码')
+    await notes.getByRole('button', { name: /温度±0\.2℃/ }).click()
+    expect(await dialog.locator('.delivery-editor textarea').evaluate(t => t.value.slice(t.selectionStart, t.selectionEnd)))
+      .toBe('允许误差温度±0.2℃，湿度±0.5%RH')
+    await dialog.getByTitle('收起原文').click()
+    const compare = notes.getByRole('button', { name: '对照提交稿' })
+    await compare.click()
+    const check = notes.getByRole('button', { name: 'AI 查漏' })
+    await expect(check).toBeDisabled()
+    await notes.getByLabel('导入提交稿', { exact: true }).setInputFiles({
+      name: '报告.txt', mimeType: 'text/plain', buffer: Buffer.from('仅在弹窗中显示的报告文字')
+    })
+    await expect(notes.getByRole('textbox')).toHaveValue('仅在弹窗中显示的报告文字')
+    await expect(check).toBeEnabled()
+    await page.setViewportSize({ width: 420, height: 640 })
+    expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+    await dialog.getByLabel('关闭', { exact: true }).click()
+    await expect(notes.getByRole('textbox')).toHaveCount(0)
+    await open.click()
+    await expect(compare).toBeVisible()
+    await expect(dialog.getByRole('checkbox', { name: '采集实验' })).toBeChecked()
+    expect(await page.evaluate(() => localStorage.getItem('pa-home-assignments-v1'))).not.toContain('仅在弹窗中')
+  })
+})
+
+test('交付检查能从 Windows 换行的长文档定位和添加原文选段', async () => {
+  await withDesktop(async page => {
+    const source = '实验指导书\r\n' + '记录并比较实验结果。\r\n'.repeat(80) + '请提交运行截图\r\n和程序源代码。'
+    await page.evaluate(text => {
+      localStorage.setItem('pa-ui-style-v1', 'classic')
+      localStorage.setItem('pa-home-assignments-v1', JSON.stringify([
+        { id: 'lab', title: '实验', due: '2030-12-13T12:00', done: false,
+          delivery: { source: text, materials: [{ quote: '运行截图' }],
+            notes: [{ text: '同时提交源码', quote: '和程序源代码' }], receipt: false } }
+      ]))
+    }, source)
+    await page.reload()
+    await page.locator('.tile-assignments').click()
+    await page.getByRole('button', { name: '交付检查' }).click()
+    const dialog = page.locator('.delivery-check')
+    const area = dialog.locator('textarea')
+    const selection = () => area.evaluate(t => t.value.slice(t.selectionStart, t.selectionEnd))
+    await expect(area).toBeHidden()
+    await expect(dialog.getByText('转为待办')).toHaveCount(0)
+    await dialog.getByRole('checkbox', { name: '运行截图' }).check()
+    await expect(dialog.getByText('已核对 1 / 1')).toBeVisible()
+    await page.reload()
+    await page.locator('.tile-assignments').click()
+    await page.getByRole('button', { name: '交付检查' }).click()
+    await expect(dialog.getByRole('checkbox', { name: '运行截图' })).toBeChecked()
+    await expect(dialog.getByRole('checkbox', { name: '已确认提交回执' })).not.toBeChecked()
+    await dialog.getByRole('button', { name: '同时提交源码' }).click()
+    expect(await selection()).toBe('和程序源代码')
+    await dialog.getByTitle('收起原文').click()
+    await dialog.getByRole('button', { name: '定位原文：运行截图' }).click()
+    expect(await selection()).toBe('运行截图')
+    expect(await area.evaluate(t => t.scrollTop)).toBeGreaterThan(0)
+    await area.evaluate(t => t.setSelectionRange(t.value.indexOf('截图'), t.value.length - 1))
+    await dialog.getByRole('button', { name: '添加选段' }).click()
+    await expect(dialog.locator('.delivery-row')).toHaveCount(2)
+    const quote = await page.evaluate(() =>
+      JSON.parse(localStorage.getItem('pa-home-assignments-v1')!)[0].delivery.materials[1].quote)
+    expect(quote).toBe('截图\r\n和程序源代码')
+    await dialog.locator('.delivery-row').last().getByTitle('定位原文').click()
+    expect(await selection()).toBe('截图\n和程序源代码')
+  })
+})
 
 test('从选中周新建跨天日程，在小窗口修改、跨周移动并确认删除', async () => {
   await withDesktop(async (page) => {
@@ -68,7 +351,27 @@ test('从选中周新建跨天日程，在小窗口修改、跨周移动并确�
     await expect(events.last()).toContainText('续至 00:30')
     await expect(page.locator('.pulse-stats strong').first()).toHaveText('1')
 
-    await events.last().click()
+    await button('时间轴').click()
+    const timeline = page.locator('.timeline-event')
+    await timeline.first().click()
+    await expect(dialog).toHaveAccessibleName('完成情况')
+    await expect(button('保存反馈')).toBeDisabled()
+    await dialog.getByLabel('部分完成').check()
+    await dialog.getByLabel(/补充说明/).fill('已交接一半')
+    await button('保存反馈').click()
+    await expect(timeline.last()).toContainText('◐ 夜间值班')
+    await timeline.last().click({ button: 'right' })
+    await expect(dialog).toHaveAccessibleName('事项详情')
+    await page.keyboard.press('Escape')
+    await button('列表').click()
+    await page.locator('.event-card').last().click()
+    await expect(dialog.getByLabel('部分完成')).toBeChecked()
+    await expect(dialog.getByLabel(/补充说明/)).toHaveValue('已交接一半')
+    await dialog.getByLabel('已完成', { exact: true }).check()
+    await button('保存反馈').click()
+    await button('概览').click()
+    await expect(events.first()).toContainText('✓ 夜间值班')
+    await events.last().click({ button: 'right' })
     await button('编辑').click()
     await page.keyboard.press('Escape')
     await expect(button('编辑')).toBeFocused()
@@ -80,7 +383,7 @@ test('从选中周新建跨天日程，在小窗口修改、跨周移动并确�
     await expect(dialog.locator('.drawer-title')).toHaveText('调班')
     await page.keyboard.press('Escape')
     await expect(events.first()).toContainText('调班')
-    await events.first().click()
+    await events.first().click({ button: 'right' })
     await button('删除').click()
     await expect(button('确认删除')).toBeVisible()
     await page.keyboard.press('Escape')

@@ -123,6 +123,7 @@ const api: PaBridge = {
       subscribe<AiConfigChangedNotice>(IPC_CHANNELS.aiConfigChanged, callback)
   },
   focus: {
+    transcribe: (bytes, duration) => ipcRenderer.invoke(IPC_CHANNELS.progressVoice, bytes, duration),
     read: () => ipcRenderer.invoke(IPC_CHANNELS.focusRead),
     start: (request) => ipcRenderer.invoke(IPC_CHANNELS.focusStart, request),
     act: (action) => ipcRenderer.invoke(IPC_CHANNELS.focusAction, action),
@@ -136,6 +137,8 @@ const api: PaBridge = {
     history: (query: HistoryQuery) =>
       ipcRenderer.invoke(IPC_CHANNELS.agentHistory, query) as Promise<ConversationMessageDto[]>,
     generateFocusGraph: (thoughts) => ipcRenderer.invoke(IPC_CHANNELS.generateFocusGraph, thoughts),
+    deliveries: (input) => ipcRenderer.invoke(IPC_CHANNELS.deliveries, input),
+    pickResource: () => ipcRenderer.invoke(IPC_CHANNELS.pickResource),
     generateDailyReview: (request) => ipcRenderer.invoke(IPC_CHANNELS.generateDailyReview, request),
     deleteMessage: (request: DeleteMessageRequest) =>
       ipcRenderer.invoke(IPC_CHANNELS.agentDeleteMessage, request) as Promise<DeleteMessageOutcome>,
@@ -167,6 +170,7 @@ const api: PaBridge = {
       ipcRenderer.invoke(IPC_CHANNELS.scheduleUpdate, input) as Promise<UpdateOutcome>,
     cancel: (query: ScheduleCancelInput) =>
       ipcRenderer.invoke(IPC_CHANNELS.scheduleCancel, query) as Promise<{ readonly eventId: string }>,
+    feedback: (input) => ipcRenderer.invoke(IPC_CHANNELS.scheduleFeedback, input),
     recommendations: () => ipcRenderer.invoke(IPC_CHANNELS.scheduleRecommendations),
     addRecommendation: (query) => ipcRenderer.invoke(IPC_CHANNELS.scheduleAddRecommendation, query),
     onChanged: (callback: (notice: ScheduleChangeNotice) => void) =>
@@ -254,11 +258,7 @@ const api: PaBridge = {
     onClipboardUfo: (callback: (payload: ClipboardSnapshotDto) => void) =>
       subscribe<ClipboardSnapshotDto>(IPC_CHANNELS.desktopClipboardUfo, callback),
     openAgent: () => ipcRenderer.invoke(IPC_CHANNELS.desktopOpenAgent) as Promise<void>,
-    onNavigate: (callback: (page: 'home' | 'agent' | 'darkroom' | 'week' | 'board' | 'goals' | 'settings') => void) =>
-      subscribe<'home' | 'agent' | 'darkroom' | 'week' | 'board' | 'goals' | 'settings'>(
-        IPC_CHANNELS.navigatePage,
-        callback
-      )
+    onNavigate: (callback) => subscribe(IPC_CHANNELS.navigatePage, callback)
   },
   monitor: {
     getState: () => ipcRenderer.invoke(IPC_CHANNELS.monitorGetState) as Promise<MonitorViewDto>,
@@ -351,7 +351,13 @@ const api: PaBridge = {
       ipcRenderer.invoke(IPC_CHANNELS.connectorsAddFeed, input) as Promise<ConnectorActionResult>,
     removeFeed: (feedId: string) =>
       ipcRenderer.invoke(IPC_CHANNELS.connectorsRemoveFeed, feedId) as Promise<ConnectorActionResult>,
-    checkFeeds: () => ipcRenderer.invoke(IPC_CHANNELS.connectorsCheckFeeds) as Promise<ConnectorActionResult>,
+    readPull: (id, link, time) => ipcRenderer.invoke(IPC_CHANNELS.connectorsReadPull, id, link, time),
+    weRead: action => ipcRenderer.invoke(IPC_CHANNELS.connectorsWeRead, action),
+    latestWechat: target => ipcRenderer.invoke(IPC_CHANNELS.connectorsLatestWechat, target),
+    checkFeeds: (id?: string) => ipcRenderer.invoke(IPC_CHANNELS.connectorsCheckFeeds, id) as Promise<ConnectorActionResult>,
+    setStation: (settings) => ipcRenderer.invoke(IPC_CHANNELS.connectorsSetStation, settings),
+    markStationSeen: (id) => ipcRenderer.invoke(IPC_CHANNELS.connectorsSeen, id),
+    onStationPopup: (callback) => subscribe(IPC_CHANNELS.stationPopup, callback),
     disconnect: (id: ConnectorId) =>
       ipcRenderer.invoke(IPC_CHANNELS.connectorsDisconnect, id) as Promise<ConnectorActionResult>,
     onChanged: (callback: (view: ConnectorsView) => void) =>

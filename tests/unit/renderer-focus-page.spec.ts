@@ -11,6 +11,7 @@ import FocusPage, { FloatingFocusTimer } from '@renderer/pages/FocusPage'
 import { catalog } from '@renderer/focus/scenes'
 import * as pixelScene from '@renderer/focus/pixel-scene'
 import { usePreferencesStore } from '@renderer/stores/preferences-store'
+import { readProgress } from '@renderer/focus-progress'
 
 let host: HTMLDivElement
 let root: Root
@@ -43,6 +44,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  localStorage.clear()
   act(() => root.unmount())
   host.remove()
   localStorage.removeItem('pa-focus-scenes-v1')
@@ -161,6 +163,30 @@ it('tracks server timer updates and exits after confirmation', async () => {
   expect(action).toHaveBeenLastCalledWith('end')
   await act(async () => updateTimer(null))
   expect(onExit).toHaveBeenCalledOnce()
+})
+
+it('saves a paused checkpoint and restores its exact timer after reopening focus', async () => {
+  await render()
+  const session = { id: crypto.randomUUID(), durationMs: 30 * MINUTE_MS, step: '调试' }
+  act(() => updateTimer({ task: '实验', session, durationMs: session.durationMs, phase: 'running', endsAt: now + MINUTE_MS }))
+  const dialog = host.querySelector('dialog')!
+  dialog.showModal = () => { dialog.open = true }
+  act(() => updateTimer({ task: '实验', session, durationMs: session.durationMs, phase: 'paused', reviewRequest: 1, remainingMs: 45212 }))
+  expect(dialog.open).toBe(true)
+  const text = host.querySelector('textarea')!
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(text, '第三组参数还没核对')
+    text.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  change('input[placeholder*="指导书"]', '指导书第 4 页')
+  await act(async () => button('保存并退出').click())
+  expect(action).toHaveBeenCalledWith('end')
+  expect(readProgress()[0]).toMatchObject({ next: '核对第三组参数', remainingMs: 45212 })
+  act(() => root.render(null))
+  await render()
+  expect(host.textContent).toContain('指导书第 4 页')
+  await act(async () => button('继续').click())
+  expect(start).toHaveBeenCalledWith(expect.objectContaining({ resumeId: session.id, remainingMs: 45212 }))
 })
 
 it('renders an already paused timer in the floating window and offers restore', async () => {

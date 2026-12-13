@@ -48,6 +48,8 @@ npm run dev
 
 ## 并行开发与交接
 
+按[会话恢复规则](../AGENTS.md)读取[当前检查点](../PROGRESS.md)和[待办](../TODO.md)。每阶段结束或中断前按下方模板更新检查点，长期信息按入口指引分文件维护。
+
 1. 开工先核对 `git status --short --branch` 和 `git rev-parse --short HEAD`。在任务里记下目标、可观察的验收条件、负责人或会话，以及预计会改的目录。接已有改动时，先读 diff 和交接记录，确认当前 HEAD 和未提交文件的位置。
 2. 独立任务各用一个分支和 checkout。下面的例子从远端 `main` 创建一个独立 worktree。`origin` 对应上游时可直接用，个人 fork 的 checkout 先用 `git remote -v` 核对上游对应的远端名。Codex 中创建 worktree 时，也可用客户端为任务分配的目录。
 

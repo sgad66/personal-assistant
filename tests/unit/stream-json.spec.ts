@@ -99,6 +99,22 @@ describe('streaming extraction, fast web search, and single-hop multimodal', () 
     expect(fallbackDeltas).toEqual(['{"replyText":"直出"}'])
   })
 
+  it('reserves the DeepSeek diary response budget for review text', async () => {
+    const content = '当天回顾\n整周复盘'
+    const request = vi.fn<typeof fetch>().mockResolvedValue(Response.json({
+      choices: [{ message: { content: JSON.stringify({ content }) } }]
+    }))
+    vi.stubGlobal('fetch', request)
+    const provider = new LlmProvider({
+      baseUrl: 'https://api.deepseek.com/v1', apiKey: 'test', presetId: 'deepseek',
+      model: 'deepseek-flash', visionModel: '', asrModel: ''
+    }, silentLogger)
+    expect(await provider.generateReview('复盘', '{}')).toEqual({ ok: true, data: content })
+    expect(JSON.parse(String(request.mock.calls[0]?.[1]?.body))).toMatchObject({
+      thinking: { type: 'disabled' }, response_format: { type: 'json_object' }, max_tokens: 2400
+    })
+  })
+
   it('streams DeepSeek JSON object responses and skips Doubao web_search for non-search prompts', async () => {
     const deepseekFetch = vi.fn<typeof fetch>().mockResolvedValue(
       sseResponse([
@@ -138,6 +154,7 @@ describe('streaming extraction, fast web search, and single-hop multimodal', () 
     }
     expect(dsPayload.stream).toBe(true)
     expect(dsPayload.response_format).toEqual({ type: 'json_object' })
+    expect(dsPayload).not.toHaveProperty('thinking')
 
     // Non-search Doubao turn should hit /chat/completions directly with thinking disabled
     const arkFetch = vi.fn<typeof fetch>().mockResolvedValue(

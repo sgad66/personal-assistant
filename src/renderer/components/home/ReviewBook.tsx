@@ -4,11 +4,35 @@ import { addDays, formatLocalDate, getWeekStart, startOfDay } from '@shared/time
 import { weekdayLong } from '../../ui-text'
 import Icon from '../Icon'
 import { readAssignments } from './AssignmentTodos'
+import { readProgress, saveProgress } from '../../focus-progress'
 import { useReviewBookStore } from './review-book-storage'
 import type { Thought } from './thoughts'
 import '../../styles/review-book.css'
 
 const dateTitle = new Intl.DateTimeFormat('zh-CN', { year: 'numeric', month: 'long', day: 'numeric' })
+
+function ReviewResult({ review }: { review: string }): React.ReactElement {
+  const paragraphs: { title?: string; text: string }[] = []
+  for (const line of review.split('\n').map(text => text.trim()).filter(Boolean)) {
+    const heading = /^(?:#{1,6}\s*)?[「【]?(当天回顾|可以改进|接下来三天|整周复盘)[」】]?\s*(?:[：:]\s*|$)/u.exec(line)
+    const previous = paragraphs.at(-1)
+    if (heading) {
+      paragraphs.push({ title: heading[1], text: line.slice(heading[0].length) })
+    } else if (previous?.title && !previous.text) {
+      // Older reviews put the heading on its own line.
+      previous.text = line
+    } else {
+      paragraphs.push({ text: line })
+    }
+  }
+  return (
+    <div className="review-book-result" aria-live="polite">
+      {paragraphs.map(({ title, text }, index) => (
+        <p key={index}>{title && <strong>{title}：</strong>}{text}</p>
+      ))}
+    </div>
+  )
+}
 
 interface Props {
   readonly now: number
@@ -23,6 +47,9 @@ export default function ReviewBook({ now, thoughts }: Props): React.ReactElement
   const swipeStart = useRef<{ id: number; x: number; y: number }>()
   const day = pastDay ?? today
   const date = formatLocalDate(day)
+  const [records, setRecords] = useState(readProgress)
+  const [recordError, setRecordError] = useState('')
+  const completed = records.filter(row => row.actual && formatLocalDate(row.savedAt) === date)
   const isSunday = new Date(day).getDay() === 0
   const page = useReviewBookStore((state) => state.pages[date])
   const pending = useReviewBookStore((state) => Boolean(state.pending[date]))
@@ -111,9 +138,31 @@ export default function ReviewBook({ now, thoughts }: Props): React.ReactElement
               {pending ? '生成中…' : page?.review ? '重新生成' : 'AI 复盘'}
             </button>
           </header>
-          {page?.review && <div className="review-book-result" aria-live="polite">{page.review}</div>}
+          {page?.review && <ReviewResult review={page.review} />}
         </section>
 
+        {completed.length > 0 && <section>
+          <h3>步骤耗时复盘</h3>
+          {completed.map(row => <form className="assignment-form" key={row.id} onSubmit={event => {
+            event.preventDefault()
+            const data = new FormData(event.currentTarget)
+            const step = String(data.get('step')).trim()
+            if (!step) return setRecordError('请填写步骤。')
+            try {
+              saveProgress({ ...row, step, actual: Number(data.get('actual')) })
+              setRecords(readProgress())
+              setRecordError('已更新估时依据。')
+            } catch {
+              setRecordError('更新失败，请检查本地存储。')
+            }
+          }}>
+            <span>{row.task} · 预计 {row.planned} 分钟 · 专注 {Math.round(row.spentMs / 60000)} 分钟</span>
+            <label>步骤<input name="step" required maxLength={160} defaultValue={row.step} /></label>
+            <label>实际分钟<input name="actual" type="number" required min={1} max={1440} defaultValue={row.actual} /></label>
+            <button className="btn btn-quiet" type="submit">修正记录</button>
+          </form>)}
+          {recordError && <p role="status">{recordError}</p>}
+        </section>}
         <section className="review-book-note">
           <label htmlFor="review-book-note">我的手记</label>
           <textarea id="review-book-note" maxLength={REVIEW_NOTE_LIMIT} value={page?.note ?? ''}

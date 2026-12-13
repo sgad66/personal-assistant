@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { at, createHarness } from '../helpers/harness'
 import { assembleWeekView } from '@main/services/week-view-assembler'
+import { DataStore } from '@main/storage/data-store'
+import { scheduleFeedbackSchema } from '@shared/schemas'
 import { applyWeekOutcome, planWeekRequest } from '@shared/week-nav'
 import type { ScheduleEvent } from '@shared/domain/types'
 
@@ -22,6 +24,35 @@ function event(overrides: Partial<ScheduleEvent>): ScheduleEvent {
 }
 
 describe('周日程表装配', () => {
+  it('跨天日程共用反馈，可更正、清除，保留原备注与提醒', () => {
+    const now = at(2026, 11, 9, 10)
+    const { schedule, store } = createHarness(now)
+    const created = schedule.createEvent({
+      title: '值班', note: '交接清单', sourceModality: 'text',
+      startAt: at(2026, 11, 9, 23), endAt: at(2026, 11, 10, 1)
+    })
+    if (!created.ok) throw new Error('创建失败')
+    const { eventId } = created.data
+    const before = store.snapshot()
+    const feedback = { status: 'partial', note: '已交接一半' } as const
+    expect(scheduleFeedbackSchema.safeParse({ eventId, feedback: { ...feedback, status: 'bad' } }).success).toBe(false)
+    expect(schedule.setFeedback(eventId, { status: 'done', note: '' }).ok).toBe(true)
+    expect(store.snapshot().concierge?.completedEvents).toContain(eventId)
+    expect(schedule.setFeedback(eventId, feedback).ok).toBe(true)
+    const week = schedule.getWeek(now)
+    if (!week.ok) throw new Error('读取失败')
+    expect(week.data.days.flatMap(day => day.items.map(item => item.feedback))).toEqual([feedback, feedback])
+    const restored = new DataStore({ initial: store.snapshot() }).snapshot()
+    expect(restored.concierge?.completedEvents).not.toContain(eventId)
+    expect(restored.concierge?.eventFeedback[eventId]).toEqual({ progress: 'partial', note: feedback.note })
+    expect(restored.events).toEqual(before.events)
+    expect(restored.reminders).toEqual(before.reminders)
+    expect(schedule.setFeedback(eventId, null).ok).toBe(true)
+    expect(store.snapshot().concierge?.eventFeedback[eventId]).toBeUndefined()
+    schedule.cancelEvent(eventId)
+    expect(schedule.setFeedback(eventId, feedback).ok).toBe(false)
+  })
+
   it('恒为周一到周日七列', () => {
     const view = assembleWeekView({
       events: [],

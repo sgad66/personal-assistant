@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react'
 import type { DayColumn, WeekItem } from '@shared/domain/types'
 import { formatDateLabel, formatTime } from '@shared/time-kit'
 import { dayTimeLabel, eventWhen } from '../schedule-display'
+import { useWeekFeedback, weekEventTitle } from './WeekFeedback'
 import DrawerLayer from './DrawerLayer'
 import { pastelOf, type PastelTheme } from '@shared/pastel'
 import { usePreferencesStore } from '../stores/preferences-store'
@@ -30,6 +31,7 @@ export default function WeekTimeline({
   focusTodaySignal,
   highlightEventId
 }: WeekTimelineProps): React.ReactElement {
+  const { eventProps, drawer } = useWeekFeedback(onSelect)
   const theme = usePreferencesStore((state) => state.theme)
   const uiStyle = usePreferencesStore((state) => state.uiStyle)
   const minutesOfDay = usePixelStore((state) => state.minutesOfDay)
@@ -88,6 +90,7 @@ export default function WeekTimeline({
 
   return (
     <div className="timeline-week">
+      {drawer}
       {!empty && (
         <div className="timeline-legend">
           <span>
@@ -98,7 +101,7 @@ export default function WeekTimeline({
             <i className="legend-dot is-conflict" aria-hidden="true" />
             时间重叠
           </span>
-          <span className="legend-hint">滚动查看时间，点日期旁的加号新建</span>
+          <span className="legend-hint">左键反馈完成情况，右键查看和编辑</span>
         </div>
       )}
 
@@ -143,8 +146,10 @@ export default function WeekTimeline({
                     <button
                       type="button"
                       className="pending-chip"
-                      onClick={() => pending.length === 1 ? onSelect(pending[0].eventId) : setPicker({ items: pending, date: day.date })}
-                      title={`${pending.length} 项时间待定`}
+                      {...(pending.length === 1 ? eventProps(pending[0]) : {
+                        onClick: () => setPicker({ items: pending, date: day.date }),
+                        title: `${pending.length} 项时间待定`
+                      })}
                     >
                       待定 {pending.length}
                     </button>
@@ -182,19 +187,18 @@ export default function WeekTimeline({
                                 }
                               : {})
                           }}
-                          title={`${first.item.title} · ${eventWhen(first.item)}`}
+                          {...eventProps(first.item)}
                           aria-label={`${first.item.title}，${eventWhen(first.item)}`}
-                          onClick={() => onSelect(first.item.eventId)}
                         >
                           <span className="timeline-event-time">
                             {dayTimeLabel(first.item, day.date)}
                             {first.item.hasNote && (
-                              <span className="event-has-note" title="含详细内容，点击查看" aria-label="含详细内容">
+                              <span className="event-has-note" title="含详细内容，右键查看" aria-label="含详细内容">
                                 <Icon name="note" size={10} />
                               </span>
                             )}
                           </span>
-                          <span className="timeline-event-title">{first.item.title}</span>
+                          <span className="timeline-event-title">{weekEventTitle(first.item)}</span>
                           {first.height > 76 && first.item.location && (
                             <span className="timeline-event-location">{first.item.location}</span>
                           )}
@@ -238,16 +242,15 @@ export default function WeekTimeline({
                             key={`${segment.item.eventId}-${segment.startAt}`}
                             type="button"
                             className="timeline-cluster-event"
-                            title={`${segment.item.title} · ${eventWhen(segment.item)}`}
+                            {...eventProps(segment.item)}
                             aria-label={`${segment.item.title}，${eventWhen(segment.item)}`}
-                            onClick={() => onSelect(segment.item.eventId)}
                           >
                             <span className="timeline-cluster-time">
                               {segment.item.isDeadlineOnly
                                 ? formatTime(segment.item.deadlineAt ?? segment.item.endAt)
                                 : segment.item.continuation === 'continues_from_prev' ? '延续' : formatTime(segment.item.startAt)}
                             </span>
-                            <span className="timeline-cluster-title">{segment.item.title}</span>
+                            <span className="timeline-cluster-title">{weekEventTitle(segment.item)}</span>
                           </button>
                         ))}
                       </div>
@@ -276,9 +279,9 @@ export default function WeekTimeline({
             </header>
             {picker.items.map((item) => (
               <button type="button" key={item.eventId} className="timeline-picker-item"
-                onClick={() => { setPicker(undefined); onSelect(item.eventId) }}>
+                {...eventProps(item, () => setPicker(undefined))}>
                 <span>{dayTimeLabel(item, picker.date)}</span>
-                <strong>{item.title}</strong>
+                <strong>{weekEventTitle(item)}</strong>
                 <Icon name="chevronRight" size={16} />
               </button>
             ))}

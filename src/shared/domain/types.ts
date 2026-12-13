@@ -263,7 +263,13 @@ export interface ParsePreview {
   missingFields: string[]
 }
 
+export interface EventFeedback {
+  status: 'done' | 'partial' | 'unfinished'
+  note: string
+}
+
 export interface WeekItem {
+  feedback?: EventFeedback
   eventId: string
   title: string
   startAt: number

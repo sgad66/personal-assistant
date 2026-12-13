@@ -1,10 +1,11 @@
 import { z } from 'zod'
 import { REVIEW_TEXT_LIMIT } from '@shared/daily-review'
+import { deliveryMessages, deliverySchema } from './delivery-model'
 import { FOCUS_GRAPH_PROMPT, focusGraphSchema, type FocusGraph } from '@shared/focus-graph'
 import { ok, type Result } from '@shared/result'
 import { parseResultSchema } from '@shared/schemas'
 import type { CareKind } from '@shared/domain/types'
-import type { GoalPlanInput } from '@shared/ipc-contracts'
+import type { DeliveryReview, GoalPlanInput } from '@shared/ipc-contracts'
 import { formatDateLabel, formatTime } from '@shared/time-kit'
 import { budgetFor, type ChannelBudget } from '@shared/ai/timeout-policy'
 import { extractStreamingReplyText } from '@shared/ai/stream-json'
@@ -234,12 +235,17 @@ export class LlmProvider implements ITextUnderstandingProvider {
     return this.requestJson(FOCUS_GRAPH_PROMPT, input, focusGraphSchema, { maxTokens: 1600 })
   }
 
+  extractDeliveries(input: string | DeliveryReview) {
+    // DeepSeek counts reasoning against max_tokens, which can leave no room for the JSON.
+    return this.requestJson(...deliveryMessages(input), deliverySchema, { maxTokens: 2400, disableThinking: true })
+  }
+
   async generateReview(system: string, input: string): Promise<Result<string>> {
     const result = await this.requestJson(
       system + '\n只输出 JSON，格式为 {"content":"给用户的回答"}。',
       input,
       z.object({ content: z.string().trim().min(1).max(REVIEW_TEXT_LIMIT) }),
-      { maxTokens: 1600 }
+      { maxTokens: 2400, disableThinking: true }
     )
     return result.ok ? ok(result.data.content) : result
   }
@@ -343,6 +349,7 @@ export class LlmProvider implements ITextUnderstandingProvider {
     options?: {
       readonly useArkResponsesWebSearch?: boolean
       readonly maxTokens?: number
+      readonly disableThinking?: boolean
       readonly onReplyDelta?: (partialReplyText: string) => void
     }
   ): Promise<Result<T>> {
@@ -384,7 +391,7 @@ export class LlmProvider implements ITextUnderstandingProvider {
       temperature: 0.1,
       ...(options?.maxTokens ? { max_tokens: options.maxTokens } : {}),
       ...(isDeepSeek ? { response_format: { type: 'json_object' } } : {}),
-      ...(isArk ? { thinking: { type: 'disabled' } } : {}),
+      ...(isArk || (isDeepSeek && options?.disableThinking) ? { thinking: { type: 'disabled' } } : {}),
       ...(wantsStream ? { stream: true } : {}),
       messages: [
         { role: 'system', content: system },

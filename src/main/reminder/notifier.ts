@@ -114,6 +114,10 @@ export class Notifier {
     this.presentSystem(title, body, targetPage)
   }
 
+  presentStation(body: string): void {
+    if (!this.options?.isFocusMode?.()) this.showSystem('监控站有更新', body, 'station')
+  }
+
   private presentSystem(
     title: string,
     body: string,
@@ -123,12 +127,16 @@ export class Notifier {
     if (this.options?.isFocusMode?.()) return
     const window = this.getWindow()
     if (window && !window.isDestroyed() && window.isVisible() && window.isFocused()) return
-    if (!Notification.isSupported()) return
     const now = this.options?.clock ? this.options.clock() : Date.now()
     if (!urgent && this.lastSystemNotifyAt > 0 && now - this.lastSystemNotifyAt < SYSTEM_NOTIFY_FLOOR_MS) {
       return
     }
     this.lastSystemNotifyAt = now
+    this.showSystem(title, body, targetPage, urgent)
+  }
+
+  private showSystem(title: string, body: string, targetPage?: 'agent' | 'week' | 'home' | 'station', urgent = false): void {
+    if (!Notification.isSupported()) return
     const silent = this.options?.isSilentBackground ? this.options.isSilentBackground() : true
     try {
       const notification = new Notification({ title, body, silent: urgent ? false : silent })

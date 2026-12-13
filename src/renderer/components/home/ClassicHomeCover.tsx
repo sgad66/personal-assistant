@@ -4,6 +4,7 @@ import { formatDateShort, formatLocalDate, formatTime, getWeekDays, startOfDay }
 import { weekdayLong } from '../../ui-text'
 import Icon, { type IconName } from '../Icon'
 import AssignmentTodos, { readAssignments, sortAssignments } from './AssignmentTodos'
+import { deliverySummary } from './delivery-check-data'
 import HomeWeekTimeline from './HomeWeekTimeline'
 import { HOME_VIEWS, type HomeView } from './home-layout'
 import ThoughtsPanel from './ThoughtsPanel'
@@ -71,7 +72,9 @@ function AssignmentsPreview({ items, now }: {
         {pending.length ? pending.slice(0, 3).map((item) => (
           <span key={item.id} className="classic-home-preview-row">
             <span className="classic-home-task-box" aria-hidden="true" />
-            <span className="classic-home-preview-label">{item.title}</span>
+            <span className="classic-home-preview-label">{item.title}
+              {item.delivery?.materials.length && Date.parse(item.due) - now <= 86400000
+                ? ' · ' + deliverySummary(item.delivery) : null}</span>
             <time className="classic-home-preview-time" dateTime={item.due} data-overdue={Date.parse(item.due) <= now || undefined}>
               {formatDateShort(Date.parse(item.due))}
             </time>

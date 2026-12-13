@@ -1,9 +1,10 @@
 import type { FailureCategory, Result } from '@shared/result'
 import type { CareKind, GoalStep, MemoryCandidate } from '@shared/domain/types'
-import type { GoalPlanInput } from '@shared/ipc-contracts'
+import type { DeliveryReview, GoalPlanInput } from '@shared/ipc-contracts'
 import type { PresetId } from '@shared/ai/preset-catalog'
 import type { ParseRequest, ParseResult } from '@shared/parse/types'
 import type { FocusGraph } from '@shared/focus-graph'
+import type { DeliveryOutput } from './delivery-model'
 
 export type {
   ConversationContext,
@@ -50,6 +51,7 @@ export interface ParseCallOptions {
 export interface ITextUnderstandingProvider {
   generateFocusGraph?(input: string): Promise<Result<FocusGraph>>
   generateReview?(system: string, input: string): Promise<Result<string>>
+  extractDeliveries?(input: string | DeliveryReview): Promise<Result<DeliveryOutput>>
   parse(request: ParseRequest, options?: ParseCallOptions): Promise<Result<ParseResult>>
   recommend?(request: RecommendationRequest): Promise<Result<readonly RecommendationIdea[]>>
   planGoal?(request: GoalPlanInput): Promise<Result<{ readonly steps: readonly string[] }>>

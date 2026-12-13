@@ -150,11 +150,15 @@ test('写代码自动匹配场景，暂停冻结动画，浮窗与主窗口共�
       await expect(scene).toBeVisible()
       for (const [width, height] of [[650, 660], [941, 557], [1366, 768]]) {
         await page.setViewportSize({ width, height })
+        // All three landscape sizes render the plate at viewport width.
+        await expect.poll(async () => (await canvas.boundingBox())?.width).toBeCloseTo(width, 0)
         const plate = (await canvas.boundingBox())!
         // The outside edge of the cup is furthest from the companion
         // just after pickup. Clear the whole movement, in both directions.
-        for (const selector of ['.focus-task', '.focus-durations']) {
-          const controls = (await page.locator(selector).boundingBox())!
+        const fields = page.locator('.focus-task, .focus-durations')
+        await expect(fields).toHaveCount(3)
+        for (const field of await fields.all()) {
+          const controls = (await field.boundingBox())!
           if (theme === 'classic') {
             expect(controls.x + controls.width).toBeLessThan(plate.x + plate.width * .7)
           } else {

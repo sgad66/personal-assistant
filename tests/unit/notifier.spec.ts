@@ -18,6 +18,22 @@ vi.mock('electron', () => ({
 }))
 
 describe('Notifier', () => {
+  it('监控站电脑弹窗可在前台显示，点击进入监控站', () => {
+    vi.mocked(Notification.isSupported).mockReturnValue(true)
+    onNotification.mockClear()
+    showNotification.mockClear()
+    const send = vi.fn()
+    const window = {
+      isDestroyed: () => false, isVisible: () => true, isFocused: () => true, isMinimized: () => false,
+      show: vi.fn(), focus: vi.fn(), webContents: { send }
+    } as unknown as BrowserWindow
+    new Notifier(() => window, silentLogger).presentStation('仓库有新提交')
+    expect(showNotification).toHaveBeenCalledOnce()
+    expect(send).not.toHaveBeenCalled()
+    onNotification.mock.calls.find(([type]) => type === 'click')![1]()
+    expect(send).toHaveBeenCalledWith(IPC_CHANNELS.navigatePage, 'station')
+  })
+
   it('专注时暂停主动打扰，仍推送已安排的日程提醒，退出后恢复', () => {
     vi.mocked(Notification.isSupported).mockReturnValue(true)
     showNotification.mockClear()
@@ -33,6 +49,7 @@ describe('Notifier', () => {
     } as unknown as BrowserWindow
     const notifier = new Notifier(() => window, silentLogger, { isFocusMode: () => active })
     notifier.presentMonitor('扫描', '内容')
+    notifier.presentStation('更新')
     notifier.presentCare('早安', '内容')
     notifier.presentConcierge('来信', '内容', true)
     notifier.presentGoal('目标', '内容')

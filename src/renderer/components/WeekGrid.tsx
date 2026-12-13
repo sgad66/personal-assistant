@@ -1,7 +1,8 @@
 import React, { useEffect, useRef } from 'react'
 import type { DayColumn } from '@shared/domain/types'
 import { formatDateLabel } from '@shared/time-kit'
-import { dayTimeLabel, eventWhen } from '../schedule-display'
+import { dayTimeLabel } from '../schedule-display'
+import { useWeekFeedback, weekEventTitle } from './WeekFeedback'
 import { weekdayShort } from '../ui-text'
 import Icon from './Icon'
 
@@ -20,6 +21,7 @@ export default function WeekGrid({
   focusTodaySignal,
   highlightEventId
 }: WeekGridProps): React.ReactElement {
+  const { eventProps, drawer } = useWeekFeedback(onSelect)
   const scrollRef = useRef<HTMLDivElement | null>(null)
   const firstDay = days[0]?.date
 
@@ -43,6 +45,7 @@ export default function WeekGrid({
 
   return (
     <div className="week-grid-scroll" ref={scrollRef}>
+      {drawer}
       <div className="week-grid" aria-label="周日程表">
       {days.map((day) => (
         <section key={day.date} className={`day-column ${day.isToday ? 'is-today' : ''}`}>
@@ -79,18 +82,17 @@ export default function WeekGrid({
                 className={`event-card ${highlightEventId === item.eventId ? 'is-new' : ''} ${item.hasConflict ? 'has-conflict' : ''} ${
                   item.continuation === 'continues_from_prev' ? 'is-continuation' : ''
                 }`}
-                onClick={() => onSelect(item.eventId)}
-                title={`${item.title} · ${eventWhen(item)}`}
+                {...eventProps(item)}
               >
                 <span className="event-time">
                   {dayTimeLabel(item, day.date)}
                   {item.hasNote && (
-                    <span className="event-has-note" title="含详细内容，点击查看" aria-label="含详细内容">
+                    <span className="event-has-note" title="含详细内容，右键查看" aria-label="含详细内容">
                       <Icon name="note" size={11} />
                     </span>
                   )}
                 </span>
-                <span className="event-title">{item.title}</span>
+                <span className="event-title">{weekEventTitle(item)}</span>
                 {item.location && (
                   <span className="event-location">
                     <Icon name="pin" size={11} />

@@ -12,12 +12,15 @@
 
 | 模块 | 首选入口 | 测试关键词 |
 | --- | --- | --- |
+| 交付自查与截止提示 | `renderer/components/home/AssignmentTodos.tsx`、`DeliveryCheck.tsx`、`delivery-check-data.ts`、`renderer/App.tsx`。`shared/delivery-notes.ts` 过滤无关摘录。`home:deliveries` 接收要求原文或查漏请求，`main/providers/delivery-model.ts` 核实要求和提交稿引文 | renderer-home-features、home-focus-graph、desktop |
+| 专注接续、步骤复盘 | `renderer/pages/FocusReview.tsx`、`renderer/focus-progress.ts`、`renderer/components/home/ReviewBook.tsx` | focus-progress、renderer-focus-page |
 | 首页、看板、风格、引导 | `renderer/pages/HomePage.tsx`、`renderer/components/home/`、`renderer/pages/BoardPage.tsx`、`renderer/components/onboarding/`、`renderer/pixel/`、`renderer/nebula/`、`renderer/styles/` | renderer-home-features、home-layout、home-focus-graph、pixel-sky、nebula-orbit |
 | 对话、录入、模型 | `renderer/pages/AgentPage.tsx` → `main/services/conversation-orchestrator.ts`、`parse-orchestrator.ts` → `main/ai/`、`main/providers/`、`main/web/` | conversation、local-parser、ai-access-config、web-access |
-| 日程、冲突、周视图、提醒 | `main/services/schedule-service.ts`、`week-view-assembler.ts`、`shared/schedule-conflicts.ts`、`shared/time-kit.ts`、`main/reminder/` | schedule、reminder |
+| 日程、冲突、周视图、提醒 | `renderer/components/WeekFeedback.tsx`、`main/services/schedule-service.ts`、`week-view-assembler.ts`、`shared/schedule-conflicts.ts`、`shared/time-kit.ts`、`main/reminder/` | schedule、reminder、week-view |
 | 目标 | `renderer/pages/GoalsPage.tsx`、`renderer/components/GoalComposer.tsx`、`renderer/stores/goal-store.ts` → `main/services/goal-service.ts`、`goal-runner.ts` → `main/providers/goal-model.ts`。对话入口在 `conversation-orchestrator.ts`，定时逻辑在 `main/goal/`，进度与恢复见 `shared/goals/plan.ts`、`shared/storage/normalize.ts` | goal-plan、goal-runner、goal-schedule、goals、`tests/e2e/goal-plan.spec.ts` |
 | 应用记忆、回顾 | `main/services/` 下的 `memory-learner.ts`、`memory-service.ts`、`conversation-summary-service.ts`、`context-assembler.ts`、`daily-review.ts`。定时逻辑在 `main/care/` | memory、context、care、daily-review |
 | 专注与浮窗 | `renderer/pages/FocusPage.tsx`、`shared/focus-timer.ts`、`main/focus-timer.ts`，窗口生命周期见 `main/index.ts`。场景匹配、画布、像素角色和环境声见 `renderer/focus/`，本地插画在 `renderer/assets/focus/` | focus-timer、renderer-focus、desktop-window-lifecycle |
+| 监控站 | `renderer/pages/MonitorPage.tsx`、`monitor-page.css`（仓库与订阅、微信公众号两个板块）、`shared/monitor-source.ts`、`shared/connectors.ts`、`main/connectors/connector-service.ts`（监控站调度、账号、订阅和未读）、`renderer/components/settings/NotifySettings.tsx`、`main/reminder/notifier.ts`、`weread.ts`（全称匹配与查询）、`weread-session.ts`（本机加密登录） | weread、monitor-station、feed-parse、connectors、notifier、desktop |
 | 监听、灵感、管家、接入 | `main/monitor/`、`main/mind/`、`main/proactive/`、`main/concierge/`、`main/connectors/` | monitor、mind、proactive-pacing、concierge、connectors |
 | 好友、社群 | `main/social/runtime.ts`、`shared/social.ts`、`renderer/pages/FriendsPage.tsx`、`CommunityPage.tsx`、`renderer/stores/forum-store.ts`。好友协议见 [说明](docs/social.md) | social、renderer-community-config、renderer-forum-service |
 | 设备互通 | `main/sync/mobile-api.ts`、`main/sync/`、`shared/sync/`。原生工程在根目录 `mobile/` 下的 `android-assistant/`、`android-konbini/`、`ios-konbini/` | mobile-api、sync-pairing、sync-storage |

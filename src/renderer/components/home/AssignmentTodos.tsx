@@ -1,6 +1,9 @@
 import React, { useId, useRef, useState } from 'react'
 import { DAY_MS, HOUR_MS, MINUTE_MS } from '@shared/time-kit'
 import DeleteHomeItem from './DeleteHomeItem'
+import { readProgress } from '../../focus-progress'
+import DeliveryCheck from './DeliveryCheck'
+import { deliverySummary, type Delivery } from './delivery-check-data'
 import './assignment-todos.css'
 
 interface Assignment {
@@ -9,6 +12,8 @@ interface Assignment {
   readonly due: string
   readonly done: boolean
   readonly completedAt?: number
+  readonly delivery?: Delivery
+  readonly parentId?: string
 }
 
 const STORAGE_KEY = 'pa-home-assignments-v1'
@@ -60,6 +65,7 @@ export default function AssignmentTodos({ now }: { readonly now: number }): Reac
   const titleInput = useRef<HTMLInputElement>(null)
   const headingId = useId()
   const [items, setItems] = useState(readAssignments)
+  const [progress] = useState(readProgress)
   const [sort, setSort] = useState(readSort)
   const [title, setTitle] = useState('')
   const [due, setDue] = useState('')
@@ -138,6 +144,7 @@ export default function AssignmentTodos({ now }: { readonly now: number }): Reac
           {sorted.map((item) => {
             const remaining = Date.parse(item.due) - now
             const expired = !item.done && remaining <= 0
+            const checkpoint = progress.find(row => row.assignmentId === item.id && !row.actual)
             return (
               <li key={item.id} className={item.done ? 'is-done' : undefined}>
                 <input type="checkbox" checked={item.done} aria-label={'完成：' + item.title}
@@ -148,6 +155,14 @@ export default function AssignmentTodos({ now }: { readonly now: number }): Reac
                   }} />
                 <div className="assignment-text">
                   <strong>{item.title}</strong>
+                  {checkpoint && <div className="assignment-date">专注进度 · {checkpoint.note}
+                    {checkpoint.resource && ' · ' + checkpoint.resource}
+                    {checkpoint.next && ' · 下一步 ' + checkpoint.next}</div>}
+                  {item.delivery?.materials.length ? <div className="assignment-date">
+                    {remaining <= DAY_MS && !item.done && '提交前核对 · '}{deliverySummary(item.delivery)}
+                  </div> : null}
+                  {!item.parentId && <DeliveryCheck initial={item.delivery}
+                    save={delivery => save(items.map(row => row.id === item.id ? { ...row, delivery } : row))} />}
                   <div className="assignment-date">
                     截止 <time dateTime={item.due}>{deadlineFormat.format(new Date(item.due))}</time>
                   </div>
