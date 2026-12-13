@@ -2,7 +2,7 @@
 
 ## 最新检查点
 
-- 2026-12-14 北京时间 · main · `~/Desktop/sophomore_1/personal_assistant`。W3 合并本地 6ff5020 与 git pull --no-rebase --no-commit origin main 的 c39f420，16 个冲突文件均已解决。共享 runtime/node 跑 typecheck、build、全量 Vitest（142 文件 1050 项）通过。Electron 14 项首轮 13 过，按钮测试误计 0.01ms 颜色过渡，修正后连过三次，最终类型检查、按钮和周日程再过。隔离重启和窄屏通过。日志 %TEMP%/pa-week-feedback-merge*.log。未打包。用户要求合并推送，git ls-remote 曾连接重置，提交后执行 git push origin main。恢复用 git status -sb、git log -1 和 git ls-remote origin refs/heads/main 核对结果，远端已含合并提交则无需重复。
+- 2026-12-14 北京时间 · main · `~/Desktop/sophomore_1/personal_assistant`。W3 合并本地 6ff5020 与 git pull --no-rebase --no-commit origin main 的 c39f420，16 个冲突文件均已解决。共享 runtime/node 跑 typecheck、build、全量 Vitest（142 文件 1050 项）通过。Electron 14 项首轮 13 过，按钮测试误计 0.01ms 颜色过渡，修正后连过三次，最终类型检查、按钮和周日程再过。隔离重启和窄屏通过。日志 %TEMP%/pa-week-feedback-merge*.log。未打包。按要求推送完成。直连重置后仅本次命令使用系统代理，git push origin main 成功，ls-remote 和本地 HEAD 均为 d948d3b，工作区干净。无在途操作。后续从 TODO 独立事项接手，无需重推功能。
 
 ## 并行工作
 
