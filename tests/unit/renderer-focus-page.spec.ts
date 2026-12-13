@@ -9,6 +9,7 @@ import { getWeekStart, MINUTE_MS, startOfDay } from '@shared/time-kit'
 import Sidebar from '@renderer/components/Sidebar'
 import FocusPage, { FloatingFocusTimer } from '@renderer/pages/FocusPage'
 import { catalog } from '@renderer/focus/scenes'
+import * as pixelScene from '@renderer/focus/pixel-scene'
 import { usePreferencesStore } from '@renderer/stores/preferences-store'
 
 let host: HTMLDivElement
@@ -47,6 +48,7 @@ afterEach(() => {
   localStorage.removeItem('pa-focus-scenes-v1')
   usePreferencesStore.setState(usePreferencesStore.getInitialState(), true)
   vi.unstubAllGlobals()
+  vi.restoreAllMocks()
   vi.resetAllMocks()
   vi.useRealTimers()
 })
@@ -242,6 +244,33 @@ it('keeps the pixel companion on task through scene changes and handles Escape l
   act(() => button('自动匹配').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
   expect(host.querySelector('.focus-scene-menu')).toBeNull()
   expect(onExit).not.toHaveBeenCalled()
+})
+
+it('lowers both hands and stops drawing after a stretch even when frames arrive late', async () => {
+  usePreferencesStore.setState({ uiStyle: 'pixel16' })
+  read.mockResolvedValue({ task: '自习', phase: 'complete', durationMs: MINUTE_MS })
+  vi.stubGlobal('matchMedia', () => Object.assign(new EventTarget(), { matches: false }))
+  const draw = vi.spyOn(pixelScene, 'drawPixelScene').mockImplementation(() => {})
+  const clock = vi.spyOn(performance, 'now').mockReturnValue(0)
+  await render()
+  const layer = host.querySelector('canvas')!
+  Object.defineProperty(layer, 'getContext', { value: () => ({}) })
+  act(() => host.querySelector('.focus-art')!.dispatchEvent(new Event('load')))
+
+  // Simulate a busy renderer delivering just one of its requested frames
+  // per 400 ms. The end pose must follow visible time, not frame count.
+  const frame = (ms: number) => {
+    clock.mockReturnValue(ms)
+    act(() => vi.advanceTimersByTime(84))
+    return draw.mock.lastCall?.[6]
+  }
+  for (let ms = 400; ms < 2800; ms += 400) frame(ms)
+  expect(frame(2800)?.stretch).toBe(1)
+  for (let ms = 3200; ms < 5200; ms += 400) frame(ms)
+  expect(frame(5200)).toMatchObject({ stretch: 0, settle: 1, write: 0 })
+  const count = draw.mock.calls.length
+  frame(5600)
+  expect(draw).toHaveBeenCalledTimes(count)
 })
 
 it('recovers from invalid preferences and uses the active event, not an unsent draft', async () => {

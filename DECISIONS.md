@@ -17,4 +17,4 @@
 | D6 | 经典与星云复用部分组件，像素风格有独立分支。通用组件用 `usesClassicComponents` 判断，星云场景仍有独立渲染。引导定位使用可见性检查，避免固定定位元素被 `offsetParent` 误判。 | `renderer/stores/preferences-store.ts`、`renderer/components/onboarding/OnboardingTour.tsx` |
 | D7 | AI 凭据优先使用 Electron safeStorage，不可用时可能回退到仅作 Base64 包装的 PlainFileVault。好友私钥在系统加密不可用时会报错。两条路径的保密保证不同。 | `main/index.ts`、`main/ai/credential-vault.ts`、`main/social/runtime.ts` |
 | D8 | 目标页先预览计划，确认才保存。对话建议存为待确认草稿，避免切换页面后丢失。确认后步骤固定顺序，以勾选数占比四舍五入，全部完成才停止。未配置模型或生成失败时明确提示模板来源。旧无步骤目标按原逻辑处理，避免重算历史记录。 | `main/services/goal-service.ts`、`shared/goals/plan.ts` |
-| D9 | 三套专注页共用计时与操作，经典用暖金衬线、大圆角和细线，像素用点阵数字、阶梯边与分段进度，星云用细字、渐变和轨道刻度。人物与画面共用构图和时钟，动作按种子与时间取样，避免暂停漂移。手和工具共用接触点，握法切换保留单一实心手型，按远手、翻页、上身、近手、前景顺序遮挡。人物开关沿用本地场景偏好，纯色时不加载人物。 | `renderer/focus/`、`renderer/styles/focus-*.css` |
+| D9 | 三套专注页共用计时与操作，经典用暖金衬线、大圆角和细线，像素用点阵数字、阶梯边与分段进度，星云用细字、渐变和轨道刻度。人物与画面共用构图和时钟，动作按种子与时间取样，避免暂停漂移。日常动作限制单帧跨度，结束伸展按窗口可见时间推进，避免掉帧时长时间举手。手和工具共用接触点，握法切换保留单一实心手型，按远手、翻页、上身、近手、前景顺序遮挡。人物开关沿用本地场景偏好，纯色时不加载人物。 | `renderer/focus/`、`renderer/styles/focus-*.css` |

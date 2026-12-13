@@ -86,9 +86,11 @@ export default function SceneBackdrop({ scene, activity, style, motion, progress
         const now = performance.now()
         // Avoid redrawing the whole layer at 120+ Hz on high-refresh displays.
         if (now - previous >= (activity === 'trail' ? 30 : 15)) {
-          const delta = Math.min(now - previous, 200) / 1000
+          // Limit jumps during ongoing work. The one-off stretch must still
+          // reach its rest pose on time if a busy renderer drops frames.
+          const delta = (now - previous) / 1000
           if (complete) finish.current = Math.min(restAfter, finish.current + delta)
-          else time.current += delta * (motion / 55)
+          else time.current += Math.min(delta, .2) * (motion / 55)
           previous = now
           paint()
         }
