@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { REMINDER_PRESENTATIONS } from './reminder/presentation'
 
 export const LIMITS = {
   textChars: 500,
@@ -346,6 +347,7 @@ export const proactiveSettingsPatchSchema = z
     quietStart: careClockSchema,
     quietEnd: careClockSchema,
     silentBackgroundNotify: z.boolean(),
+    scheduleReminderPresentation: z.enum(REMINDER_PRESENTATIONS),
     deadlineReminderIntervalHours: z.number().int().min(1).max(168),
     deadlineReminderTime: careClockSchema
   })

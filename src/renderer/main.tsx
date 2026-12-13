@@ -1,6 +1,8 @@
 import React from 'react'
 import { createRoot } from 'react-dom/client'
 import App from './App'
+import { FOCUS_TIMER_HASH } from '@shared/focus-timer'
+import { FloatingFocusTimer } from './pages/FocusPage'
 import './styles/theme.css'
 import './styles/base.css'
 import './styles/app.css'
@@ -27,12 +29,13 @@ document.documentElement.dataset.theme = savedTheme === 'dark' ? 'dark' : 'light
 const savedUiStyle = localStorage.getItem('pa-ui-style-v1')
 document.documentElement.dataset.uiTheme =
   savedUiStyle === 'classic' || savedUiStyle === 'nebula' ? savedUiStyle : 'pixel16'
+if (savedUiStyle === 'nebula') document.documentElement.dataset.theme = 'dark'
 
 const container = document.getElementById('root')
 if (container) {
   createRoot(container).render(
     <React.StrictMode>
-      <App />
+      {window.location.hash === FOCUS_TIMER_HASH ? <FloatingFocusTimer /> : <App />}
     </React.StrictMode>
   )
 }

@@ -1,5 +1,5 @@
 import React, { useState } from 'react'
-import { translate } from '@shared/message-catalog'
+import { formatScheduleReminderStatus } from '@shared/reminder/presentation'
 import {
   DEADLINE_INTERVAL_PRESETS,
   DEFAULT_DEADLINE_REMINDER_INTERVAL_HOURS,
@@ -82,7 +82,7 @@ export default function ReminderCenter(): React.ReactElement | null {
             <>
               {formatDateLabel(current.startAt)} {formatTime(current.startAt)}
               <span>·</span>
-              {translate('reminder.remaining', { minutes: current.remainingMinutes })}
+              {formatScheduleReminderStatus(current.startAt, Date.now())}
             </>
           )}
         </p>

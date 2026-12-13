@@ -9,13 +9,12 @@ import { usePreferencesStore, usesClassicComponents } from '../stores/preference
 import { busyMinutesOf, formatCountdown, formatDuration, focusOf, freeBlocksOf } from '../schedule-insights'
 import { pixelEvents, usePixelStore } from '../pixel/pixel-store'
 import { greetingOfMinutes } from '../pixel/sky-math'
-import { greetingOf } from '../ui-text'
+import ClassicHomeCover from '../components/home/ClassicHomeCover'
 import DayArc from '../components/home/DayArc'
 import HomeCapture from '../components/home/HomeCapture'
 import FocusCloud from '../components/home/FocusCloud'
 import { readThoughts } from '../components/home/thoughts'
 import { readHomeLayout } from '../components/home/home-layout'
-import ZenMascotPet from '../components/home/ZenMascotPet'
 import KickoffCard from '../components/mind/KickoffCard'
 import Icon from '../components/Icon'
 import '../styles/home-layout.css'
@@ -117,76 +116,25 @@ export default function HomePage(): React.ReactElement {
   const classic = usesClassicComponents(uiStyle)
   const compactClockClass = layout.compactClock ? ' has-compact-clock' : ''
   const compactClock = layout.compactClock && <time className="home-compact-clock">{formatTime(now)}</time>
-  const capture = <HomeCapture docked={layout.dockedCapture} pixel={!classic} onMore={() => navigate('agent')} />
+  const capture = <HomeCapture docked={layout.dockedCapture} pixel onMore={() => navigate('agent')} />
+  const currentWeek = week?.weekStart === currentWeekStart ? week : undefined
   const panels = (
     <FocusCloud
       now={now}
       thoughts={thoughts}
       onThoughtsChange={setThoughts}
       onPick={(node) => startWith(`我想继续讨论近期焦点「${node.title}」：${node.detail}`)}
-      week={week?.weekStart === currentWeekStart ? week : undefined}
+      week={currentWeek}
       layout={layout}
       onSaveLayout={setLayout}
+      focusOnly={classic}
     />
   )
 
   if (classic) {
-    const hour = new Date(now).getHours()
-    const sleepy = hour >= 22 || hour < 7
     return (
-      <main className={'page home-page zen-home' + compactClockClass}>
-        {compactClock}
-        <div className="home-stage zen-stage">
-          {!layout.compactClock && <header className="home-hero zen-hero">
-            <DayArc now={now} items={items} onSelect={(eventId) => void openDetail(eventId)} />
-
-            <div className="zen-greeting-row">
-              <ZenMascotPet
-                sleepy={sleepy}
-                focusTitle={focus?.item.title}
-                todayCount={items.length}
-                onChat={() => navigate('agent')}
-              />
-              <h1>{greetingOf(now)}</h1>
-            </div>
-
-            <div className="zen-status-line">
-              {focus ? (
-                <button
-                  type="button"
-                  className={`zen-next-pill ${focus.kind === 'ongoing' ? 'is-now' : ''}`}
-                  onClick={() => void openDetail(focus.item.eventId)}
-                >
-                  <span className="zen-next-dot" aria-hidden="true" />
-                  <strong>{focus.item.title}</strong>
-                  <span>
-                    {focus.kind === 'ongoing'
-                      ? `还剩 ${formatDuration(focus.minutes * MINUTE_MS)}`
-                      : `${formatCountdown(focus.minutes)} · ${formatTime(focus.item.startAt)}`}
-                  </span>
-                </button>
-              ) : (
-                <p className="zen-quiet-note">
-                  {items.length > 0
-                    ? `今日 ${items.length} 项 · ${formatDuration(busyMinutes * MINUTE_MS)} 已排，接下来可以慢下来`
-                    : freeBlocks.length > 0
-                      ? `今日留白 · 还有 ${freeBlocks.length} 段整块空档`
-                      : '今日留白，随时记下一件想做的事'}
-                </p>
-              )}
-              {hasKickoff && (
-                <button
-                  type="button"
-                  className="zen-kickoff-pill"
-                  onClick={() => setKickoffOpen(true)}
-                >
-                  <Icon name="spark" size={13} />
-                  <span>明日启动包</span>
-                </button>
-              )}
-            </div>
-          </header>}
-
+      <main className="page home-page zen-home">
+        <div className="classic-home-stage">
           {error && (
             <div className="banner banner-danger zen-inline-error" role="alert">
               <Icon name="alert" size={18} />
@@ -197,8 +145,15 @@ export default function HomePage(): React.ReactElement {
             </div>
           )}
 
-          {capture}
-          {panels}
+          <ClassicHomeCover
+            now={now}
+            week={currentWeek}
+            thoughts={thoughts}
+            onThoughtsChange={setThoughts}
+            focusPanel={panels}
+            onKickoff={hasKickoff ? () => setKickoffOpen(true) : undefined}
+          />
+          <HomeCapture docked={false} pixel={false} onMore={() => navigate('agent')} />
         </div>
 
         {kickoffOpen && latestKickoff && (

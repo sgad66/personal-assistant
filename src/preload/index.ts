@@ -1,5 +1,4 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { FocusReply } from '@shared/focus'
 import {
   CONTRACT_VERSION,
   IPC_CHANNELS,
@@ -121,8 +120,10 @@ const api: PaBridge = {
       subscribe<AiConfigChangedNotice>(IPC_CHANNELS.aiConfigChanged, callback)
   },
   focus: {
-    ask: (request) => ipcRenderer.invoke(IPC_CHANNELS.focusAsk, request) as Promise<FocusReply | null>,
-    cancel: () => ipcRenderer.invoke(IPC_CHANNELS.focusCancel) as Promise<void>
+    read: () => ipcRenderer.invoke(IPC_CHANNELS.focusRead),
+    start: (request) => ipcRenderer.invoke(IPC_CHANNELS.focusStart, request),
+    act: (action) => ipcRenderer.invoke(IPC_CHANNELS.focusAction, action),
+    onChanged: (callback) => subscribe(IPC_CHANNELS.focusChanged, callback)
   },
   agent: {
     submit: (envelope: SubmitEnvelope) =>
@@ -132,6 +133,7 @@ const api: PaBridge = {
     history: (query: HistoryQuery) =>
       ipcRenderer.invoke(IPC_CHANNELS.agentHistory, query) as Promise<ConversationMessageDto[]>,
     generateFocusGraph: (thoughts) => ipcRenderer.invoke(IPC_CHANNELS.generateFocusGraph, thoughts),
+    generateDailyReview: (request) => ipcRenderer.invoke(IPC_CHANNELS.generateDailyReview, request),
     deleteMessage: (request: DeleteMessageRequest) =>
       ipcRenderer.invoke(IPC_CHANNELS.agentDeleteMessage, request) as Promise<DeleteMessageOutcome>,
     listConversations: () =>

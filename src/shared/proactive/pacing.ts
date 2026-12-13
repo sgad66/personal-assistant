@@ -5,6 +5,7 @@ import {
   normalizeDeadlineReminderIntervalHours
 } from '@shared/reminder/deadline-reminder'
 import { HOUR_MS, MINUTE_MS } from '@shared/time-kit'
+import type { ReminderPresentation } from '@shared/reminder/presentation'
 
 export type ProactivePace = 'minimal' | 'gentle' | 'normal'
 
@@ -24,6 +25,7 @@ export interface ProactiveSettings {
   readonly quietStart: string
   readonly quietEnd: string
   readonly silentBackgroundNotify: boolean
+  readonly scheduleReminderPresentation: ReminderPresentation
   readonly deadlineReminderIntervalHours: number
   readonly deadlineReminderTime: string
 }
@@ -99,6 +101,7 @@ export function presetProactiveSettings(pace: ProactivePace): ProactiveSettings 
     quietStart: spec.quietStart,
     quietEnd: spec.quietEnd,
     silentBackgroundNotify: spec.silentBackgroundNotify,
+    scheduleReminderPresentation: 'automatic',
     deadlineReminderIntervalHours: DEFAULT_DEADLINE_REMINDER_INTERVAL_HOURS,
     deadlineReminderTime: DEFAULT_DEADLINE_REMINDER_TIME
   }
@@ -138,6 +141,10 @@ export function normalizeProactiveSettings(
       typeof raw?.silentBackgroundNotify === 'boolean'
         ? raw.silentBackgroundNotify
         : base.silentBackgroundNotify,
+    scheduleReminderPresentation:
+      raw?.scheduleReminderPresentation === 'in_app' || raw?.scheduleReminderPresentation === 'system_notification'
+        ? raw.scheduleReminderPresentation
+        : base.scheduleReminderPresentation,
     deadlineReminderIntervalHours: normalizeDeadlineReminderIntervalHours(
       raw?.deadlineReminderIntervalHours,
       base.deadlineReminderIntervalHours

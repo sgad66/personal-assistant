@@ -5,11 +5,14 @@ import { IPC_CHANNELS } from '@shared/ipc-contracts'
 import { silentLogger } from '@main/observability/logger'
 import { Notifier } from '@main/reminder/notifier'
 
-const showNotification = vi.hoisted(() => vi.fn())
+const { showNotification, onNotification, notificationOptions } = vi.hoisted(() => ({
+  showNotification: vi.fn(), onNotification: vi.fn(), notificationOptions: vi.fn()
+}))
 vi.mock('electron', () => ({
   Notification: class {
     static isSupported = vi.fn(() => true)
-    on = vi.fn()
+    constructor(options: unknown) { notificationOptions(options) }
+    on = onNotification
     show = showNotification
   }
 }))
@@ -62,6 +65,54 @@ describe('Notifier', () => {
     const payload = { eventId: 'fixture', plannedAt: 10, startAt: 20, title: '提醒', remainingMinutes: 10 }
     new Notifier(() => window, silentLogger).present(payload)
     expect(send).toHaveBeenCalledTimes(1)
+    expect(send).toHaveBeenCalledWith(IPC_CHANNELS.reminderPresented, payload)
+  })
+
+  it('按设置切换投递方式，点击系统通知后才打开应用内操作', () => {
+    vi.mocked(Notification.isSupported).mockReturnValue(true)
+    showNotification.mockClear()
+    onNotification.mockClear()
+    const send = vi.fn()
+    const showMainWindow = vi.fn()
+    let presentation: 'in_app' | 'system_notification' = 'in_app'
+    const window = {
+      isDestroyed: () => false, isVisible: () => false, isMinimized: () => true, isFocused: () => false,
+      webContents: { isDestroyed: () => false, send }
+    } as unknown as BrowserWindow
+    const notifier = new Notifier(() => window, silentLogger, {
+      reminderPresentation: () => presentation, showMainWindow, clock: () => 20
+    })
+    const payload = { eventId: 'in-app', plannedAt: 10, startAt: 20, title: '上课', remainingMinutes: 0 }
+    notifier.present(payload)
+    expect(send).toHaveBeenCalledWith(IPC_CHANNELS.reminderPresented, payload)
+    expect(showNotification).not.toHaveBeenCalled()
+
+    send.mockClear()
+    presentation = 'system_notification'
+    const systemPayload = { ...payload, eventId: 'system' }
+    notifier.present(systemPayload)
+    expect(showNotification).toHaveBeenCalledOnce()
+    expect(notificationOptions).toHaveBeenLastCalledWith(expect.objectContaining({ title: '日程提醒：已开始' }))
+    expect(send).not.toHaveBeenCalled()
+    onNotification.mock.calls.find(([event]) => event === 'click')![1]()
+    expect(showMainWindow).toHaveBeenCalledOnce()
+    expect(send).toHaveBeenCalledWith(IPC_CHANNELS.reminderPresented, systemPayload)
+  })
+
+  it('系统投递失败后退回应用内提醒', () => {
+    vi.mocked(Notification.isSupported).mockReturnValue(true)
+    onNotification.mockClear()
+    const send = vi.fn()
+    const window = {
+      isDestroyed: () => false,
+      webContents: { isDestroyed: () => false, send }
+    } as unknown as BrowserWindow
+    const notifier = new Notifier(() => window, silentLogger, { reminderPresentation: () => 'system_notification' })
+    const payload = { eventId: 'fixture', plannedAt: 10, startAt: 20, title: '上课', remainingMinutes: 0 }
+    notifier.present(payload)
+    expect(send).not.toHaveBeenCalled()
+    onNotification.mock.calls.find(([event]) => event === 'failed')![1]()
+    expect(send).toHaveBeenCalledOnce()
     expect(send).toHaveBeenCalledWith(IPC_CHANNELS.reminderPresented, payload)
   })
 })

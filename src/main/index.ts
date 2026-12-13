@@ -7,6 +7,7 @@ import { copyMissing, importProfile } from './shared-storage'
 import { protectWindowNavigation } from './window-navigation'
 import { createAppContext } from './app-context'
 import { registerIpcHandlers } from './ipc/handlers'
+import { registerFocusTimer } from './focus-timer'
 import { createSyncRuntime } from './sync/runtime'
 import { registerSocial } from './social/runtime'
 import { skinSchema, type OrbSkin } from '@shared/forum'
@@ -91,6 +92,7 @@ let startupStepIndex = 0
 let startupHydrated = false
 let ufoCaptureBusy = false
 let focusMode = false
+let focusTimer: ReturnType<typeof registerFocusTimer> | undefined
 const DESKTOP_SCAN_SHORTCUT = 'Ctrl+Shift+S'
 const CAPTURE_SHORTCUTS = ['CommandOrControl+Shift+V', 'Alt+V']
 let desktopScanShortcutRegistered = false
@@ -1797,7 +1799,7 @@ function setFocusMode(enabled: boolean): void {
   if (focusMode === enabled || isQuitting) return
   focusMode = enabled
   if (enabled) {
-    // Release Ctrl+Shift+V so plain-text paste works in the focus composer.
+    // Release the desktop shortcuts while the focus workspace is open.
     for (const key of [DESKTOP_SCAN_SHORTCUT, ...CAPTURE_SHORTCUTS]) globalShortcut.unregister(key)
     context?.monitorScheduler?.stop()
     hideMiniWindow()
@@ -1912,6 +1914,7 @@ function showMainWindow(page?: 'agent' | 'home'): void {
     return
   }
   hideMiniWindow()
+  focusTimer?.closeFloat()
   const existing = mainWindow && !mainWindow.isDestroyed() ? mainWindow : null
   const win = existing ?? createWindow({ silent: true })
   mainWindow = win
@@ -2179,6 +2182,8 @@ function bootstrapApp(): void {
   notifier = new Notifier(() => mainWindow, ctx.logger, {
     isSilentBackground: () => ctx.proactive.silentBackgroundNotify(),
     isFocusMode: () => focusMode,
+    reminderPresentation: () => ctx.proactive.settings().scheduleReminderPresentation,
+    showMainWindow,
     clock: ctx.clock
   })
 
@@ -2197,6 +2202,7 @@ function bootstrapApp(): void {
 
   reportStartupProgress(58, '装配本地服务', '正在启动提醒、监听与消息接入…', 'running', 2)
   registerIpcHandlers(ctx)
+  focusTimer = registerFocusTimer(ctx, () => mainWindow)
   closeSocial = registerSocial(userDataDir, {
     calendar: assistantCalendar(ctx.scheduleService, ctx.store),
     onMessage(message) {
@@ -2443,7 +2449,9 @@ function attachMainWindowListeners(win: BrowserWindow, silent: boolean): void {
   }
   // A session belongs to one renderer document. Hiding to tray keeps it intact.
   const resetFocusMode = (): void => {
-    if (mainWindow === win) setFocusMode(false)
+    if (mainWindow !== win) return
+    focusTimer?.reset(true)
+    setFocusMode(false)
   }
   win.webContents.on('did-navigate', resetFocusMode)
   win.webContents.on('render-process-gone', resetFocusMode)
@@ -2451,6 +2459,7 @@ function attachMainWindowListeners(win: BrowserWindow, silent: boolean): void {
     clearBlurBgTimer()
     if (mainWindow === win) {
       mainWindow = null
+      focusTimer?.reset()
       context?.monitor?.setBackground(true)
       setFocusMode(false)
     }
@@ -2511,6 +2520,7 @@ app.on('will-quit', () => {
 
 app.on('before-quit', () => {
   isQuitting = true
+  focusTimer?.reset()
   closeSocial?.()
   context?.connectors.stop()
   destroyUfoOverlays()

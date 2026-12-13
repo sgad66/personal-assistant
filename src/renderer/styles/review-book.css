@@ -1,0 +1,173 @@
+.review-book {
+  width: min(740px, 100%);
+  margin-inline: auto;
+  perspective: 1300px;
+}
+
+.review-book-leaf {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  min-height: 460px;
+  padding: clamp(18px, 3.3vw, 38px);
+  padding-left: clamp(23px, 4vw, 48px);
+  border: 1px solid var(--line-strong);
+  border-radius: 7px 16px 16px 7px;
+  background: linear-gradient(90deg, var(--line-strong), transparent 20px),
+    color-mix(in srgb, var(--surface) 78%, var(--butter));
+  box-shadow: 0 3px 0 -1px var(--paper-2), 0 4px 0 -1px var(--line-strong),
+    0 7px 0 -2px var(--paper-2), 0 8px 0 -2px var(--line-strong), var(--shadow-md);
+  overflow-wrap: anywhere;
+  touch-action: pan-y;
+}
+
+.review-book-leaf[data-turn="previous"] {
+  --turn-angle: 13deg;
+  transform-origin: right center;
+  animation: review-page-turn 300ms ease-out;
+}
+
+.review-book-leaf[data-turn="next"] {
+  --turn-angle: -13deg;
+  transform-origin: left center;
+  animation: review-page-turn 300ms ease-out;
+}
+
+@keyframes review-page-turn {
+  from { transform: rotateY(var(--turn-angle)); opacity: .65; }
+  to { transform: rotateY(0); opacity: 1; }
+}
+
+.review-book-header,
+.review-book-ai > header,
+.review-book-navigation {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.review-book-header {
+  flex-wrap: nowrap;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line-strong);
+}
+
+.review-book-date {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 3px 10px;
+}
+
+.review-book-date time {
+  font-size: clamp(17px, 2.5vw, 24px);
+  font-weight: 650;
+}
+
+.review-book-date span {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.review-book-calendar {
+  position: relative;
+  flex: none;
+  z-index: 2;
+}
+
+.review-book-calendar summary {
+  display: grid;
+  width: 34px;
+  padding-inline: 0;
+  place-items: center;
+  list-style: none;
+  cursor: pointer;
+}
+
+.review-book-calendar summary::-webkit-details-marker { display: none; }
+
+.review-book-calendar form {
+  position: absolute;
+  inset: calc(100% + 5px) 0 auto auto;
+  display: grid;
+  gap: 8px;
+  width: 176px;
+  padding: 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  box-shadow: var(--shadow-md);
+  font-size: 13px;
+}
+
+.review-book-calendar input {
+  min-width: 0;
+  padding: 6px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  background: var(--paper);
+  color: var(--ink);
+}
+
+.review-book-ai {
+  flex: 1 0 142px;
+}
+
+.review-book-ai h3,
+.review-book-note label {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 650;
+}
+
+.review-book-result {
+  margin-top: 12px;
+  font-size: 14px;
+  line-height: 1.75;
+  white-space: pre-wrap;
+}
+
+.review-book-note {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line-strong);
+}
+
+.review-book-note textarea {
+  flex: auto;
+  width: 100%;
+  min-height: 130px;
+  padding: 0 6px;
+  resize: vertical;
+  border: 0;
+  border-radius: 4px;
+  background: repeating-linear-gradient(transparent 0 27px, var(--line) 27px 28px);
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 28px;
+}
+
+.review-book-note textarea:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+}
+
+.review-book-navigation {
+  margin-top: 14px;
+}
+
+.review-book-error {
+  margin: 0;
+  color: var(--danger);
+  font-size: 13px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .review-book-leaf[data-turn] { animation: none; }
+}

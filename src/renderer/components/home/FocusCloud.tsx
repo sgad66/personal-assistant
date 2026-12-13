@@ -25,6 +25,7 @@ interface FocusCloudProps {
   readonly onThoughtsChange: (thoughts: readonly Thought[]) => void
   readonly layout: HomeLayout
   readonly onSaveLayout: (layout: HomeLayout) => void
+  readonly focusOnly?: boolean
 }
 
 function HomeViewButtons({ view, onChangeView, layout, onSaveLayout, pixel }: {
@@ -53,11 +54,12 @@ function HomeViewButtons({ view, onChangeView, layout, onSaveLayout, pixel }: {
   )
 }
 
-export default function FocusCloud({ layout, onSaveLayout, week, now, thoughts, onThoughtsChange, onPick }: FocusCloudProps): React.ReactElement {
+export default function FocusCloud({ layout, onSaveLayout, week, now, thoughts, onThoughtsChange, onPick, focusOnly = false }: FocusCloudProps): React.ReactElement {
   const uiStyle = usePreferencesStore((state) => state.uiStyle)
   const pixel = !usesClassicComponents(uiStyle)
   const buttonClass = pixel ? 'pixel-btn px-reset-btn' : 'btn btn-quiet btn-sm'
-  const [view, setView] = useState<HomeView>(layout.order[0] ?? 'focus')
+  const [activeView, setView] = useState<HomeView>(layout.order[0] ?? 'focus')
+  const view = focusOnly ? 'focus' : activeView
   const [graph, setGraph] = useState(readFocusGraph)
   const [generation, setGeneration] = useState(0)
   const [selected, setSelected] = useState<FocusNode>()
@@ -129,11 +131,11 @@ export default function FocusCloud({ layout, onSaveLayout, week, now, thoughts, 
   return (
     <section className={pixel ? 'px-cloud-section' : 'focus-cloud focus-board'} aria-label="首页详情">
       <header className={headerClass}>
-        <HomeViewButtons view={view} onChangeView={setView} layout={layout} pixel={pixel} onSaveLayout={(next) => {
+        {!focusOnly && <HomeViewButtons view={view} onChangeView={setView} layout={layout} pixel={pixel} onSaveLayout={(next) => {
           const first = next.order[0]
           if (first && first !== layout.order[0]) setView(first)
           onSaveLayout(next)
-        }} />
+        }} />}
         {view === 'focus' && hasGraph && (
           <div className="focus-actions" aria-label="近期焦点操作" role="group">
             <button type="button" className={buttonClass} disabled={busy} onClick={() => void update()}>
@@ -173,12 +175,12 @@ export default function FocusCloud({ layout, onSaveLayout, week, now, thoughts, 
                   <button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={() => void update()}>
                     <Icon name="spark" size={15} />{busy ? '生成中…' : '生成导图'}
                   </button>
-                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => {
+                  {!focusOnly && <button type="button" className="btn btn-ghost btn-sm" onClick={() => {
                     setView('thoughts')
                     window.requestAnimationFrame(() => thoughtsPane.current?.querySelector<HTMLElement>('[role="textbox"]')?.focus())
                   }}>
                     <Icon name="note" size={15} />写随想
-                  </button>
+                  </button>}
                 </div>
               </div>
             )}

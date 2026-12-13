@@ -1,4 +1,5 @@
-import type { FocusReply, FocusRequest } from './focus'
+import type { FocusStart, FocusTimer, FocusTimerAction } from './focus-timer'
+import type { DailyReviewRequest } from './daily-review'
 import type {
   CareKind,
   CareSettings,
@@ -185,11 +186,14 @@ export const IPC_CHANNELS = {
   bootstrap: 'app:bootstrap',
   resetLocalRecords: 'app:reset-local-records',
   agentSubmit: 'agent:submit',
-  focusAsk: 'focus:ask',
-  focusCancel: 'focus:cancel',
+  focusRead: 'focus:read',
+  focusStart: 'focus:start',
+  focusAction: 'focus:action',
+  focusChanged: 'focus:changed',
   agentResolve: 'agent:resolve',
   agentHistory: 'agent:history',
   generateFocusGraph: 'home:generate-focus-graph',
+  generateDailyReview: 'home:generate-daily-review',
   agentDeleteMessage: 'agent:delete-message',
   agentListConversations: 'agent:list-conversations',
   agentNewConversation: 'agent:new-conversation',
@@ -837,14 +841,17 @@ export interface PaBridge {
     onAiConfigChanged(callback: (notice: AiConfigChangedNotice) => void): () => void
   }
   focus: {
-    ask(request: FocusRequest): Promise<FocusReply | null>
-    cancel(): Promise<void>
+    read(): Promise<FocusTimer | null>
+    start(request: FocusStart): Promise<void>
+    act(action: FocusTimerAction): Promise<void>
+    onChanged(callback: (timer: FocusTimer | null) => void): () => void
   }
   agent: {
     submit(envelope: SubmitEnvelope): Promise<ConversationTurn>
     resolve(command: ResolutionCommand): Promise<ConversationTurn>
     history(query: HistoryQuery): Promise<ConversationMessageDto[]>
     generateFocusGraph(thoughts: readonly { readonly text: string; readonly updatedAt: number }[]): Promise<FocusGraph>
+    generateDailyReview(request: DailyReviewRequest): Promise<string>
     deleteMessage(request: DeleteMessageRequest): Promise<DeleteMessageOutcome>
     listConversations(): Promise<ConversationListResponse>
     newConversation(): Promise<NewConversationOutcome>

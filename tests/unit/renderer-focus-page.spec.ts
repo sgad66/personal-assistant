@@ -3,24 +3,37 @@
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import type { FocusReply } from '@shared/focus'
+import type { WeekItem } from '@shared/domain/types'
+import type { FocusTimer } from '@shared/focus-timer'
+import { getWeekStart, MINUTE_MS, startOfDay } from '@shared/time-kit'
 import Sidebar from '@renderer/components/Sidebar'
-import FocusPage from '@renderer/pages/FocusPage'
+import FocusPage, { FloatingFocusTimer } from '@renderer/pages/FocusPage'
 import { usePreferencesStore } from '@renderer/stores/preferences-store'
 
-let root: Root
 let host: HTMLDivElement
-const ask = vi.fn<typeof window.pa.focus.ask>()
-const cancel = vi.fn<typeof window.pa.focus.cancel>()
-const openExternal = vi.fn<typeof window.pa.desktop.openExternal>()
+let root: Root
+let updateTimer: (value: FocusTimer | null) => void
 const onExit = vi.fn()
+const start = vi.fn<typeof window.pa.focus.start>()
+const action = vi.fn<typeof window.pa.focus.act>()
+const read = vi.fn<typeof window.pa.focus.read>()
+const week = vi.fn<typeof window.pa.schedule.week>()
+const now = new Date(2026, 11, 13, 14).getTime()
 
 beforeEach(() => {
+  vi.useFakeTimers()
+  vi.setSystemTime(now)
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
-  vi.stubGlobal('pa', { focus: { ask, cancel }, desktop: { openExternal } })
-  cancel.mockResolvedValue(undefined)
-  openExternal.mockResolvedValue({ opened: true })
+  vi.stubGlobal('pa', {
+    focus: {
+      start, act: action, read,
+      onChanged: (fn: typeof updateTimer) => { updateTimer = fn; return () => undefined }
+    },
+    schedule: { week, onChanged: () => () => undefined }
+  })
+  read.mockResolvedValue(null)
+  setSchedule([])
   host = document.createElement('div')
   document.body.append(host)
   root = createRoot(host)
@@ -32,32 +45,34 @@ afterEach(() => {
   usePreferencesStore.setState(usePreferencesStore.getInitialState(), true)
   vi.unstubAllGlobals()
   vi.resetAllMocks()
+  vi.useRealTimers()
 })
 
+function setSchedule(items: WeekItem[]): void {
+  week.mockResolvedValue({
+    weekStart: getWeekStart(now), weekEndExclusive: getWeekStart(now) + 7 * 24 * 60 * MINUTE_MS,
+    days: [{ date: startOfDay(now), isToday: true, items }], totalCount: items.length, revision: 0
+  })
+}
+
 function button(label: string): HTMLButtonElement {
-  const found = [...host.querySelectorAll('button')].find(item =>
+  const found = [...host.querySelectorAll('button')].find((item) =>
     item.getAttribute('aria-label') === label || item.textContent?.trim() === label
   )
   if (!found) throw new Error('Missing button: ' + label)
   return found
 }
 
-function change(value: string): void {
-  const field = host.querySelector<HTMLInputElement | HTMLTextAreaElement>('input, textarea')!
+function change(selector: string, value: string): void {
+  const field = host.querySelector<HTMLInputElement>(selector)!
   act(() => {
-    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), 'value')!.set!.call(field, value)
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, value)
     field.dispatchEvent(new Event('input', { bubbles: true }))
   })
 }
 
-async function click(label: string): Promise<void> {
-  await act(async () => button(label).click())
-}
-
-async function start(task: string): Promise<void> {
-  act(() => root.render(createElement(FocusPage, { onExit })))
-  change(task)
-  await click('开始专注')
+async function render(): Promise<void> {
+  await act(async () => root.render(createElement(FocusPage, { onExit })))
 }
 
 it.each(['classic', 'pixel16', 'nebula'] as const)('offers focus in both %s navigation layouts', (uiStyle) => {
@@ -77,120 +92,52 @@ it.each(['classic', 'pixel16', 'nebula'] as const)('offers focus in both %s navi
   expect(onNavigate).not.toHaveBeenCalled()
 })
 
-it('requires a task, keeps questions in context, opens research sources and summarizes the session', async () => {
-  const task = '复习天文学'
-  const question = '什么是日食？'
-  const answer = '月球遮挡了太阳。'
-  const source = { title: '日食资料', url: 'https://example.org/eclipse' }
-  ask.mockResolvedValueOnce({ content: answer })
-    .mockResolvedValueOnce({ content: '日食可分为三类。', sources: [source] })
-    .mockResolvedValueOnce({ content: '小结：日食的形成与分类。' })
-
-  await start('   ')
-  expect(button('开始专注').disabled).toBe(true)
-  change(' ' + task + ' ')
-  await click('开始专注')
-  expect(host.textContent).toContain(task)
-  expect(button('发送').disabled).toBe(true)
-  expect(ask).not.toHaveBeenCalled()
-  change(question)
-  await click('发送')
-  expect(ask).toHaveBeenCalledWith({ task, text: question, mode: 'ask', history: [] })
-  expect(host.textContent).toContain(answer)
-
-  await click('查资料')
-  await click('发送')
-  expect(ask).toHaveBeenLastCalledWith(expect.objectContaining({
-    task, mode: 'research',
-    history: [{ role: 'user', content: question }, { role: 'assistant', content: answer }]
-  }))
-  const citation = host.querySelector<HTMLButtonElement>(`button[title="${source.url}"]`)!
-  expect(citation.textContent).toContain(source.title)
-  await act(async () => citation.click())
-  expect(openExternal).toHaveBeenCalledWith(source.url)
-
-  await click('总结')
-  await click('发送')
-  expect(ask).toHaveBeenLastCalledWith(expect.objectContaining({
-    task, mode: 'summarize', text: '',
-    history: expect.arrayContaining([{ role: 'assistant', content: '日食可分为三类。' }])
-  }))
-  expect(host.textContent).toContain('小结：日食的形成与分类。')
-})
-
-it('keeps oversized pasted material intact rather than sending only part of it', async () => {
-  await start('阅读')
-  await click('总结')
-  const material = '文'.repeat(12001)
-  change(material)
-  expect(host.querySelector('textarea')?.value).toBe(material)
-  expect(button('发送').disabled).toBe(true)
-  expect(host.querySelector('[role="alert"]')?.textContent).toContain('分段')
-  expect(ask).not.toHaveBeenCalled()
-})
-
-it('retries a pasted summary without adding a failed exchange to the history', async () => {
-  ask.mockRejectedValueOnce(new Error('连接失败')).mockResolvedValueOnce({ content: '初稿截止日为明天。' })
-  await start('整理纪要')
-  await click('总结')
-  change('会上讨论了进度。明天交初稿。')
-  await click('发送')
-  expect(host.querySelector('[role=alert]')?.textContent).toContain('连接失败')
-  expect(host.querySelector('textarea')?.value).toBe('会上讨论了进度。明天交初稿。')
-  await click('重试')
-  const request = { task: '整理纪要', text: '会上讨论了进度。明天交初稿。', mode: 'summarize', history: [] }
-  expect(ask.mock.calls).toEqual([[request], [request]])
-  expect(host.textContent).toContain('初稿截止日为明天。')
-})
-
-it('honors the send shortcut, ignores IME confirmations and cancels on unmount', async () => {
-  usePreferencesStore.setState({ sendKeyMode: 'shift_enter' })
-  ask.mockReturnValueOnce(new Promise(() => {}))
-  await start('读书')
-  change('如何整理笔记？')
-  const input = host.querySelector('textarea')!
-  const enter = (options: KeyboardEventInit): void => {
-    act(() => input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, ...options })))
+it('offers a running event and still accepts a custom task and duration', async () => {
+  const ongoing: WeekItem = {
+    eventId: 'ongoing', title: '读书', startAt: now - MINUTE_MS, endAt: now + 15 * MINUTE_MS,
+    timeLabel: 'timed', hasConflict: false, continuation: 'none'
   }
-  enter({ shiftKey: true, isComposing: true })
-  enter({ shiftKey: false })
-  expect(ask).not.toHaveBeenCalled()
-  enter({ shiftKey: true })
-  expect(ask).toHaveBeenCalledOnce()
-  act(() => root.render(null))
-  expect(cancel).toHaveBeenCalledOnce()
+  setSchedule([ongoing, { ...ongoing, eventId: 'deadline', title: '作业截止', isDeadlineOnly: true }])
+  await render()
+  expect(host.textContent).toContain('剩余约 15 分钟')
+  expect(host.textContent).not.toContain('作业截止')
+  await act(async () => button('按日程开始：读书').click())
+  expect(start).toHaveBeenCalledWith({ eventId: 'ongoing' })
+
+  expect(button('开始专注').disabled).toBe(true)
+  change('input[maxlength]', ' 整理资料 ')
+  change('input[type=number]', '0')
+  expect(button('开始专注').disabled).toBe(true)
+  change('input[type=number]', '12')
+  await act(async () => button('开始专注').click())
+  expect(start).toHaveBeenCalledWith({ task: '整理资料', minutes: 12 })
 })
 
-it('ignores late results after stopping and keeps new sessions separate after confirmed exit', async () => {
-  let finish!: (reply: FocusReply) => void
-  ask.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
-    .mockResolvedValueOnce({ content: '本次回复' }).mockResolvedValueOnce({ content: '新任务回复' })
-  await start('任务一')
-  change('第一次提问')
-  await click('发送')
-  await click('停止生成')
-  expect(cancel).toHaveBeenCalledOnce()
-  change('第二次提问')
-  await click('发送')
-  await act(async () => finish({ content: '过期回复' }))
-  expect(host.textContent).not.toContain('过期回复')
+it('tracks server timer updates and exits after confirmation', async () => {
+  await render()
+  act(() => updateTimer({ task: '整理资料', phase: 'running', endsAt: now + MINUTE_MS }))
+  const timer = host.querySelector('[role=timer]')!
+  expect(timer.textContent).toBe('00:01:00')
+  act(() => vi.advanceTimersByTime(2600))
+  expect(timer.textContent).toBe('00:00:58')
+  await act(async () => button('切换到置顶浮窗').click())
+  expect(action).toHaveBeenLastCalledWith('float')
   const dialog = host.querySelector('dialog')!
   dialog.showModal = () => { dialog.open = true }
-  dialog.close = () => { dialog.open = false }
-  await click('结束专注')
+  act(() => button('结束专注').click())
   expect(dialog.open).toBe(true)
-  await click('继续专注')
-  expect(dialog.open).toBe(false)
-  expect(onExit).not.toHaveBeenCalled()
-  expect(host.textContent).toContain('本次回复')
-  await click('结束专注')
-  await click('结束并退出')
+  await act(async () => button('结束并退出').click())
+  expect(action).toHaveBeenLastCalledWith('end')
+  await act(async () => updateTimer(null))
   expect(onExit).toHaveBeenCalledOnce()
+})
 
-  act(() => root.render(null))
-  await start('任务二')
-  change('新问题')
-  await click('发送')
-  expect(ask).toHaveBeenLastCalledWith({ task: '任务二', mode: 'ask', text: '新问题', history: [] })
-  expect(host.textContent).not.toContain('本次回复')
+it('renders an already paused timer in the floating window and offers restore', async () => {
+  read.mockResolvedValue({ task: '复习', phase: 'paused', remainingMs: 35_000 })
+  await act(async () => root.render(createElement(FloatingFocusTimer)))
+  expect(host.querySelector('[role=timer]')?.textContent).toBe('00:00:35')
+  await act(async () => button('继续计时').click())
+  expect(action).toHaveBeenLastCalledWith('resume')
+  await act(async () => button('恢复专注界面').click())
+  expect(action).toHaveBeenLastCalledWith('restore')
 })

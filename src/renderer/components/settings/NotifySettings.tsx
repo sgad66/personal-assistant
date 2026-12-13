@@ -13,9 +13,20 @@ import {
   DEFAULT_DEADLINE_REMINDER_TIME
 } from '@shared/reminder/deadline-reminder'
 import { PROACTIVE_PRESETS } from '@shared/proactive/pacing'
+import { REMINDER_PRESENTATIONS, type ReminderPresentation } from '@shared/reminder/presentation'
 import Toggle from './Toggle'
 
 const PACE_OPTIONS: readonly ProactivePace[] = ['minimal', 'gentle', 'normal']
+const REMINDER_LABELS: Record<ReminderPresentation, string> = {
+  automatic: '自动',
+  in_app: '应用内弹窗',
+  system_notification: '系统通知'
+}
+const REMINDER_DESCRIPTIONS: Record<ReminderPresentation, string> = {
+  automatic: '使用应用内弹窗，应用在后台或处于专注模式时也会发送系统通知。',
+  in_app: '在应用内查看提醒。应用在后台时，提醒会等你回来查看。',
+  system_notification: '通过电脑的通知中心提醒。点击通知可回到应用处理日程。'
+}
 
 const CHECKIN_PRESETS: readonly { readonly key: string; readonly label: string; readonly times: readonly string[] }[] = [
   { key: '1', label: '每天 1 次（20:00）', times: ['20:00'] },
@@ -36,6 +47,8 @@ export default function NotifySettings(): React.ReactElement {
   const [monitorView, setMonitorView] = useState<MonitorViewDto | undefined>(undefined)
   const [monitorBusy, setMonitorBusy] = useState(false)
   const [checkinTip, setCheckinTip] = useState<string | undefined>(undefined)
+  const [reminderSaving, setReminderSaving] = useState(false)
+  const [reminderError, setReminderError] = useState('')
 
   useEffect(() => {
     let active = true
@@ -44,7 +57,7 @@ export default function NotifySettings(): React.ReactElement {
       .then((view) => {
         if (active) setProactiveView(view)
       })
-      .catch(() => {})
+      .catch(() => { if (active) setReminderError('暂时无法读取提醒设置。') })
     void window.pa.care
       ?.getSettings?.()
       .then((settings) => {
@@ -67,7 +80,9 @@ export default function NotifySettings(): React.ReactElement {
       const next = await window.pa.proactive?.updateSettings?.(patch)
       if (next) setProactiveView(next)
     } catch {
-      // ignore transient errors
+      if (patch.scheduleReminderPresentation !== undefined) {
+        setReminderError('提醒方式保存失败，请重试。')
+      }
     }
   }
 
@@ -78,6 +93,13 @@ export default function NotifySettings(): React.ReactElement {
     } catch {
       // ignore transient errors
     }
+  }
+
+  const changeReminderPresentation = async (presentation: ReminderPresentation): Promise<void> => {
+    setReminderSaving(true)
+    setReminderError('')
+    await patchProactive({ scheduleReminderPresentation: presentation })
+    setReminderSaving(false)
   }
 
   const patchMonitor = async (patch: Partial<DesktopMonitorSettings>): Promise<void> => {
@@ -110,6 +132,7 @@ export default function NotifySettings(): React.ReactElement {
 
   const careOn = careSettings?.enabled ?? true
   const checkinOn = monitorView?.settings.checkinEnabled ?? true
+  const reminderPresentation = proactiveView?.settings.scheduleReminderPresentation ?? 'automatic'
 
   return (
     <>
@@ -169,8 +192,26 @@ export default function NotifySettings(): React.ReactElement {
       <section className="settings-card">
         <header className="settings-head">
           <h2>日程提醒</h2>
-          <p>只有截止时间、没有具体时段的事项，按这里的节奏提醒你。</p>
+          <p>选择日程和截止事项的提醒方式。</p>
         </header>
+        <div className="settings-row">
+          <div className="settings-row-copy">
+            <strong>提醒方式</strong>
+            <p>{REMINDER_DESCRIPTIONS[reminderPresentation]}</p>
+          </div>
+          <select className="monitor-select" aria-label="日程提醒方式" value={reminderPresentation}
+            disabled={!proactiveView || reminderSaving}
+            onChange={(event) => {
+              const presentation = REMINDER_PRESENTATIONS.find((option) => option === event.target.value)
+              if (presentation) void changeReminderPresentation(presentation)
+            }}
+          >
+            {REMINDER_PRESENTATIONS.map((presentation) => (
+              <option key={presentation} value={presentation}>{REMINDER_LABELS[presentation]}</option>
+            ))}
+          </select>
+        </div>
+        {reminderError && <p className="settings-note is-danger" role="alert">{reminderError}</p>}
         <div className="settings-row">
           <div className="settings-row-copy">
             <strong>截止事项周期提醒</strong>

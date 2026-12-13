@@ -3,6 +3,7 @@ import { Notification } from 'electron'
 import type { ReminderPayload } from '@shared/ipc-contracts'
 import { IPC_CHANNELS } from '@shared/ipc-contracts'
 import { formatDeadlineRemaining } from '@shared/reminder/deadline-reminder'
+import { formatScheduleReminderStatus, type ReminderPresentation } from '@shared/reminder/presentation'
 import { formatDateLabel, formatTime } from '@shared/time-kit'
 import type { Logger } from '../observability/logger'
 
@@ -11,6 +12,8 @@ const SYSTEM_NOTIFY_FLOOR_MS = 10 * 60_000
 export interface NotifierOptions {
   readonly isSilentBackground?: () => boolean
   readonly isFocusMode?: () => boolean
+  readonly reminderPresentation?: () => ReminderPresentation
+  readonly showMainWindow?: () => void
   readonly clock?: () => number
 }
 
@@ -26,15 +29,29 @@ export class Notifier {
 
   present(payload: ReminderPayload): void {
     const window = this.getWindow()
-    const deliveredInApp = window !== null && !window.isDestroyed() && !window.webContents.isDestroyed()
-    if (deliveredInApp) {
-      window.webContents.send(IPC_CHANNELS.reminderPresented, payload)
-      // Focus mode queues in-app reminders until exit, so send the due alert through the OS.
-      if (!this.options?.isFocusMode?.() && window.isVisible() && !window.isMinimized() && window.isFocused()) return
+    const presentation = this.options?.reminderPresentation?.() ?? 'automatic'
+    const sendInApp = (target: BrowserWindow | null): boolean => {
+      if (!target || target.isDestroyed() || target.webContents.isDestroyed()) return false
+      target.webContents.send(IPC_CHANNELS.reminderPresented, payload)
+      return true
+    }
+    let inAppWindow = presentation !== 'system_notification' && sendInApp(window) ? window : null
+    if (presentation === 'in_app') return
+    if (inAppWindow && !this.options?.isFocusMode?.() && inAppWindow.isVisible() &&
+      !inAppWindow.isMinimized() && inAppWindow.isFocused()) return
+
+    const deliverInApp = (): void => {
+      const current = this.getWindow()
+      if (current && current !== inAppWindow && sendInApp(current)) inAppWindow = current
+    }
+
+    const failed = (): void => {
+      this.logger.failure('reminder.delivered', 'E_NOTIFICATION_DENIED', 0)
+      deliverInApp()
     }
 
     if (!Notification.isSupported()) {
-      this.logger.failure('reminder.delivered', 'E_NOTIFICATION_DENIED', 0)
+      failed()
       return
     }
 
@@ -50,7 +67,7 @@ export class Notifier {
         title:
           isDeadline && deadlineAt !== undefined
             ? `截止提醒：${formatDeadlineRemaining(deadlineAt, now)}`
-            : `日程提醒：还有 ${payload.remainingMinutes} 分钟`,
+            : `日程提醒：${formatScheduleReminderStatus(payload.startAt, now)}`,
         body:
           isDeadline && deadlineAt !== undefined
             ? `${payload.title}（截止 ${formatDateLabel(deadlineAt)} ${formatTime(deadlineAt)}）`
@@ -58,18 +75,22 @@ export class Notifier {
         silent: false
       })
       notification.on('click', () => {
+        const previous = this.getWindow()
+        this.options?.showMainWindow?.()
         const current = this.getWindow()
         if (!current || current.isDestroyed()) return
-        if (current.isMinimized()) current.restore()
-        current.show()
-        current.focus()
-        if ((!deliveredInApp || current !== window) && !current.webContents.isDestroyed()) {
-          current.webContents.send(IPC_CHANNELS.reminderPresented, payload)
+        if (!this.options?.showMainWindow) {
+          if (current.isMinimized()) current.restore()
+          current.show()
+          current.focus()
         }
+        if (current === previous) deliverInApp()
+        else current.webContents.once('did-finish-load', deliverInApp)
       })
+      notification.on('failed', failed)
       notification.show()
     } catch {
-      this.logger.failure('reminder.delivered', 'E_NOTIFICATION_DENIED', 0)
+      failed()
     }
   }
 

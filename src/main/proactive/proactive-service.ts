@@ -100,6 +100,7 @@ export class ProactiveService {
       patch.pace && patch.pace !== this.currentSettings.pace
         ? {
             ...presetProactiveSettings(patch.pace),
+            scheduleReminderPresentation: this.currentSettings.scheduleReminderPresentation,
             deadlineReminderIntervalHours: this.currentSettings.deadlineReminderIntervalHours,
             deadlineReminderTime: this.currentSettings.deadlineReminderTime
           }

@@ -1,44 +1,155 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import {
-  FOCUS_HISTORY_LIMIT, FOCUS_TASK_LIMIT, FOCUS_TEXT_LIMIT,
-  type FocusMode, type FocusReply, type FocusRequest
-} from '@shared/focus'
+import React, { useEffect, useRef, useState } from 'react'
+import type { WeekView } from '@shared/domain/types'
+import { FOCUS_MAX_MINUTES, FOCUS_TASK_LIMIT, focusTimeLeft, ongoingFocusItems, type FocusStart, type FocusTimer, type FocusTimerAction } from '@shared/focus-timer'
+import { formatDateLabel, formatTime, getWeekStart, MINUTE_MS, startOfDay } from '@shared/time-kit'
 import Icon from '../components/Icon'
-import { usePreferencesStore } from '../stores/preferences-store'
 
-const MODES = [
-  { id: 'ask', label: '提问', icon: 'bubble', pending: '正在思考…' },
-  { id: 'research', label: '查资料', icon: 'globe', pending: '正在查找资料…' },
-  { id: 'summarize', label: '总结', icon: 'note', pending: '正在整理要点…' }
-] as const
-
-interface Session {
-  task: string
-  startedAt: number
+function focusError(error: unknown, fallback: string): string {
+  return error instanceof Error ? error.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '') : fallback
 }
 
-interface Exchange {
-  prompt: string
-  reply: FocusReply
-}
-
-function ElapsedTime({ startedAt }: { startedAt: number }): React.ReactElement {
-  const [seconds, setSeconds] = useState(0)
+function useClock(): number {
+  const [now, setNow] = useState(Date.now)
   useEffect(() => {
-    const tick = window.setInterval(() => setSeconds(Math.max(0, Math.floor((Date.now() - startedAt) / 1000))), 1000)
-    return () => window.clearInterval(tick)
-  }, [startedAt])
-  const clock = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
-    .map(value => String(value).padStart(2, '0')).join(':')
-  return <div role="timer" aria-label="已专注" className="focus-elapsed"><Icon name="clock" size={26} />{clock}</div>
+    const tick = (): void => setNow(Date.now())
+    const interval = window.setInterval(tick, 250)
+    document.addEventListener('visibilitychange', tick)
+    return () => {
+      window.clearInterval(interval)
+      document.removeEventListener('visibilitychange', tick)
+    }
+  }, [])
+  return now
 }
 
-export default function FocusPage({ onExit }: { onExit: () => void }): React.ReactElement {
+function useFocusTimer() {
+  const [timer, setTimer] = useState<FocusTimer | null>(null)
+  const [error, setError] = useState('')
+  useEffect(() => {
+    let current = true
+    let hasUpdate = false
+    const unsubscribe = window.pa.focus.onChanged((value) => {
+      hasUpdate = true
+      setTimer(value)
+    })
+    void window.pa.focus.read().then((value) => {
+      if (current && !hasUpdate) setTimer(value)
+    }).catch((reason) => {
+      if (current && !hasUpdate) setError(focusError(reason, '读取专注计时失败。'))
+    })
+    return () => {
+      current = false
+      unsubscribe()
+    }
+  }, [])
+  return { timer, error, setError }
+}
+
+function TimerDisplay({ timer, now, compact, onAction, onEnd }: {
+  readonly timer: FocusTimer
+  readonly now: number
+  readonly compact?: boolean
+  readonly onAction: (action: FocusTimerAction) => void
+  readonly onEnd: () => void
+}): React.ReactElement {
+  const paused = timer.phase === 'paused'
+  const complete = timer.phase === 'complete'
+  const toggleLabel = paused ? '继续计时' : '暂停计时'
+  const windowLabel = compact ? '恢复专注界面' : '切换到置顶浮窗'
+  return (
+    <section className="focus-timer-card" aria-label="专注计时">
+      <div className="focus-timer-title" title={timer.task}>{timer.task}</div>
+      <div role="timer" aria-label="剩余时间" className="focus-timer-digits">{focusTimeLeft(timer, now)}</div>
+      <p className="focus-timer-status" role="status">{complete ? '计时结束' : paused ? '已暂停' : '专注中'}</p>
+      <div className="focus-timer-controls">
+        {!complete && (
+          <button className="btn btn-outline btn-sm" type="button" aria-label={toggleLabel} title={toggleLabel}
+            onClick={() => onAction(paused ? 'resume' : 'pause')}>
+            <Icon name={paused ? 'play' : 'pause'} size={16} />{compact ? undefined : toggleLabel}
+          </button>
+        )}
+        <button className="btn btn-outline btn-sm" type="button" aria-label={windowLabel} title={windowLabel}
+          onClick={() => onAction(compact ? 'restore' : 'float')}>
+          <Icon name={compact ? 'focus' : 'panel'} size={16} />{compact ? undefined : '置顶浮窗'}
+        </button>
+        <button className="btn btn-outline btn-sm" type="button" aria-label="结束专注" title="结束专注" onClick={onEnd}>
+          <Icon name="close" size={16} />{compact ? undefined : '结束专注'}
+        </button>
+      </div>
+    </section>
+  )
+}
+
+export default function FocusPage({ onExit }: { readonly onExit: () => void }): React.ReactElement {
+  const now = useClock()
+  const currentWeek = getWeekStart(now)
+  const { timer, error, setError } = useFocusTimer()
+  const [week, setWeek] = useState<WeekView>()
+  const [scheduleError, setScheduleError] = useState('')
   const [task, setTask] = useState('')
-  const [session, setSession] = useState<Session>()
+  const [minutes, setMinutes] = useState('25')
+  const [starting, setStarting] = useState(false)
   const confirm = useRef<HTMLDialogElement>(null)
-  const leave = (): void => {
-    if (!session) onExit()
+  const hasTimer = timer !== null
+  const hadTimer = useRef(false)
+
+  useEffect(() => {
+    if (!hasTimer && hadTimer.current) onExit()
+    hadTimer.current = hasTimer
+  }, [hasTimer, onExit])
+
+  useEffect(() => {
+    if (hasTimer) return
+    let latest = 0
+    const load = (): void => {
+      const request = ++latest
+      void window.pa.schedule.week({ weekStart: currentWeek }).then((value) => {
+        if (request !== latest) return
+        setWeek(value)
+        setScheduleError('')
+      }).catch(() => {
+        if (request !== latest) return
+        setWeek(undefined)
+        setScheduleError('暂时无法读取当前日程。')
+      })
+    }
+    const unsubscribe = window.pa.schedule.onChanged(load)
+    load()
+    return () => {
+      latest += 1
+      unsubscribe()
+    }
+  }, [currentWeek, hasTimer])
+
+  const todayItems = week?.days.find((day) => day.date === startOfDay(now))?.items ?? []
+  const ongoing = ongoingFocusItems(todayItems, now)
+  const duration = Number(minutes)
+  const validDuration = Number.isInteger(duration) && duration >= 1 && duration <= FOCUS_MAX_MINUTES
+
+  async function start(request: FocusStart): Promise<void> {
+    if (starting) return
+    setStarting(true)
+    setError('')
+    try {
+      await window.pa.focus.start(request)
+    } catch (reason) {
+      setError(focusError(reason, '开始专注失败，请重试。'))
+    } finally {
+      setStarting(false)
+    }
+  }
+
+  async function action(value: FocusTimerAction): Promise<void> {
+    setError('')
+    try {
+      await window.pa.focus.act(value)
+    } catch (reason) {
+      setError(focusError(reason, '操作失败，请重试。'))
+    }
+  }
+
+  function end(): void {
+    if (timer?.phase === 'complete') void action('end')
     else confirm.current?.showModal()
   }
 
@@ -46,39 +157,67 @@ export default function FocusPage({ onExit }: { onExit: () => void }): React.Rea
     <main className="focus-workspace" onKeyDown={(event) => {
       if (event.key !== 'Escape' || event.nativeEvent.isComposing || confirm.current?.open) return
       event.preventDefault()
-      leave()
+      if (timer) end()
+      else onExit()
     }}>
-      <header className="focus-top">
-        <span><Icon name="focus" size={28} />专注模式</span>
-        <button type="button" onClick={leave}>
-          {session ? '结束专注' : <><Icon name="arrowLeft" size={22} />返回</>}
-        </button>
-      </header>
-
-      {session ? <FocusDesk {...session} /> : (
-        <form className="focus-setup" onSubmit={(event) => {
-          event.preventDefault()
-          if (task.trim()) setSession({ task: task.trim(), startedAt: Date.now() })
-        }}>
-          <h1>现在想专注做什么？</h1>
-          <div className="focus-surface focus-task-input">
-            <input autoFocus aria-label="专注任务" autoComplete="off" maxLength={FOCUS_TASK_LIMIT}
-              placeholder="例如，整理这周的读书笔记" value={task} onChange={event => setTask(event.target.value)} />
-            <button className="focus-primary" disabled={!task.trim()} type="submit">
-              开始专注<Icon name="arrowRight" size={22} />
-            </button>
+      {timer ? (
+        <div className="focus-session-top">
+          <div className="focus-current-clock">
+            <span>{formatDateLabel(now)}</span>
+            <time dateTime={formatTime(now)}>{formatTime(now)}</time>
           </div>
-          <p>专注时，我可以帮你答疑、查资料和总结。</p>
-        </form>
+          <TimerDisplay timer={timer} now={now} onAction={(value) => void action(value)} onEnd={end} />
+        </div>
+      ) : (
+        <>
+          <header className="focus-top">
+            <span><Icon name="focus" size={22} />专注模式</span>
+            <button type="button" className="btn btn-quiet" onClick={onExit}><Icon name="arrowLeft" size={17} />返回</button>
+          </header>
+          <div className="focus-setup">
+            {ongoing.length > 0 && (
+              <section className="focus-schedule" aria-labelledby="focus-schedule-title">
+                <h2 id="focus-schedule-title">按正在进行的日程开始？</h2>
+                <ul>
+                  {ongoing.map((item) => (
+                    <li key={item.eventId}>
+                      <div>
+                        <strong>{item.title}</strong>
+                        <span>{formatTime(item.endAt)} 结束 · 剩余约 {Math.ceil((item.endAt - now) / MINUTE_MS)} 分钟</span>
+                      </div>
+                      <button type="button" className="btn btn-outline btn-sm" disabled={starting}
+                        aria-label={'按日程开始：' + item.title} onClick={() => void start({ eventId: item.eventId })}>按日程开始</button>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
+            {scheduleError && <p role="status" className="focus-schedule-error">{scheduleError}</p>}
+            <form className="focus-custom" onSubmit={(event) => {
+              event.preventDefault()
+              if (validDuration && task.trim()) void start({ task: task.trim(), minutes: duration })
+            }}>
+              <h1>自定专注</h1>
+              <label>专注事项
+                <input autoFocus autoComplete="off" maxLength={FOCUS_TASK_LIMIT} required
+                  placeholder="例如，整理读书笔记" value={task} onChange={(event) => setTask(event.target.value)} />
+              </label>
+              <label>时长（分钟）
+                <input type="number" min={1} max={FOCUS_MAX_MINUTES} step={1} required
+                  value={minutes} onChange={(event) => setMinutes(event.target.value)} />
+              </label>
+              <button className="btn btn-primary" disabled={starting || !task.trim() || !validDuration} type="submit">开始专注</button>
+            </form>
+          </div>
+        </>
       )}
-
-      {session && (
-        <dialog ref={confirm} className="focus-surface focus-end" aria-labelledby="focus-end-title">
+      {error && <p className="focus-timer-error" role="alert">{error}</p>}
+      {timer && (
+        <dialog ref={confirm} className="focus-end" aria-labelledby="focus-end-title">
           <h2 id="focus-end-title">结束本次专注？</h2>
-          <p>退出后会清空本次对话，请先复制需要保留的内容。</p>
           <div>
-            <button type="button" onClick={() => confirm.current?.close()}>继续专注</button>
-            <button type="button" className="focus-primary" onClick={onExit}>结束并退出</button>
+            <button type="button" className="btn btn-outline" onClick={() => confirm.current?.close()}>继续专注</button>
+            <button type="button" className="btn btn-primary" onClick={() => void action('end')}>结束并退出</button>
           </div>
         </dialog>
       )}
@@ -86,171 +225,21 @@ export default function FocusPage({ onExit }: { onExit: () => void }): React.Rea
   )
 }
 
-function FocusDesk({ task, startedAt }: Session): React.ReactElement {
-  const [mode, setMode] = useState<FocusMode>('ask')
-  const [draft, setDraft] = useState('')
-  const [turns, setTurns] = useState<Exchange[]>([])
-  const [pending, setPending] = useState('')
-  const [error, setError] = useState('')
-  const input = useRef<HTMLTextAreaElement>(null)
-  const log = useRef<HTMLDivElement>(null)
-  const active = useRef<FocusRequest | null>(null)
-  const sendKey = usePreferencesStore(state => state.sendKeyMode)
-  const hasChat = turns.length > 0 || Boolean(pending)
-  const text = draft.trim()
-  const tooLong = text.length > FOCUS_TEXT_LIMIT
-  const canSend = !tooLong && Boolean(text || mode === 'research' || (mode === 'summarize' && turns.length))
-  const summaryScope = turns.length > FOCUS_HISTORY_LIMIT / 2 ? `最近 ${FOCUS_HISTORY_LIMIT / 2} 轮对话` : '本次对话'
-  const placeholder = mode === 'ask' ? '围绕这件事，问我一个问题…'
-    : mode === 'research' ? '输入关键词或网址，留空搜索当前任务…'
-    : turns.length ? `粘贴要总结的内容，留空总结${summaryScope}…` : '粘贴要总结的内容…'
-
-  useEffect(() => () => {
-    if (active.current) {
-      active.current = null
-      void window.pa.focus.cancel()
-    }
-  }, [])
-
-  useLayoutEffect(() => {
-    const node = log.current
-    if (!node) return
-    // For long answers leave the beginning of the response in view.
-    const last = node.lastElementChild as HTMLElement | null
-    node.scrollTop = last ? last.offsetTop : node.scrollHeight
-  }, [turns, pending])
-
-  const stop = (): void => {
-    active.current = null
-    void window.pa.focus.cancel()
-    setPending('')
-    input.current?.focus()
-  }
-
-  const send = async (): Promise<void> => {
-    if (active.current || !canSend) return
-    const history = turns.slice(-FOCUS_HISTORY_LIMIT / 2).flatMap(({ prompt, reply }) => [
-      { role: 'user' as const, content: prompt }, { role: 'assistant' as const, content: reply.content }
-    ])
-    const prompt = text || (mode === 'research' ? '查资料 · ' + task : '总结' + summaryScope)
-    const request = { mode, task, text, history }
-    active.current = request
-    setPending(prompt)
+export function FloatingFocusTimer(): React.ReactElement {
+  const now = useClock()
+  const { timer, error, setError } = useFocusTimer()
+  async function action(value: FocusTimerAction): Promise<void> {
     setError('')
     try {
-      const reply = await window.pa.focus.ask(request)
-      if (active.current !== request || !reply) return
-      setTurns(previous => [...previous, { prompt, reply }])
-      setDraft('')
-      setMode('ask')
+      await window.pa.focus.act(value)
     } catch (reason) {
-      if (active.current !== request) return
-      const message = reason instanceof Error ? reason.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '') : ''
-      setError(message || '暂时无法获取回答，请重试。')
-    } finally {
-      if (active.current === request) {
-        active.current = null
-        setPending('')
-        input.current?.focus()
-      }
-    }
-  }
-
-  return (
-    <section className={`focus-desk${hasChat ? ' has-chat' : ''}`}>
-      <div className="focus-heading">
-        <ElapsedTime startedAt={startedAt} />
-        <h1 title={task}>{task}</h1>
-      </div>
-      {hasChat && (
-        <div className="focus-log" ref={log} role="log" aria-label="本次对话">
-          {turns.map(({ prompt, reply }, index) => (
-            <React.Fragment key={index}>
-              <FocusPrompt text={prompt} />
-              <FocusAnswer reply={reply} />
-            </React.Fragment>
-          ))}
-          {pending && (
-            <>
-              <FocusPrompt text={pending} />
-              <p className="focus-wait" role="status">{MODES.find(item => item.id === mode)?.pending}</p>
-            </>
-          )}
-        </div>
-      )}
-      {error && (
-        <div className="focus-error" role="alert">{error}
-          <button type="button" onClick={() => void send()}>重试</button>
-        </div>
-      )}
-      <form className="focus-surface focus-composer" onSubmit={(event) => {
-        event.preventDefault()
-        void send()
-      }}>
-        {tooLong && <p className="focus-error" role="alert">每次最多发送 {FOCUS_TEXT_LIMIT} 字，请分段发送。</p>}
-        <textarea ref={input} rows={2} autoFocus aria-label="专注对话"
-          placeholder={pending ? '等待助手回复…' : placeholder} readOnly={!!pending}
-          value={pending ? '' : draft}
-          onChange={event => { setDraft(event.target.value); setError('') }}
-          onKeyDown={event => {
-            if (event.key !== 'Enter' || event.nativeEvent.isComposing || event.metaKey || event.ctrlKey || event.altKey) return
-            if ((sendKey === 'shift_enter') === event.shiftKey) {
-              event.preventDefault()
-              void send()
-            }
-          }} />
-        <div className="focus-tools">
-          {MODES.map(item => (
-            <button type="button" key={item.id} disabled={!!pending} aria-pressed={mode === item.id}
-              onClick={() => { setMode(item.id); setError(''); input.current?.focus() }}>
-              <Icon name={item.icon} size={20} />{item.label}
-            </button>
-          ))}
-          {pending ? (
-            <button key="stop" className="focus-primary" type="button" onClick={stop} aria-label="停止生成" title="停止生成">
-              <span className="focus-stop" />
-            </button>
-          ) : (
-            <button key="send" className="focus-primary" type="submit" disabled={!canSend} aria-label="发送"
-              title={sendKey === 'enter' ? '发送（Enter）' : '发送（Shift+Enter）'}>
-              <Icon name="arrowUp" size={24} strokeWidth={2.2} />
-            </button>
-          )}
-        </div>
-      </form>
-    </section>
-  )
-}
-
-function FocusPrompt({ text }: { text: string }): React.ReactElement {
-  if (text.length < 260 && text.split('\n').length < 6) return <p className="focus-prompt">{text}</p>
-  return (
-    <details className="focus-prompt">
-      <summary>{text.slice(0, 54).replace(/\s+/g, ' ')}…</summary>
-      <p>{text}</p>
-    </details>
-  )
-}
-
-function FocusAnswer({ reply }: { reply: FocusReply }): React.ReactElement {
-  const [error, setError] = useState('')
-  const open = async (url: string): Promise<void> => {
-    try {
-      const result = await window.pa.desktop.openExternal(url)
-      setError(result.opened ? '' : result.error || '无法打开网页')
-    } catch {
-      setError('无法打开网页')
+      setError(focusError(reason, '操作失败，请重试。'))
     }
   }
   return (
-    <article className="focus-answer">
-      <p>{reply.content}</p>
-      {reply.sources?.map(({ title, url }, index) => (
-        <button type="button" key={url} title={url} onClick={() => void open(url)}>
-          <span aria-hidden="true">[{index + 1}]</span> {title}
-        </button>
-      ))}
-      {error && <p role="alert">{error}</p>}
-    </article>
+    <main className="focus-float">
+      {timer && <TimerDisplay compact timer={timer} now={now} onAction={(value) => void action(value)} onEnd={() => void action('end')} />}
+      {error && <p className="focus-timer-error" role="alert">{error}</p>}
+    </main>
   )
 }

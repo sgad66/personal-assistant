@@ -11,6 +11,7 @@ import { useScheduleStore } from '../../stores/schedule-store'
 import Icon from '../Icon'
 import { THOUGHTS_STORAGE_KEY } from '../home/thoughts'
 import { FOCUS_GRAPH_KEY, FOCUS_POSITIONS_KEY } from '../home/focus-graph-storage'
+import { useReviewBookStore } from '../home/review-book-storage'
 
 export default function DataSettings(): React.ReactElement {
   const [confirmReset, setConfirmReset] = useState(false)
@@ -42,6 +43,7 @@ export default function DataSettings(): React.ReactElement {
         localStorage.removeItem(FOCUS_GRAPH_KEY)
         localStorage.removeItem(FOCUS_POSITIONS_KEY)
         localStorage.removeItem('pa-home-assignments-v1')
+        useReviewBookStore.getState().clear()
       } catch {
         // ignore storage access errors
       }
@@ -94,7 +96,7 @@ export default function DataSettings(): React.ReactElement {
         <div className="settings-row-copy">
           <strong>重置本地记录</strong>
           <p>
-            清空本机保存的所有日程、对话、目标、长期记忆、随想、待办事项、灵感碎片、桌面监听日志、习惯打卡与原始截图；
+            清空本机保存的所有日程、对话、目标、长期记忆、随想、待办事项、复盘日记、灵感碎片、桌面监听日志、习惯打卡与原始截图；
             保留 AI 连接密钥、本地模型与界面偏好设置。
           </p>
         </div>

@@ -81,6 +81,8 @@ describe('proactive message pacing', () => {
     let now = at(2026, 12, 9, 11, 0)
     const svc = new ProactiveService({ userDataDir: dir, clock: () => now })
     expect(svc.settings().pace).toBe('gentle')
+    expect(svc.settings().scheduleReminderPresentation).toBe('automatic')
+    svc.updateSettings({ scheduleReminderPresentation: 'system_notification' })
     expect(svc.tryConsume('care', now)).toBe(true)
     expect(svc.tryConsume('mind_kickoff', now + 5 * MINUTE_MS)).toBe(false)
 
@@ -92,6 +94,7 @@ describe('proactive message pacing', () => {
 
     const reloaded = new ProactiveService({ userDataDir: dir, clock: () => now })
     expect(reloaded.settings().pace).toBe('minimal')
+    expect(reloaded.settings().scheduleReminderPresentation).toBe('system_notification')
     expect(reloaded.view(now).sentToday).toBe(1)
 
     const norm = normalizeProactiveSettings({ pace: 'normal', minIntervalMinutes: 5, maxDailyMessages: 99 })

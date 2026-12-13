@@ -8,6 +8,7 @@ interface Assignment {
   readonly title: string
   readonly due: string
   readonly done: boolean
+  readonly completedAt?: number
 }
 
 const STORAGE_KEY = 'pa-home-assignments-v1'
@@ -32,7 +33,7 @@ function formatRemaining(ms: number): string {
   return days > 0 ? `剩 ${days} 天 ${hours} 小时` : `剩 ${hours} 小时`
 }
 
-function readAssignments(): Assignment[] {
+export function readAssignments(): Assignment[] {
   try {
     const saved: unknown = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '[]')
     if (Array.isArray(saved)) {
@@ -47,6 +48,14 @@ function readAssignments(): Assignment[] {
   return []
 }
 
+export function sortAssignments(items: readonly Assignment[], sort = readSort()): Assignment[] {
+  // The saved array keeps insertion order, including records from earlier versions.
+  const ordered = sort === 'added' ? [...items].reverse() : [...items]
+  return ordered.sort((a, b) =>
+    Number(a.done) - Number(b.done) || (sort === 'due' ? Date.parse(a.due) - Date.parse(b.due) : 0)
+  )
+}
+
 export default function AssignmentTodos({ now }: { readonly now: number }): React.ReactElement {
   const titleInput = useRef<HTMLInputElement>(null)
   const headingId = useId()
@@ -56,11 +65,7 @@ export default function AssignmentTodos({ now }: { readonly now: number }): Reac
   const [due, setDue] = useState('')
   const [editing, setEditing] = useState<string>()
   const [error, setError] = useState('')
-  // The saved array keeps insertion order, including records from earlier versions.
-  const ordered = sort === 'added' ? [...items].reverse() : [...items]
-  const sorted = ordered.sort((a, b) =>
-    Number(a.done) - Number(b.done) || (sort === 'due' ? Date.parse(a.due) - Date.parse(b.due) : 0)
-  )
+  const sorted = sortAssignments(items, sort)
 
   function changeSort(value: AssignmentSort): void {
     setSort(value)
@@ -138,7 +143,8 @@ export default function AssignmentTodos({ now }: { readonly now: number }): Reac
                 <input type="checkbox" checked={item.done} aria-label={'完成：' + item.title}
                   onChange={(event) => {
                     const done = event.target.checked
-                    save(items.map((row) => row.id === item.id ? { ...row, done } : row))
+                    const completedAt = done ? Date.now() : undefined
+                    save(items.map((row) => row.id === item.id ? { ...row, done, completedAt } : row))
                   }} />
                 <div className="assignment-text">
                   <strong>{item.title}</strong>
