@@ -1,39 +1,42 @@
 import React, { useEffect, useRef, useState } from 'react'
 import type { WeekView } from '@shared/domain/types'
-import { FOCUS_MAX_MINUTES, FOCUS_TASK_LIMIT, focusTimeLeft, ongoingFocusItems, type FocusStart, type FocusTimer, type FocusTimerAction } from '@shared/focus-timer'
+import { FOCUS_MAX_MINUTES, FOCUS_TASK_LIMIT, focusProgress, focusTimeLeft, ongoingFocusItems, type FocusStart, type FocusTimer, type FocusTimerAction } from '@shared/focus-timer'
 import { formatDateLabel, formatTime, getWeekStart, MINUTE_MS, startOfDay } from '@shared/time-kit'
 import Icon from '../components/Icon'
+import FocusScenes from '../focus/FocusScenes'
 
 function focusError(error: unknown, fallback: string): string {
   return error instanceof Error ? error.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '') : fallback
 }
 
-function useClock(): number {
+function useFocusTimer() {
+  const [timer, setTimer] = useState<FocusTimer | null>(null)
+  const [error, setError] = useState('')
   const [now, setNow] = useState(Date.now)
   useEffect(() => {
     const tick = (): void => setNow(Date.now())
-    const interval = window.setInterval(tick, 250)
+    const interval = window.setInterval(tick, timer?.phase === 'running' ? 250 : 1000)
     document.addEventListener('visibilitychange', tick)
     return () => {
       window.clearInterval(interval)
       document.removeEventListener('visibilitychange', tick)
     }
-  }, [])
-  return now
-}
+  }, [timer?.phase])
 
-function useFocusTimer() {
-  const [timer, setTimer] = useState<FocusTimer | null>(null)
-  const [error, setError] = useState('')
   useEffect(() => {
     let current = true
     let hasUpdate = false
+    const apply = (value: FocusTimer | null): void => {
+      // A pre-start clock tick can round the first displayed second up to 25:01.
+      setNow(Date.now())
+      setTimer(value)
+    }
     const unsubscribe = window.pa.focus.onChanged((value) => {
       hasUpdate = true
-      setTimer(value)
+      apply(value)
     })
     void window.pa.focus.read().then((value) => {
-      if (current && !hasUpdate) setTimer(value)
+      if (current && !hasUpdate) apply(value)
     }).catch((reason) => {
       if (current && !hasUpdate) setError(focusError(reason, '读取专注计时失败。'))
     })
@@ -42,7 +45,7 @@ function useFocusTimer() {
       unsubscribe()
     }
   }, [])
-  return { timer, error, setError }
+  return { timer, now, error, setError }
 }
 
 function TimerDisplay({ timer, now, compact, onAction, onEnd }: {
@@ -60,10 +63,13 @@ function TimerDisplay({ timer, now, compact, onAction, onEnd }: {
   return (
     <section className="focus-timer-card" aria-label="专注计时">
       <div className="focus-timer-title" title={timer.task}>{timer.task}</div>
-      <div role="timer" aria-label="剩余时间" className="focus-timer-digits">
+      <div role="timer" aria-label="剩余时间" className="focus-timer-digits" data-hours={!remaining.startsWith('00:')}>
         <span className={remaining.startsWith('00:') && !compact ? 'sr-only' : undefined}>{remaining.slice(0, 3)}</span>{remaining.slice(3)}
       </div>
-      <p className="focus-timer-status" role="status">{complete ? '计时结束' : paused ? '已暂停' : '专注中'}</p>
+      {!compact && <progress className="focus-progress" value={focusProgress(timer, now)} max={1} aria-label="专注进度" />}
+      <p className="focus-timer-status" role="status">
+        {complete ? (compact ? '计时结束' : '辛苦了，休息一下吧') : paused ? '已暂停' : '专注中'}
+      </p>
       <div className="focus-timer-controls">
         {!complete && (
           <button className="focus-button" type="button" aria-label={toggleLabel} title={toggleLabel}
@@ -84,9 +90,8 @@ function TimerDisplay({ timer, now, compact, onAction, onEnd }: {
 }
 
 export default function FocusPage({ onExit }: { readonly onExit: () => void }): React.ReactElement {
-  const now = useClock()
+  const { timer, now, error, setError } = useFocusTimer()
   const currentWeek = getWeekStart(now)
-  const { timer, error, setError } = useFocusTimer()
   const [week, setWeek] = useState<WeekView>()
   const [scheduleError, setScheduleError] = useState('')
   const [task, setTask] = useState('')
@@ -132,7 +137,7 @@ export default function FocusPage({ onExit }: { readonly onExit: () => void }): 
   const validDuration = Number.isInteger(duration) && duration >= 1 && duration <= FOCUS_MAX_MINUTES
 
   const preview = validDuration
-    ? focusTimeLeft({ task, phase: 'paused', remainingMs: duration * MINUTE_MS }, now).replace(/^00:/, '')
+    ? focusTimeLeft({ task, phase: 'paused', durationMs: duration * MINUTE_MS, remainingMs: duration * MINUTE_MS }, now).replace(/^00:/, '')
     : '–:––'
 
   async function start(request: FocusStart): Promise<void> {
@@ -206,7 +211,7 @@ export default function FocusPage({ onExit }: { readonly onExit: () => void }): 
               event.preventDefault()
               if (validDuration && task.trim()) void start({ task: task.trim(), minutes: duration })
             }}>
-              <div className="focus-timer-digits" aria-hidden="true">{preview}</div>
+              <div className="focus-timer-digits" data-hours={preview.length > 5} aria-hidden="true">{preview}</div>
               <label className="focus-task">
                 <Icon name="pencil" size={18} />
                 <span className="sr-only">专注事项</span>
@@ -238,6 +243,7 @@ export default function FocusPage({ onExit }: { readonly onExit: () => void }): 
         </>
       )}
       {error && <p className="focus-timer-error" role="alert">{error}</p>}
+      <FocusScenes task={task} timer={timer} now={now} />
       {timer && (
         <dialog ref={confirm} className="focus-end" aria-labelledby="focus-end-title">
           <h2 id="focus-end-title">结束本次专注？</h2>
@@ -252,8 +258,7 @@ export default function FocusPage({ onExit }: { readonly onExit: () => void }): 
 }
 
 export function FloatingFocusTimer(): React.ReactElement {
-  const now = useClock()
-  const { timer, error, setError } = useFocusTimer()
+  const { timer, now, error, setError } = useFocusTimer()
   async function action(value: FocusTimerAction): Promise<void> {
     setError('')
     try {
