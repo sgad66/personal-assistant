@@ -65,7 +65,6 @@ export default function FreeTimeSuggestions({ now, openDetail }: FreeTimeSuggest
     <>
       <header className="panel-head recommendation-head">
         <div>
-          <span className="eyebrow">{meta.eyebrow}</span>
           <h2>{meta.title}</h2>
         </div>
         <button type="button" className="icon-button" aria-label="刷新安排建议" title="刷新安排建议"

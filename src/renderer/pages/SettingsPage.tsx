@@ -28,9 +28,7 @@ export default function SettingsPage({ onOpenAiSettings }: SettingsPageProps): R
     <main className="page settings-page has-nav" ref={pageRef}>
       <header className="page-top">
         <div className="page-top-copy">
-          <span className="eyebrow">SETTINGS</span>
           <h1>设置</h1>
-          <p>按类别慢慢调成适合你的样子，改动立即生效。</p>
         </div>
       </header>
 

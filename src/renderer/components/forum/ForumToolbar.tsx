@@ -23,8 +23,13 @@ export function ForumToolbar({ open }: { open: (panel: ForumPanel) => void }) {
   }, [menu])
 
   return <header className="fw-toolbar">
-    <div className="fw-row">
+    <div className="fw-row fw-toolbar-head">
       <h1>创意工坊</h1>
+      <div className="fw-search">
+        <Icon name="search" size={17}/>
+        <input type="search" aria-label="搜索帖子" placeholder="搜索帖子、配置或作者" value={query.keyword}
+          onChange={e => search({ keyword: e.target.value })}/>
+      </div>
       <button className="fw-primary" onClick={() => open('editor')}><Icon name="plus" size={17}/>发布帖子</button>
       <div className="fw-menu" ref={tools}>
         <button className="fw-icon" aria-expanded={menu} aria-label="社群更多操作" onClick={() => setMenu(!menu)}>
@@ -37,22 +42,17 @@ export function ForumToolbar({ open }: { open: (panel: ForumPanel) => void }) {
         </div>}
       </div>
     </div>
-    <div className="fw-row fw-search-row">
-      <div className="fw-search">
-        <Icon name="search" size={17}/>
-        <input type="search" aria-label="搜索帖子" placeholder="搜索帖子、配置或作者" value={query.keyword}
-          onChange={e => search({ keyword: e.target.value })}/>
+    <div className="fw-row fw-filter-row">
+      <div className="fw-filters" role="group" aria-label="分类筛选">
+        {filters.map(filter => <button key={filter} aria-pressed={query.filter === filter}
+          onClick={() => search({ filter })}>
+          {filter === '我的收藏' && <Icon name="bookmark" size={14}/>}{filter}
+        </button>)}
       </div>
       <div className="fw-sort" role="group" aria-label="帖子排序">
         {(['最新', '最热'] as const).map(sort => <button key={sort} aria-pressed={sort === query.sort}
           onClick={() => search({ sort })}>{sort}</button>)}
       </div>
-    </div>
-    <div className="fw-filters" role="group" aria-label="分类筛选">
-      {filters.map(filter => <button key={filter} aria-pressed={query.filter === filter}
-        onClick={() => search({ filter })}>
-        {filter === '我的收藏' && <Icon name="bookmark" size={14}/>}{filter}
-      </button>)}
     </div>
   </header>
 }

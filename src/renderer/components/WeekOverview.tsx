@@ -42,32 +42,25 @@ export default function WeekOverview({ days, onSelect, onCreate, highlightEventI
       ? (skyModeOfHour(minutesOfDay / 60) === 'day' && theme !== 'dark' ? 'light' : 'dark')
       : uiStyle === 'nebula' ? 'dark' : theme
   return (
-    <div className="week-overview" ref={overview}>
+    <div className="week-overview panel" ref={overview}>
       {days.map((day) => {
         const minutes = busyMinutesOf(day.items, startOfDay(day.date))
         const expanded = expandedDate === day.date
         return (
-          <article key={day.date} className={`overview-day panel ${day.isToday ? 'is-today' : ''}`}>
+          <article key={day.date} className={`overview-day ${day.isToday ? 'is-today' : ''}`}>
             <header className="overview-head">
-              <div className="overview-date">
-                <span className="day-name">{weekdayShort(day.date)}</span>
+              <div className="overview-date" aria-current={day.isToday ? 'date' : undefined}>
                 <strong>{new Date(day.date).getDate()}</strong>
+                <span className="day-name">{day.isToday ? '今天' : weekdayShort(day.date)}</span>
               </div>
-              {day.isToday && <span className="today-pill">今天</span>}
               <span className="overview-load">
-                {minutes > 0 ? `${roundHour(minutes / 60)}h 已排` : '空闲'}
+                {minutes > 0 ? `已排 ${roundHour(minutes / 60)} 小时` : day.items.length ? `${day.items.length} 项` : '空闲'}
               </span>
             </header>
 
-            <div className="overview-events">
-              {day.items.length === 0 ? (
-                <button type="button" className="overview-empty" onClick={() => onCreate(day.date)}
-                  aria-label={`在${formatDateLabel(day.date)}添加安排`}>
-                  <Icon name="plus" size={14} />
-                  添加安排
-                </button>
-              ) : (
-                (expanded ? day.items : day.items.slice(0, 3)).map((item) => {
+            {day.items.length > 0 && (
+              <div className="overview-events">
+                {(expanded ? day.items : day.items.slice(0, 3)).map((item) => {
                   const pastel = item.hasConflict ? undefined : pastelOf(item.eventId, effectiveTheme)
                   return (
                     <button
@@ -87,23 +80,21 @@ export default function WeekOverview({ days, onSelect, onCreate, highlightEventI
                       {item.hasConflict && <span className="overview-flag">重叠</span>}
                     </button>
                   )
-                })
-              )}
-              {day.items.length > 3 && (
-                <button type="button" className="overview-more" aria-expanded={expanded}
-                  onClick={() => setExpandedDate(expanded ? undefined : day.date)}>
-                  {expanded ? '收起' : '还有 ' + (day.items.length - 3) + ' 项'}
-                </button>
-              )}
-            </div>
-
-            {day.items.length > 0 && (
-              <button type="button" className="overview-add" onClick={() => onCreate(day.date)}
-                aria-label={`在${formatDateLabel(day.date)}添加安排`}>
-                <Icon name="plus" size={14} />
-                添加安排
-              </button>
+                })}
+                {day.items.length > 3 && (
+                  <button type="button" className="overview-more" aria-expanded={expanded}
+                    onClick={() => setExpandedDate(expanded ? undefined : day.date)}>
+                    {expanded ? '收起' : '还有 ' + (day.items.length - 3) + ' 项'}
+                  </button>
+                )}
+              </div>
             )}
+
+            <button type="button" className="overview-add" onClick={() => onCreate(day.date)}
+              aria-label={`在${formatDateLabel(day.date)}添加安排`}>
+              <Icon name="plus" size={16} />
+              <span>添加安排</span>
+            </button>
           </article>
         )
       })}

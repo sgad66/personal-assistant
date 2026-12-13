@@ -243,7 +243,7 @@ export default function QuickCapture({
 
   const canSend = !sending && !recording && Boolean(attachment || text.trim())
   const placeholder = recording ? '再次点击语音停止并发送…'
-    : attachment ? '可附上问题，或直接发送…' : '记一件事或提问…'
+    : attachment ? '可附上问题，或直接发送…' : '记下日程、待办或想法…'
   const voiceTitle = recording ? '停止录音并发送' : '开始语音录入'
 
   if (usesClassicComponents(uiStyle)) {
@@ -274,7 +274,7 @@ export default function QuickCapture({
               aria-expanded={menuOpen}
               onClick={() => setMenuOpen((v) => !v)}
             >
-              <Icon name="plus" size={18} />
+              <Icon name="plus" size={22} />
             </button>
             {menuOpen && (
               <div className="capture-menu" role="group" aria-label="附件与快捷指令">
@@ -348,8 +348,8 @@ export default function QuickCapture({
               aria-label={voiceTitle}
               disabled={!!attachment || sending}
             >
-              <Icon name="mic" size={16} />
-              <span>{recording ? '录音中' : '语音'}</span>
+              <Icon name="mic" size={19} />
+              {recording && <span>录音中</span>}
             </button>
             <button
               type="button"
@@ -359,9 +359,9 @@ export default function QuickCapture({
                 if (text.trim()) useAgentStore.getState().setSeedPrompt(text)
                 onMore()
               }}
-              title="前往完整对话页面"
+              title="前往完整对话页面" aria-label="前往完整对话页面"
             >
-              <span>更多</span>
+              <Icon name="bubble" size={18} />
             </button>
             <button
               type="submit"
@@ -400,7 +400,7 @@ export default function QuickCapture({
             onClick={() => setAttachment(undefined)}
             aria-label="移除附件"
           >
-            ✕
+            <Icon name="close" size={14} />
           </button>
         </div>
       )}
@@ -417,7 +417,7 @@ export default function QuickCapture({
               imageRef.current?.click()
             }}
           >
-            🖼 选择图片
+            <Icon name="image" size={15} />选择图片
           </button>
           <button
             type="button"
@@ -429,7 +429,7 @@ export default function QuickCapture({
               fileRef.current?.click()
             }}
           >
-            📄 选择文件
+            <Icon name="note" size={15} />选择文件
           </button>
           {PROMPT_TEMPLATES.map((tpl) => (
             <button
@@ -460,7 +460,7 @@ export default function QuickCapture({
               setMenuOpen((v) => !v)
             }}
           >
-            +
+            <Icon name="plus" size={20} />
           </button>
           <input type="file" hidden accept={DOCUMENT_ACCEPT} ref={fileRef} onChange={(e) => choose(e, 'file')} />
           <input type="file" hidden accept={IMAGE_ACCEPT} ref={imageRef} onChange={(e) => choose(e, 'image')} />
@@ -500,13 +500,10 @@ export default function QuickCapture({
             aria-label={voiceTitle}
             disabled={!!attachment || sending}
           >
-            <div className="px-eq" aria-hidden="true">
-              <span />
-              <span />
-              <span />
-              <span />
-            </div>
-            <span className="px-hide-xs">{recording ? '聆听中' : '语音'}</span>
+            {recording ? (
+              <div className="px-eq" aria-hidden="true"><span /><span /><span /><span /></div>
+            ) : <Icon name="mic" size={18} />}
+            {recording && <span className="px-hide-xs">录音中</span>}
           </button>
 
           <button
@@ -517,9 +514,9 @@ export default function QuickCapture({
               if (text.trim()) useAgentStore.getState().setSeedPrompt(text)
               onMore()
             }}
-            title="前往完整对话页面"
+            title="前往完整对话页面" aria-label="前往完整对话页面"
           >
-            更多
+            <Icon name="bubble" size={18} />
           </button>
 
           <button
@@ -529,7 +526,7 @@ export default function QuickCapture({
             aria-label="发送"
             title="发送 / 记录"
           >
-            ➤
+            <Icon name="send" size={18} />
           </button>
         </div>
       </form>
@@ -538,7 +535,7 @@ export default function QuickCapture({
         <div className={`px-capture-toast pixel-panel is-${feedback.tone}`} role="status">
           <span>{feedback.text}</span>
           <button type="button" className="pixel-btn px-chip-close" onClick={() => setFeedback(undefined)}>
-            ✕
+            <Icon name="close" size={14} />
           </button>
         </div>
       )}

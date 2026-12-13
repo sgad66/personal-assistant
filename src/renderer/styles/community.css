@@ -2,11 +2,11 @@
 .fw-page {
   --fw-panel: var(--surface);
   --fw-fill: var(--surface-2);
-  --fw-line: color-mix(in srgb, var(--ink) 11%, transparent);
-  --fw-soft: color-mix(in srgb, var(--ink) 66%, var(--paper));
-  --fw-brand: color-mix(in srgb, var(--accent) 69%, var(--ink));
-  --fw-button: var(--ink);
-  --fw-on-button: var(--surface);
+  --fw-line: var(--line);
+  --fw-soft: var(--muted);
+  --fw-brand: var(--accent);
+  --fw-button: var(--accent);
+  --fw-on-button: var(--accent-text);
   --fw-radius: var(--r-lg);
   --fw-control: var(--r-sm);
   --fw-edge: 1px;
@@ -21,7 +21,7 @@
   color: var(--ink);
   scrollbar-width: thin;
 }
-.fw-wrap { max-width: 912px; margin: 0 auto; padding: 30px 28px 56px; }
+.fw-wrap { max-width: 956px; margin: 0 auto; padding: 30px 28px 56px; }
 .fw-page :where(button, input, select, textarea) { color: inherit; font: inherit; }
 .fw-page button {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px;
@@ -31,13 +31,13 @@
 .fw-page button:disabled:not([data-applied=true]) { opacity: .55; }
 .fw-page svg { flex: none; vertical-align: middle; }
 .fw-row { display: flex; align-items: center; gap: 10px; min-width: 0; }
-.fw-toolbar h1 { font-size: 25px; font-weight: 700; line-height: 1.4; letter-spacing: -.02em; margin-right: auto; }
+.fw-toolbar h1 { font-size: 24px; font-weight: 650; line-height: 1.4; margin-right: auto; white-space: nowrap; }
 .fw-page :is(.fw-primary, .fw-secondary, .fw-apply, .fw-icon) {
-  min-height: 37px; border: var(--fw-edge) solid var(--fw-line); border-radius: var(--r-md);
+  min-height: 38px; border: var(--fw-edge) solid var(--fw-line); border-radius: var(--fw-control);
   padding: 0 15px; background: var(--fw-panel); font-weight: 600; white-space: nowrap;
 }
 .fw-page .fw-primary { background: var(--fw-button); color: var(--fw-on-button); border-color: transparent; }
-.fw-page .fw-icon { width: 37px; padding: 0; }
+.fw-page .fw-icon { width: 38px; padding: 0; }
 .fw-page :is(.fw-primary, .fw-apply):enabled:hover { filter: brightness(.91); }
 .fw-page :is(.fw-icon, .fw-secondary):hover, .fw-menu-list button:hover { background: var(--fw-fill); }
 .fw-menu { position: relative; z-index: 3; }
@@ -48,28 +48,27 @@
 }
 .fw-menu-list button { justify-content: flex-start; width: 100%; padding: 9px; gap: 10px; border-radius: var(--fw-control); }
 .fw-menu-list button:last-child { color: color-mix(in srgb, var(--danger) 65%, var(--ink)); }
-.fw-search-row { margin: 22px 0 10px; gap: 14px; }
 .fw-search {
   display: flex; flex: 1; gap: 9px; align-items: center; min-width: 0; padding: 0 14px;
   background: var(--fw-panel); color: var(--fw-soft); border: var(--fw-edge) solid var(--fw-line);
-  border-radius: var(--r-md); height: 40px;
+  border-radius: var(--fw-control); height: 38px; max-width: 275px;
 }
-.fw-search:focus-within { border-color: var(--fw-brand); }
+.fw-search:focus-within { border-color: var(--fw-brand); box-shadow: 0 0 0 3px var(--accent-soft); }
 .fw-search input { width: 100%; min-width: 0; background: transparent; color: var(--ink); border: 0; height: 100%; padding: 0; }
 html[data-ui-theme] .fw-search input:focus-visible { outline: none; }
 .fw-page :is(input, textarea)::placeholder { color: var(--fw-soft); opacity: .87; }
-.fw-sort { display: flex; border-radius: var(--r-md); border: var(--fw-edge) solid var(--fw-line); padding: 3px; background: var(--fw-fill); }
-.fw-sort button { padding: 0 17px; height: 32px; border-radius: var(--fw-control); font-size: 12.5px; color: var(--fw-soft); }
-.fw-sort [aria-pressed=true] { background: var(--surface); color: var(--ink); box-shadow: var(--fw-shadow); font-weight: 600; }
-.fw-filters {
-  display: flex; align-items: center; flex-wrap: wrap; column-gap: clamp(15px, 2.6cqw, 29px);
-  border-bottom: var(--fw-edge) solid var(--fw-line);
-}
-.fw-filters button { color: var(--fw-soft); padding: 11px 1px 12px; font-size: 13px; white-space: nowrap; }
-.fw-filters button:last-child { margin-left: auto; }
-.fw-filters button[aria-pressed=true] { box-shadow: inset 0 -2px var(--accent); color: var(--ink); font-weight: 650; }
+.fw-toolbar-head { margin-bottom: 18px; }
+.fw-filter-row { border-bottom: 1px solid var(--fw-line); justify-content: space-between; }
+.fw-sort { display: flex; flex: none; align-items: center; }
+.fw-sort button { padding: 0 12px; height: 28px; font-size: 13px; color: var(--fw-soft); }
+.fw-sort button:last-child { padding-right: 2px; }
+.fw-sort button + button::before { content: ""; width: 1px; height: 12px; margin-right: 6px; background: var(--line-strong); }
+.fw-sort [aria-pressed=true] { color: var(--ink); font-weight: 600; }
+.fw-filters { display: flex; align-items: center; flex-wrap: wrap; column-gap: clamp(15px, 2.6cqw, 27px); }
+.fw-filters button { color: var(--fw-soft); padding: 11px 1px 13px; font-size: 14px; white-space: nowrap; }
+.fw-filters button[aria-pressed=true] { box-shadow: inset 0 -2px var(--accent); color: var(--fw-brand); font-weight: 650; }
 .fw-filters button:hover, .fw-sort button:hover { color: var(--fw-brand); }
-.fw-feed { display: grid; grid-template-columns: minmax(0, 1fr); gap: 15px; margin-top: 18px; }
+.fw-feed { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; margin-top: 20px; }
 .fw-post { min-width: 0; overflow-wrap: anywhere; }
 .fw-feed .fw-post {
   padding: 19px var(--fw-gutter) 14px;
@@ -101,7 +100,7 @@ html[data-ui-theme] .fw-search input:focus-visible { outline: none; }
 .fw-post :is(h2,h3) { font-size: 17px; font-weight: 650; margin: 13px 0 6px; line-height: 1.55; }
 .fw-post h2 button { text-align: left; display: block; max-width: 100%; }
 .fw-post h2 button:hover { color: var(--fw-brand); }
-.fw-body, .fw-comments p { font-size: 13.5px; white-space: pre-wrap; line-height: 1.8; color: var(--ink-2); user-select: text; }
+.fw-body, .fw-comments p { font-size: 14px; white-space: pre-wrap; line-height: 1.75; color: var(--ink-2); user-select: text; }
 .fw-feed .fw-body { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; white-space: normal; overflow: hidden; }
 .fw-picture { display: block; cursor: zoom-in; width: 100%; margin-top: 14px; overflow: hidden; border-radius: var(--r-md); }
 .fw-picture img { width: 100%; max-height: 340px; object-fit: contain; }
@@ -115,14 +114,14 @@ html[data-ui-theme] .fw-search input:focus-visible { outline: none; }
 }
 .fw-config-title b, .fw-config-title small { display: block; }
 .fw-config-title b { font-weight: 600; }
-.fw-config-title small { font-size: 11px; }
+.fw-config-title small { font-size: 12px; }
 .fw-config-actions { display: flex; align-items: center; margin-left: auto; gap: 15px; }
 .fw-page .fw-text { color: var(--fw-soft); font-size: 12px; }
 .fw-page .fw-apply {
-  background: var(--fw-button); color: var(--fw-on-button); border-color: transparent;
+  background: var(--surface); color: var(--fw-brand); border-color: var(--line-strong);
   font-size: 12px; font-weight: 550; min-height: 32px; padding: 0 12px; border-radius: var(--fw-control);
 }
-.fw-apply[data-applied=true] { background: var(--mint); color: color-mix(in srgb,var(--sage) 55%,var(--ink)); }
+.fw-page .fw-apply[data-applied=true] { background: var(--mint); color: color-mix(in srgb,var(--sage) 55%,var(--ink)); }
 .fw-attachment pre, .fw-fields #fw-json {
   font: 12px/1.7 Consolas, monospace; tab-size: 2; white-space: pre-wrap; overflow-wrap: anywhere;
 }
@@ -202,39 +201,43 @@ html[data-ui-theme] .fw-search input:focus-visible { outline: none; }
 .fw-notice[role=alert] svg { color: var(--danger); }
 html[data-ui-theme="nebula"] .fw-page {
   --fw-panel: var(--nebula-glass); --fw-fill: rgba(151,179,255,.08);
-  --fw-line: var(--nebula-edge); --fw-brand: #b5d7ff;
-  --fw-button: #c2dcff; --fw-on-button: #101933; --fw-shadow: var(--nebula-glow);
+  --fw-line: var(--nebula-edge);
 }
 html[data-ui-theme="nebula"] .fw-feed .fw-post { backdrop-filter: blur(16px); }
 html[data-ui-theme="nebula"][data-nav-pos="center"] .app-body:has(.fw-page) > .nebula-topbar { position: relative; flex-shrink: 0; }
 html[data-ui-theme="pixel16"] .app-shell:has(.fw-page) #fx-canvas { z-index: 1; }
 html[data-ui-theme="pixel16"] .fw-page {
   --fw-line: var(--px-border); --fw-fill: var(--px-bg-alt); --fw-soft: var(--px-text-sub);
-  --fw-button: var(--px-active-bg); --fw-on-button: var(--px-active-text); --fw-edge: 2px;
-  --fw-brand: color-mix(in srgb, var(--px-accent) 52%, var(--px-text)); --fw-shadow: 3px 3px var(--px-border);
+  --fw-edge: 2px; --fw-brand: var(--px-text); --fw-shadow: 2px 2px var(--px-border);
 }
 html[data-ui-theme="pixel16"] .fw-feed .fw-post {
-  border-width: 3px; box-shadow: inset 3px 3px var(--px-highlight), inset -3px -3px var(--px-shadow), var(--fw-shadow);
+  border: 2px solid var(--px-border); box-shadow: var(--fw-shadow);
 }
 html[data-ui-theme="pixel16"] .fw-page :is(.fw-primary,.fw-apply,.fw-secondary,.fw-icon,.fw-avatar) {
   border: 2px solid var(--px-border); box-shadow: 2px 2px var(--px-shadow); border-radius: 0;
 }
 html[data-ui-theme="pixel16"] .fw-category { color: var(--px-text); }
-html[data-ui-theme="pixel16"] .fw-attachment { border: 2px solid var(--px-border); }
-html[data-ui-theme="pixel16"] .fw-filters {
-  background: var(--px-bg); padding-inline: 14px; border: 2px solid var(--px-border); margin-top: 14px;
+html[data-ui-theme="pixel16"] :is(.fw-toolbar,.fw-empty) {
+  background: var(--px-bg); padding: 16px; border: 2px solid var(--px-border); box-shadow: var(--fw-shadow);
 }
-html[data-ui-theme="pixel16"] .fw-toolbar h1 { background: var(--px-bg); padding: 3px 10px; border: 2px solid var(--px-border); }
-@container (width < 720px) {
+html[data-ui-theme="pixel16"] .fw-filter-row { border-bottom: none; }
+html[data-ui-theme="pixel16"] .fw-filters button { padding-block: 5px; }
+html[data-ui-theme="pixel16"] .fw-empty { margin-top: 16px; }
+@container (width < 770px) {
   .fw-wrap { padding: 19px 14px 38px; }
+  .fw-toolbar-head { flex-wrap: wrap; margin-bottom: 10px; }
+  .fw-search { flex-basis: 100%; max-width: none; order: 3; }
+  .fw-filter-row { align-items: flex-start; }
+  .fw-filters { column-gap: 16px; }
   .fw-filters button { padding-block: 7px; }
-  .fw-filters button:last-child { margin-left: 0; }
 }
 @container (width < 510px) {
   .fw-toolbar h1 { font-size: 20px; }
   .fw-toolbar .fw-primary { padding-inline: 10px; }
   .fw-toolbar > .fw-row { gap: 7px; }
-  .fw-sort button { padding-inline: 10px; }
+  .fw-filter-row { flex-wrap: wrap; padding-bottom: 6px; }
+  .fw-sort button { padding-left: 0; }
+  .fw-sort { margin-left: auto; }
   .fw-actions { gap: 12px; }
   .fw-feed .fw-post { padding: 14px 13px 11px; }
   .fw-post :is(h2,h3) { font-size: 16px; }

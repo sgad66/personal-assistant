@@ -122,11 +122,8 @@ export default function HomeDashboard({
     <section className="board">
       <header className="board-toolbar">
         <div className="board-title">
-          <span className="eyebrow">BOARD</span>
-          <h2>我的看板</h2>
-          <p>
-            {layout.length} 个组件 · 可选预设，也可自由拖拽、调整宽度，布局保存在本机
-          </p>
+          <h1>我的看板</h1>
+          <p>{editing ? '拖动手柄调整顺序，布局自动保存在本机。' : `${layout.length} 个组件`}</p>
         </div>
         <div className="board-actions">
           {editing && (
@@ -143,9 +140,11 @@ export default function HomeDashboard({
               type="button"
               className="btn btn-quiet btn-sm"
               onClick={() => setShowLibrary((value) => !value)}
+              aria-expanded={showLibrary}
+              title={`还有 ${hidden.length} 个可用组件`}
             >
               <Icon name="plus" size={14} />
-              添加组件{hidden.length > 0 ? ` · 还有 ${hidden.length} 个` : ''}
+              添加组件
             </button>
           )}
           <button
@@ -169,6 +168,7 @@ export default function HomeDashboard({
                 key={preset.id}
                 type="button"
                 className={`preset-chip ${active ? 'is-active' : ''}`}
+                aria-pressed={active}
                 title={preset.description}
                 onClick={() => setLayout(preset.items.map((item) => ({ ...item })))}
               >
@@ -183,7 +183,6 @@ export default function HomeDashboard({
         <section className="widget-library">
           <header className="library-head">
             <div>
-              <span className="eyebrow">WIDGET LIBRARY</span>
               <h3>添加组件</h3>
             </div>
             <div className="library-head-actions">
@@ -226,11 +225,11 @@ export default function HomeDashboard({
 
       {layout.length === 0 ? (
         <div className="board-empty panel">
-          <span className="empty-orbit" aria-hidden="true" />
+          <Icon name="panel" size={32} strokeWidth={1.5} />
           <h3>看板是空的</h3>
-          <p>添加几个常用组件，把工作安排、生活节奏和空档都放到首页。</p>
+          <p>添加常用组件，随时查看日程、空档和打卡记录。</p>
           <div className="board-empty-actions">
-            <button type="button" className="btn btn-primary btn-sm" onClick={() => setEditing(true)}>
+            <button type="button" className="btn btn-primary btn-sm" onClick={() => { setEditing(true); setShowLibrary(true) }}>
               添加组件
             </button>
             <button
@@ -282,6 +281,13 @@ export default function HomeDashboard({
                       aria-label="拖动调整顺序"
                       role="button"
                       tabIndex={0}
+                      onKeyDown={(event) => {
+                        if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+                          event.preventDefault()
+                          move(item.id, event.key === 'ArrowUp' ? -1 : 1)
+                        }
+                      }}
+                      aria-keyshortcuts="ArrowUp ArrowDown"
                     >
                       ⋮⋮
                     </span>

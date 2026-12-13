@@ -24,7 +24,7 @@ export function ConfigAttachment({ payload, detail = false }: { payload: Communi
       <div className="fw-config-actions">
         <button className="fw-text" onClick={copy}><Icon name="copy" size={14}/>复制 JSON</button>
         <button className="fw-apply" data-applied={applied} disabled={applying || applied} onClick={() => apply(payload)}>
-          <Icon name={applied ? 'check' : 'download'} size={15}/>{applied ? '已应用' : '一键导入应用'}
+          <Icon name={applied ? 'check' : 'download'} size={15}/>{applied ? '已应用' : '导入并应用'}
         </button>
       </div>
     </div>

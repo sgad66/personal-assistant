@@ -20,7 +20,6 @@ import WeekCreateMenu from '../components/WeekCreateMenu'
 import WeekVideoNotice from '../components/WeekVideoNotice'
 import CreateEventDrawer from '../components/CreateEventDrawer'
 import Icon from '../components/Icon'
-import Mascot from '../components/Mascot'
 
 type WeekViewMode = 'timeline' | 'list' | 'overview'
 
@@ -368,12 +367,10 @@ export default function WeekPage(): React.ReactElement {
 
       {week && week.totalCount === 0 && (
         <div className="empty-week-banner">
-          <span className="empty-week-mark" aria-hidden="true">
-            <Mascot mood="happy" size={52} />
-          </span>
+          <span className="empty-week-mark"><Icon name="calendar" size={22} /></span>
           <div>
             <strong>这一周还没有安排</strong>
-            <p>点加号新建日程，或选个例子让助理帮你安排。</p>
+            <p>选一天添加日程，或用示例开始对话。</p>
           </div>
           <div className="empty-week-actions">
             <button
@@ -395,7 +392,7 @@ export default function WeekPage(): React.ReactElement {
               className="empty-suggestion"
               onClick={() => startPrompt(`${dateWithYear(nav.isCurrentWeek ? nowMinute : viewWeekStart)}晚上 7:00 运动 1 小时`)}
             >
-              运动一下
+              安排运动
             </button>
             <button type="button" className="btn btn-ghost btn-sm" onClick={() => startPrompt(`在${dateWithYear(nav.isCurrentWeek ? nowMinute : viewWeekStart)}安排 `)}>
               问助理

@@ -1,165 +1,162 @@
-/* =========================================================
-   Shared top bar layout · identical across Classic / Pixel16 / Nebula
-   The centered top bar and the vertical dock share the same page order.
-   ========================================================= */
-
-html[data-nav-pos] .sidebar.app-topbar {
-  display: grid !important;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-  align-items: center;
-  column-gap: 16px;
-}
-
-.app-topbar > .app-topbar-brand {
-  grid-column: 1;
-  justify-self: start;
-  min-width: 0;
-}
-
-.app-topbar > .app-topbar-nav {
-  grid-column: 2;
-  justify-self: center;
-}
-
-.app-topbar > .app-topbar-actions {
-  grid-column: 3;
-  justify-self: end;
-  min-width: 0;
-}
-
-/* Same height, edge spacing and full width in every theme */
-@media (min-width: 781px) {
-  html[data-nav-pos] .sidebar.app-topbar {
-    width: 100% !important;
-    max-width: none !important;
-    height: 56px !important;
-    margin: 0 !important;
-    padding: 0 28px !important;
-  }
-}
-
-/* Leave room for the sixth tab and the back action on secondary pages. */
-@media (min-width: 781px) and (max-width: 900px) {
-  .app-topbar .dock-tab { padding-inline: 8px; }
-  html[data-ui-theme="pixel16"] .app-topbar .pixel-tab { padding-inline: 5px; }
-  html[data-ui-theme="pixel16"] .px-tool-pill span { display: none; }
-}
-
-@media (min-width: 561px) and (max-width: 680px) {
-  .app-topbar .dock-tab { padding-inline: 8px; }
-  html[data-ui-theme="pixel16"] .app-topbar .pixel-tab > span:first-child { display: none; }
-}
-
-/* Very narrow windows: let the bar wrap with the nav on its own centered row */
-@media (max-width: 560px) {
-  html[data-nav-pos] .sidebar.app-topbar {
-    grid-template-columns: minmax(0, 1fr) auto;
-    row-gap: 4px;
-    height: auto;
-  }
-
-  .app-topbar > .app-topbar-brand {
-    grid-row: 1;
-  }
-
-  .app-topbar > .app-topbar-actions {
-    grid-row: 1;
-    grid-column: 2;
-  }
-
-  html[data-nav-pos] .app-topbar > .app-topbar-nav {
-    grid-row: 2;
-    grid-column: 1 / -1;
-    justify-self: center;
-  }
-}
-
-/* =========================================================
-   Chat page side rail · one consistent button layout
-   [新对话]  primary action
-   历史对话 / 本周日程  navigation list
-   ───────
-   连接设置  pinned to the bottom
-   ========================================================= */
-
+/* Both placements use the same navigation order and tools. */
 html[data-nav-pos="left"] .app-body {
-  --dock-width: 84px;
+  --dock-width: clamp(124px, 10.4vw, 158px);
   flex-direction: row;
 }
 
-html[data-nav-pos="left"][data-ui-theme="nebula"] .app-shell:not(.is-home-locked) .page {
-  padding-top: 24px;
-}
-
-html[data-nav-pos="left"][data-ui-theme="nebula"] .app-shell .page.agent-page {
-  padding-top: 0;
-}
+html[data-nav-pos="left"][data-ui-theme="nebula"] .app-shell:not(.is-home-locked) .page { padding-top: 24px; }
+html[data-nav-pos="left"][data-ui-theme="nebula"] .app-shell .page.agent-page { padding-top: 0; }
 
 .side-dock {
+  --tool-size: 34px;
+  position: relative;
+  z-index: 10;
   display: flex;
   flex: 0 0 var(--dock-width);
   min-width: 0;
   flex-direction: column;
-  align-items: stretch;
-  padding: 18px 10px 12px;
+  padding: clamp(10px, 3vh, 30px) 12px 16px;
   overflow-y: auto;
   scrollbar-width: none;
-  background: color-mix(in srgb, var(--paper) 93%, transparent);
-  border-right: 1px solid var(--line);
-  color: var(--ink);
-  z-index: 10;
+  background: var(--paper);
+  border-right: 1px solid var(--line-strong);
+  color: var(--ink-2);
 }
-
-.side-dock nav, .side-tools, .side-dock button {
+.side-pages, .side-tools, .side-dock button {
   display: flex;
-  flex-direction: column;
-  gap: 5px;
-}
-
-.side-dock button {
   align-items: center;
   justify-content: center;
-  min-height: 36px;
-  background: transparent;
-  border: 0;
-  border-radius: 12px;
-  color: inherit;
-  font-size: 12px;
-  cursor: pointer;
 }
-
-.side-dock .side-brand {
-  white-space: nowrap;
-  padding: 0;
+.side-pages {
+  flex-direction: column;
+  gap: clamp(3px, 1vh, 10px);
+}
+.side-dock button {
   font-size: 14px;
-  font-weight: 750;
-  margin-bottom: 16px;
+  border-radius: 9px;
+  transition: background-color 150ms, color 150ms;
+}
+.side-dock .side-brand {
+  gap: 8px;
+  padding-block: 6px;
+  margin-bottom: clamp(16px, 4vh, 42px);
+  color: var(--accent);
+}
+.side-brand .dock-brand-name, .app-topbar .dock-brand-name {
+  font-size: 15px;
+  color: inherit;
+}
+.side-entry {
+  width: 100%;
+  gap: 14px;
+  min-height: clamp(36px, 5.6vh, 52px);
+  font-weight: 500;
+}
+.side-dock button:hover, .side-tool[aria-pressed="true"] { background: var(--surface-2); color: var(--ink); }
+.side-dock nav [aria-current] { color: var(--accent); background: var(--accent-soft); font-weight: 650; }
+.side-tools {
+  margin-top: auto;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  justify-content: space-evenly;
+}
+.side-tools .side-tool { width: var(--tool-size); height: var(--tool-size); }
+html[data-ui-theme="pixel16"] .side-dock {
+  background: var(--px-bg);
+  color: var(--ink);
+  border-right: 2px solid var(--px-border);
+  padding-inline: 9px;
+}
+html[data-ui-theme="pixel16"] .side-dock button { border-radius: 4px; }
+html[data-ui-theme="pixel16"] .side-brand { color: var(--ink); }
+html[data-ui-theme="pixel16"] .side-dock [aria-current] { color: var(--ink); background: var(--sky); }
+html[data-ui-theme="nebula"] .side-dock { background: var(--surface); color: var(--ink-2); border-color: var(--line); }
+html[data-ui-theme="nebula"] .side-brand { color: var(--ink); }
+html[data-ui-theme="nebula"] .side-brand svg { color: var(--accent); }
+html[data-ui-theme="nebula"] .side-dock nav [aria-current] { background: #393763; color: white; }
+
+@media (max-width: 1060px) {
+  html[data-nav-pos="left"] .app-body { --dock-width: 74px; }
+  .side-dock { padding: 12px 7px; }
+  .side-dock .side-brand { margin-bottom: 14px; }
+  .side-brand .dock-brand-name { display: none; }
+  .side-dock .side-entry { flex-direction: column; font-size: 12px; gap: 3px; min-height: clamp(42px, 7vh, 59px); }
+  .side-pages { gap: 4px; }
+  .side-tools { flex-direction: column; padding-top: 6px; }
+}
+@media (max-width: 660px) {
+  html[data-nav-pos="left"] .app-body { --dock-width: 56px; }
+  html[data-ui-theme] .side-dock { padding-inline: 4px; }
+}
+@media (max-height: 620px) {
+  .side-dock { padding-block: 6px; --tool-size: 29px; }
+  .side-dock .side-brand { margin-bottom: 8px; padding: 3px; }
+  .side-dock .side-entry { flex-direction: row; min-height: clamp(28px, calc((100vh - 166px) / 8), 44px); }
+  .side-pages { gap: 2px; }
+  .side-entry svg { width: 15px; height: 15px; }
+}
+@media (max-height: 495px) {
+  .side-dock .side-brand { display: none; }
+  .side-dock .side-entry { min-height: clamp(25px, calc((100vh - 120px) / 8), 42px); }
 }
 
-.side-dock nav button { min-height: clamp(44px, calc((100vh - 258px) / 8), 60px); }
-.side-dock button:hover { background: color-mix(in srgb, currentColor 7%, transparent); }
-.side-dock nav [aria-current="page"] {
-  color: var(--accent-text);
-  background: var(--accent);
-  font-weight: 700;
+html[data-nav-pos] .sidebar.app-topbar {
+  display: grid !important;
+  grid-template-columns: minmax(0,1fr) auto minmax(0,1fr);
+  gap: 8px;
+  align-items: center;
+  width: 100%;
+  height: 62px;
+  margin: 0;
+  padding: 0 22px;
 }
-.side-tools { margin-top: auto; padding-top: 16px; }
-@media (min-width: 761px) and (max-width: 1150px) {
-  html[data-nav-pos] .sidebar.app-topbar { padding-inline: 14px !important; column-gap: 8px; }
-  html[data-ui-theme] .app-topbar .dock-tab,
-  html[data-ui-theme="pixel16"] .app-topbar .pixel-tab { padding-inline: 7px; }
-  html[data-ui-theme="pixel16"] .app-topbar .px-version-badge { display: none; }
-}
-@media (min-width: 761px) and (max-width: 965px) {
-  .app-topbar .dock-tab svg, html[data-ui-theme="pixel16"] .app-topbar .pixel-tab > span:first-child,
-  .app-topbar .dock-back span, .app-topbar .px-tool-pill span { display: none; }
-}
-.side-tools [aria-pressed="true"] { background: var(--accent-soft); }
-html[data-ui-theme="nebula"] .side-dock { background: #0c1124dc; color: #e1e6ff; }
-html[data-ui-theme="nebula"] .side-dock nav [aria-current] { background: #374678; color: white; }
-html[data-ui-theme="pixel16"] .side-dock { background: var(--px-bg); color: var(--px-text); border-right: 3px solid var(--px-border); }
-html[data-ui-theme="pixel16"] .side-dock button { border-radius: 3px; }
+.app-topbar .app-topbar-brand { justify-self: start; color: var(--accent); }
+.app-topbar .app-topbar-nav { justify-self: center; }
+.app-topbar .app-topbar-actions { justify-self: end; }
+.app-topbar .dock-tab { padding-inline: clamp(9px, 1vw, 16px); }
+.app-topbar .dock-back { width: 32px; padding: 0; justify-content: center; }
+html[data-ui-theme="classic"] .app-topbar .dock-indicator { background: var(--accent); }
+html[data-ui-theme="classic"] .dock-tab.is-active { color: var(--accent-text); }
+html[data-ui-theme="nebula"] .app-topbar .dock-nav { background: var(--nebula-glass); }
+html[data-ui-theme="nebula"] .dock-tab.is-active { background: var(--accent-soft); color: var(--ink); }
+html[data-ui-theme="pixel16"] .app-topbar .dock-brand { background: var(--surface); color: var(--ink); padding: 3px 9px; border-radius: 4px; }
+html[data-ui-theme="pixel16"] .app-topbar .dock-brand-name { color: inherit; }
+html[data-ui-theme="pixel16"] .app-topbar .pixel-tab { padding-inline: 9px; }
 
+@media (max-width: 1110px) {
+  html[data-nav-pos] .sidebar.app-topbar { padding-inline: 10px; }
+  .app-topbar-nav button svg, .app-topbar-nav .dock-status-dot { display: none; }
+  html[data-ui-theme] .app-topbar-nav .pixel-tab { padding-inline: 7px; }
+}
+@media (max-width: 780px) {
+  html[data-nav-pos] .sidebar.app-topbar {
+    grid-template-columns: minmax(0,1fr) auto;
+    height: auto;
+    padding: 6px 8px;
+    row-gap: 4px;
+  }
+  html[data-ui-theme="nebula"] .sidebar.app-topbar { position: relative; flex-shrink: 0; }
+  html[data-ui-theme="nebula"][data-nav-pos="center"] .app-shell:not(.is-home-locked) .page { padding-top: 12px; }
+  .app-topbar .app-topbar-actions { grid-area: 1 / 2; }
+  html[data-nav-pos] .app-topbar-nav {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  html[data-ui-theme] .app-topbar .app-topbar-nav button {
+    flex: none;
+    padding: 6px clamp(3px, calc(5.8vw - 17px), 15px);
+    font-size: 12px;
+    white-space: nowrap;
+  }
+  html[data-ui-theme="pixel16"] .app-topbar #top-nav-bar .pixel-tab {
+    padding-inline: clamp(2px, calc(5.8vw - 19px), 12px);
+  }
+}
+
+/* Conversation rail */
 .chat-heading, .chat-provider, .chat-capabilities, .chat-capabilities span {
   display: flex;
   align-items: center;
@@ -245,9 +242,6 @@ html[data-ui-theme="pixel16"] .agent-rail .agent-rail-btn {
 }
 
 @media (max-width: 780px) {
-  html[data-nav-pos="left"] .app-body { --dock-width: 64px; }
-  .side-dock { padding-inline: 4px; }
-  .side-dock .side-brand { font-size: 12px; }
   .chat-capabilities { display: none; }
   .chat-heading { gap: 12px; }
   .page.agent-page .agent-rail {
@@ -276,49 +270,6 @@ html[data-ui-theme="pixel16"] .agent-rail .agent-rail-btn {
     height: 32px;
     padding: 0 12px;
     gap: 6px;
-  }
-}
-
-@media (max-height: 675px) {
-  .side-dock { padding-block: 8px; }
-  .side-dock .side-brand { margin-bottom: 4px; }
-  .side-dock nav, .side-tools, .side-dock button { gap: 3px; }
-  .side-tools { padding-top: 5px; }
-  .side-dock nav button { min-height: clamp(41px, calc((100vh - 200px) / 8), 56px); }
-}
-
-@media (max-height: 535px) {
-  .side-dock .side-brand { display: none; }
-  .side-dock nav button {
-    flex-direction: row;
-    gap: 4px;
-    min-height: clamp(31px, calc((100vh - 160px) / 8), 44px);
-  }
-  .side-dock nav button svg { width: 16px; height: 16px; }
-  .side-tools button { min-height: 32px; }
-}
-
-/* A 420px outer window can leave less than 360px below the Windows frame. */
-@media (max-height: 395px) {
-  .side-dock { padding-block: 4px; }
-  .side-dock nav, .side-tools { gap: 2px; }
-  .side-tools { padding-top: 3px; }
-  .side-dock nav button, .side-tools button {
-    min-height: clamp(25px, calc((100vh - 32px) / 11), 31px);
-  }
-}
-
-@media (max-width: 760px) {
-  html[data-ui-theme] .sidebar.app-topbar .dock-brand { display: inline-flex; }
-  html[data-ui-theme="pixel16"] .px-topbar .dock-brand-name { display: inline; }
-  html[data-ui-theme="pixel16"] .px-topbar .px-brand-icon { width: 26px; height: 26px; }
-  html[data-ui-theme="nebula"] .app-topbar .nebula-links { gap: 12px; }
-  html[data-ui-theme="nebula"][data-nav-pos="center"] .app-shell:not(.is-home-locked) .page {
-    padding-top: 12px;
-  }
-  html[data-ui-theme="nebula"] .app-shell:not(.is-home-locked) .app-topbar {
-    position: relative;
-    flex-shrink: 0;
   }
 }
 

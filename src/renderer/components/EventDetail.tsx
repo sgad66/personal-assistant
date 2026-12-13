@@ -460,7 +460,7 @@ export default function EventDetail({ onClose }: EventDetailProps): React.ReactE
                 aria-label="关闭预览"
                 onClick={() => setLightboxOpen(false)}
               >
-                ✕
+                <Icon name="close" size={16} />
               </button>
             </div>
             <img src={shotUrl} alt="事项关联的原始截图" />

@@ -26,7 +26,6 @@ export default function WeekPulse({ days, summary, isCurrentWeek, onCreate }: We
   return (
     <section className="week-pulse panel">
       <div className="pulse-copy">
-        <span className="eyebrow">WEEK PULSE</span>
         <h2>{translate(isCurrentWeek ? 'week.pulseTitleThisWeek' : 'week.pulseTitleOther')}</h2>
         <div className="pulse-stats">
           <span>

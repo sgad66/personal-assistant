@@ -160,20 +160,11 @@ export default function AiSettingsDialog({
     return (
       <div className="settings-connection">
         <label className="field">
-          <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+          <span className="settings-key-label">
             <span>{label}</span>
             {saved && (
-              <span
-                style={{
-                  fontSize: 12,
-                  fontWeight: 700,
-                  color: '#15803d',
-                  background: '#dcfce7',
-                  border: '1px solid #16a34a',
-                  padding: '1px 6px'
-                }}
-              >
-                ✓ 已保存（{item?.storedMask || '••••'}）
+              <span className="settings-key-saved">
+                <Icon name="check" size={14} />已保存（{item?.storedMask || '••••'}）
               </span>
             )}
           </span>
@@ -266,20 +257,20 @@ export default function AiSettingsDialog({
 
           {draft && (
             <>
-              <div className="banner banner-info" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
-                <span>已开通 <strong>Doubao-Seed-2.1-lite</strong>（含联网搜索 + 视觉 + 音频理解）？一键将三通道全部设为火山方舟。</span>
+              <div className="settings-service-preset">
+                <span>已开通火山方舟的 <strong>Doubao-Seed-2.1-lite</strong> 时，文字、图片和语音可共用一个模型。</span>
                 <button
                   type="button"
                   className="btn btn-quiet btn-sm"
                   disabled={saving}
                   onClick={applyDoubaoAllChannels}
                 >
-                  全部启用豆包 Seed-2.1-lite
+                  全部使用豆包
                 </button>
               </div>
 
               <fieldset className="settings-modes" disabled={saving}>
-                <legend>对话解析模式（文字理解）</legend>
+                <legend>文字理解</legend>
                 <div className="settings-options">
                   <label className="settings-option">
                     <input
@@ -351,7 +342,7 @@ export default function AiSettingsDialog({
               </fieldset>
 
               <fieldset className="settings-modes" disabled={saving}>
-                <legend>图片与截图识别（视觉）</legend>
+                <legend>图片与截图识别</legend>
                 <div className="settings-options">
                   <label className="settings-option">
                     <input
@@ -362,7 +353,7 @@ export default function AiSettingsDialog({
                     />
                     <span>
                       <strong>本机 PP-OCRv4</strong>
-                      <small>本机离线文字提取，免费无流量</small>
+                      <small>离线提取图片中的文字</small>
                     </span>
                   </label>
                   <label className="settings-option">
@@ -374,7 +365,7 @@ export default function AiSettingsDialog({
                     />
                     <span>
                       <strong>豆包视觉 API</strong>
-                      <small>火山方舟多模态，识图与排版更精准</small>
+                      <small>识别图像、文字与排版</small>
                     </span>
                   </label>
                   <label className="settings-option">
@@ -465,7 +456,7 @@ export default function AiSettingsDialog({
               </fieldset>
 
               <fieldset className="settings-modes" disabled={saving}>
-                <legend>语音转写与识别（ASR）</legend>
+                <legend>语音转写</legend>
                 <div className="settings-options">
                   <label className="settings-option">
                     <input
@@ -476,7 +467,7 @@ export default function AiSettingsDialog({
                     />
                     <span>
                       <strong>本机 SenseVoice</strong>
-                      <small>本机离线语音转写，免费可用</small>
+                      <small>在本机离线转写语音</small>
                     </span>
                   </label>
                   <label className="settings-option">
@@ -488,7 +479,7 @@ export default function AiSettingsDialog({
                     />
                     <span>
                       <strong>豆包语音识别 API</strong>
-                      <small>支持火山方舟与火山语音极速版</small>
+                      <small>火山方舟或火山语音极速版</small>
                     </span>
                   </label>
                   <label className="settings-option">

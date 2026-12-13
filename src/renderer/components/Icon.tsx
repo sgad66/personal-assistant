@@ -1,6 +1,7 @@
 import React from 'react'
 
 export type IconName =
+  | 'book' | 'pixelCalendar' | 'orbit' | 'mini' | 'crt' | 'pencil' | 'checkCircle'
   | 'community' | 'heart' | 'bookmark' | 'copy' | 'code' | 'download'
   | 'friends' | 'search' | 'smile' | 'panel' | 'muted' | 'attach' | 'reply' | 'thumbtack'
   | 'today'
@@ -61,6 +62,22 @@ export default function Icon({ name, size = 20, strokeWidth = 1.7, className }: 
   }
 
   switch (name) {
+    case 'book':
+      return <svg {...common}><path d="M12 7Q9 4 2 4v14q7 0 10 3 3-3 10-3V4q-7 0-10 3zm0 0v14"/></svg>
+    case 'orbit':
+      return <svg {...common}><g transform="rotate(-28 12 12)"><circle cx="12" cy="12" r="7.5"/><path d="M5 9.5C-3 11 0 15 12 15s15-4 7-5.5"/></g></svg>
+    case 'pixelCalendar':
+      return <svg {...common} strokeWidth="2" strokeLinecap="square" strokeLinejoin="miter">
+        <path d="M5 5h14v2h2v12h-2v2H5v-2H3V7h2zM4 10h16M8 3v4m8-4v4M8 14v1m8-1v1m-6 2h4"/>
+      </svg>
+    case 'mini':
+      return <svg {...common}><rect x="2" y="4" width="20" height="16" rx="2.5"/><rect x="11" y="11" width="8" height="6" rx="1" fill="currentColor" stroke="none"/></svg>
+    case 'crt':
+      return <svg {...common}><rect x="2" y="5" width="20" height="15" rx="3"/><path d="M7 2l4 3m6-3-4 3M6 10h12M6 15h12"/></svg>
+    case 'pencil':
+      return <svg {...common}><path d="m3 21 1-5L16 4a2.83 2.83 0 0 1 4 4L8 20zM14 6l4 4"/></svg>
+    case 'checkCircle':
+      return <svg {...common}><circle cx="12" cy="12" r="10"/><path d="m7.5 12.5 3 3 6-6.5"/></svg>
     case 'community':
       return <svg {...common}><path d="M16 12a3 3 0 0 1-3 3H8l-5 4v-6a3 3 0 0 1-1-2V6a3 3 0 0 1 3-3h8a3 3 0 0 1 3 3Z"/><path d="M19 8a3 3 0 0 1 3 3v5a3 3 0 0 1-1 2v4l-5-3h-5M6 8h6m-6 3h3"/></svg>
     case 'heart':

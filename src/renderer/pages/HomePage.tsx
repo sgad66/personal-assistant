@@ -151,9 +151,9 @@ export default function HomePage(): React.ReactElement {
             thoughts={thoughts}
             onThoughtsChange={setThoughts}
             focusPanel={panels}
+            capture={<HomeCapture docked={false} pixel={false} onMore={() => navigate('agent')} />}
             onKickoff={hasKickoff ? () => setKickoffOpen(true) : undefined}
           />
-          <HomeCapture docked={false} pixel={false} onMore={() => navigate('agent')} />
         </div>
 
         {kickoffOpen && latestKickoff && (

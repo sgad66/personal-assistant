@@ -1,327 +1,175 @@
-/* =========================================================
-   新手引导 · Onboarding Tour
-   ========================================================= */
-
 .ob-layer {
+  --ob-veil: rgba(17, 30, 29, 0.36);
   position: fixed;
   inset: 0;
   z-index: 1200;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 24px;
-  --ob-veil: rgba(22, 20, 18, 0.52);
+  padding: 12px;
 }
 
 [data-theme='dark'] .ob-layer {
-  --ob-veil: rgba(0, 0, 0, 0.68);
+  --ob-veil: rgba(4, 9, 17, 0.55);
 }
 
-/* 无高亮目标时整屏压暗 */
 .ob-layer.is-dim {
   background: var(--ob-veil);
-  backdrop-filter: blur(2px);
 }
 
-.ob-layer.is-waiting {
-  background: var(--ob-veil);
-}
-
-/* 高亮区域的镂空：靠超大阴影把四周压暗 */
 .ob-spotlight {
   position: fixed;
-  border-radius: 14px;
-  box-shadow:
-    0 0 0 100vmax var(--ob-veil),
-    0 0 0 1px color-mix(in srgb, var(--accent) 60%, transparent);
+  border-radius: var(--r-md);
+  box-shadow: 0 0 0 100vmax var(--ob-veil);
+  outline: 2px solid var(--accent);
   pointer-events: none;
-  transition:
-    left 180ms cubic-bezier(0.22, 0.8, 0.3, 1),
-    top 180ms cubic-bezier(0.22, 0.8, 0.3, 1),
-    width 180ms cubic-bezier(0.22, 0.8, 0.3, 1),
-    height 180ms cubic-bezier(0.22, 0.8, 0.3, 1);
 }
-
-.ob-spotlight::after {
-  content: '';
-  position: absolute;
-  inset: -5px;
-  border-radius: inherit;
-  border: 2px solid var(--accent);
-  animation: ob-ring 2.4s ease-in-out infinite;
-}
-
-@keyframes ob-ring {
-  0%,
-  100% {
-    opacity: 0.45;
-  }
-  50% {
-    opacity: 0.95;
-  }
-}
-
-/* ---------- 卡片 ---------- */
 
 .ob-card {
-  position: relative;
+  position: fixed;
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  max-height: calc(100vh - 48px);
-  overflow-y: auto;
-  padding: 18px 20px 16px;
-  border-radius: var(--r-xl);
-  border: 1px solid var(--line-strong);
+  width: min(392px, calc(100vw - 24px));
+  max-height: calc(100vh - 24px);
+  padding: 20px 22px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
   background: var(--surface);
   color: var(--ink);
   box-shadow: var(--shadow-lg);
-  animation: ob-card-in 220ms cubic-bezier(0.22, 0.8, 0.3, 1);
+  animation: ob-fade 150ms ease-out;
 }
 
-.ob-card.is-anchored {
-  position: fixed;
-  animation-duration: 180ms;
+@keyframes ob-fade {
+  from { opacity: 0; }
 }
 
-.ob-card.is-pending {
-  opacity: 0;
-  pointer-events: none;
-}
-
-@keyframes ob-card-in {
-  from {
-    opacity: 0;
-    transform: translateY(8px) scale(0.985);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-
-.ob-progress {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 3px;
-  border-radius: var(--r-xl) var(--r-xl) 0 0;
-  background: var(--line);
-  overflow: hidden;
-}
-
-.ob-progress span {
-  display: block;
-  height: 100%;
-  background: var(--accent);
-  transition: width 260ms cubic-bezier(0.22, 0.8, 0.3, 1);
-}
-
-.ob-head {
+.ob-head,
+.ob-actions,
+.ob-btn,
+.ob-close {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-top: 2px;
 }
 
-.ob-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 3px 9px 3px 7px;
-  border-radius: 999px;
-  background: var(--accent-soft);
+.ob-head > svg {
+  flex: none;
   color: var(--accent);
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.01em;
-  white-space: nowrap;
+}
+
+.ob-title {
+  font-size: 18px;
+  font-weight: 650;
+  line-height: 1.4;
+  text-wrap: balance;
 }
 
 .ob-count {
   margin-left: auto;
-  font-size: 11px;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--muted);
   font-variant-numeric: tabular-nums;
-  color: var(--muted-2);
-  letter-spacing: 0.02em;
 }
 
 .ob-close {
-  display: inline-grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  margin-left: 2px;
-  border-radius: 50%;
+  flex: none;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  margin-right: -5px;
+  border-radius: var(--r-sm);
   color: var(--muted);
-  transition: background 150ms ease, color 150ms ease;
 }
 
-.ob-close:hover {
-  background: var(--surface-2);
-  color: var(--ink);
-}
-
-.ob-title {
-  font-size: 17px;
-  font-weight: 650;
-  line-height: 1.38;
-  letter-spacing: -0.01em;
-}
-
-.ob-body {
-  font-size: 13.5px;
-  line-height: 1.68;
+.ob-copy {
+  min-height: 0;
+  overflow-y: auto;
+  margin-block: 12px 18px;
+  font-size: 14px;
   color: var(--ink-2);
-}
-
-.ob-bullets {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 11px 13px;
-  border-radius: var(--r-md);
-  background: var(--surface-2);
-  border: 1px solid var(--line);
-}
-
-.ob-bullets li {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  font-size: 12.5px;
-  line-height: 1.6;
-  color: var(--ink-2);
-}
-
-.ob-dot {
-  flex-shrink: 0;
-  width: 5px;
-  height: 5px;
-  margin-top: 8px;
-  border-radius: 50%;
-  background: var(--accent);
-  opacity: 0.75;
+  line-height: 1.75;
+  text-wrap: pretty;
 }
 
 .ob-tip {
+  margin-top: 8px;
   font-size: 12px;
-  line-height: 1.6;
+  line-height: 1.65;
   color: var(--muted);
-  padding-left: 2px;
 }
 
 .ob-actions {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-top: 4px;
-  padding-top: 12px;
-  border-top: 1px solid var(--line);
+  justify-content: flex-end;
+  white-space: nowrap;
+  font-size: 13px;
 }
 
 .ob-skip {
-  font-size: 12px;
+  margin-right: auto;
+  padding-block: 6px;
   color: var(--muted);
-  padding: 6px 4px;
-  border-radius: var(--r-sm);
-  transition: color 150ms ease;
 }
 
 .ob-skip:hover {
   color: var(--ink);
 }
 
-.ob-nav {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-}
-
 .ob-btn {
-  padding: 8px 16px;
-  border-radius: 999px;
-  font-size: 13px;
+  min-height: 34px;
+  padding: 6px 13px;
+  border-radius: var(--r-sm);
   font-weight: 600;
-  transition: transform 140ms ease, background 150ms ease, opacity 150ms ease;
 }
 
-.ob-btn:active {
-  transform: scale(0.97);
+.ob-close:hover,
+.ob-btn:not(.ob-btn-primary):hover {
+  color: var(--ink);
+  background: var(--surface-2);
 }
 
 .ob-btn-primary {
   background: var(--accent);
   color: var(--accent-text);
-  box-shadow: 0 3px 10px color-mix(in srgb, var(--accent) 32%, transparent);
 }
 
 .ob-btn-primary:hover {
-  filter: brightness(1.06);
+  background: color-mix(in srgb, var(--accent) 90%, var(--ink));
 }
 
-.ob-btn-ghost {
-  color: var(--ink-2);
-  background: var(--surface-2);
-  border: 1px solid var(--line-strong);
+.ob-btn:active {
+  transform: translateY(1px);
 }
 
-.ob-btn-ghost:hover {
+html[data-ui-theme='pixel16'] .ob-card,
+html[data-ui-theme='pixel16'] .ob-btn-primary {
+  border: 2px solid var(--px-border);
+  box-shadow: 3px 3px 0 var(--px-border);
+}
+
+html[data-ui-theme='pixel16'] .ob-head > svg {
   color: var(--ink);
 }
 
-/* ---------- 像素风适配 ---------- */
-
-html[data-ui-theme='pixel16'] .ob-layer {
-  font-family: "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif;
+html[data-ui-theme='pixel16'] .ob-btn-primary {
+  box-shadow: 2px 2px 0 var(--px-border);
 }
 
-html[data-ui-theme='pixel16'] .ob-card {
-  border-radius: 0;
-  border: 2px solid var(--ink);
-  box-shadow: 0 0 0 4px var(--accent-soft);
+html[data-ui-theme='nebula'] .ob-card {
+  border-color: var(--line-strong);
+  box-shadow: var(--nebula-glow);
 }
 
-html[data-ui-theme='pixel16'] .ob-card.is-anchored {
-  box-shadow: 0 0 0 4px var(--accent-soft);
+@media (max-width: 560px), (max-height: 520px) {
+  .ob-card { padding: 12px; }
+  .ob-head, .ob-actions { gap: 6px; }
+  .ob-title { font-size: 16px; }
+  .ob-copy { margin-block: 8px 12px; font-size: 13px; line-height: 1.6; }
+  .ob-tip { margin-top: 6px; }
+  .ob-btn { padding: 5px 9px; gap: 4px; }
 }
 
-html[data-ui-theme='pixel16'] .ob-spotlight,
-html[data-ui-theme='pixel16'] .ob-spotlight::after {
-  border-radius: 0;
-}
-
-html[data-ui-theme='pixel16'] .ob-badge,
-html[data-ui-theme='pixel16'] .ob-bullets,
-html[data-ui-theme='pixel16'] .ob-btn,
-html[data-ui-theme='pixel16'] .ob-close {
-  border-radius: 0;
-}
-
-html[data-ui-theme='pixel16'] .ob-progress {
-  border-radius: 0;
-}
-
-html[data-ui-theme='pixel16'] .ob-tip {
-  letter-spacing: 0;
-}
-
-/* ---------- 窄屏 ---------- */
-
-@media (max-width: 560px) {
-  .ob-layer {
-    padding: 12px;
-    align-items: flex-end;
-  }
-
-  .ob-card,
-  .ob-card.is-anchored {
-    position: relative;
-    left: auto !important;
-    top: auto !important;
-    width: 100% !important;
-    max-height: 72vh;
-  }
+@media (max-width: 400px) {
+  .ob-head > svg, .ob-btn > svg { display: none; }
 }

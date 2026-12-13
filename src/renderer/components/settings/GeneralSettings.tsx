@@ -1,18 +1,23 @@
 import React, { useEffect, useState } from 'react'
 import type { AutoLaunchPatch, AutoLaunchSettings } from '@shared/ipc-contracts'
 import { usePreferencesStore, type UiStyle } from '../../stores/preferences-store'
+import { usePixelStore } from '../../pixel/pixel-store'
+import { skyModeOfHour } from '../../pixel/sky-math'
+import Icon from '../Icon'
 import Toggle from './Toggle'
 import type { OrbSkin } from '@shared/forum'
 
 const THEME_OPTIONS: readonly { readonly style: UiStyle; readonly name: string; readonly hint: string }[] = [
-  { style: 'classic', name: '简约暖纸', hint: '留白纸感 · 浅色/深色' },
-  { style: 'pixel16', name: '16-Bit 像素 RPG', hint: '昼夜天空 · 像素小动物' },
-  { style: 'nebula', name: '星云轨道', hint: '今天是一条行星轨道 · 可旋转的 3D 星云' }
+  { style: 'classic', name: '简约暖纸', hint: '浅色与深色' },
+  { style: 'pixel16', name: '16-Bit 像素 RPG', hint: '随昼夜变换' },
+  { style: 'nebula', name: '星云轨道', hint: '可旋转的星空' }
 ]
 
 export default function GeneralSettings(): React.ReactElement {
   const theme = usePreferencesStore((state) => state.theme)
   const toggleTheme = usePreferencesStore((state) => state.toggleTheme)
+  const pixelNight = usePixelStore((state) => skyModeOfHour(state.minutesOfDay / 60) === 'night')
+  const switchDayNight = usePixelStore((state) => state.quickSwitchDayNight)
   const uiStyle = usePreferencesStore((state) => state.uiStyle)
   const setUiStyle = usePreferencesStore((state) => state.setUiStyle)
   const navPosition = usePreferencesStore((state) => state.navPosition)
@@ -62,13 +67,8 @@ export default function GeneralSettings(): React.ReactElement {
       <section className="settings-card">
         <header className="settings-head">
           <h2>外观</h2>
-          <p>三套主题全部功能均已适配，切换后立即生效。</p>
         </header>
         <div className="settings-row settings-row-theme">
-          <div className="settings-row-copy">
-            <strong>界面主题</strong>
-            <p>可在简约暖纸、16-Bit 像素 RPG 与星云轨道之间随时切换。</p>
-          </div>
           <div className="theme-style-grid" role="radiogroup" aria-label="界面主题">
             {THEME_OPTIONS.map((option) => {
               const active = uiStyle === option.style
@@ -81,18 +81,12 @@ export default function GeneralSettings(): React.ReactElement {
                   className={`theme-style-card ${active ? 'is-active' : ''}`}
                   onClick={() => setUiStyle(option.style)}
                 >
-                  <span className={`theme-style-swatch is-${option.style}`} aria-hidden="true">
-                    <i className="swatch-dot is-a" />
-                    <i className="swatch-dot is-b" />
-                    <i className="swatch-bar" />
-                  </span>
+                  <span className={`theme-preview is-${option.style}`} aria-hidden="true" />
                   <span className="theme-style-meta">
-                    <strong>
-                      {option.name}
-                      {active && <span className="theme-style-tag">当前</span>}
-                    </strong>
+                    <strong>{option.name}</strong>
                     <span>{option.hint}</span>
                   </span>
+                  {active && <span className="theme-style-check"><Icon name="check" size={14} strokeWidth={2.5} /></span>}
                 </button>
               )
             })}
@@ -101,11 +95,6 @@ export default function GeneralSettings(): React.ReactElement {
         <div className="settings-row">
           <div className="settings-row-copy">
             <strong>导航栏位置</strong>
-            <p>
-              {navPosition === 'center'
-                ? '主导航居中显示在顶栏，包含好友、社群和更多。'
-                : '主导航在窗口左侧从上到下排列，包含好友、社群和更多。'}
-            </p>
           </div>
           <div className="segmented" role="radiogroup" aria-label="导航栏位置">
             <button
@@ -131,7 +120,7 @@ export default function GeneralSettings(): React.ReactElement {
         <div className="settings-row">
           <div className="settings-row-copy">
             <strong>悬浮球皮肤</strong>
-            <p>单独设置侧边悬浮球的外观，主窗口和日程小窗保持原主题。</p>
+            <p>只改变悬浮球的外观。</p>
             {skinError && <p role="alert">无法读写悬浮球皮肤</p>}
           </div>
           <select className="orb-skin-select" aria-label="悬浮球皮肤" value={skin} onChange={async e => {
@@ -145,22 +134,21 @@ export default function GeneralSettings(): React.ReactElement {
         <div className="settings-row">
           <div className="settings-row-copy">
             <strong>深色模式</strong>
-            <p>
-              {uiStyle === 'pixel16'
-                ? '像素主题默认跟随昼夜天空自动切换，也可在顶栏手动切换日夜。'
-                : uiStyle === 'nebula'
-                  ? '星云主题始终是夜空，切回其它主题后此开关生效。'
-                  : '夜间使用更柔和，配色与浅色模式一一对应。'}
-            </p>
+            {uiStyle === 'pixel16' && <p>切换像素世界的白昼和星夜。</p>}
+            {uiStyle === 'nebula' && <p>星云轨道始终使用深色。</p>}
           </div>
-          <Toggle on={uiStyle === 'nebula' || theme === 'dark'} label="切换深色模式" onClick={toggleTheme} />
+          <Toggle
+            on={uiStyle === 'pixel16' ? pixelNight : uiStyle === 'nebula' || theme === 'dark'}
+            disabled={uiStyle === 'nebula'}
+            label="切换深色模式"
+            onClick={uiStyle === 'pixel16' ? switchDayNight : toggleTheme}
+          />
         </div>
       </section>
 
       <section className="settings-card">
         <header className="settings-head">
           <h2>输入</h2>
-          <p>对话与快速录入时的键盘习惯。</p>
         </header>
         <div className="settings-row">
           <div className="settings-row-copy">
@@ -197,7 +185,6 @@ export default function GeneralSettings(): React.ReactElement {
       <section className="settings-card">
         <header className="settings-head">
           <h2>启动与窗口</h2>
-          <p>让助理在后台常驻，提醒与跟进才不会错过。</p>
         </header>
         <div className="settings-row">
           <div className="settings-row-copy">
@@ -211,7 +198,7 @@ export default function GeneralSettings(): React.ReactElement {
             <strong>开机自启动</strong>
             <p>
               {autoLaunch.supported
-                ? '开机登录系统后自动启动 AI 日程助手，避免错过日程提醒与桌面跟进。'
+                ? '登录系统后自动启动应用。'
                 : '当前运行环境不支持配置系统开机自启动。'}
             </p>
           </div>
@@ -227,8 +214,8 @@ export default function GeneralSettings(): React.ReactElement {
             <strong>开机静默启动</strong>
             <p>
               {autoLaunch.silent
-                ? '开机自启动时静默驻留系统托盘，不弹出加载页和主窗口，点击托盘图标即可随时打开。'
-                : '开机自启动时将显示加载进度界面并直接打开主窗口。'}
+                ? '自动启动后只显示托盘图标，点击即可打开。'
+                : '自动启动后直接打开主窗口。'}
             </p>
           </div>
           <Toggle

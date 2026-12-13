@@ -23,6 +23,8 @@ import './styles/onboarding.css'
 import './styles/focus-mode.css'
 import './styles/friends.css'
 import './styles/community.css'
+import './styles/workpages.css'
+import './styles/preferences.css'
 
 const savedTheme = localStorage.getItem('pa-theme-v2')
 document.documentElement.dataset.theme = savedTheme === 'dark' ? 'dark' : 'light'

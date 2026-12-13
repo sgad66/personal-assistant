@@ -5,17 +5,17 @@
    ========================================================= */
 
 html[data-ui-theme="nebula"] {
-  --paper: #060918;
+  --paper: #090E20;
   --paper-2: #0B1026;
-  --surface: #121834;
-  --surface-2: #1A2246;
+  --surface: #141B34;
+  --surface-2: #1E2746;
   --ink: #F4F7FF;
   --ink-2: #CFD9F5;
   --muted: #93A1CC;
   --muted-2: #64719E;
   --line: rgba(196, 214, 255, 0.11);
   --line-strong: rgba(206, 224, 255, 0.22);
-  --accent: #C7A4FF;
+  --accent: #BBA8FB;
   --accent-2: #7FB2FF;
   --accent-soft: rgba(179, 150, 255, 0.15);
   --accent-text: #1A0E2E;
@@ -54,12 +54,7 @@ html[data-ui-theme="nebula"] body {
 
 /* A painted, static nebula for the secondary pages (Home draws a live one on canvas). */
 html[data-ui-theme="nebula"] .app-shell {
-  background:
-    radial-gradient(60% 50% at 18% 22%, rgba(66, 92, 196, 0.28), transparent 70%),
-    radial-gradient(45% 40% at 82% 18%, rgba(44, 150, 196, 0.2), transparent 72%),
-    radial-gradient(55% 45% at 72% 82%, rgba(138, 88, 196, 0.2), transparent 70%),
-    radial-gradient(40% 35% at 30% 86%, rgba(56, 78, 210, 0.2), transparent 72%),
-    radial-gradient(120% 90% at 50% 50%, #0E1536 0%, #070B1E 60%, #040612 100%);
+  background: var(--paper);
 }
 
 html[data-ui-theme="nebula"] .app-shell::before {
@@ -118,96 +113,6 @@ html[data-ui-theme="nebula"] .sidebar.nebula-topbar {
 
 .nebula-topbar > * {
   pointer-events: auto;
-}
-
-.nebula-brand {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.22em;
-  color: rgba(243, 238, 255, 0.86);
-}
-
-.nebula-brand em {
-  font-family: var(--nebula-serif);
-  font-style: italic;
-  font-weight: 400;
-  letter-spacing: 0.08em;
-  color: rgba(224, 198, 255, 0.9);
-}
-
-.nebula-brand-mark {
-  position: relative;
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background: radial-gradient(circle at 35% 35%, #fff, #b8d2ff 48%, #4d70cc 100%);
-  box-shadow: 0 0 12px rgba(154, 194, 255, 0.8);
-}
-
-.nebula-brand-mark::after {
-  content: "";
-  position: absolute;
-  inset: -5px -8px;
-  border-radius: 50%;
-  border: 1px solid rgba(206, 224, 255, 0.45);
-  transform: rotate(-18deg) scaleY(0.38);
-}
-
-.nebula-links {
-  display: inline-flex;
-  align-items: center;
-  gap: 26px;
-}
-
-.nebula-links > button {
-  position: relative;
-  padding: 6px 0;
-  font-size: 13px;
-  letter-spacing: 0.14em;
-  color: rgba(208, 218, 248, 0.62);
-  transition: color 220ms ease;
-}
-
-.nebula-links > button:hover {
-  color: #fff;
-}
-
-.nebula-links > button::after {
-  content: "";
-  position: absolute;
-  left: 50%;
-  bottom: -2px;
-  width: 0;
-  height: 1px;
-  background: linear-gradient(90deg, transparent, #c8e0ff, #b396ff, transparent);
-  box-shadow: 0 0 8px rgba(186, 212, 255, 0.85);
-  transform: translateX(-50%);
-  transition: width 320ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.nebula-links > button.is-active {
-  color: #fff;
-}
-
-.nebula-links > button.is-active::after {
-  width: 120%;
-}
-
-.nebula-links > .nebula-more {
-  display: inline-flex;
-  gap: 3px;
-  padding: 8px 2px;
-  letter-spacing: 0;
-}
-
-.nebula-more span {
-  width: 3px;
-  height: 3px;
-  border-radius: 50%;
-  background: currentColor;
 }
 
 /* ---------------------------------------------------------------- Home scene */
@@ -1750,16 +1655,6 @@ html[data-ui-theme="nebula"] .bubble.user {
   box-shadow: 0 8px 26px rgba(126, 168, 255, 0.28);
 }
 
-html[data-ui-theme="nebula"] .btn-primary {
-  background: linear-gradient(135deg, #7ea8ff 0%, #b396ff 60%, #e8a8d4 100%);
-  color: #fff;
-}
-
-html[data-ui-theme="nebula"] .btn-primary:hover:not(:disabled) {
-  background: linear-gradient(135deg, #92b6ff 0%, #c0a6ff 60%, #eeb7dc 100%);
-  box-shadow: 0 0 22px rgba(146, 182, 255, 0.35);
-}
-
 html[data-ui-theme="nebula"] .btn-ghost {
   background: rgba(255, 255, 255, 0.04);
   border-color: var(--nebula-edge);
@@ -1798,39 +1693,6 @@ html[data-ui-theme="nebula"] .summary-toast {
   to { opacity: 1; transform: translateY(0); }
 }
 
-/* Settings theme swatch */
-.theme-style-swatch.is-nebula {
-  background:
-    radial-gradient(60% 70% at 25% 30%, rgba(200, 90, 220, 0.7), transparent 70%),
-    radial-gradient(60% 70% at 80% 70%, rgba(70, 180, 230, 0.55), transparent 70%),
-    #120a30;
-  border-color: rgba(206, 188, 255, 0.35);
-}
-
-.theme-style-swatch.is-nebula .swatch-dot.is-a,
-.theme-style-swatch.is-nebula .swatch-dot.is-b {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-}
-
-.theme-style-swatch.is-nebula .swatch-dot.is-a {
-  background: radial-gradient(circle at 35% 30%, #fff, #f48ac6 60%);
-  box-shadow: 0 0 6px #f48ac6;
-}
-
-.theme-style-swatch.is-nebula .swatch-dot.is-b {
-  background: radial-gradient(circle at 35% 30%, #fff, #55e3e0 60%);
-  box-shadow: 0 0 6px #55e3e0;
-}
-
-.theme-style-swatch.is-nebula .swatch-bar {
-  grid-column: 1 / -1;
-  height: 4px;
-  border-radius: 999px;
-  background: linear-gradient(90deg, rgba(255, 255, 255, 0.2), rgba(255, 255, 255, 0.8), rgba(255, 255, 255, 0.2));
-}
-
 html[data-ui-theme="nebula"] :focus-visible {
   outline: 1.5px solid rgba(247, 198, 255, 0.85);
   outline-offset: 3px;
@@ -1841,15 +1703,6 @@ html[data-ui-theme="nebula"] :focus-visible {
 @media (max-width: 760px) {
   html[data-ui-theme="nebula"] .sidebar.nebula-topbar {
     padding: 0 16px;
-  }
-
-  .nebula-brand em {
-    display: none;
-  }
-
-  .nebula-links {
-    gap: 16px;
-    padding-block: 3px;
   }
 
   .nebula-views {

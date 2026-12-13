@@ -30,14 +30,14 @@ const GROUPS: readonly Group[] = [
       {
         key: 'board',
         title: '自定义看板',
-        hint: '今日节奏、打卡、专注计时等组件，可增删与排序',
+        hint: '选择并排列今日节奏、打卡和专注计时等组件',
         icon: 'calendar',
         page: 'board'
       },
       {
         key: 'memory',
         title: '长期记忆',
-        hint: '助理记住的偏好、习惯与承诺，可手动增删、置顶',
+        hint: '查看、编辑或置顶偏好、习惯与承诺',
         icon: 'pin',
         page: 'memory'
       }
@@ -61,8 +61,8 @@ const GROUPS: readonly Group[] = [
       {
         key: 'tour',
         title: '新手教程',
-        hint: '再看一遍：录入、目标、看板、托盘分别怎么用',
-        icon: 'spark',
+        hint: '了解快速录入、目标、看板和托盘的用法',
+        icon: 'play',
         action: 'tour'
       }
     ]
@@ -92,31 +92,37 @@ export default function MorePage(): React.ReactElement {
       <header className="page-top">
         <div className="page-top-copy">
           <h1>更多</h1>
-          <p>AI 状态：{aiStatusLabel(aiStatus)}</p>
         </div>
+        <button type="button" className="more-service" onClick={() => openSettings('ai')} title="管理模型连接">
+          <Icon name={aiStatus === 'local' ? 'panel' : 'globe'} size={16} />
+          {aiStatusLabel(aiStatus)}
+          <Icon name="chevronRight" size={14} />
+        </button>
       </header>
 
-      {GROUPS.map((group) => (
-        <section key={group.key} className="more-group" aria-label={group.title}>
-          <h2 className="more-group-title">{group.title}</h2>
-          <ul className="more-list">
-            {group.entries.map((entry) => (
-              <li key={entry.key}>
-                <button type="button" className="more-row" onClick={() => activate(entry)}>
-                  <span className="more-row-icon" aria-hidden="true">
-                    <Icon name={entry.icon} size={18} />
-                  </span>
-                  <span className="more-row-copy">
-                    <strong>{entry.title}</strong>
-                    <span>{entry.hint}</span>
-                  </span>
-                  <Icon name="chevronRight" size={16} />
-                </button>
-              </li>
-            ))}
-          </ul>
-        </section>
-      ))}
+      <div className="more-groups">
+        {GROUPS.map((group) => (
+          <section key={group.key} className="more-group" data-group={group.key} aria-label={group.title}>
+            <h2 className="more-group-title">{group.title}</h2>
+            <ul className="more-list">
+              {group.entries.map((entry) => (
+                <li key={entry.key}>
+                  <button type="button" className="more-row" onClick={() => activate(entry)}>
+                    <span className="more-row-icon" aria-hidden="true">
+                      <Icon name={entry.icon} size={18} />
+                    </span>
+                    <span className="more-row-copy">
+                      <strong>{entry.title}</strong>
+                      <span>{entry.hint}</span>
+                    </span>
+                    <Icon name="chevronRight" size={16} />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ))}
+      </div>
     </main>
   )
 }

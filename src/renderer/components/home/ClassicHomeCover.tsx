@@ -26,7 +26,7 @@ function scheduleTime(item: WeekItem, today: number): string {
 }
 
 function PreviewEmpty({ icon, children }: { readonly icon: IconName; readonly children: string }): React.ReactElement {
-  return <span className="classic-home-preview-empty"><Icon name={icon} size={21} />{children}</span>
+  return <span className="classic-home-preview-empty"><Icon name={icon} size={38} strokeWidth={1.25} />{children}</span>
 }
 
 function WeekPreview({ week, today, items }: {
@@ -77,7 +77,7 @@ function AssignmentsPreview({ items, now }: {
               {formatDateShort(Date.parse(item.due))}
             </time>
           </span>
-        )) : <PreviewEmpty icon="check">{items.length ? '待办已全部完成' : '暂无未完成待办'}</PreviewEmpty>}
+        )) : <PreviewEmpty icon="checkCircle">{items.length ? '待办已全部完成' : '暂无未完成待办'}</PreviewEmpty>}
       </span>
       {items.length > 0 && (
         <span className="classic-home-task-progress">
@@ -98,7 +98,7 @@ function ThoughtsPreview({ thoughts }: { readonly thoughts: readonly Thought[] }
           <span className="classic-home-preview-label">{item.text}</span>
           <time className="classic-home-preview-time" dateTime={formatLocalDate(item.updatedAt)}>{formatDateShort(item.updatedAt)}</time>
         </span>
-      )) : <PreviewEmpty icon="note">暂无随想</PreviewEmpty>}
+      )) : <PreviewEmpty icon="pencil">暂无随想</PreviewEmpty>}
     </span>
   )
 }
@@ -108,11 +108,11 @@ function ReviewPreview({ note, review }: { readonly note?: string; readonly revi
   return (
     <span className="classic-home-journal">
       <span className="classic-home-journal-page">
-        <span className="classic-home-journal-label"><Icon name="spark" size={15} />AI 复盘</span>
+        <span className="classic-home-journal-label">AI 复盘</span>
         <span className="classic-home-journal-excerpt">{summary || '尚未生成'}</span>
       </span>
       <span className="classic-home-journal-page">
-        <span className="classic-home-journal-label"><Icon name="note" size={15} />我的手记</span>
+        <span className="classic-home-journal-label">我的手记</span>
         <span className="classic-home-journal-excerpt">{note?.trim() || '尚未记录'}</span>
       </span>
     </span>
@@ -124,11 +124,12 @@ interface Props {
   readonly week?: WeekView
   readonly thoughts: readonly Thought[]
   readonly onThoughtsChange: (thoughts: readonly Thought[]) => void
+  readonly capture: React.ReactNode
   readonly focusPanel: React.ReactNode
   readonly onKickoff?: () => void
 }
 
-export default function ClassicHomeCover({ now, week, thoughts, onThoughtsChange, focusPanel, onKickoff }: Props): React.ReactElement {
+export default function ClassicHomeCover({ now, week, thoughts, onThoughtsChange, capture, focusPanel, onKickoff }: Props): React.ReactElement {
   const [view, setView] = useState<CoverView>()
   const lastView = useRef<CoverView>()
   const buttons = useRef<Partial<Record<CoverView, HTMLButtonElement | null>>>({})
@@ -164,7 +165,6 @@ export default function ClassicHomeCover({ now, week, thoughts, onThoughtsChange
     thoughts: thoughts.length + ' 条',
     review: formatDateShort(now)
   }
-  const hour = new Date(now).getHours()
 
   return (
     <div ref={container} className="classic-home-content">
@@ -184,8 +184,21 @@ export default function ClassicHomeCover({ now, week, thoughts, onThoughtsChange
             : focusPanel}
         </section>
       ) : (
+        <header className="classic-home-clock">
+          <time dateTime={formatTime(now)}>{formatTime(now)}</time>
+          <div>
+            <span>{formatDateShort(now)} · {weekdayLong(now)}</span>
+            <button ref={(element) => { buttons.current.focus = element }} type="button" onClick={() => open('focus')}>
+              近期焦点
+            </button>
+            {onKickoff && <button type="button" onClick={onKickoff}>明日启动包</button>}
+          </div>
+        </header>
+      )}
+      {capture}
+      {!view && (
         <div className="classic-home-grid">
-          {cards.map(({ id, label, icon }) => (
+          {cards.map(({ id, label }) => (
             <button
               key={id}
               ref={(element) => { buttons.current[id] = element }}
@@ -196,27 +209,15 @@ export default function ClassicHomeCover({ now, week, thoughts, onThoughtsChange
               onClick={() => open(id)}
             >
               <span className="classic-home-tile-head">
-                <span className="classic-home-tile-icon"><Icon name={icon} size={20} /></span>
                 <span className="classic-home-tile-label">{label}</span>
                 {details[id] && <span className="classic-home-tile-detail">{details[id]}</span>}
+                <Icon name="chevronRight" size={16} />
               </span>
               <span id={'classic-home-preview-' + id} className="classic-home-tile-body">
                 {previews[id]}
               </span>
             </button>
           ))}
-          <div className="classic-home-clock">
-            <Icon name={hour >= 6 && hour < 18 ? 'sun' : 'moon'} size={18} className="classic-home-clock-symbol" />
-            <time dateTime={formatTime(now)}>{formatTime(now)}</time>
-            <span>{formatDateShort(now)} · {weekdayLong(now)}</span>
-            <button ref={(element) => { buttons.current.focus = element }} type="button" className="btn btn-quiet btn-sm" onClick={() => open('focus')}>
-              <Icon name="target" size={15} />
-              近期焦点
-            </button>
-            {onKickoff && (
-              <button type="button" className="btn btn-quiet btn-sm" onClick={onKickoff}>明日启动包</button>
-            )}
-          </div>
         </div>
       )}
     </div>

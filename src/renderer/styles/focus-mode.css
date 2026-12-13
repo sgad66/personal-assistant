@@ -1,148 +1,157 @@
-.focus-workspace {
+/* One distraction-free surface, including the separate 310 × 154 window. */
+html[data-ui-theme] :is(.focus-workspace, .focus-float) {
+  --ivory: #fff4db;
+  --glass: rgba(15, 48, 57, .64);
+  --edge: rgba(236, 249, 243, .26);
+  display: flex;
+  flex-direction: column;
   height: 100%;
   overflow: auto;
-  padding: clamp(16px, 4vw, 40px);
-  background: var(--paper);
-  color: var(--ink);
+  background: #153742 url('../assets/focus.png') center / cover no-repeat;
+  color: #fffaf0;
+  color-scheme: dark;
+  font: 15px/1.5 "Segoe UI", "Microsoft YaHei UI", sans-serif;
+  image-rendering: auto;
 }
 
-.focus-top,
-.focus-session-top {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 12px;
-}
-
-.focus-top {
-  align-items: center;
-}
-
-.focus-top > span {
+.focus-workspace { padding: clamp(12px, 3vh, 36px) clamp(14px, 3.5vw, 60px); }
+.focus-top, .focus-top h1, .focus-button, .focus-task, .focus-minutes, .focus-schedule li {
   display: flex;
   align-items: center;
-  gap: 8px;
-  font-weight: 650;
+  gap: 10px;
 }
-
-.focus-setup {
-  display: grid;
-  gap: 16px;
-  width: min(100%, 540px);
-  margin: clamp(20px, 8vh, 80px) auto 0;
+.focus-top, .focus-schedule li { justify-content: space-between; }
+.focus-top h1, .focus-current-clock { text-shadow: 0 1px 6px #0a2630; }
+.focus-top h1, .focus-end h2, .focus-schedule h2 { font-weight: 500; font-size: 17px; }
+.focus-top h1 { letter-spacing: .05em; }
+.focus-setup, .focus-session-top, .focus-custom, .focus-timer-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 0;
+  width: 100%;
 }
-
-.focus-custom,
-.focus-schedule,
-.focus-timer-card,
-.focus-end {
-  padding: clamp(14px, 3vw, 24px);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--r-lg);
-  background: var(--surface);
-  color: var(--ink);
+.focus-setup, .focus-session-top { margin: auto; padding-block: 2vh 7vh; gap: 20px; }
+.focus-session-top { flex: 1 0 auto; }
+.focus-current-clock { align-self: start; display: flex; align-items: center; gap: 16px; font-size: 14px; }
+.focus-current-clock time { font-size: 18px; font-variant-numeric: tabular-nums; }
+.focus-custom { gap: clamp(12px, 2.2vh, 22px); }
+.focus-button, .focus-task, .focus-minutes, .focus-schedule {
+  background: var(--glass);
+  border: 1px solid var(--edge);
+  border-radius: 999px;
+  backdrop-filter: blur(14px);
 }
-
-.focus-custom {
-  display: grid;
-  gap: 14px;
-}
-
-.focus-custom h1 { font-size: 20px; }
-.focus-schedule h2, .focus-end h2 { font-size: 17px; }
-
-.focus-custom label {
-  display: grid;
-  gap: 4px;
+.focus-button {
+  justify-content: center;
+  min-height: 40px;
+  padding: 0 16px;
+  color: inherit;
   font-size: 14px;
+  white-space: nowrap;
+  transition: background .18s, border-color .18s, transform .18s;
 }
-
+.focus-top .focus-button { background: none; border-color: transparent; backdrop-filter: none; font-size: 16px; }
+.focus-button:enabled:hover, .focus-task:focus-within, .focus-minutes:focus-within {
+  background: rgba(36, 73, 80, .83);
+  border-color: rgba(255, 249, 219, .66);
+}
+.focus-button:enabled:active { transform: scale(.98); }
+.focus-button.focus-primary, .focus-button[aria-pressed="true"] { background: var(--ivory); color: #163c43; }
+.focus-button.focus-primary:enabled:hover, .focus-button[aria-pressed="true"]:hover { background: white; }
+.focus-button:disabled { opacity: .76; }
+.focus-custom .focus-primary { min-height: 50px; width: min(236px, 100%); margin-top: 1.3vh; font-size: 17px; font-weight: 600; }
+.focus-task, .focus-durations, .focus-schedule { width: min(100%, 436px); }
+.focus-task { padding: 0 18px; min-height: 48px; }
+.focus-task svg { flex: none; }
+.focus-durations { display: grid; grid-template-columns: repeat(3, 1fr) 1.25fr; gap: 10px; }
+.focus-durations button { padding-inline: 6px; }
+.focus-minutes { gap: 5px; justify-content: center; font-size: 14px; white-space: nowrap; }
 html[data-ui-theme] .focus-custom input {
   width: 100%;
   min-width: 0;
-  padding: 8px 10px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--r-sm);
-  background: var(--paper);
-  color: var(--ink);
+  background: transparent;
+  border: 0;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  box-shadow: none;
+  outline: 0;
 }
-
-.focus-custom button { justify-self: start; }
-
-.focus-schedule li {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px 16px;
-  padding-top: 10px;
-  margin-top: 10px;
-  border-top: 1px solid var(--line);
-}
-
-.focus-schedule li > div { min-width: 0; overflow-wrap: anywhere; }
-.focus-schedule li span { display: block; color: var(--ink-2); font-size: 13px; }
-.focus-schedule-error { color: var(--ink-2); font-size: 13px; }
-
-.focus-current-clock {
-  display: grid;
-  flex: none;
-  color: var(--ink-2);
-  font-size: 13px;
-}
-
-.focus-current-clock time,
-.focus-timer-digits {
-  color: var(--ink);
-  font-size: clamp(26px, 5vw, 42px);
-  font-weight: 650;
-  line-height: 1.15;
+html[data-ui-theme] .focus-custom .focus-minutes input {
+  width: 61px;
+  text-align: center;
+  border-bottom: 1px solid var(--edge);
   font-variant-numeric: tabular-nums;
 }
-
-.focus-timer-card {
-  display: grid;
-  width: min(100%, 350px);
-  min-width: 0;
-  gap: 6px;
-  text-align: center;
+.focus-minutes input::-webkit-inner-spin-button { opacity: .9; }
+.focus-task input::placeholder { color: #d5e2e1; }
+html[data-ui-theme] :is(.focus-workspace, .focus-float) button:focus-visible { outline: 2px solid var(--ivory); outline-offset: 3px; }
+.focus-timer-card { margin: auto; gap: 10px; text-align: center; }
+.focus-timer-digits {
+  color: var(--ivory);
+  font: 200 min(14vw, 23vh, 228px)/1.1 "Segoe UI Light", "Segoe UI", sans-serif;
+  letter-spacing: -.045em;
+  text-indent: -.045em;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 3px 18px rgba(0, 26, 34, .16);
+  margin-bottom: 2vh;
 }
-
 .focus-timer-title {
+  max-width: min(90%, 56ch);
   overflow: hidden;
+  font-size: clamp(16px, 2.6vh, 26px);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-
-.focus-timer-status { color: var(--ink-2); font-size: 12px; }
-
-.focus-timer-controls {
+.focus-timer-status { letter-spacing: .09em; color: var(--ivory); }
+.focus-timer-controls, .focus-end > div {
   display: flex;
   justify-content: center;
   flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 3px;
+  gap: 10px;
+  margin-top: 22px;
 }
-
-.focus-end::backdrop { background: rgb(0 0 0 / .38); }
-.focus-end > div { display: flex; gap: 8px; margin-top: 16px; }
-.focus-timer-error { margin-top: 8px; color: var(--danger); font-size: 13px; }
-
-.focus-float {
-  height: 100%;
-  overflow: auto;
-  background: var(--surface);
-  -webkit-app-region: drag;
+.focus-schedule { order: 1; padding: 14px 20px; border-radius: 18px; }
+.focus-schedule h2 { font-size: 14px; }
+.focus-schedule li { flex-wrap: wrap; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--edge); }
+.focus-schedule li > div { flex: 1; min-width: min(150px, 100%); overflow-wrap: anywhere; }
+.focus-schedule li span { display: block; font-size: 13px; color: #d6e0de; }
+.focus-end {
+  padding: 28px;
+  max-width: calc(100% - 20px);
+  background: #16353c;
+  color: var(--ivory);
+  border: 1px solid var(--edge);
+  border-radius: 22px;
+  text-align: center;
 }
-
-.focus-float .focus-timer-card {
-  min-height: 100%;
-  width: 100%;
-  gap: 3px;
-  padding: 10px 12px;
-  border-radius: 0;
+.focus-end::backdrop { background: rgb(0 16 24 / .5); backdrop-filter: blur(5px); }
+.focus-timer-error, .focus-schedule-error {
+  margin-inline: auto;
+  color: #ffdbc0;
+  padding: 6px 14px;
+  background: #1b343e;
+  font-size: 13px;
+  border-radius: 10px;
+  overflow-wrap: anywhere;
 }
-
-.focus-float .focus-timer-digits { font-size: 36px; }
-.focus-float button { -webkit-app-region: no-drag; }
-.focus-float .focus-timer-error { padding-inline: 10px; }
+.focus-float { -webkit-app-region: drag; }
+.focus-float .focus-timer-card { padding: 8px 12px; gap: 3px; }
+.focus-float .focus-timer-title { font-size: 14px; }
+.focus-float .focus-timer-digits { margin: 0; font-size: 36px; font-weight: 400; }
+.focus-float .focus-timer-status { font-size: 12px; }
+.focus-float .focus-timer-controls { margin-top: 3px; }
+.focus-float button { -webkit-app-region: no-drag; padding: 0 12px; min-height: 31px; }
+@media (max-width: 480px) {
+  .focus-durations { grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .focus-minutes { grid-column: 1 / -1; min-height: 36px; }
+  .focus-durations button { font-size: 13px; }
+}
+@media (max-height: 530px) {
+  .focus-setup, .focus-session-top { padding-block: 8px; gap: 8px; }
+  .focus-custom { gap: 8px; }
+  .focus-custom .focus-primary { min-height: 40px; margin-top: 4px; }
+  .focus-timer-digits { margin: 0; }
+  .focus-timer-controls { margin-top: 6px; }
+}

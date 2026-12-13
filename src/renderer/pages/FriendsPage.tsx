@@ -98,10 +98,13 @@ export default function FriendsPage() {
       {view && <>
         {(!narrow || !chat || !friend) && <Directory view={view} pick={pick} account={account} add={add} run={run}/>}
         {!friend && !narrow && <section className="fr-welcome">
-          <div className="fr-symbol"><Icon name="friends" size={38}/></div>
+          <div className="fr-symbol"><Icon name="friends" size={52} strokeWidth={1.35}/></div>
           <h2>添加第一位好友</h2>
-          <p>互换名片后，就能聊天、分享日程和知识胶囊。</p>
-          <button className="fr-primary" onClick={add}><Icon name="plus" size={16}/>添加好友</button>
+          <p>与好友互换名片，开始聊天或分享日程。</p>
+          <div className="fr-end">
+            <button className="fr-secondary" onClick={account}>我的名片</button>
+            <button className="fr-primary" onClick={add}><Icon name="plus" size={16}/>添加好友</button>
+          </div>
         </section>}
         {friend && (!narrow || chat) && <>
           <Chat key={friend.pubkey} friend={friend} entries={view.history} run={run} more={view.more}

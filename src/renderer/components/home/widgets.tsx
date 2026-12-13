@@ -86,7 +86,6 @@ function WidgetHead({ id, right }: { readonly id: WidgetId; readonly right?: Rea
   return (
     <header className="panel-head">
       <div>
-        <span className="eyebrow">{meta.eyebrow}</span>
         <h2>{meta.title}</h2>
       </div>
       {right}
@@ -157,7 +156,7 @@ function RhythmWidget({ ctx }: { readonly ctx: WidgetContext }): React.ReactElem
 }
 
 function TodayWidget({ ctx }: { readonly ctx: WidgetContext }): React.ReactElement {
-  const theme = usePreferencesStore((state) => state.theme)
+  const theme = usePreferencesStore((state) => state.uiStyle === 'nebula' ? 'dark' : state.theme)
   const items = ctx.today?.items ?? []
   const dayStart = startOfDay(ctx.now)
   const busyMinutes = busyMinutesOf(items, dayStart)
@@ -165,12 +164,6 @@ function TodayWidget({ ctx }: { readonly ctx: WidgetContext }): React.ReactEleme
   const next = items
     .filter((item) => item.timeLabel === 'timed' && item.startAt > ctx.now)
     .sort((a, b) => a.startAt - b.startAt)[0]
-  const spotlight =
-    next !== undefined
-      ? `${formatTime(next.startAt)} ${next.title}`
-      : items.length > 0
-        ? '今天的安排已经结束'
-        : '今天还没有安排'
 
   return (
     <div className="today-widget-body">
@@ -180,9 +173,8 @@ function TodayWidget({ ctx }: { readonly ctx: WidgetContext }): React.ReactEleme
         <div className="today-main">
           {items.length === 0 ? (
             <div className="today-empty">
-              <span className="empty-orbit" aria-hidden="true" />
-              <h3>今天是一张白纸</h3>
-              <p>从一个具体的小目标开始，剩下的交给助理安排。</p>
+              <h3>今天还没有安排</h3>
+              <p>选择一个示例，去对话里调整时间。</p>
               <div className="today-chips">
                 <button type="button" className="prompt-chip is-small" onClick={() => ctx.prompt('今天下午 2:00 专注 2 小时')}>
                   专注 2 小时
@@ -250,16 +242,19 @@ function TodayWidget({ ctx }: { readonly ctx: WidgetContext }): React.ReactEleme
         </div>
 
         <aside className="today-side">
-          <div className="today-overview">
-            <div>
-              <span className="eyebrow">NEXT</span>
-              <strong>{spotlight}</strong>
-              <em>{next?.location ?? '留一点空白也很好'}</em>
+          {items.length > 0 && (
+            <div className="today-overview">
+              {next && (
+                <div>
+                  <strong>下一项 · {formatTime(next.startAt)} {next.title}</strong>
+                  {next.location && <em>{next.location}</em>}
+                </div>
+              )}
+              <span className="today-stat">
+                {busyMinutes > 0 ? `已排 ${formatDuration(busyMinutes * MINUTE_MS)}` : '暂无固定时段'}
+              </span>
             </div>
-            <span className="today-stat">
-              {busyMinutes > 0 ? `已排 ${formatDuration(busyMinutes * MINUTE_MS)}` : '全天空闲'}
-            </span>
-          </div>
+          )}
 
           {freeBlocks.length > 0 && (
             <div className="today-slots">

@@ -2,7 +2,6 @@ import React, { useEffect, useState } from 'react'
 import type { MemoryKind } from '@shared/domain/types'
 import { useMemoryStore } from '../stores/memory-store'
 import Icon from '../components/Icon'
-import Mascot from '../components/Mascot'
 
 const KIND_LABELS: Readonly<Record<MemoryKind, string>> = {
   profile: '个人信息',
@@ -58,9 +57,8 @@ export default function MemoryPage(): React.ReactElement {
     <main className="page settings-page memory-page">
       <header className="page-top">
         <div className="page-top-copy">
-          <span className="eyebrow">MEMORY</span>
           <h1>长期记忆</h1>
-          <p>助理从对话中学到的偏好、习惯和承诺。记忆只作参考，不会被执行成指令。</p>
+          <p>记忆仅供对话参考，不会作为指令执行。</p>
         </div>
       </header>
 
@@ -82,14 +80,16 @@ export default function MemoryPage(): React.ReactElement {
               aria-label="新增记忆"
             />
             <button type="submit" className="btn btn-primary btn-sm" disabled={draft.trim().length === 0}>
+              <Icon name="plus" size={16} />
               添加
             </button>
           </form>
           {memoryError && <p className="settings-note is-danger">{memoryError}</p>}
           {memories.length === 0 && !memoryLoading ? (
-            <div className="settings-empty-cute">
-              <Mascot mood="thinking" size={44} />
-              <p className="settings-empty">还没有记忆。对话中出现明确偏好时，助理会自动记下。</p>
+            <div className="memory-empty">
+              <Icon name="bookmark" size={32} strokeWidth={1.5} />
+              <h2>还没有记忆</h2>
+              <p>可以手动添加，也可以在对话中告诉助理你的偏好。</p>
             </div>
           ) : (
             <>
@@ -113,13 +113,15 @@ export default function MemoryPage(): React.ReactElement {
                       <button
                         type="button"
                         className={memory.pinned ? 'is-active' : ''}
+                        aria-pressed={memory.pinned}
+                        title={memory.pinned ? '取消置顶' : '置顶记忆'}
                         aria-label={memory.pinned ? '取消置顶' : '置顶记忆'}
                         onClick={() => void updateMemory({ memoryId: memory.memoryId, pinned: !memory.pinned })}
                       >
-                        <Icon name="pin" size={14} />
+                        <Icon name="thumbtack" size={16} />
                       </button>
-                      <button type="button" aria-label="删除记忆" onClick={() => void removeMemory(memory.memoryId)}>
-                        <Icon name="trash" size={14} />
+                      <button type="button" title="删除记忆" aria-label="删除记忆" onClick={() => void removeMemory(memory.memoryId)}>
+                        <Icon name="trash" size={16} />
                       </button>
                     </div>
                   </li>

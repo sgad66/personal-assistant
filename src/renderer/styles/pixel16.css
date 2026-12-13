@@ -6,18 +6,18 @@
 html[data-ui-theme="pixel16"],
 html[data-ui-theme="pixel16"][data-sky-mode="day"],
 html[data-ui-theme="pixel16"][data-sky-mode="day"][data-theme="dark"] {
-  --px-bg: #FFF9EB;
+  --px-bg: #FFF9E9;
   --px-bg-alt: #F4E8CE;
-  --px-border: #2C223B;
+  --px-border: #263755;
   --px-highlight: #FFFFFF;
   --px-shadow: #C7B28E;
-  --px-text: #221A2E;
-  --px-text-sub: #5E4E6E;
-  --px-accent: #FF6B35;
+  --px-text: #1D304E;
+  --px-text-sub: #505F77;
+  --px-accent: #FF9B60;
   --px-accent-2: #2EC4B6;
   --px-gold: #FFB703;
-  --px-btn-bg: #FFE9C7;
-  --px-active-bg: #2C223B;
+  --px-btn-bg: #FFF0CE;
+  --px-active-bg: #263755;
   --px-active-text: #FFF9EB;
   --px-track: #D4C2A3;
   --accent-text: #241628;
@@ -161,7 +161,7 @@ html[data-ui-theme="pixel16"] #root {
   overflow: hidden;
   background: #0b1020;
   color: var(--px-text);
-  font-family: 'DotGothic16', 'Silkscreen', 'PingFang SC', 'Microsoft YaHei', monospace;
+  font-family: 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', sans-serif;
   transition: color 0.35s steps(4);
 }
 
@@ -206,7 +206,7 @@ html[data-ui-theme="pixel16"] #crt-overlay {
 }
 
 html[data-ui-theme="pixel16"] body.crt-on #crt-overlay {
-  opacity: .52;
+  opacity: .2;
 }
 
 /* ==========================================================================
@@ -215,12 +215,9 @@ html[data-ui-theme="pixel16"] body.crt-on #crt-overlay {
 html[data-ui-theme="pixel16"] .pixel-panel {
   background-color: var(--px-bg);
   color: var(--px-text);
-  border: 3px solid var(--px-border);
+  border: 2px solid var(--px-border);
   border-radius: 0;
-  box-shadow:
-    inset 3px 3px 0 0 var(--px-highlight),
-    inset -3px -3px 0 0 var(--px-shadow),
-    4px 4px 0 0 rgba(0, 0, 0, 0.42);
+  box-shadow: 2px 2px 0 var(--px-border);
   transition: background-color 0.35s steps(4), border-color 0.35s steps(4);
 }
 
@@ -231,12 +228,9 @@ html[data-ui-theme="pixel16"] .pixel-btn {
   gap: 5px;
   background-color: var(--px-btn-bg);
   color: var(--px-text);
-  border: 3px solid var(--px-border);
+  border: 2px solid var(--px-border);
   border-radius: 0;
-  box-shadow:
-    inset 2px 2px 0 0 var(--px-highlight),
-    inset -2px -2px 0 0 var(--px-shadow),
-    0 4px 0 0 var(--px-border);
+  box-shadow: 0 2px 0 var(--px-border);
   font-weight: 700;
   user-select: none;
   transition: transform 0.08s steps(2), box-shadow 0.08s steps(2), background-color 0.2s steps(3);
@@ -989,7 +983,7 @@ html[data-ui-theme="pixel16"] .app-shell:not(.is-home-locked) .page {
   width: 100%;
   max-width: 1080px;
   margin: 0 auto;
-  padding: 8px 20px 28px;
+  padding: 22px 20px 28px;
 }
 
 html[data-ui-theme="pixel16"] .app-shell:not(.is-home-locked) .page.agent-page {
@@ -1007,7 +1001,7 @@ html[data-ui-theme="pixel16"] .agent-page .composer-wrap {
 
 html[data-ui-theme="pixel16"] .agent-page .agent-rail {
   border: 0 !important;
-  border-right: 3px solid var(--px-border) !important;
+  border-right: 2px solid var(--px-border) !important;
   padding: 18px 16px 16px !important;
   margin-bottom: 0 !important;
   box-shadow: none !important;
@@ -1017,14 +1011,11 @@ html[data-ui-theme="pixel16"] .agent-page .agent-rail {
 html[data-ui-theme="pixel16"] .page-top {
   background-color: var(--px-bg) !important;
   color: var(--px-text) !important;
-  border: 3px solid var(--px-border) !important;
+  border: 2px solid var(--px-border) !important;
   border-radius: 0 !important;
   padding: 12px 16px !important;
   margin-bottom: 14px !important;
-  box-shadow:
-    inset 3px 3px 0 0 var(--px-highlight),
-    inset -3px -3px 0 0 var(--px-shadow),
-    4px 4px 0 0 rgba(0, 0, 0, 0.42) !important;
+  box-shadow: 2px 2px 0 var(--px-border) !important;
 }
 
 html[data-ui-theme="pixel16"] .page-top-copy h1 {
@@ -1041,9 +1032,7 @@ html[data-ui-theme="pixel16"] .page-top-copy p {
 /* Surface framing for Agent empty view, Composer, Week panels, More rows & Goals */
 html[data-ui-theme="pixel16"] .panel,
 html[data-ui-theme="pixel16"] .card,
-html[data-ui-theme="pixel16"] .settings-card,
 html[data-ui-theme="pixel16"] .more-item,
-html[data-ui-theme="pixel16"] .more-row,
 html[data-ui-theme="pixel16"] .goal-card,
 html[data-ui-theme="pixel16"] .goals-summary,
 html[data-ui-theme="pixel16"] .goal-example,
@@ -1057,13 +1046,10 @@ html[data-ui-theme="pixel16"] .day-column,
 html[data-ui-theme="pixel16"] .agent-empty,
 html[data-ui-theme="pixel16"] .composer {
   border-radius: 0 !important;
-  border: 3px solid var(--px-border) !important;
+  border: 2px solid var(--px-border) !important;
   background-color: var(--px-bg) !important;
   color: var(--px-text) !important;
-  box-shadow:
-    inset 3px 3px 0 0 var(--px-highlight),
-    inset -3px -3px 0 0 var(--px-shadow),
-    4px 4px 0 0 rgba(0, 0, 0, 0.42) !important;
+  box-shadow: 2px 2px 0 var(--px-border) !important;
 }
 
 html[data-ui-theme="pixel16"] .day-column.is-today {
@@ -1191,7 +1177,7 @@ html[data-ui-theme="pixel16"][data-sky-mode="day"] :is(.week-pulse, .week-overvi
 
 html[data-ui-theme="pixel16"] .drawer-layer .confirm-card {
   border-radius: 0;
-  border: 3px solid var(--px-border);
+  border: 2px solid var(--px-border);
   box-shadow: inset 3px 3px var(--px-highlight), inset -3px -3px var(--px-shadow), var(--shadow-md);
 }
 
@@ -1236,13 +1222,10 @@ html[data-ui-theme="pixel16"] .today-pill {
 /* Decision / Clarification ActionPanel in RPG framing */
 html[data-ui-theme="pixel16"] .decision-card {
   border-radius: 0 !important;
-  border: 3px solid var(--px-border) !important;
+  border: 2px solid var(--px-border) !important;
   background-color: var(--px-bg) !important;
   color: var(--px-text) !important;
-  box-shadow:
-    inset 3px 3px 0 0 var(--px-highlight),
-    inset -3px -3px 0 0 var(--px-shadow),
-    4px 4px 0 0 rgba(0, 0, 0, 0.42) !important;
+  box-shadow: 2px 2px 0 var(--px-border) !important;
 }
 
 html[data-ui-theme="pixel16"] .decision-card h3,
@@ -1271,7 +1254,7 @@ html[data-ui-theme="pixel16"] .decision-quick-row .btn {
 /* Chat Bubbles & Meta Contrasts */
 html[data-ui-theme="pixel16"] .bubble.assistant {
   border-radius: 0 !important;
-  border: 3px solid var(--px-border) !important;
+  border: 2px solid var(--px-border) !important;
   background-color: var(--px-bg) !important;
   color: var(--px-text) !important;
   box-shadow:
@@ -1282,7 +1265,7 @@ html[data-ui-theme="pixel16"] .bubble.assistant {
 
 html[data-ui-theme="pixel16"] .bubble.user {
   border-radius: 0 !important;
-  border: 3px solid var(--px-border) !important;
+  border: 2px solid var(--px-border) !important;
   background-color: var(--px-active-bg) !important;
   color: var(--px-active-text) !important;
   box-shadow:
@@ -1660,7 +1643,7 @@ html[data-ui-theme="pixel16"] .px-lightbox-inner {
   padding: 12px;
   border-radius: 0;
   background-color: var(--px-bg);
-  border: 3px solid var(--px-border);
+  border: 2px solid var(--px-border);
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -1727,7 +1710,7 @@ html[data-ui-theme="pixel16"] .dialog-backdrop {
 html[data-ui-theme="pixel16"] .toast,
 html[data-ui-theme="pixel16"] .summary-toast {
   border-radius: 0 !important;
-  border: 3px solid var(--px-border) !important;
+  border: 2px solid var(--px-border) !important;
   background-color: var(--px-bg) !important;
   color: var(--px-text) !important;
   box-shadow:
@@ -1976,7 +1959,7 @@ html[data-ui-theme="pixel16"] .local-ai-progress-bar > i {
 
 html[data-ui-theme="pixel16"] .history-drawer {
   border-radius: 0 !important;
-  border-left: 3px solid var(--px-border) !important;
+  border-left: 2px solid var(--px-border) !important;
   background-color: var(--px-bg) !important;
   color: var(--px-text) !important;
 }

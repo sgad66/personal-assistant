@@ -131,7 +131,7 @@ export default function DeviceSyncSettings(): React.ReactElement {
             <div className="sync-pair-card">
               <img className="sync-qr-img" src={pairing.qrDataUrl} alt="手机配对二维码" />
               <div className="sync-pair-meta">
-                <span className="eyebrow">PAIRING CODE · {pairCountdown}</span>
+                <span className="pair-countdown">配对码 · {pairCountdown}</span>
                 <strong className="sync-pair-code">{pairing.code}</strong>
                 <p className="settings-note">
                   地址：{syncState.addresses[0] ?? '127.0.0.1'}:{syncState.port}

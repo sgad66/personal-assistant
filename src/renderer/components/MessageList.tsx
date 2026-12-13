@@ -36,7 +36,11 @@ interface MessageListProps {
   readonly onOpenGoals?: () => void
 }
 
-const EXAMPLE_PROMPTS = ['明天下午三点开项目周会', '周五 22:00 到周六 02:00 机房值班', '下周三上午碰一下方案'] as const
+const EXAMPLE_PROMPTS = [
+  { icon: 'calendar', text: '明天下午三点开项目周会' },
+  { icon: 'moon', text: '周五 22:00 到周六 02:00 机房值班' },
+  { icon: 'note', text: '下周三上午碰一下方案' }
+] as const
 
 export default function MessageList({
   messages,
@@ -74,14 +78,15 @@ export default function MessageList({
   if (messages.length === 0 && pending.length === 0 && !busy) {
     return (
       <div className="agent-empty">
-        <Mascot mood="happy" size={76} label="团子" />
-        <span className="eyebrow">START HERE</span>
+        <Icon name="bubble" size={36} strokeWidth={1.5} />
         <h2>今天想安排什么？</h2>
-        <p>说一句话、录一段语音，或者发一张带时间的通知截图，可以连续追问。</p>
-        <div className="prompt-chips">
-          {EXAMPLE_PROMPTS.map((prompt) => (
-            <button key={prompt} type="button" className="prompt-chip" onClick={() => onSuggestion?.(prompt)}>
-              {prompt}
+        <p>输入时间和事项，或选一个例子修改。</p>
+        <div className="prompt-chips" role="group" aria-label="日程示例">
+          {EXAMPLE_PROMPTS.map(({ icon, text }) => (
+            <button key={text} type="button" className="prompt-example" onClick={() => onSuggestion?.(text)}>
+              <Icon name={icon} size={17} />
+              <span>{text}</span>
+              <Icon name="arrowRight" size={16} />
             </button>
           ))}
         </div>
@@ -325,7 +330,7 @@ export default function MessageList({
                 aria-label="关闭预览"
                 onClick={() => setLightbox(undefined)}
               >
-                ✕
+                <Icon name="close" size={16} />
               </button>
             </div>
             <img src={lightbox.url} alt="图片放大预览" />

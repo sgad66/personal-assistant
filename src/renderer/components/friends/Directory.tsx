@@ -50,7 +50,7 @@ export default function Directory({ view, pick, add, account, run }: {
       <Tool icon="plus" label="添加好友" onClick={add}/>
     </header>
     <div className="fr-filters">
-      <Search placeholder="搜索昵称、备注或状态..." value={query} change={change}/>
+      <Search placeholder="搜索昵称、备注或状态" value={query} change={change}/>
       <div>{['全部','在线','特别关心'].map(tab => <button key={tab} aria-pressed={tab === filter}
         onClick={() => setFilter(tab)}>{tab}</button>)}</div>
     </div>
@@ -69,7 +69,10 @@ export default function Directory({ view, pick, add, account, run }: {
           </span>
         </button>
       })}
-      {!friends.length && <div className="fr-none">{view.friends.length ? '未找到匹配的好友' : '还没有好友'}</div>}
+      {!friends.length && <div className="fr-none">
+        {view.friends.length ? '未找到匹配的好友' : '还没有好友'}
+        {view.friends.length === 0 && <button className="fr-primary" onClick={add}><Icon name="plus" size={16}/>添加好友</button>}
+      </div>}
     </div>
     {!view.online && <button className="fr-connect" onClick={account}><Icon name="globe" size={15}/>开启连接</button>}
   </aside>

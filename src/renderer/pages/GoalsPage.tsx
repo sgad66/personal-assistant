@@ -16,7 +16,6 @@ import {
 import { useNavigationStore } from '../stores/navigation-store'
 import { useGoalStore } from '../stores/goal-store'
 import Icon from '../components/Icon'
-import Mascot from '../components/Mascot'
 
 const WEEKDAYS = [
   { value: 1, label: '周一' },
@@ -102,18 +101,18 @@ export default function GoalsPage(): React.ReactElement {
     <main className="page goals-page">
       <header className="page-top">
         <div className="page-top-copy">
-          <span className="eyebrow">GOALS</span>
           <h1>目标</h1>
-          <p>助理会按节奏回来检查进度，并把每一次跟进写进对话。</p>
+          <p>按设定的时间跟进，记录会保存在对话里。</p>
         </div>
         <div className="page-top-actions">
           <button type="button" className="btn btn-quiet" onClick={() => navigate('agent')}>
-            <Icon name="spark" size={17} />
-            在对话里建立
+            <Icon name="bubble" size={17} />
+            去对话创建
           </button>
           <button
             type="button"
             className="btn btn-primary"
+            aria-expanded={composerOpen}
             onClick={() => setComposerOpen((open) => !open)}
           >
             <Icon name={composerOpen ? 'close' : 'plus'} size={17} />
@@ -123,25 +122,24 @@ export default function GoalsPage(): React.ReactElement {
       </header>
 
       <div className="goals-scroll">
-        <section className="goals-summary" aria-label="目标概览">
-          <div className="goals-summary-item">
-            <span className="eyebrow">TRACKING</span>
-            <strong>{stats.active}</strong>
-            <p>个目标跟进中</p>
-          </div>
-          <div className="goals-summary-item">
-            <span className="eyebrow">DONE</span>
-            <strong>{stats.completed}</strong>
-            <p>个已完成</p>
-          </div>
-          <div className="goals-summary-item is-wide">
-            <span className="eyebrow">NEXT CHECK-IN</span>
-            <strong className="goals-summary-next">
-              {stats.next ? goalNextRunLabel(stats.next.nextRunAt, now) : '暂无计划'}
-            </strong>
-            <p>{stats.next ? `「${stats.next.title}」` : '建立目标后会自动安排第一次跟进'}</p>
-          </div>
-        </section>
+        {goals.length > 0 && (
+          <section className="goals-summary" aria-label="目标概览">
+            <div className="goals-summary-item">
+              <p>跟进中</p>
+              <strong>{stats.active}</strong>
+            </div>
+            <div className="goals-summary-item">
+              <p>已完成</p>
+              <strong>{stats.completed}</strong>
+            </div>
+            <div className="goals-summary-item is-wide">
+              <p>下次跟进</p>
+              <strong className="goals-summary-next">
+                {stats.next ? `${goalNextRunLabel(stats.next.nextRunAt, now)} · ${stats.next.title}` : '暂无计划'}
+              </strong>
+            </div>
+          </section>
+        )}
 
         {error && (
           <div className="banner banner-danger" role="alert">
@@ -164,14 +162,15 @@ export default function GoalsPage(): React.ReactElement {
           />
         )}
 
-        {goals.length === 0 && !loading ? (
+        {goals.length === 0 && !loading && !composerOpen && (
           <EmptyGoals
             onCreateExample={async (input) => {
               const ok = await create(input)
               if (!ok) setComposerOpen(true)
             }}
           />
-        ) : (
+        )}
+        {goals.length > 0 && (
           <section className="goal-list" aria-label="目标列表">
             {goals.map((goal) => {
               const isRunning = running[goal.goalId] === true || goal.running
@@ -312,12 +311,9 @@ function EmptyGoals({
 }): React.ReactElement {
   return (
     <section className="goals-empty">
-      <Mascot mood="love" size={72} label="团子" />
-      <span className="eyebrow">START A GOAL</span>
-      <h2>让助理记住你想推进的事</h2>
-      <p>
-        在对话里说“每天 21:00 提醒我复盘”，助理会自动建立目标；也可以直接选一个示例开始。
-      </p>
+      <Icon name="target" size={36} strokeWidth={1.5} />
+      <h2>还没有目标</h2>
+      <p>新建自己的目标，或点击下方模板直接创建。</p>
       <div className="goals-examples">
         <button
           type="button"
@@ -332,8 +328,10 @@ function EmptyGoals({
             })
           }
         >
-          <strong>每天 21:00 回顾</strong>
-          <span>记录今天的进展，挑出明天最重要的一件事</span>
+          <Icon name="moon" size={20} />
+          <strong>每日回顾</strong>
+          <span>每天 21:00 回顾进展，选出明天最重要的一件事</span>
+          <Icon name="plus" size={18} />
         </button>
         <button
           type="button"
@@ -347,8 +345,10 @@ function EmptyGoals({
             })
           }
         >
-          <strong>每 2 小时检查进度</strong>
-          <span>适合需要连续推进的写作、开发或复习</span>
+          <Icon name="note" size={20} />
+          <strong>论文进度</strong>
+          <span>每 2 小时检查写作进度，记录已完成的部分</span>
+          <Icon name="plus" size={18} />
         </button>
       </div>
     </section>
@@ -408,7 +408,6 @@ function GoalComposer({ onCreate, onCancel }: GoalComposerProps): React.ReactEle
       <header className="goal-composer-head">
         <div>
           <h2>新建目标</h2>
-          <p>描述你想推进的事，助理会在你设定的节奏里主动回来检查。</p>
         </div>
         <button type="button" className="icon-button" aria-label="关闭新建目标" onClick={onCancel}>
           <Icon name="close" size={16} />
@@ -445,6 +444,7 @@ function GoalComposer({ onCreate, onCancel }: GoalComposerProps): React.ReactEle
               key={option.value}
               type="button"
               className={`goal-cadence-option ${cadence === option.value ? 'is-active' : ''}`}
+              aria-pressed={cadence === option.value}
               title={option.hint}
               onClick={() => setCadence(option.value)}
             >

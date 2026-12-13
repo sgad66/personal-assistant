@@ -119,13 +119,13 @@
 }
 
 .empty-suggestion {
-  height: 28px;
+  height: 32px;
   padding: 0 11px;
-  border-radius: 999px;
+  border-radius: var(--r-sm);
   border: 1px solid var(--line);
-  background: var(--surface);
-  color: var(--muted);
-  font-size: 11px;
+  background: var(--surface-2);
+  color: var(--ink-2);
+  font-size: 12px;
   transition:
     color 160ms ease,
     border-color 160ms ease,
@@ -143,163 +143,145 @@
   color: var(--accent);
 }
 
-.week-overview {
+/* One continuous agenda keeps the seven dates and their controls aligned. */
+.week-page .week-overview {
+  display: block;
+  padding: 0;
+  overflow: hidden;
+  font-variant-numeric: tabular-nums;
+}
+
+.week-overview .overview-day {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 226px), 1fr));
-  gap: 12px;
+  grid-template-columns: 190px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0 18px;
+  min-height: clamp(56px, 8.25vh, 84px);
+  padding: 10px 18px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  transform: none;
 }
 
-.overview-day {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  min-width: 0;
-  min-height: 146px;
-  padding: 14px;
+.week-overview .overview-day + .overview-day {
+  border-top: 1px solid color-mix(in srgb, var(--ink) 10%, transparent);
 }
 
-.overview-day.is-today {
-  background: var(--surface-2);
-  border-color: color-mix(in srgb, var(--accent) 38%, var(--line));
+.week-overview .overview-day.is-today {
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
 }
 
-.overview-head {
+.overview-head, .overview-date {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
 }
 
 .overview-date {
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
-}
-
-.overview-date .day-name {
-  font-size: 12px;
-  letter-spacing: 0.02em;
-  color: var(--muted);
+  color: var(--ink-2);
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
 }
 
 .overview-date strong {
-  font-family: Georgia, "Times New Roman", serif;
-  font-size: 24px;
-  font-weight: 400;
-  letter-spacing: -0.03em;
-  line-height: 1;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--ink);
 }
 
-.today-pill {
-  padding: 1px 6px;
-  border-radius: 999px;
-  background: var(--accent-soft);
-  color: var(--accent);
-  font-size: 11px;
-  font-weight: 600;
+.overview-date[aria-current] strong {
+  background: var(--accent);
+  color: var(--accent-text);
+  border-radius: 50%;
 }
 
 .overview-load {
-  margin-left: auto;
-  font-size: 11px;
-  color: var(--ink-2);
-}
-
-.overview-events {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: 5px;
-}
-
-.overview-empty {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  flex: 1;
-  min-height: 54px;
-  border-radius: 8px;
-  border: 1px dashed var(--line-strong);
-  background: var(--surface-2);
-  color: var(--ink-2);
+  margin-left: 12px;
+  color: var(--muted);
   font-size: 12px;
 }
 
-.overview-empty:hover {
-  color: var(--accent);
-  border-color: color-mix(in srgb, var(--accent) 40%, var(--line));
+.overview-events {
+  display: grid;
+  min-width: 0;
+  gap: 5px;
 }
 
 .overview-event {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  min-height: 34px;
+  grid-template-columns: 112px minmax(0, 1fr) auto;
+  min-height: 36px;
   align-items: center;
-  gap: 7px;
-  padding: 6px 8px;
-  border-radius: 7px;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: var(--r-sm);
   border: 1px solid transparent;
   background: var(--surface-2);
   text-align: left;
 }
 
 .overview-event:hover {
-  border-color: var(--line-strong);
+  outline: 1px solid currentColor;
+  outline-offset: -1px;
 }
 
-.overview-event.has-conflict {
-  background: var(--warn-soft);
-}
-
-.overview-time {
-  font-size: 11px;
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
+.overview-event.has-conflict { background: var(--warn-soft); }
+.overview-time, .overview-flag, .overview-more { font-size: 12px; }
 .overview-title {
-  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 500;
 }
 
-.overview-flag {
-  padding: 1px 5px;
-  border-radius: 999px;
-  background: var(--warn-soft);
-  color: var(--warn);
-  font-size: 10px;
-}
-
-.overview-more {
-  min-height: 28px;
-  text-align: left;
-  font-size: 12px;
-  color: var(--accent);
-}
-
+.overview-flag { color: var(--warn); }
+.overview-more { min-height: 28px; text-align: left; }
 .overview-add {
-  display: flex;
+  display: inline-flex;
+  grid-column: 3;
+  grid-row: 1;
   align-items: center;
   justify-content: center;
-  gap: 4px;
-  min-height: 32px;
-  padding: 5px 8px;
-  border: 1px solid var(--line);
+  gap: 6px;
+  min-height: 34px;
+  padding: 4px 10px;
   border-radius: var(--r-sm);
-  background: var(--surface-2);
   color: var(--ink-2);
-  font-size: 12px;
+  font-size: 13px;
 }
 
-.overview-add:hover {
-  color: var(--accent);
-  border-color: color-mix(in srgb, var(--accent) 35%, var(--line));
+.overview-add:hover, .overview-more:hover {
   background: var(--accent-soft);
+  color: var(--ink);
+}
+
+@container planner (max-width: 725px) {
+  .week-overview .overview-day {
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding: 10px 12px;
+    gap: 0 8px;
+  }
+  .overview-add { grid-column: 2; padding-inline: 6px; }
+  .overview-events { grid-column: 1 / -1; margin-top: 8px; }
+  .overview-load { margin-left: 0; }
+}
+
+@container planner (max-width: 400px) {
+  .overview-add span { display: none; }
+  .overview-add { width: 34px; }
+  .overview-event {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 2px 6px;
+  }
+  .overview-time { grid-column: 1 / -1; }
 }
 
 .timeline-event {
@@ -509,9 +491,6 @@
   .legend-hint { display: none !important; }
   .week-page .empty-week-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .empty-week-actions .empty-suggestion { height: 32px; }
-  .week-page .week-overview { gap: 10px; }
-  .week-overview .overview-day { padding: 12px; min-height: 0; }
-  .overview-empty { min-height: 38px; }
 }
 
 @container planner (max-width: 518px) {

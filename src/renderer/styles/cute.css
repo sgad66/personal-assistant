@@ -78,6 +78,7 @@ body {
 }
 
 .dock-tab {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -199,8 +200,8 @@ body {
 .board-title h2 {
   font-size: 24px;
   font-weight: 600;
-  letter-spacing: -0.03em;
-  line-height: 1.2;
+  letter-spacing: 0;
+  line-height: 1.35;
 }
 
 .page-top-copy p,
@@ -212,7 +213,7 @@ body {
 
 /* Buttons · Crisp Ink Minimal */
 .btn {
-  border-radius: 999px;
+  border-radius: var(--r-sm);
 }
 
 .btn:active:not(:disabled) {
@@ -220,14 +221,14 @@ body {
 }
 
 .btn-primary {
-  background: var(--ink);
-  color: var(--paper);
+  background: var(--accent);
+  color: var(--accent-text);
   border: 0;
   box-shadow: none;
 }
 
 .btn-primary:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--ink) 86%, var(--accent));
+  background: var(--accent-2);
   box-shadow: none;
 }
 
