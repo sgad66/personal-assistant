@@ -3,6 +3,7 @@ import { DEADLINE_INTERVAL_PRESETS } from '@shared/reminder/deadline-reminder'
 import { LIMITS } from '@shared/schemas'
 import { formatLocalDate, formatTime, HOUR_MS, MINUTE_MS, truncateToMinute } from '@shared/time-kit'
 import { formatDuration } from '../schedule-insights'
+import Icon from './Icon'
 
 export interface EventFormValues {
   readonly title: string
@@ -236,6 +237,7 @@ export default function EventForm({
           取消
         </button>
         <button type="submit" className="btn btn-primary" disabled={busy || title.trim().length === 0}>
+          <Icon name="check" size={17} />
           {busy ? '保存中…' : submitLabel}
         </button>
       </div>

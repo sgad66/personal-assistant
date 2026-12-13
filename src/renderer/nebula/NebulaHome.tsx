@@ -212,14 +212,14 @@ function NebulaClockCore({
       </div>
       <div className="nebula-date-row">
         <button type="button" className="nebula-date-btn" onClick={onPrevDay} aria-label="前一天" title="前一天">
-          <Icon name="chevronLeft" size={13} />
+          <Icon name="chevronLeft" size={16} />
         </button>
         <div key={dayOffset} className="nebula-date" data-dir={dayDirRef.current}>
           {dayLabel}
           {displayDate.getMonth() + 1}月{displayDate.getDate()}日 · {WEEKDAYS[displayDate.getDay()]}
         </div>
         <button type="button" className="nebula-date-btn" onClick={onNextDay} aria-label="后一天" title="后一天">
-          <Icon name="chevronRight" size={13} />
+          <Icon name="chevronRight" size={16} />
         </button>
         {dayOffset !== 0 && (
           <button type="button" className="nebula-date-today" onClick={onToday}>
@@ -1656,7 +1656,7 @@ export default function NebulaHome({ onOpenSettings }: NebulaHomeProps): React.R
           <button
             key={value}
             type="button"
-            className={preset === value && !focusKey && !customView ? 'is-active' : ''}
+            aria-pressed={preset === value && !focusKey && !customView}
             onClick={() => choosePreset(value)}
             title={`${label}视角 (${keyHint})`}
           >
@@ -1665,7 +1665,7 @@ export default function NebulaHome({ onOpenSettings }: NebulaHomeProps): React.R
         ))}
         <button
           type="button"
-          className={focusKey && focusKey === nextPlanet?.key ? 'is-active' : ''}
+          aria-pressed={!!focusKey && focusKey === nextPlanet?.key}
           onClick={flyToNext}
           title="近看下一颗 (N)"
         >
@@ -1678,7 +1678,8 @@ export default function NebulaHome({ onOpenSettings }: NebulaHomeProps): React.R
         )}
         <button
           type="button"
-          className={`is-demo ${demoSandbox || sampleMode ? 'is-active' : ''}`}
+          className="is-demo"
+          aria-pressed={!!demoSandbox || sampleMode}
           onClick={sampleMode && !demoSandbox ? dismissSamples : toggleDemoSandbox}
           title={demoSandbox ? '退出演示星系' : sampleMode ? '隐藏示例星系' : '开启演示星系'}
         >
@@ -1977,7 +1978,7 @@ export default function NebulaHome({ onOpenSettings }: NebulaHomeProps): React.R
           aria-label="填入示例口令"
           title="试试三体口令示例"
         >
-          <Icon name="spark" size={15} />
+          <Icon name="orbit" size={18} />
         </button>
         <button
           type="button"
@@ -1998,7 +1999,7 @@ export default function NebulaHome({ onOpenSettings }: NebulaHomeProps): React.R
           <Icon name="image" size={16} />
         </button>
         <button type="submit" className="nebula-send" disabled={!text.trim() || submitting} aria-label="入轨">
-          <Icon name="arrowUp" size={16} />
+          <Icon name="arrowUp" size={19} strokeWidth={2} />
         </button>
       </form>
 

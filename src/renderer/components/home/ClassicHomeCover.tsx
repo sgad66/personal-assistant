@@ -187,10 +187,18 @@ export default function ClassicHomeCover({ now, week, thoughts, onThoughtsChange
           <time dateTime={formatTime(now)}>{formatTime(now)}</time>
           <div>
             <span>{formatDateShort(now)} · {weekdayLong(now)}</span>
-            <button ref={(element) => { buttons.current.focus = element }} type="button" onClick={() => open('focus')}>
-              近期焦点
-            </button>
-            {onKickoff && <button type="button" onClick={onKickoff}>明日启动包</button>}
+            <span className="classic-clock-actions">
+              <button ref={(element) => { buttons.current.focus = element }} type="button" onClick={() => open('focus')}>
+                <Icon name="target" size={16} />
+                近期焦点
+              </button>
+              {onKickoff && (
+                <button type="button" onClick={onKickoff}>
+                  <Icon name="calendar" size={16} />
+                  明日启动包
+                </button>
+              )}
+            </span>
           </div>
         </header>
       )}

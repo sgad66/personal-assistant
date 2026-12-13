@@ -2,6 +2,7 @@ import React, { useId, useRef, useState } from 'react'
 import { formatTime } from '@shared/time-kit'
 import { cleanThoughtHtml, THOUGHTS_STORAGE_KEY, type Thought } from './thoughts'
 import DeleteHomeItem from './DeleteHomeItem'
+import Icon from '../Icon'
 import './assignment-todos.css'
 import './thoughts.css'
 
@@ -114,6 +115,7 @@ export default function ThoughtsPanel({ thoughts, onChange }: ThoughtsPanelProps
           />
         </div>
         <button type="submit" className="btn btn-primary btn-sm" disabled={!draft.trim()} title="Ctrl+Enter 保存">
+          <Icon name={editing ? 'check' : 'pencil'} size={15} />
           {editing ? '保存修改' : '记录随想'}
         </button>
         {editing && <button type="button" className="btn btn-quiet btn-sm" onClick={clearForm}>取消编辑</button>}

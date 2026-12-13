@@ -1,5 +1,6 @@
 import React, { useEffect, useId, useRef, useState } from 'react'
 import QuickCapture from './QuickCapture'
+import Icon from '../Icon'
 
 export default function HomeCapture({ docked, pixel, onMore }: {
   readonly docked: boolean
@@ -40,7 +41,7 @@ export default function HomeCapture({ docked, pixel, onMore }: {
           aria-controls={contentId}
           onClick={() => setExpanded(!expanded)}
         >
-          <span aria-hidden="true">▶</span>
+          <Icon name={expanded ? 'close' : 'pencil'} size={18} />
         </button>
       )}
       <div id={contentId} ref={content} className={pixel ? 'home-capture-content' : 'home-capture-content zen-capture'}

@@ -89,7 +89,7 @@ export default function GoalsPage(): React.ReactElement {
           </button>
           <button
             type="button"
-            className="btn btn-primary"
+            className={composer ? 'btn btn-ghost' : 'btn btn-primary'}
             aria-expanded={Boolean(composer)}
             onClick={() => setComposer(composer ? undefined : {})}
           >
@@ -276,7 +276,7 @@ export default function GoalsPage(): React.ReactElement {
                     )}
                     <button
                       type="button"
-                      className="btn btn-quiet btn-sm is-danger-text"
+                      className={confirmDelete === goal.goalId ? 'btn btn-danger btn-sm' : 'btn btn-quiet btn-sm is-danger-text'}
                       onClick={() => void handleDelete(goal)}
                     >
                       <Icon name="trash" size={13} />

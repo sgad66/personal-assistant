@@ -3,6 +3,7 @@ import { DAY_MS, HOUR_MS, MINUTE_MS } from '@shared/time-kit'
 import { inferPlace, type Errand } from '@shared/context/travel'
 import { useNavigationStore } from '../../stores/navigation-store'
 import DeleteHomeItem from './DeleteHomeItem'
+import Icon from '../Icon'
 import './assignment-todos.css'
 
 interface Assignment extends Errand {
@@ -163,6 +164,7 @@ export default function AssignmentTodos({ now, embedded = false }: { readonly no
           <input type="datetime-local" value={due} onChange={(event) => setDue(event.target.value)} />
         </label>
         <button type="submit" className="btn btn-primary btn-sm" disabled={!title.trim()}>
+          <Icon name={editing ? 'check' : 'plus'} size={16} />
           {editing ? '保存修改' : '添加待办'}
         </button>
         {editing && <button type="button" className="btn btn-quiet btn-sm" onClick={clearForm}>取消编辑</button>}

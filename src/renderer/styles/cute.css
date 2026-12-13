@@ -217,11 +217,12 @@ body {
 }
 
 .btn:active:not(:disabled) {
-  transform: scale(0.97);
+  transform: none;
+  box-shadow: inset 0 0 0 99px #0000000f;
 }
 
 .btn-primary {
-  background: var(--accent);
+  background: var(--button-fill, var(--accent));
   color: var(--accent-text);
   border: 0;
   box-shadow: none;
@@ -229,7 +230,12 @@ body {
 
 .btn-primary:hover:not(:disabled) {
   background: var(--accent-2);
-  box-shadow: none;
+}
+
+.btn-primary:disabled {
+  background: color-mix(in srgb, var(--ink) 9%, var(--surface));
+  color: var(--muted);
+  opacity: 1;
 }
 
 .btn-ghost {
@@ -800,12 +806,13 @@ body {
 }
 
 .send-button {
-  background: var(--ink);
-  color: var(--paper);
+  background: var(--button-fill, var(--accent));
+  color: var(--accent-text);
 }
 
 .send-button:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--ink) 86%, var(--accent));
+  background: var(--accent-2);
+  transform: none;
 }
 
 .send-button:disabled {

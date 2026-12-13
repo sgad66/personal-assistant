@@ -94,6 +94,7 @@ html[data-ui-theme="pixel16"] :is(.agent-page, .goals-page, .board-page, .week-p
 
 .prompt-example svg { color: var(--symbol); }
 .prompt-example svg:last-child { color: var(--muted); }
+.prompt-example:is(:hover, :focus-visible) svg:last-child { color: var(--symbol); }
 .prompt-example:hover, .prompt-example:focus-visible {
   background: var(--accent-soft);
   color: var(--ink);
@@ -105,7 +106,8 @@ html[data-ui-theme="pixel16"] :is(.agent-page, .goals-page, .board-page, .week-p
   box-shadow: 0 0 0 3px var(--accent-soft);
 }
 .agent-page .send-button { border-radius: var(--r-sm); }
-.agent-page :is(.tool-button, .composer-hint, .bubble-meta) { font-size: 12px; }
+.agent-page .tool-button { font-size: 13px; height: 34px; gap: 6px; }
+.agent-page :is(.composer-hint, .bubble-meta) { font-size: 12px; }
 .agent-page .bubble-meta { flex-wrap: wrap; }
 html[data-ui-theme] .agent-page .bubble.user {
   background: var(--accent);
@@ -139,8 +141,61 @@ html[data-ui-theme="pixel16"] .page.agent-page .agent-rail {
 }
 
 /* Planner and event drawers */
-.week-controls :is(.view-switch, .week-pager) { border-radius: var(--r-md); }
-.week-controls .view-switch button { border-radius: var(--r-sm); }
+.week-top { --week-control: 38px; }
+.week-controls :is(.view-switch, .week-pager) {
+  height: var(--week-control);
+  border-radius: var(--r-md);
+}
+.week-controls :is(.view-switch, .week-pager) button {
+  height: 100%;
+  border-radius: var(--r-sm);
+}
+.week-controls .week-pager .icon-button { width: calc(var(--week-control) - 8px); }
+.week-controls .week-pager .week-nav {
+  width: 72px;
+  padding-inline: 6px;
+  color: var(--ink-2);
+}
+.week-controls .week-pager .week-nav.is-current { opacity: 1; color: var(--muted); }
+.week-controls > .icon-button {
+  width: var(--week-control);
+  height: var(--week-control);
+}
+.week-create-wrap > .btn {
+  height: var(--week-control);
+  font-size: 13px;
+  padding-inline: 15px;
+}
+.week-create-wrap > .btn[aria-expanded="true"] { background: var(--accent-2); }
+.week-create-menu .week-menu-item svg { color: var(--symbol); }
+.week-create-menu .week-menu-item:is(:hover, :focus-visible) { background: var(--accent-soft); }
+.week-top .week-controls .view-switch button { font-size: 13px; }
+@container planner (max-width: 620px) {
+  .week-top { --week-control: 36px; }
+  .week-controls .week-pager .week-nav { width: 64px; }
+  /* Keep the optional context shortcut beside the view switch. */
+  .week-controls > .icon-button + .view-switch {
+    min-width: 0;
+    flex: 1 0 calc(100% - var(--week-control) - 8px);
+  }
+  .week-top .week-controls .view-switch button {
+    flex: 1;
+    justify-content: center;
+    font-size: 12px;
+    padding-inline: 5px;
+  }
+}
+@container planner (height < 390px) {
+  .week-top { --week-control: 32px; }
+}
+@container planner (height < 310px) and (310px <= width <= 518px) {
+  .week-controls > .icon-button:first-child { grid-area: 1 / 2; }
+  .week-controls > .icon-button + .view-switch {
+    grid-row: 1;
+    justify-self: end;
+    width: calc(100% - var(--week-control) - 6px);
+  }
+}
 .week-controls .view-switch button.is-active {
   color: var(--accent);
   background: var(--accent-soft);
@@ -219,7 +274,7 @@ html[data-ui-theme="pixel16"] .empty-suggestion:hover { color: var(--ink); }
 .goals-page .goal-status.tone-active span { background: var(--sage); }
 .goals-page .goal-status.tone-paused span { background: var(--warn); }
 .goals-page .goal-actions { border-color: var(--rule); }
-.goals-page .goal-actions .is-danger-text { margin-left: auto; }
+.goals-page .goal-actions :is(.is-danger-text, .btn-danger) { min-width: 94px; margin-left: auto; }
 .goal-cadence-options .goal-cadence-option { border-radius: var(--r-sm); font-size: 13px; }
 .goals-page .goal-cadence-option.is-active { background: var(--accent-soft); color: var(--ink); }
 .goals-page .goal-cadence-field { min-width: 0; }
@@ -343,6 +398,8 @@ html[data-ui-theme="nebula"] .board .widget { background-color: var(--surface); 
 .board .free-hint em { color: var(--symbol); white-space: nowrap; }
 .board .today-chips .prompt-chip { font-size: 12px; padding: 0 4px; }
 .board .today-side { justify-content: center; }
+.board .today-actions .btn { height: 34px; font-size: 13px; }
+.board .today-slot .btn { height: 30px; font-size: 12px; }
 .board .today-overview > div { max-width: 100%; }
 .board .timeline li.is-done .timeline-item { opacity: 1; color: var(--ink-2); }
 .board .timeline-body { overflow-wrap: anywhere; }

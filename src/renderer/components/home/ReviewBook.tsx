@@ -107,7 +107,7 @@ export default function ReviewBook({ now, thoughts }: Props): React.ReactElement
           <header>
             <h3 id="review-ai-title">AI 复盘</h3>
             <button type="button" className="btn btn-outline btn-sm" onClick={generate} disabled={pending}>
-              <Icon name="spark" size={15} />
+              <Icon name={page?.review ? 'refresh' : 'book'} size={15} />
               {pending ? '生成中…' : page?.review ? '重新生成' : 'AI 复盘'}
             </button>
           </header>

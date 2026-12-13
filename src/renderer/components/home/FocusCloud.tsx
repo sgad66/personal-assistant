@@ -173,6 +173,7 @@ export default function FocusCloud({ layout, onSaveLayout, week, now, thoughts, 
                 <p role="status">{busy ? '正在整理近期对话和随想…' : '把近 14 天的对话和随想整理成思维导图。'}</p>
                 <div className="focus-actions">
                   <button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={() => void update()}>
+                    <Icon name="more" size={15} />
                     {busy ? '生成中…' : '生成导图'}
                   </button>
                   {!focusOnly && <button type="button" className="btn btn-ghost btn-sm" onClick={() => {

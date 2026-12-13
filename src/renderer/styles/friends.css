@@ -8,7 +8,7 @@
   --fr-fill: color-mix(in srgb, var(--ink) 5%, var(--fr-main));
   --fr-active: var(--accent-soft);
   --fr-key: var(--accent);
-  --fr-btn: var(--accent);
+  --fr-btn: var(--button-fill, var(--accent));
   --fr-btn-ink: var(--accent-text);
   --fr-own: var(--fr-active);
   --fr-r: var(--r-sm);
@@ -29,7 +29,7 @@
 .friends-page :is(button, input, textarea) { font: inherit; color: inherit; }
 .friends-page button { transition: background-color .14s, color .14s, opacity .14s; }
 .friends-page button:hover:not(:disabled) { filter: brightness(.93); }
-.friends-page button:active:not(:disabled) { transform: translateY(1px); }
+.friends-page button:active:not(:disabled) { filter: brightness(.86); }
 .friends-page button:disabled { opacity: .66; }
 .friends-page svg { flex: none; vertical-align: middle; }
 .friends-page small, .fr-form p, .fr-profile p { color: var(--fr-dim); font-size: 12px; }
@@ -197,7 +197,7 @@ html[data-ui-theme] .friends-page :is(.fr-search,.fr-input) input:focus-visible 
 .fr-input > input:not([hidden]) { font-size: 13.5px; margin-inline: 5px; }
 .fr-input .fr-tool:first-child svg { width: 25px; height: 25px; }
 .friends-page .fr-primary, .friends-page .fr-secondary, .fr-history-btn {
-  display: inline-flex; gap: 6px; justify-content: center; align-items: center; padding: 8px 14px;
+  display: inline-flex; gap: 7px; justify-content: center; align-items: center; min-height: 38px; padding: 6px 14px;
   border-radius: var(--fr-r); background: var(--fr-btn); color: var(--fr-btn-ink); font-weight: 600; font-size: 13px;
 }
 .fr-input .fr-primary { min-height: 32px; padding-block: 5px; }

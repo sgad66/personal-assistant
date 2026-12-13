@@ -21,3 +21,4 @@
 | D10 | 今日真实行星到期退出交互，减弱动态时立即隐藏。全天分轨后筛选以避免邻星跳位，历史日期、示例和演示可回看。核心、星芒和光环错峰提亮，反光沿弯曲轨道传播。星尘沿投影切线减速，单独计时到 1600ms。850ms 后只供画布绘制，避免延迟移除标签和转移卫星，不写日程或待办。 | `renderer/nebula/planet-expiry.ts`、`planet-expiry-light.ts`、`NebulaHome.tsx` |
 | D11 | 旧日程缺省固定，显式标记弹性或低优先级弹性才允许自动推演顺延。日程调整、好友发送分别确认。顺路仅在明确查询后调用高德，离线可用自填路线，估值需注明依据。 | `shared/context/`、`renderer/context/`、`main/services/schedule-service.ts` |
 | D12 | 沙盒默认开启，原始媒体本机识别，失败不自动上云，其他云文字请求按规则遮盖。来源只标注实际命中，变更卡重验令牌和原记录。邀约使用限时临时 HTTP，仅本机或可信局域网，偏好在内存处理，定稿导入或订阅。护盾与缓冲分别选开，只统计来源数，不额外复制通知正文。 | `main/ai/privacy-sandbox.ts`、`main/gather/`、`main/reminder/shield.ts` |
+| D13 | 桌面按钮沿用主题色与图标，经典用纸色和墨绿，像素用硬边和逐格反馈，星云用浅蓝。图标局部响应点击，连点重播，保留键盘操作和减弱动态偏好。专注页保留独立设计。 | `renderer/components/button-motion.ts`、`renderer/styles/` |

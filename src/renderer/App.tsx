@@ -10,6 +10,7 @@ import WeekPage from './pages/WeekPage'
 import SettingsPage from './pages/SettingsPage'
 import MemoryPage from './pages/MemoryPage'
 import Sidebar from './components/Sidebar'
+import { animateButtonIcon } from './components/button-motion'
 import FriendsPage from './pages/FriendsPage'
 import CommunityPage from './pages/CommunityPage'
 import EventDetail from './components/EventDetail'
@@ -350,7 +351,7 @@ export default function App(): React.ReactElement {
 
   return (
     <ErrorBoundary>
-      <div className={`app-shell ${page === 'home' ? 'is-home-locked' : ''}`}>
+      <div className={`app-shell ${page === 'home' ? 'is-home-locked' : ''}`} onClickCapture={animateButtonIcon}>
         {uiStyle === 'pixel16' && <PixelWorldCanvas currentPage={page} />}
         <div className="app-body" ref={bodyRef}>
           <Sidebar

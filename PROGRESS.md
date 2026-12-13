@@ -2,11 +2,13 @@
 
 ## 最新检查点
 
+- 2026-12-14 00:43 北京时间 · main / 01b75f9，按钮 B1–4 完成，入口与策略见 ARCHITECTURE、D13。codex/theme-buttons-dec13 独立开发后按增量归入 32 个文件，5 个交叠文件保留情境逻辑，逐文件核对。未改专注背景或暂存，未手动提交。
+- 主目录 npm run build、typecheck、npm test（138 文件 1014 项）和 desktop.spec.ts 3 项通过。隔离 Electron 合并副本 e2e 9 项、三主题双布局 630 组检查及主目录 45 张巡检图通过，含 374×349、键盘连点、轴心与减弱动态。证据 %TEMP%/pa-button-review-13。未测实体触屏、未打包。无按钮在途任务，其他工作见下。
 - 2026-12-14 00:33 北京时间 · main / 8c0189d。专注 F34 已按反馈生成耳侧双叶发夹及带柄杯。端杯与打字审阅 PNG 在 TODO F35 所列目录，文件名 tea-v3、typing-v3。目视核对肘弯、杯柄、发夹位置与落键，System.Drawing 解码均为 1672×941。端杯下方三指收拢较紧，打字近侧手指弯曲幅度接近。此阶段为静态审图，连续动作待 F35，用户反馈前停在审图。仅写审阅图和开发记录，保留并行工作。
-- 2026-12-14 北京时间 · main / caeecd1 接手情境助手 C1–6，需求见 MEMORY，验收按 TODO 和 D11。已有专注视频、播放器、测试与交接记录的暂存及未暂存改动，保留，不手动提交、推送或运行同步。 00:27 仓库自动同步到 8c0189d，已对照 caeecd1..HEAD，包含专注及 C1–5 当时工作，后续修改仍在树中。
-- 情境进度 C1–5 首轮接入。顺路/联动 21 项、隐私专项 9 项及本地 OCR 合成图、邀约 4 项及 Edge 游客填表至 ICS、护盾 66 项通过。高德模拟接口，无真实发信。
-- 情境验证 00:36 首轮 npm run build、隔离 Electron 五流程三主题和 390 窄屏、npm test -- --maxWorkers=6 --minWorkers=1 137 文件 1010 项通过。Browser plugin not available，使用 Playwright，日志与截图在 %TEMP%/pa-context14。
-- 情境后续 C1–2 添加本机模型提取、出发时间构成、好友消息联动入口和模拟发送测试，修正 nextTrip 返回及 e2e 类型。运行 typecheck、build 和定向，C6 更新文档后复验。
+- 2026-12-14 北京时间 · main / 01b75f9 情境助手 C1–6，验收见 README 及 D11–12。caeecd1 接手，已核对至 8c0189d、01b75f9 两次自动同步，含原专注视频、并行 F34 及本轮功能、测试。未手动提交或推送。
+- 情境进度 C1–5 从更多与日程可用。地图、模型提取与好友确认用替身，RapidOCR 对合成图实测文字框。邀约在本机 Edge 验证游客填报到 ICS。未验证真实云端、高德密钥、本地 1.5B、好友实发、跨设备订阅或 Windows 通知。
+- 情境验证 npm run typecheck、npm run build、顺路与联动定向 12 项、npm run e2e -- tests/e2e/context-assistant.spec.ts tests/e2e/desktop.spec.ts 共 3 项通过。Browser plugin not available，使用 Playwright 隔离 Electron，经典 1320×880、像素 1180×844、星云 390×844，证据在 %TEMP%/pa-context14。
+- 情境验证 00:40 末轮 npm test -- --maxWorkers=6 --minWorkers=1 共 138 文件 1014 项全过。按钮并行改动后复跑情境 e2e 通过，截图见 %TEMP%/pa-context14/joint。git -c core.whitespace=cr-at-eol diff --check 通过。README 与开发指南补齐入口、演示与联网说明。C1–6 完成，无在途操作或阻塞。
 
 ## 近期里程碑
 

@@ -411,7 +411,7 @@ export default function EventDetail({ onClose }: EventDetailProps): React.ReactE
             <footer className="drawer-actions">
               <button
                 type="button"
-                className="btn btn-quiet btn-sm is-danger-text"
+                className={confirmDelete ? 'btn btn-danger btn-sm' : 'btn btn-quiet btn-sm is-danger-text'}
                 disabled={saving}
                 onClick={() => void handleDelete()}
               >
@@ -419,6 +419,7 @@ export default function EventDetail({ onClose }: EventDetailProps): React.ReactE
                 {confirmDelete ? '确认删除' : '删除'}
               </button>
               <button type="button" className="btn btn-ghost btn-sm" ref={editButtonRef} disabled={saving} onClick={edit}>
+                <Icon name="pencil" size={15} />
                 编辑
               </button>
               <button
@@ -430,7 +431,7 @@ export default function EventDetail({ onClose }: EventDetailProps): React.ReactE
                 {copied === 'ok' ? '已复制' : copied === 'fail' ? '复制失败' : '复制'}
               </button>
               <button type="button" className="btn btn-primary btn-sm" disabled={saving} onClick={adjust}>
-                <Icon name="spark" size={15} />
+                <Icon name="bubble" size={15} />
                 让助理调整
               </button>
             </footer>

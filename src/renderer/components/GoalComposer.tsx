@@ -159,7 +159,7 @@ export function GoalComposer({ example, draft, onCreate, onCancel }: GoalCompose
           </button>
         )}
         <button type="submit" className="btn btn-primary" disabled={submitting || !trimmedTitle}>
-          <Icon name="spark" size={16} />
+          <Icon name={plan ? 'refresh' : 'target'} size={16} />
           {submitting ? '正在拆解…' : plan ? '重新拆解' : 'AI 拆解目标'}
         </button>
       </div>
