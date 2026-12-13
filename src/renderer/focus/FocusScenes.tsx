@@ -60,8 +60,8 @@ export default function FocusScenes({ task, timer, now }: FocusScenesProps): Rea
   // Only the floating window consumes this hint. A new session always
   // matches its own task, regardless of the previous manual selection.
   const activeScene = timer ? scene : undefined
-  // Pixel desks can move between rooms, but a runner needs a path and
-  // the outdoor path has no floor for the desk, easel or chair.
+  // Only indoor pixel activities can move between rooms. The seated
+  // outdoor pose is anchored to the roots in the landscape.
   const portable = style === 'pixel16' && scene !== 'trail' && matched !== 'trail'
   const activity = portable ? matched : scene
   const right = scene === 'trail' || (style === 'classic' && (scene === 'code' || scene === 'studio'))

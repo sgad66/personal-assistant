@@ -10,6 +10,7 @@ type SceneCanvas = {
   getContext(id: '2d'): { getImageData(x: number, y: number, w: number, h: number): { data: Uint8ClampedArray } }
   toDataURL(): string
 }
+type SceneVideo = { currentTime: number; duration: number; readyState: number; videoWidth: number }
 
 test('写代码自动匹配场景，暂停冻结动画，浮窗与主窗口共享计时', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'pa-focus-scenes-'))
@@ -35,7 +36,7 @@ test('写代码自动匹配场景，暂停冻结动画，浮窗与主窗口共�
     await expect(companion).toBeChecked()
     const bounds = await menu.boundingBox()
     expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(941)
-    await button('霞光山道').click()
+    await button('霞光树荫').click()
     expect((await menu.boundingBox())!.x).toBeCloseTo(bounds!.x)
     await button('自动匹配').click()
     await menu.getByRole('slider', { name: '动态强度' }).press('Home')
@@ -118,8 +119,10 @@ test('写代码自动匹配场景，暂停冻结动画，浮窗与主窗口共�
     await button('结束专注').click()
     await button('结束并退出').click()
     await expect(button('专注')).toBeVisible()
-    await page.emulateMedia({ reducedMotion: 'reduce' })
+    const video = page.locator('video.focus-loop')
+    const position = () => video.evaluate(el => (el as unknown as SceneVideo).currentTime)
     for (const [theme, library] of [['classic', '日光图书馆'], ['nebula', '轨道书舱']]) {
+      await page.emulateMedia({ reducedMotion: 'reduce' })
       await page.setViewportSize({ width: 390, height: 844 })
       await page.evaluate(theme => {
         const store = (globalThis as unknown as { localStorage: { setItem(key: string, value: string): void } }).localStorage
@@ -128,19 +131,17 @@ test('写代码自动匹配场景，暂停冻结动画，浮窗与主窗口共�
       await page.reload()
       await button('专注').click()
       await button('场景设置，' + library).click()
-      // At the reader's head and shoulders only the actor is opaque.
-      const opacity = () => preview.evaluate(el => {
-        const { data } = (el as unknown as SceneCanvas).getContext('2d').getImageData(6, 350, 160, 208)
-        let opaque = 0
-        for (let i = 3; i < data.length; i += 4) if (data[i] > 220) opaque++
-        return opaque
-      })
-      await expect.poll(opacity).toBeGreaterThan(4000)
+      // A still poster is sufficient until motion is enabled.
+      await expect(video).toBeVisible()
+      await expect(video).toHaveAttribute('poster', /\.webp$/)
+      await expect(video).toHaveJSProperty('paused', true)
+      await companion.click()
+      await expect(video).toHaveCount(0)
+      await expect(preview).toBeVisible()
       expect(await framesDiffer(350, preview)).toBe(false)
       await companion.click()
-      await expect.poll(opacity).toBeLessThan(100)
-      await companion.click()
-      await expect.poll(opacity).toBeGreaterThan(4000)
+      await expect(video).toBeVisible()
+      await expect(preview).toHaveCount(0)
       const panel = (await menu.boundingBox())!
       expect(panel.x).toBeGreaterThanOrEqual(0)
       expect(panel.x + panel.width).toBeLessThanOrEqual(390)
@@ -150,9 +151,8 @@ test('写代码自动匹配场景，暂停冻结动画，浮窗与主窗口共�
       await expect(scene).toBeVisible()
       for (const [width, height] of [[650, 660], [941, 557], [1366, 768]]) {
         await page.setViewportSize({ width, height })
-        const plate = (await canvas.boundingBox())!
-        // The outside edge of the cup is furthest from the companion
-        // just after pickup. Clear the whole movement, in both directions.
+        const plate = (await video.boundingBox())!
+        // Keep the workspace controls clear of the animated desk.
         for (const selector of ['.focus-task', '.focus-durations']) {
           const controls = (await page.locator(selector).boundingBox())!
           if (theme === 'classic') {
@@ -162,6 +162,29 @@ test('写代码自动匹配场景，暂停冻结动画，浮窗与主窗口共�
           }
         }
       }
+      await page.emulateMedia({ reducedMotion: 'no-preference' })
+      await button('开始专注').click()
+      await expect(video).toHaveJSProperty('muted', true)
+      await expect(video).toHaveJSProperty('loop', true)
+      await expect.poll(() => video.evaluate(el => {
+        const clip = el as unknown as SceneVideo
+        return clip.readyState >= 2 && clip.videoWidth > 0 && Number.isFinite(clip.duration) && clip.duration > 0
+      })).toBe(true)
+      // Seek near the end to exercise the native loop without waiting a full cycle.
+      const duration = await video.evaluate(el => {
+        const clip = el as unknown as SceneVideo
+        clip.currentTime = clip.duration - .3
+        return clip.duration
+      })
+      await expect.poll(position).toBeLessThan(duration / 2)
+      await button('暂停计时').click()
+      await expect(video).toHaveJSProperty('paused', true)
+      const pausedAt = await position()
+      await button('继续计时').click()
+      await expect.poll(position).not.toBe(pausedAt)
+      await button('结束专注').click()
+      await button('结束并退出').click()
+      await expect(button('专注')).toBeVisible()
     }
     expect(errors).toEqual([])
   } finally {

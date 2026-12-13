@@ -1,8 +1,8 @@
 import { expect, it } from 'vitest'
 import { gesture, restAfter } from '@renderer/focus/gesture'
 import { projectedElbow } from '@renderer/focus/reader'
-import { gait } from '@renderer/focus/gait'
-import { trailPosition } from '@renderer/focus/runner'
+import { drawRest } from '@renderer/focus/rest'
+import type { Brush } from '@renderer/focus/companion-art'
 
 it('samples repeatable poses at pause, with different pauses, blinks and turn lengths over time', () => {
   const turns = (seed: number) => {
@@ -65,7 +65,7 @@ it('leaves unbroken, varied stretches of typing between sips in a full session',
   expect(new Set(gaps).size).toBeGreaterThan(5)
 })
 
-it.each(['library', 'code', 'study', 'trail', 'cafe', 'studio'] as const)('sets work aside, stretches and comes to rest in %s', scene => {
+it.each(['library', 'code', 'study', 'cafe', 'studio'] as const)('sets work aside, stretches and comes to rest in %s', scene => {
   const stretch = gesture(scene, 6, .33, 2.9)
   expect(stretch).toMatchObject({ stretch: 1, settle: 1, write: 0, cup: 0, grip: 0, reach: 0 })
   const rest = gesture(scene, 6, .33, restAfter)
@@ -82,47 +82,25 @@ it('bends the elbow continuously as the wrist crosses the shoulder line', () => 
   }
 })
 
-it('transfers weight between alternating footfalls and pumps the opposite arm', () => {
-  const sample = (phase: number, finish = 0) => gait({
-    ...gesture('trail', 1, 0, finish), stride: phase * 2 * Math.PI
-  })
-  let airborne = 0
-  let last = sample(0)
-  for (let i = 1; i <= 240; i++) {
-    const pose = sample(i / 240)
-    if (pose.left.lift > 0 && pose.right.lift > 0) airborne++
-    expect(pose.left.lift + pose.right.lift).toBeGreaterThan(0)
-    expect(pose.left.arm).toBeCloseTo(-pose.right.arm)
-    expect(Math.abs(pose.left.lift - last.left.lift)).toBeLessThan(.04)
-    expect(Math.abs(pose.right.lift - last.right.lift)).toBeLessThan(.04)
-    last = pose
+it.each([false, true])('keeps the seated figure at the tree through expiry (space=%s)', space => {
+  const positions = new Set<string>()
+  let position: number[] = []
+  const ctx = {
+    save() {}, restore() {}, scale() {}, rotate() {}, fillRect() {},
+    translate(x: number, y: number) { position = [x, y] },
+    createRadialGradient() { return { addColorStop() {} } },
+    drawImage(_sheet: unknown, ...rect: number[]) {
+      expect(position[0]).toBeGreaterThan(1350)
+      expect(position[1]).toBeCloseTo(space ? 831 : 623)
+      positions.add(JSON.stringify([position, rect]))
+    }
+  } as unknown as Brush
+  for (const time of [0, 1.2, 60, 1500]) {
+    for (const finish of [0, 2.9, restAfter]) {
+      const g = gesture('trail', time, .27, finish)
+      expect(g.stretch).toBe(0)
+      drawRest(ctx, { rest: {} as HTMLImageElement }, space, g)
+    }
   }
-  expect(airborne).toBeGreaterThan(30)
-  expect(airborne).toBeLessThan(90)
-  expect(sample(.18).left.lift).toBe(0)
-  expect(sample(.18).rise).toBeCloseTo(0)
-  expect(sample(.8).left.knee).toBe(1)
-  expect(sample(.8).right.arm).toBeGreaterThan(.6)
-  expect(sample(.8).right.lift).toBe(0)
-  const resting = sample(.6, 2.9)
-  for (const foot of [resting.left, resting.right]) {
-    expect(foot.lift).toBe(0)
-    expect(Math.abs(foot.arm)).toBe(0)
-  }
-})
-
-it.each(['classic', 'pixel16', 'nebula'] as const)('recedes along the %s path, away from the central controls', style => {
-  const start = trailPosition(style, 0, 0)
-  const end = trailPosition(style, 1500, 1)
-  expect(start.x / (style === 'pixel16' ? 418 : 1672)).toBeGreaterThan(.69)
-  expect(end.y).toBeLessThan(start.y * .6)
-  expect(end.scale).toBeLessThan(.4)
-  expect(end).toEqual(trailPosition(style, 50, 1))
-  let last = start
-  for (let i = 1; i <= 100; i++) {
-    const next = trailPosition(style, i, i / 100)
-    expect(next.y).toBeLessThan(last.y)
-    expect(next.scale).toBeLessThan(last.scale)
-    last = next
-  }
+  expect(positions.size).toBe(1)
 })

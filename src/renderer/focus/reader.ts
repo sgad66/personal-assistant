@@ -1,5 +1,5 @@
 import { part, shade, sleevesAt, type Art, type Brush, type Point } from './companion-art'
-import { deskOffset, turnPage, workAtDesk, type DeskScene } from './desk'
+import { deskOffset, turnPage, typingHands, workAtDesk, type DeskScene } from './desk'
 import { changeGrip, contact, drawPalm, type Contact } from './hand'
 import { ease, mix, type Gesture } from './gesture'
 
@@ -96,8 +96,13 @@ function face(ctx: Brush, art: Art, g: Gesture, headphones: boolean): void {
   ctx.lineWidth = 2
   ctx.fill()
   ctx.stroke()
-  part(ctx, art, 'head', 365, 5, 504, 0, 0)
+  // Both heads share the same nape and lip anchors. The ear cup, hair
+  // occlusion and band over the crown are painted into one silhouette.
+  if (headphones) part(ctx, art, 'listening', 374, -1, 506, 0, 0)
+  else part(ctx, art, 'head', 365, 5, 504, 0, 0)
   if (g.blink > 0) {
+    ctx.save()
+    if (headphones) ctx.translate(12, 3)
     ctx.fillStyle = '#edab88'
     ctx.beginPath()
     ctx.moveTo(756, 350)
@@ -111,8 +116,34 @@ function face(ctx: Brush, art: Art, g: Gesture, headphones: boolean): void {
     ctx.lineWidth = 4
     ctx.strokeStyle = '#482022'
     ctx.stroke()
+    ctx.restore()
   }
-  if (headphones) part(ctx, art, 'headphones', 682, 338, 266, .71, .69, -.09)
+}
+
+// Only tint existing paint on the transparent effects layer. The shadow
+// falls across the back while the face and fingers catch the desk light.
+function reflectedLight(ctx: Brush, scene: DeskScene, space: boolean): void {
+  const night = scene === 'code' || scene === 'cafe'
+  const light = ctx.createLinearGradient(12, 630, 493, 523)
+  if (space) {
+    light.addColorStop(0, '#031c54a1')
+    light.addColorStop(.43, scene === 'studio' ? '#43259e46' : '#14377752')
+    light.addColorStop(.64, scene === 'cafe' ? '#ff795028' : '#46bfff2d')
+  } else if (night) {
+    light.addColorStop(0, '#061934bd')
+    light.addColorStop(.42, '#16143270')
+    light.addColorStop(.7, '#ff9c2738')
+  } else {
+    light.addColorStop(0, '#2030294a')
+    light.addColorStop(.46, '#702e0614')
+    light.addColorStop(.7, '#fff4ae27')
+  }
+  light.addColorStop(1, 'transparent')
+  ctx.save()
+  ctx.globalCompositeOperation = 'source-atop'
+  ctx.fillStyle = light
+  ctx.fillRect(0, 0, 636, 1150)
+  ctx.restore()
 }
 
 function chair(ctx: Brush, image: HTMLImageElement, scene: DeskScene): void {
@@ -156,9 +187,7 @@ export function drawReader(ctx: Brush, art: Art, image: HTMLImageElement, scene:
   let target = workAtDesk(ctx, art, scene, space, g, t, progress, mouth)
   // Both sets of fingertips land on the keycaps, including the receding
   // edge of the angled keyboard on the rain desk.
-  const keysX = space ? 382 : 369
-  const left = typing ? changeGrip(contact('farKeys', keysX - g.tap * 4, 821 - 3 * g.tap, 86, -.018 * g.tap),
-    contact('hand', keysX, 821, 76, .05), g.settle)
+  const left = typing ? typingHands(space, g).far
     : artist && !space ? contact('hand', 145, 772, 72, 1.27)
     : artist ? contact('hand', 290, 836, 74, .13)
     : contact('hand', 278 - 91 * g.grip, 800 - 35 * g.grip, 76, .13)
@@ -194,7 +223,8 @@ export function drawReader(ctx: Brush, art: Art, image: HTMLImageElement, scene:
   ctx.clip(new Path2D('M300 0H900V530H635V485Q573 500 460 492H300Z'))
   face(ctx, art, g, typing)
   ctx.restore()
-  hand(ctx, art, space, g, target, { x: neckX + 42, y: neckY + (artist ? 93 : 71) }, false, artist)
+  hand(ctx, art, space, g, target, { x: neckX + 37, y: neckY + (artist ? 88 : 72) }, false, artist)
+  reflectedLight(ctx, scene, space)
   ctx.restore()
   if (!space) chair(ctx, image, scene)
 }

@@ -81,6 +81,19 @@ export function cupPosition(g: Gesture, space: boolean, mouth: Point) {
   }
 }
 
+// In this view the far (left) hand plays the left half, slightly higher
+// in perspective. The classic desk mirrors the entire setup, hands included.
+export function typingHands(space: boolean, g: Gesture) {
+  const far = space ? 303 : 301
+  const near = space ? 369 : 366
+  const x = near + 2 * g.stroke
+  return {
+    far: changeGrip(contact('farKeys', far, 818 - 3 * g.farTap, 78, .065 - .038 * g.farTap),
+      contact('hand', far, 822, 76, .05), g.settle),
+    near: contact('keys', x, 843 - 3 * g.tap, 86, .04 - .046 * g.tap)
+  }
+}
+
 function keyboard(ctx: Brush, art: Art, space: boolean, g: Gesture, t: number, mouth: Point): Contact {
   if (space) {
     shade(ctx, 353, 787, 122, 17)
@@ -95,9 +108,12 @@ function keyboard(ctx: Brush, art: Art, space: boolean, g: Gesture, t: number, m
   if (close < .5) {
     part(ctx, art, 'mug', x, y, diameter * 425 / 290, .295, .124, angle)
   }
-  const reach = contact('keys', mix(318 + 6 * g.stroke, base - 2, g.reach),
-    mix(833 + 3 * g.tap, y + 48, g.reach) - 26 * Math.sin(Math.PI * g.reach),
-    88, g.tap * .029 - g.reach * .24)
+  const { near, far } = typingHands(space, g)
+  shade(ctx, far.at.x - 26, 822, 51, 8, .54)
+  shade(ctx, near.at.x - 22, 844, 64, 10, .68 * (1 - g.reach))
+  const reach = contact('keys', mix(near.at.x, base - 2, g.reach),
+    mix(near.at.y, y + 48, g.reach) - 26 * Math.sin(Math.PI * g.reach),
+    86, mix(near.angle, -.24, g.reach))
   const grip = contact('grasp', x, y, diameter * 598 / 283, angle)
   const lift = contact('sip', x, y, diameter * 535 / 272, angle)
   const free = changeGrip(reach, contact('hand', reach.at.x, reach.at.y, 85, reach.angle), g.settle)

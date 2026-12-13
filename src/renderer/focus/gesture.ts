@@ -28,7 +28,7 @@ export function gesture(scene: FocusScene, t: number, seed = 0, finish = 0) {
   const blink = ease(0, .085, blinkBeat) - ease(.11, .24, blinkBeat)
   const settle = ease(0, .84, finish)
   const freeAt = scene === 'code' ? 1.41 : scene === 'studio' ? 1.22 : .9
-  const stretch = ease(freeAt, freeAt + 1.28, finish) - ease(3.28, restAfter, finish)
+  const stretch = scene === 'trail' ? 0 : ease(freeAt, freeAt + 1.28, finish) - ease(3.28, restAfter, finish)
   const releaseBrush = ease(.56, 1.21, finish)
   const reading = scene === 'library' || scene === 'study'
   const turn = Math.max(0, Math.min(1, action / duration))
@@ -54,10 +54,11 @@ export function gesture(scene: FocusScene, t: number, seed = 0, finish = 0) {
   const line = t % 3.6
   const scribble = (ease(0, 2.93, line) - ease(3, 3.6, line)) * 17
     + Math.sin(t * 13.2) * 2 + .76 * Math.cos(t * 16.1)
-  const tap = Math.sin(13 * t + Math.sin(t * 1.8)) * ease(-.94, -.32, Math.sin(1.8 * t + seed)) * (1 - reach) * (1 - settle)
-  const stride = (t * 7.35 + .36 * Math.sin(t * 1.3)) % (2 * Math.PI)
+  const typing = ease(-.94, -.32, Math.sin(1.8 * t + seed)) * (1 - reach) * (1 - settle)
+  const tap = (.5 + .5 * Math.sin(13 * t + Math.sin(t * 1.8))) * typing
+  const farTap = (.5 + .5 * Math.cos(16.1 * t + seed + Math.sin(2.4 * t))) * typing
   return {
-    blink: mix(blink, 1, stretch), breath, flutter, stroke, scribble, tap, stride,
+    blink: mix(blink, 1, stretch), breath, flutter, stroke, scribble, tap, farTap,
     look, write, grip, leaf, cup, sip, reach, settle, releaseBrush, stretch,
     nod: .019 * breath + .009 * flutter + .075 * write + .046 * grip - .31 * look
       - .16 * cup - .13 * settle - .24 * stretch

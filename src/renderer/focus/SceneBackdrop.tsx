@@ -5,7 +5,7 @@ import { catalog, type FocusScene } from './scenes'
 import { loadArt, type Art } from './companion-art'
 import { gesture, restAfter } from './gesture'
 import { drawReader } from './reader'
-import { drawRunner } from './runner'
+import { drawRest } from './rest'
 import { drawScene } from './scene-effects'
 import { drawPixelScene } from './pixel-scene'
 
@@ -59,14 +59,14 @@ export default function SceneBackdrop({ scene, activity, style, motion, progress
       const t = time.current
       const p = fraction.current
       const pose = show ? gesture(activity, t, seed, finish.current) : undefined
-      fast = !!pose && (pose.grip > 0 || pose.cup > 0 || complete || activity === 'trail')
+      fast = !!pose && scene !== 'trail' && (pose.grip > 0 || pose.cup > 0 || complete)
       if (pixel) {
         drawPixelScene(ctx, image, scene, activity, t, p, pose)
         return
       }
       drawScene(ctx, scene, t, p, nebula)
       if (!art || !pose) return
-      if (scene === 'trail') drawRunner(ctx, art, nebula, pose, t, p)
+      if (scene === 'trail') drawRest(ctx, art, nebula, pose)
       else drawReader(ctx, art, image, scene, nebula, pose, t, p)
     }
 
@@ -80,12 +80,12 @@ export default function SceneBackdrop({ scene, activity, style, motion, progress
       if (document.hidden) return
       if (complete && (reduced.matches || !motion || !companion)) finish.current = restAfter
       paint()
-      if (phase === 'paused' || reduced.matches || !motion || (complete && !show)) return
+      if (phase === 'paused' || reduced.matches || !motion || (complete && (!show || scene === 'trail'))) return
       let previous = performance.now()
       const tick = (): void => {
         const now = performance.now()
         // Avoid redrawing the whole layer at 120+ Hz on high-refresh displays.
-        if (now - previous >= (activity === 'trail' ? 30 : 15)) {
+        if (now - previous >= 15) {
           // Limit jumps during ongoing work. The one-off stretch must still
           // reach its rest pose on time if a busy renderer drops frames.
           const delta = (now - previous) / 1000

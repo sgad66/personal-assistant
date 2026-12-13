@@ -1,6 +1,5 @@
 import { expect, it } from 'vitest'
 import { drawCompanion } from '@renderer/focus/companion'
-import { gait } from '@renderer/focus/gait'
 import { gesture, restAfter } from '@renderer/focus/gesture'
 import type { FocusScene } from '@renderer/focus/scenes'
 
@@ -44,16 +43,13 @@ for (const activity of activities) {
   })
 }
 
-it('alternates support and flight without heel drift in the pixel tile', () => {
-  for (let i = 0; i < 80; i++) {
-    const t = i / 60
-    const step = gait(gesture('trail', t))
-    const pixels = raster('trail', t, 0)
-    for (const foot of [step.left, step.right]) {
-      const floor = pixels[63 * 88 + 40 + foot.side * 5]
-      if (!foot.lift) expect(floor).not.toBe('.')
-      if (foot.lift > .1) expect(floor).toBe('.')
-    }
+it('keeps both shoes on the slope and the hand on the knee while resting', () => {
+  for (let i = 0; i <= 120; i++) {
+    const pixels = raster('trail', i / 10, i / 120, i > 60 ? (i - 60) / 10 : 0)
+    expect(pixels[59 * 88 + 25]).toBe('#ffe6aa')
+    expect(pixels[62 * 88 + 33]).toBe('#ffe6aa')
+    expect(pixels[63 * 88 + 33]).toBe('#301328')
+    expect(pixels[45 * 88 + 38]).toBe('#ffbc7f')
   }
 })
 
