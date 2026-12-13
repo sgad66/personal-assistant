@@ -74,7 +74,11 @@ export default function WeekTimeline({
       .filter(({ item }) => item.continuation !== 'continues_from_prev')
       .map(({ top }) => top))
     const firstEventTop = starts.length ? Math.min(...starts) : 0
-    node.scrollTop = Math.max(0, nowTop !== undefined ? nowTop - 140 : firstEventTop - hourHeight - 10)
+    const visibleHeight = node.clientHeight - (node.querySelector('.timeline-col-head')?.clientHeight ?? 58)
+    const inset = Math.max(12, visibleHeight / 3)
+    node.scrollTop = Math.max(0, nowTop !== undefined
+      ? nowTop - Math.min(140, inset)
+      : firstEventTop - Math.min(hourHeight + 10, inset))
   }, [firstDay, days, empty, focusTodaySignal, hourHeight, layout])
 
   useEffect(() => {

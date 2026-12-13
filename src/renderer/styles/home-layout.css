@@ -89,6 +89,36 @@
   margin: 0;
 }
 
+.home-page:has(.home-capture.is-docked) .home-stage,
+.home-page:has(.home-capture.is-docked) .px-home-stage {
+  padding-bottom: 72px;
+}
+
+.home-page.has-compact-clock .home-capture:not(.is-docked) :is(.capture-menu, .px-quick-popover) {
+  top: calc(100% + 8px);
+  bottom: auto;
+}
+
+.home-capture .capture-menu, .home-capture .px-quick-popover { max-height: 48vh; overflow: auto; }
+.home-capture .quick-feedback, .home-capture .px-capture-toast { overflow-wrap: anywhere; }
+.home-capture.is-docked .px-capture-toast { top: auto; bottom: calc(100% + 8px); }
+
+@media (max-width: 480px) {
+  .zen-capture .quick-capture-field { padding-inline: 8px; gap: 6px; }
+  .zen-capture .quick-field-actions { gap: 1px; }
+  .zen-capture .quick-field-actions .tool-button { padding-inline: 6px; }
+  .zen-capture .quick-voice-btn:not(.is-recording) span { display: none; }
+}
+
+.home-page :is(.px-status-row, .zen-status-line, .zen-next-pill, .px-status-pill) { max-width: 100%; }
+.home-page :is(.zen-next-pill, .px-status-pill) strong {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.home-page :is(.zen-next-pill, .px-status-pill) strong + span { flex: none; }
+
 .home-layout-edit {
   flex: none;
   padding-inline: 12px;

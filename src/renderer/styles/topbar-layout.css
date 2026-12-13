@@ -376,6 +376,6 @@ html[data-ui-theme="pixel16"] .agent-rail .agent-rail-btn {
   .agent-page .composer textarea { min-height: 38px; max-height: 14vh; line-height: 1.4; padding-block: 2px; }
   .agent-page .composer-toolbar { padding-top: 2px; }
   .agent-page .composer-toolbar .send-button { height: 32px; width: 32px; }
-  .agent-page .composer-error, .agent-page .inline-confirm { flex-wrap: wrap; }
+  .agent-page .composer-error { flex-wrap: wrap; }
   .agent-page .composer-error > span { min-width: 120px; }
 }

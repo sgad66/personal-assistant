@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { _electron as electron } from 'playwright'
+import { _electron as electron, type Page } from 'playwright'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -11,8 +11,8 @@ function nextWeekDate(offset: number): string {
   return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}`
 }
 
-test('从选中周新建跨天日程，在小窗口修改、跨周移动并确认删除', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'pa-week-flow-'))
+async function withDesktop(run: (page: Page) => Promise<void>): Promise<void> {
+  const dir = mkdtempSync(join(tmpdir(), 'pa-desktop-flow-'))
   const app = await electron.launch({
     args: ['.'],
     env: { ...process.env, PA_USER_DATA: dir, PA_SHARED_DIR: join(dir, 'shared'), PA_SPLASH_MS: '100' }
@@ -22,10 +22,20 @@ test('从选中周新建跨天日程，在小窗口修改、跨周移动并确�
       await app.waitForEvent('window', { predicate: w => w.url().startsWith('file:') })
     const errors: string[] = []
     page.on('pageerror', error => errors.push(error.message))
+    await page.getByText('跳过教程', { exact: true }).click()
+    await run(page)
+    expect(errors).toEqual([])
+  } finally {
+    await app.close()
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5 })
+  }
+}
+
+test('从选中周新建跨天日程，在小窗口修改、跨周移动并确认删除', async () => {
+  await withDesktop(async (page) => {
     const button = (name: string) => page.getByRole('button', { name, exact: true })
     const dialog = page.getByRole('dialog')
     const title = dialog.getByLabel('标题', { exact: true })
-    await page.getByText('跳过教程', { exact: true }).click()
     await page.locator('nav [data-page="week"]').click()
     await expect(page.locator('.overview-day')).toHaveCount(7)
     await button('下一周').click()
@@ -77,9 +87,59 @@ test('从选中周新建跨天日程，在小窗口修改、跨周移动并确�
     await expect(dialog).toHaveCount(0)
     await expect(events).toHaveCount(0)
     await expect(page.locator('.empty-week-banner')).toBeVisible()
-    expect(errors).toEqual([])
-  } finally {
-    await app.close()
-    rmSync(dir, { recursive: true, force: true, maxRetries: 5 })
-  }
+  })
+})
+
+test('保留首页草稿，分层退出快捷菜单，最小窗口仍可输入并打开历史对话', async () => {
+  await withDesktop(async (page) => {
+    const button = (name: string) => page.getByRole('button', { name, exact: true })
+    const homeTab = (name: string) => page.getByRole('group', { name: '首页内容' }).getByRole('button', { name, exact: true })
+    const dialog = page.getByRole('dialog')
+    await page.setViewportSize({ width: 400, height: 420 })
+    await button('写随想').click()
+    const thought = page.getByRole('textbox', { name: '想法' })
+    await expect(thought).toBeFocused()
+    await thought.fill('先整理草稿')
+    await homeTab('待办事项').click()
+    const todo = page.getByLabel('事项', { exact: true })
+    await todo.fill('交报告')
+    await page.locator('input[type=datetime-local]').fill('2020-01-01T12:00')
+    await homeTab('随想').click()
+    await expect(thought).toHaveText('先整理草稿')
+    await thought.press('Control+Enter')
+    await button('删除随想').click()
+    await expect(dialog).toContainText('先整理草稿')
+    await page.keyboard.press('Escape')
+    await expect(page.locator('.thought-list')).toContainText('先整理草稿')
+    await homeTab('待办事项').click()
+    await expect(todo).toHaveValue('交报告')
+    await button('添加待办').click()
+    await expect(page.locator('.todo-list')).toContainText('已逾期')
+    await button('删除待办').click()
+    await button('确认删除').click()
+    await expect(page.locator('.todo-list')).toHaveCount(0)
+
+    await homeTab('编辑').click()
+    await dialog.locator('input[name=dockedCapture]').last().check()
+    await button('保存').click()
+    await button('展开输入框').click()
+    await expect(page.getByLabel('快速记录一件事')).toBeFocused()
+    await page.locator('.capture-add button').first().click()
+    await page.keyboard.press('Escape')
+    await expect(button('收起输入框')).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(button('展开输入框')).toBeFocused()
+
+    await page.keyboard.press('Control+2')
+    const prompt = page.locator('.prompt-chips button').first()
+    await prompt.click()
+    await expect(page.getByLabel('对话输入框')).toHaveValue(await prompt.innerText())
+    await expect(button('发送')).toBeInViewport({ ratio: 1 })
+    await expect(button('发送')).toBeEnabled()
+    await button('历史对话').click()
+    await page.keyboard.press('Control+1')
+    await expect(dialog).toHaveAccessibleName('历史对话')
+    await page.keyboard.press('Escape')
+    await expect(button('历史对话')).toBeFocused()
+  })
 })

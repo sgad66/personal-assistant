@@ -304,6 +304,9 @@ html[data-ui-theme="pixel16"] .focus-empty-icon {
 }
 
 @media (max-height: 540px) {
-  .focus-empty .focus-empty-icon { display: none; }
-  .focus-empty { min-height: 0; padding-block: 12px; }
+  .focus-empty .focus-empty-icon, .focus-empty h3 { display: none; }
+  html[data-ui-theme] .focus-empty { min-height: 0; padding: 10px; }
+  .focus-empty .focus-actions { margin-top: 4px; }
+  .focus-empty p { max-width: none; font-size: 12px; }
+  .focus-board-surface:has(.focus-empty) { padding: 4px; }
 }

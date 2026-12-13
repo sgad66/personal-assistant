@@ -1,7 +1,7 @@
 import React, { useId, useRef, useState } from 'react'
 import { formatTime } from '@shared/time-kit'
 import { cleanThoughtHtml, THOUGHTS_STORAGE_KEY, type Thought } from './thoughts'
-import Icon from '../Icon'
+import DeleteHomeItem from './DeleteHomeItem'
 import './assignment-todos.css'
 import './thoughts.css'
 
@@ -77,7 +77,7 @@ export default function ThoughtsPanel({ thoughts, onChange }: ThoughtsPanelProps
   return (
     <section className="assignment-panel" aria-labelledby={headingId}>
       <h3 id={headingId}>随想</h3>
-      <form className="assignment-form" onSubmit={submit}>
+      <form className="assignment-form thought-form" onSubmit={submit}>
         <div className="thought-compose">
           <span id={headingId + '-input'}>想法</span>
           <div className="thought-toolbar" role="group" aria-label="随想格式">
@@ -101,6 +101,11 @@ export default function ThoughtsPanel({ thoughts, onChange }: ThoughtsPanelProps
             contentEditable
             data-placeholder="记下刚冒出来的想法…"
             onInput={(event) => setDraft(event.currentTarget.innerText)}
+            onKeyDown={(event) => {
+              if (event.nativeEvent.isComposing || event.key !== 'Enter' || !(event.ctrlKey || event.metaKey)) return
+              event.preventDefault()
+              event.currentTarget.closest('form')?.requestSubmit()
+            }}
             onPaste={(event) => {
               event.preventDefault()
               document.execCommand('insertText', false, event.clipboardData.getData('text/plain'))
@@ -108,7 +113,7 @@ export default function ThoughtsPanel({ thoughts, onChange }: ThoughtsPanelProps
             onDrop={(event) => event.preventDefault()}
           />
         </div>
-        <button type="submit" className="btn btn-primary btn-sm" disabled={!draft.trim()}>
+        <button type="submit" className="btn btn-primary btn-sm" disabled={!draft.trim()} title="Ctrl+Enter 保存">
           {editing ? '保存修改' : '记录随想'}
         </button>
         {editing && <button type="button" className="btn btn-quiet btn-sm" onClick={clearForm}>取消编辑</button>}
@@ -127,11 +132,9 @@ export default function ThoughtsPanel({ thoughts, onChange }: ThoughtsPanelProps
                   : <div className="thought-text">{thought.text}</div>}
               </div>
               <button type="button" className="btn btn-quiet btn-sm" onClick={() => editThought(thought)}>编辑</button>
-              <button type="button" className="btn btn-quiet btn-sm" aria-label="删除随想" onClick={() => {
+              <DeleteHomeItem kind="随想" text={thought.text} onDelete={() => {
                 if (save(thoughts.filter(({ id }) => id !== thought.id)) && editing === thought.id) clearForm()
-              }}>
-                <Icon name="trash" size={15} />
-              </button>
+              }} />
             </li>
           ))}
         </ul>

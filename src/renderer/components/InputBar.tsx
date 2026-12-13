@@ -22,6 +22,7 @@ import { usePreferencesStore } from '../stores/preferences-store'
 import { usePageDraft } from '../use-page-draft'
 import Icon from './Icon'
 import VoicePlayer from './VoicePlayer'
+import DrawerLayer from './DrawerLayer'
 
 interface InputBarProps {
   readonly disabled: boolean
@@ -62,9 +63,12 @@ export default function InputBar({
   const [sending, setSending] = useState(false)
   const [dragging, setDragging] = useState(false)
   const [blockedChannel, setBlockedChannel] = useState<AiChannelKind | undefined>(undefined)
-  const [dropConfirm, setDropConfirm] = useState(false)
-  const [endpointConfirm, setEndpointConfirm] = useState(false)
-  const [pendingParts, setPendingParts] = useState<readonly InputPart[] | null>(null)
+  const [preparing, setPreparing] = useState(0)
+  const [confirmation, setConfirmation] = useState<{
+    kind: 'dropImage' | 'endpoint'
+    parts: readonly InputPart[]
+  }>()
+  const busy = disabled || sending || preparing > 0
   const sendKeyMode = usePreferencesStore((state) => state.sendKeyMode)
 
   const ownedPreviews = useRef(new Set<string>())
@@ -130,6 +134,7 @@ export default function InputBar({
       setLocalError('没有录到声音，请再试一次')
       return
     }
+    setPreparing(count => count + 1)
     try {
       const blob = new Blob(chunks, { type: mimeType || 'audio/webm' })
       const wavBytes = await transcodeAudioBlobToWav(blob)
@@ -152,12 +157,14 @@ export default function InputBar({
       setLocalError(undefined)
     } catch {
       setLocalError('语音保存失败，请重试')
+    } finally {
+      setPreparing(count => count - 1)
     }
   }, [])
 
   const { recording, stopping, elapsed, mountedRef, start: startRecording, stop: stopRecording } =
     useMicrophoneRecording({
-      blocked: disabled || sending || !voiceReady,
+      blocked: busy || !voiceReady,
       trackElapsed: true,
       onRecorded: (chunks, mimeType, durationMs) => void stageVoice(chunks, mimeType, durationMs),
       onError: () => setLocalError('无法访问麦克风，请在系统设置中允许麦克风权限')
@@ -169,6 +176,7 @@ export default function InputBar({
       setLocalError(validation.message ?? '图片不符合要求')
       return
     }
+    setPreparing(count => count + 1)
     try {
       const compressed = await compressImageFile(file)
       if (!mountedRef.current) return
@@ -191,11 +199,13 @@ export default function InputBar({
     } catch {
       setLocalError('图片保存失败，请重试')
     } finally {
+      setPreparing(count => count - 1)
       textareaRef.current?.focus()
     }
   }
 
   const guardImage = (file: File): void => {
+    if (disabled || sending || recording || confirmation) return
     if (!visionReady) {
       blockChannel('vision')
       return
@@ -213,13 +223,14 @@ export default function InputBar({
         }
         for (const path of ownedPreviews.current) releaseLocalMediaPreview(path)
         ownedPreviews.current.clear()
-        setText('')
+        // A clarification request can still be in flight when the next draft is typed.
+        setText(current => current === text ? '' : current)
         setAttachments([])
         setLocalError(undefined)
         setBlockedChannel(undefined)
-        setDropConfirm(false)
-        setPendingParts(null)
       }
+    } catch {
+      setLocalError('发送失败，已保留输入内容，请重试。')
     } finally {
       setSending(false)
       textareaRef.current?.focus()
@@ -227,7 +238,7 @@ export default function InputBar({
   }
 
   const send = async (): Promise<void> => {
-    if (disabled || sending || recording) return
+    if (busy || recording || confirmation) return
     const trimmed = text.trim()
     const validation = validateText(trimmed)
     if (!validation.ok) {
@@ -249,13 +260,11 @@ export default function InputBar({
       return
     }
     if (decision.kind === 'confirm_drop_image') {
-      setPendingParts(parts)
-      setDropConfirm(true)
+      setConfirmation({ kind: 'dropImage', parts })
       return
     }
     if (hasEndpointRisk(parts)) {
-      setPendingParts(parts)
-      setEndpointConfirm(true)
+      setConfirmation({ kind: 'endpoint', parts })
       return
     }
     setBlockedChannel(undefined)
@@ -279,14 +288,6 @@ export default function InputBar({
     return false
   }
 
-  const confirmEndpointAndSend = async (): Promise<void> => {
-    const parts = pendingParts ?? []
-    setEndpointConfirm(false)
-    setPendingParts(null)
-    if (parts.length === 0) return
-    await deliver(parts)
-  }
-
   useEffect(() => {
     if (!requestMediaPicker) return
     if (requestMediaPicker === 'image') {
@@ -298,16 +299,19 @@ export default function InputBar({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [requestMediaPicker, onPickerConsumed])
 
-  const confirmDropImage = async (): Promise<void> => {
-    const kept = (pendingParts ?? []).filter((part) => part.kind !== 'image')
-    setDropConfirm(false)
-    setPendingParts(null)
-    if (kept.length === 0) return
-    await deliver(kept)
+  const confirmSend = async (): Promise<void> => {
+    if (!confirmation || busy) return
+    const drop = confirmation.kind === 'dropImage'
+    const parts = drop ? confirmation.parts.filter((part) => part.kind !== 'image') : confirmation.parts
+    if (drop && hasEndpointRisk(parts)) {
+      setConfirmation({ kind: 'endpoint', parts })
+      return
+    }
+    setConfirmation(undefined)
+    if (parts.length) await deliver(parts)
   }
 
   const overLimit = text.length > LIMITS.textChars
-  const busy = disabled || sending
   const canSend = !busy && !overLimit && !recording && (text.trim().length > 0 || attachments.length > 0)
   const voiceTitle = voiceReady ? '录一段语音' : `语音不可用：${blockedMessageOf('asr')}`
   const imageTitle = visionReady ? '选择图片' : `图片不可用：${blockedMessageOf('vision')}`
@@ -394,40 +398,26 @@ export default function InputBar({
           </div>
         )}
 
-        {dropConfirm && (
-          <div className="inline-confirm" role="alertdialog">
-            <div>
-              <strong>{translate('ai.gap.confirmDropImage')}</strong>
-              <p>图片不会被发送，文字与语音保持原样；取消后附件仍会保留。</p>
-            </div>
-            <div className="inline-confirm-actions">
-              <button type="button" className="btn btn-quiet btn-sm" onClick={() => setDropConfirm(false)}>
-                取消
-              </button>
-              <button type="button" className="btn btn-primary btn-sm" onClick={() => void confirmDropImage()}>
-                仅按文字继续
-              </button>
-            </div>
-          </div>
+        {confirmation && (
+          <DrawerLayer key={confirmation.kind} label="确认发送" busy={false} onDismiss={() => setConfirmation(undefined)}>
+            <section className="confirm-card">
+              <h3>{translate(confirmation.kind === 'dropImage' ? 'ai.gap.confirmDropImage' : 'ai.fail.endpointConfirm')}</h3>
+              <p>{confirmation.kind === 'dropImage'
+                ? '继续后仅发送文字和语音。取消后保留全部附件。'
+                : '本次发送不会修改端点、预设或密钥。取消后保留全部附件。'}</p>
+              <div className="confirm-actions">
+                <button type="button" className="btn btn-quiet btn-sm" onClick={() => setConfirmation(undefined)}>
+                  取消
+                </button>
+                <button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={() => void confirmSend()}>
+                  {confirmation.kind === 'dropImage' ? '不含图片发送' : '仍然发送'}
+                </button>
+              </div>
+            </section>
+          </DrawerLayer>
         )}
 
-        {endpointConfirm && (
-          <div className="inline-confirm" role="alertdialog">
-            <div>
-              <strong>{translate('ai.fail.endpointConfirm')}</strong>
-              <p>不会修改你的端点、预设或 Key；取消后附件仍会保留。</p>
-            </div>
-            <div className="inline-confirm-actions">
-              <button type="button" className="btn btn-quiet btn-sm" onClick={() => setEndpointConfirm(false)}>
-                取消
-              </button>
-              <button type="button" className="btn btn-primary btn-sm" onClick={() => void confirmEndpointAndSend()}>
-                仍然发送
-              </button>
-            </div>
-          </div>
-        )}
-
+        {preparing > 0 && <p className="composer-preparing" role="status">正在处理附件…</p>}
         {attachments.length > 0 && (
           <div className="attachment-row">
             {attachments.map((part, index) => {
@@ -448,6 +438,7 @@ export default function InputBar({
                   <button
                     type="button"
                     aria-label="移除附件"
+                    disabled={sending}
                     onMouseDown={(event) => event.preventDefault()}
                     onClick={() => {
                       if (part.kind !== 'text') {

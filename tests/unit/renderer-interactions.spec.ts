@@ -7,6 +7,7 @@ import { createBlankDraft } from '@shared/ai/draft'
 import { getPresetCatalog } from '@shared/ai/preset-catalog'
 import type { ClipboardSnapshotDto, ConversationMessageDto } from '@shared/ipc-contracts'
 import EventForm from '@renderer/components/EventForm'
+import InputBar from '@renderer/components/InputBar'
 import AiSettingsDialog from '@renderer/components/ai-settings/AiSettingsDialog'
 import QuickCapture from '@renderer/components/home/QuickCapture'
 import WeekOverview from '@renderer/components/WeekOverview'
@@ -15,6 +16,7 @@ import ClipboardUfoRadar from '@renderer/components/radar/ClipboardUfoRadar'
 import GoalsPage from '@renderer/pages/GoalsPage'
 import { getLocalMediaPreview, registerLocalMediaPreview, releaseLocalMediaPreview } from '@renderer/media-preview-cache'
 import { useAiSettingsStore } from '@renderer/stores/ai-settings-store'
+import { useAgentStore } from '@renderer/stores/agent-store'
 import { useGoalStore } from '@renderer/stores/goal-store'
 import { useMindStore } from '@renderer/stores/mind-store'
 import { usePreferencesStore } from '@renderer/stores/preferences-store'
@@ -38,6 +40,7 @@ afterEach(() => {
   act(() => root.unmount())
   container.remove()
   useAiSettingsStore.setState(useAiSettingsStore.getInitialState(), true)
+  useAgentStore.setState(useAgentStore.getInitialState(), true)
   useGoalStore.setState(useGoalStore.getInitialState(), true)
   useMindStore.setState(useMindStore.getInitialState(), true)
   usePreferencesStore.setState(usePreferencesStore.getInitialState(), true)
@@ -56,11 +59,11 @@ function button(text: string): HTMLButtonElement {
   return found
 }
 
-function change(input: HTMLInputElement | HTMLSelectElement, value: string): void {
-  const prototype = input instanceof HTMLInputElement ? HTMLInputElement.prototype : HTMLSelectElement.prototype
+function change(input: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement, value: string): void {
+  const prototype = Object.getPrototypeOf(input)
   act(() => {
     Object.getOwnPropertyDescriptor(prototype, 'value')!.set!.call(input, value)
-    input.dispatchEvent(new Event(input instanceof HTMLInputElement ? 'input' : 'change', { bubbles: true }))
+    input.dispatchEvent(new Event(input instanceof HTMLSelectElement ? 'change' : 'input', { bubbles: true }))
   })
 }
 
@@ -175,6 +178,68 @@ it('lets the radar retry or close with Escape after a failed save and submits th
   expect(button('确认 (Enter)').disabled).toBe(false)
   act(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })))
   expect(container.querySelector('[role=dialog]')).toBeNull()
+})
+
+it('waits for a staged image before sending text and attachments together', async () => {
+  let staged!: (file: { tempFilePath: string }) => void
+  const loading = new Promise(resolve => { staged = resolve })
+  const stageTempFile = vi.fn(() => loading)
+  vi.stubGlobal('pa', { agent: { stageTempFile } })
+  vi.stubGlobal('URL', class extends URL {
+    static createObjectURL() { return 'blob:queued' }
+    static revokeObjectURL() {}
+  })
+  const onSend = vi.fn().mockResolvedValue(true)
+  render(createElement(InputBar, {
+    disabled: false, onSend, channelStates: { text: 'available', vision: 'available', asr: 'disabled' }
+  }))
+  const input = container.querySelector('textarea')!
+  const picker = container.querySelector<HTMLInputElement>('input[type=file]')!
+  const send = container.querySelector<HTMLButtonElement>('.send-button')!
+  change(input, '看一下截图')
+  const image = new File(['a'], 'a.png', { type: 'image/png' })
+  Object.defineProperty(image, 'arrayBuffer', { value: async () => new ArrayBuffer(1) })
+  Object.defineProperty(picker, 'files', { value: [image] })
+  await act(async () => { picker.dispatchEvent(new Event('change', { bubbles: true })) })
+  expect(stageTempFile).toHaveBeenCalledTimes(1)
+  expect(send.disabled).toBe(true)
+  act(() => { input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })) })
+  expect(onSend).not.toHaveBeenCalled()
+  await act(async () => staged({ tempFilePath: 'queued.png' }))
+  expect(send.disabled).toBe(false)
+  await act(async () => send.click())
+  expect(onSend).toHaveBeenCalledWith([
+    { kind: 'text', text: '看一下截图' }, expect.objectContaining({ kind: 'image', tempFilePath: 'queued.png' })
+  ])
+  releaseLocalMediaPreview('queued.png')
+})
+
+it('preserves new text typed while a previous submission is completing', async () => {
+  let finish!: (ok: boolean) => void
+  const onSend = vi.fn(() => new Promise<boolean>(resolve => { finish = resolve }))
+  render(createElement(InputBar, { disabled: false, onSend }))
+  const input = container.querySelector('textarea')!
+  change(input, '第一条')
+  act(() => container.querySelector<HTMLButtonElement>('.send-button')!.click())
+  change(input, '第二条')
+  await act(async () => finish(true))
+  expect(input.value).toBe('第二条')
+  expect(onSend).toHaveBeenCalledTimes(1)
+})
+
+it('keeps the home draft and ignores repeated submits when a conversation is switching', async () => {
+  const sendParts = vi.fn().mockResolvedValue(false)
+  useAgentStore.setState({ init: vi.fn(), sendParts })
+  render(createElement(QuickCapture, { onMore: vi.fn() }))
+  const input = container.querySelector<HTMLInputElement>('[aria-label="快速记录一件事"]')!
+  const form = container.querySelector('form')!
+  change(input, '记得带文件')
+  await act(async () => {
+    for (let i = 0; i < 2; i++) form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+  })
+  expect(sendParts).toHaveBeenCalledTimes(1)
+  expect(input.value).toBe('记得带文件')
+  expect(container.querySelector('[role=status]')?.textContent).toContain('请稍后重试')
 })
 
 it('toggles the pixel quick actions with the plus button and revokes discarded chips', () => {

@@ -2092,6 +2092,12 @@
   opacity: 0.9;
 }
 
+.composer-preparing {
+  margin-bottom: 6px;
+  color: var(--ink-2);
+  font-size: 12px;
+}
+
 .composer-error {
   display: flex;
   align-items: center;
@@ -5033,7 +5039,8 @@
   color: var(--muted);
 }
 
-dialog.drawer-layer:has(> .week-video-notice) {
+dialog.drawer-layer:has(> .confirm-card) {
+  padding: 16px;
   align-items: center;
   justify-content: center;
 }
@@ -5114,8 +5121,11 @@ dialog.drawer-layer:has(> .week-video-notice) {
 }
 
 .event-card.is-new,
+.timeline-cluster.is-new,
 .timeline-event.is-new,
 .overview-event.is-new {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
   animation: import-new 1.2s ease-out;
 }
 
@@ -5138,6 +5148,7 @@ dialog.drawer-layer:has(> .week-video-notice) {
   }
 
   .event-card.is-new,
+  .timeline-cluster.is-new,
   .timeline-event.is-new,
   .overview-event.is-new {
     animation: none;

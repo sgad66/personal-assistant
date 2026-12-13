@@ -1,6 +1,6 @@
 import React, { useId, useRef, useState } from 'react'
 import { DAY_MS, HOUR_MS, MINUTE_MS } from '@shared/time-kit'
-import Icon from '../Icon'
+import DeleteHomeItem from './DeleteHomeItem'
 import './assignment-todos.css'
 
 interface Assignment {
@@ -106,14 +106,11 @@ export default function AssignmentTodos({ now }: { readonly now: number }): Reac
     <section className="assignment-panel" aria-labelledby={headingId}>
       <header className="assignment-heading">
         <h3 id={headingId}>待办事项</h3>
-        <div className="assignment-sort" title={sort === 'due' ? '按截止时间排序' : '按添加时间排序'}>
-          <span aria-hidden="true">▾</span>
-          <select aria-label="待办排序" value={sort}
-            onChange={(event) => changeSort(event.target.value === 'added' ? 'added' : 'due')}>
-            <option value="added">按添加时间（最新优先）</option>
-            <option value="due">按截止时间（最早优先）</option>
-          </select>
-        </div>
+        <select className="assignment-sort" aria-label="待办排序" value={sort}
+          onChange={(event) => changeSort(event.target.value === 'added' ? 'added' : 'due')}>
+          <option value="due">最早截止优先</option>
+          <option value="added">最新添加优先</option>
+        </select>
       </header>
       <form className="assignment-form" onSubmit={submit}>
         <label>
@@ -150,7 +147,7 @@ export default function AssignmentTodos({ now }: { readonly now: number }): Reac
                   </div>
                 </div>
                 <span className={expired ? 'assignment-remaining is-expired' : 'assignment-remaining'}>
-                  {item.done ? '已完成' : expired ? 'EXPIRED' : formatRemaining(remaining)}
+                  {item.done ? '已完成' : expired ? '已逾期' : formatRemaining(remaining)}
                 </span>
                 <button type="button" className="btn btn-quiet btn-sm" aria-label={'编辑：' + item.title}
                   onClick={() => {
@@ -159,12 +156,9 @@ export default function AssignmentTodos({ now }: { readonly now: number }): Reac
                     setEditing(item.id)
                     titleInput.current?.focus()
                   }}>编辑</button>
-                <button type="button" className="btn btn-quiet btn-sm" aria-label={'删除：' + item.title}
-                  onClick={() => {
-                    if (save(items.filter((row) => row.id !== item.id)) && editing === item.id) clearForm()
-                  }}>
-                  <Icon name="trash" size={15} />
-                </button>
+                <DeleteHomeItem kind="待办" text={item.title} onDelete={() => {
+                  if (save(items.filter((row) => row.id !== item.id)) && editing === item.id) clearForm()
+                }} />
               </li>
             )
           })}

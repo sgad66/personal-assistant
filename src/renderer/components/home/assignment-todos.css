@@ -14,32 +14,26 @@
 .assignment-heading {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 8px;
 }
 
 .assignment-sort {
-  position: relative;
-  display: grid;
-  place-items: center;
-  width: 30px;
-  height: 28px;
+  height: 32px;
+  font-size: 12px;
+  padding-inline: 8px;
+  color: var(--ink-2);
+  cursor: pointer;
   border: 1px solid var(--line-strong);
   border-radius: var(--r-sm);
   background: var(--surface-2);
 }
 
-.assignment-sort select {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  opacity: 0;
-  cursor: pointer;
-}
-
-.assignment-sort:has(select:focus-visible) {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
+.assignment-form .btn, .assignment-list .btn { min-height: 32px; }
+.assignment-list .btn { flex: none; padding-inline: 8px; }
+.assignment-list input[type="checkbox"] { width: 17px; height: 17px; margin: 0; accent-color: var(--accent); cursor: pointer; }
+.assignment-list .is-done { color: var(--muted); }
+.home-delete-card p { max-height: 35vh; overflow: auto; overflow-wrap: anywhere; white-space: pre-wrap; }
 
 .assignment-form {
   display: flex;
@@ -51,6 +45,7 @@
 
 .assignment-form label {
   display: grid;
+  min-width: 0;
   gap: 4px;
   flex: 1 1 150px;
   font-size: 12px;
@@ -64,10 +59,13 @@
   border-radius: var(--r-sm);
   background: var(--surface-2);
   color: inherit;
+  font-size: 13px;
+  height: 36px;
 }
 
 .assignment-list {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
   margin: 0;
   padding: 0;
@@ -139,7 +137,7 @@ html[data-ui-theme="pixel16"] .assignment-remaining:not(.is-expired) {
   border-color: var(--px-border);
 }
 
-@media (max-width: 560px) {
+@container home-panels (max-width: 520px) {
   .todo-list > li {
     flex-wrap: wrap;
   }
@@ -147,4 +145,8 @@ html[data-ui-theme="pixel16"] .assignment-remaining:not(.is-expired) {
   .todo-list .assignment-text {
     flex-basis: calc(100% - 30px);
   }
+  .todo-list .assignment-remaining { margin-right: auto; }
+  .assignment-list > li { gap: 6px; padding: 10px; }
+  .assignment-form label { flex-basis: 100%; }
+  .assignment-form button[type="submit"] { flex: 1; }
 }

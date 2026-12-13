@@ -27,6 +27,9 @@ export default function WeekGrid({
     const container = scrollRef.current
     const todayCol = container?.querySelector<HTMLElement>('.day-column.is-today')
     if (!container) return
+    container.scrollTop = todayCol
+      ? container.scrollTop + todayCol.getBoundingClientRect().top - container.getBoundingClientRect().top
+      : 0
     container.scrollLeft = todayCol
       ? container.scrollLeft + todayCol.getBoundingClientRect().left - container.getBoundingClientRect().left -
         (container.clientWidth - todayCol.clientWidth) / 2
@@ -61,7 +64,8 @@ export default function WeekGrid({
 
           <div className="day-items">
             {day.items.length === 0 && (
-              <button type="button" className="day-empty" onClick={() => onCreate(day.date)}>
+              <button type="button" className="day-empty" onClick={() => onCreate(day.date)}
+                aria-label={`${formatDateLabel(day.date)}空闲，添加安排`}>
                 <span aria-hidden="true">
                   <Icon name="plus" size={14} />
                 </span>

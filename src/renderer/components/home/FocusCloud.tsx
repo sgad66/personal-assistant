@@ -65,6 +65,7 @@ export default function FocusCloud({ layout, onSaveLayout, week, now, thoughts, 
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
   const resetDialog = useRef<HTMLDialogElement>(null)
+  const thoughtsPane = useRef<HTMLDivElement>(null)
   const resetTitleId = useId()
   const request = useRef(0)
 
@@ -149,7 +150,9 @@ export default function FocusCloud({ layout, onSaveLayout, week, now, thoughts, 
       <div id={pixel ? 'word-cloud-stage' : undefined} className={stageClass} data-view={view}>
         {/* Keep local drafts intact while switching between the four home panels. */}
         <div hidden={view !== 'assignments'}><AssignmentTodos now={now} /></div>
-        <div hidden={view !== 'thoughts'}><ThoughtsPanel thoughts={thoughts} onChange={onThoughtsChange} /></div>
+        <div hidden={view !== 'thoughts'} ref={thoughtsPane}>
+          <ThoughtsPanel thoughts={thoughts} onChange={onThoughtsChange} />
+        </div>
         {view === 'week' && <HomeWeekTimeline week={week} />}
         {view === 'focus' && (
           <>
@@ -165,12 +168,15 @@ export default function FocusCloud({ layout, onSaveLayout, week, now, thoughts, 
               <div className="focus-empty" aria-busy={busy}>
                 <span className="focus-empty-icon"><Icon name="target" size={24} /></span>
                 <h3>梳理近期焦点</h3>
-                <p role="status">{busy ? '正在整理近期对话和随想…' : '将近 14 天的对话和随想整理成一张思维导图。'}</p>
+                <p role="status">{busy ? '正在整理近期对话和随想…' : '根据近 14 天的对话和随想生成思维导图。'}</p>
                 <div className="focus-actions">
                   <button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={() => void update()}>
                     <Icon name="spark" size={15} />{busy ? '生成中…' : '生成导图'}
                   </button>
-                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => setView('thoughts')}>
+                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => {
+                    setView('thoughts')
+                    window.requestAnimationFrame(() => thoughtsPane.current?.querySelector<HTMLElement>('[role="textbox"]')?.focus())
+                  }}>
                     <Icon name="note" size={15} />写随想
                   </button>
                 </div>

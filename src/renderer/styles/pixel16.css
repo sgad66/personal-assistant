@@ -20,7 +20,7 @@ html[data-ui-theme="pixel16"][data-sky-mode="day"][data-theme="dark"] {
   --px-active-bg: #2C223B;
   --px-active-text: #FFF9EB;
   --px-track: #D4C2A3;
-  --accent-text: #FFFFFF;
+  --accent-text: #241628;
   --lav: #ECE4FF;
   --butter: #FFF2CC;
   --mint: #DFF5EC;
@@ -782,7 +782,7 @@ html[data-ui-theme="pixel16"] .px-send-btn {
   padding: 0;
   font-size: 14px;
   background-color: var(--px-accent);
-  color: #FFFFFF;
+  color: var(--accent-text);
 }
 
 html[data-ui-theme="pixel16"] .px-chip-close {
@@ -1166,7 +1166,7 @@ html[data-ui-theme="pixel16"] .timeline-cluster {
 }
 
 html[data-ui-theme="pixel16"] .timeline-cluster-head {
-  color: var(--px-accent) !important;
+  color: var(--px-text) !important;
   font-weight: 700 !important;
 }
 
@@ -1183,6 +1183,16 @@ html[data-ui-theme="pixel16"] .timeline-cluster-title {
 html[data-ui-theme="pixel16"] .timeline-cluster.is-adjacent {
   border-left-color: var(--px-accent) !important;
   background-color: var(--px-bg-alt) !important;
+}
+
+html[data-ui-theme="pixel16"][data-sky-mode="day"] :is(.week-pulse, .week-overview, .week-grid) {
+  --warn: #944209;
+}
+
+html[data-ui-theme="pixel16"] .drawer-layer .confirm-card {
+  border-radius: 0;
+  border: 3px solid var(--px-border);
+  box-shadow: inset 3px 3px var(--px-highlight), inset -3px -3px var(--px-shadow), var(--shadow-md);
 }
 
 html[data-ui-theme="pixel16"] .overview-day.is-today {

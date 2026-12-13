@@ -10,14 +10,22 @@ export default function HomeCapture({ docked, pixel, onMore }: {
   const contentId = useId()
   const content = useRef<HTMLDivElement>(null)
   const toggle = useRef<HTMLButtonElement>(null)
+  const wrapper = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
-    if (docked && expanded) content.current?.querySelector<HTMLInputElement>('input:not([type])')?.focus()
+    if (!docked || !expanded) return
+    content.current?.querySelector<HTMLInputElement>('input:not([type])')?.focus()
+    const outside = (event: PointerEvent): void => {
+      if (!wrapper.current?.contains(event.target as Node)) setExpanded(false)
+    }
+    document.addEventListener('pointerdown', outside)
+    return () => document.removeEventListener('pointerdown', outside)
   }, [docked, expanded])
 
   return (
-    <div className={docked ? 'home-capture is-docked' : 'home-capture'} onKeyDown={(event) => {
-      if (event.key !== 'Escape' || event.defaultPrevented || !docked || !expanded) return
+    <div ref={wrapper} className={docked ? 'home-capture is-docked' : 'home-capture'} onKeyDown={(event) => {
+      if (event.key !== 'Escape' || event.defaultPrevented || event.nativeEvent.isComposing || !docked || !expanded) return
+      event.preventDefault()
       setExpanded(false)
       toggle.current?.focus()
     }}>
@@ -37,7 +45,7 @@ export default function HomeCapture({ docked, pixel, onMore }: {
       )}
       <div id={contentId} ref={content} className={pixel ? 'home-capture-content' : 'home-capture-content zen-capture'}
         hidden={docked && !expanded}>
-        <QuickCapture onMore={onMore} />
+        <QuickCapture onMore={onMore} active={!docked || expanded} />
       </div>
     </div>
   )

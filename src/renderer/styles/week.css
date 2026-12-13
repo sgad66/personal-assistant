@@ -409,6 +409,57 @@
 
 .timeline-col-date { min-width: 0; }
 .timeline-col-date .day-name, .day-head-copy .day-name { white-space: nowrap; }
+.week-page .legend-hint { margin-left: auto; width: auto; }
+.week-grid-scroll { overscroll-behavior: contain; }
+
+/* At narrow widths one chronological list replaces seven separate scroll areas. */
+@container planner (width < 726px) {
+  .week-page .week-grid-scroll {
+    overflow: hidden auto;
+    padding: 1px 6px 6px 0;
+  }
+  .week-page .week-grid {
+    display: flex;
+    flex-direction: column;
+    height: auto;
+    min-width: 0;
+    gap: 10px;
+  }
+  .week-grid .day-column {
+    display: grid;
+    grid-template-columns: 58px minmax(0, 1fr);
+    height: auto;
+    padding: 0;
+    overflow: hidden;
+  }
+  .week-grid .day-head {
+    flex-direction: column;
+    justify-content: flex-start;
+    padding: 10px 4px;
+    gap: 8px;
+    border-right: 1px solid var(--line);
+  }
+  .week-grid .day-head-copy { align-items: center; gap: 3px; }
+  .week-grid .day-number.is-today { margin-inline: 0; }
+  .week-grid .day-add { width: 32px; height: 32px; }
+  .week-grid .day-column:has(.day-empty) .day-add { display: none; }
+  .week-grid .day-items {
+    overflow: visible;
+    padding: 9px;
+    gap: 6px;
+    justify-content: center;
+  }
+  .week-grid .event-card {
+    display: grid;
+    align-items: baseline;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 3px 9px;
+    padding: 8px;
+  }
+  .week-grid .event-location, .week-grid .event-flag { grid-column: 2; }
+  .week-grid .event-time { white-space: nowrap; }
+  .week-grid .event-title { font-size: 13px; }
+}
 
 @container planner (min-width: 726px) and (max-width: 880px) {
   .week-page .timeline-canvas {
@@ -421,6 +472,7 @@
   .week-grid .day-column { padding-inline: 5px; }
   .week-grid .event-card { padding-inline: 5px; }
   .week-grid .day-head { padding-inline: 2px; }
+  .week-grid .day-items { padding-right: 1px; scrollbar-width: thin; }
 }
 
 @container planner (max-width: 800px) {
