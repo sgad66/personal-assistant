@@ -410,7 +410,6 @@
 .timeline-col-date { min-width: 0; }
 .timeline-col-date .day-name, .day-head-copy .day-name { white-space: nowrap; }
 .week-page .legend-hint { margin-left: auto; width: auto; }
-.week-grid-scroll { overscroll-behavior: contain; }
 
 /* At narrow widths one chronological list replaces seven separate scroll areas. */
 @container planner (width < 726px) {
@@ -543,7 +542,7 @@
   .week-pulse .pulse-copy { grid-row: auto; }
   .week-page .empty-week-banner p { display: none; }
   .week-page .empty-week-mark { display: none; }
-  .page.week-page > :is(.timeline-week, .week-grid-scroll) { flex-basis: 186px; min-height: 186px; }
+  .page.week-page > :is(.timeline-week, .week-grid-scroll) { flex-basis: 160px; min-height: 160px; }
   html .week-page .timeline-canvas :is(.timeline-col-head, .timeline-gutter-head) {
     min-height: 42px;
     height: 42px;
@@ -551,4 +550,29 @@
   }
   .week-page .timeline-col-date { flex-direction: row; align-items: center; gap: 5px; }
   .week-page .timeline-col-date .day-number { font-size: 17px; }
+}
+
+/* Reserve the available height for appointments. Overview retains the weekly
+   totals and suggestions even when a title bar or top dock takes extra space. */
+@container planner (height < 390px) {
+  .week-page:has(> .timeline-week, > .week-grid-scroll) > :is(.week-pulse, .empty-week-banner) {
+    display: none;
+  }
+  .week-page .page-top.week-top { padding-block: 0; margin-bottom: 6px; }
+  .page.week-page > :is(.timeline-week, .week-grid-scroll) { flex-basis: 112px; min-height: 112px; }
+}
+
+@container planner (height < 310px) and (310px <= width <= 518px) {
+  .week-page .page-top.week-top {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+  }
+  .week-top .page-top-copy { display: block; }
+  .week-top .page-top-copy h1 { font-size: 17px; }
+  .week-top .page-top-copy p { margin-top: 0; font-size: 12px; }
+  .week-top .week-controls { display: contents; }
+  .week-top .view-switch { grid-column: 2 / -1; }
+  .week-top .view-switch button { font-size: 12px; white-space: nowrap; }
+  .week-top .view-switch svg { display: none; }
 }

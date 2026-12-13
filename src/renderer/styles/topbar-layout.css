@@ -298,6 +298,16 @@ html[data-ui-theme="pixel16"] .agent-rail .agent-rail-btn {
   .side-tools button { min-height: 32px; }
 }
 
+/* A 420px outer window can leave less than 360px below the Windows frame. */
+@media (max-height: 395px) {
+  .side-dock { padding-block: 4px; }
+  .side-dock nav, .side-tools { gap: 2px; }
+  .side-tools { padding-top: 3px; }
+  .side-dock nav button, .side-tools button {
+    min-height: clamp(25px, calc((100vh - 32px) / 11), 31px);
+  }
+}
+
 @media (max-width: 760px) {
   html[data-ui-theme] .sidebar.app-topbar .dock-brand { display: inline-flex; }
   html[data-ui-theme="pixel16"] .px-topbar .dock-brand-name { display: inline; }

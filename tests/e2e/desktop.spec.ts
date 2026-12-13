@@ -22,6 +22,9 @@ async function withDesktop(run: (page: Page) => Promise<void>): Promise<void> {
       await app.waitForEvent('window', { predicate: w => w.url().startsWith('file:') })
     const errors: string[] = []
     page.on('pageerror', error => errors.push(error.message))
+    // A scheduled check-in can cover the test controls or replace the empty chat.
+    await page.waitForSelector('.app-shell')
+    await page.evaluate(() => window.pa.monitor.updateSettings({ checkinEnabled: false }))
     await page.getByText('跳过教程', { exact: true }).click()
     await run(page)
     expect(errors).toEqual([])
@@ -87,6 +90,19 @@ test('从选中周新建跨天日程，在小窗口修改、跨周移动并确�
     await expect(dialog).toHaveCount(0)
     await expect(events).toHaveCount(0)
     await expect(page.locator('.empty-week-banner')).toBeVisible()
+
+    // The Windows frame can reduce a 400 × 420 window to a 374 × 349 viewport.
+    await page.setViewportSize({ width: 374, height: 349 })
+    await expect(button('打开右下角小窗')).toBeInViewport({ ratio: 1 })
+    await button('列表').click()
+    const list = page.locator('.week-grid-scroll')
+    await expect(list).toBeInViewport({ ratio: 1 })
+    expect(await list.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+    await list.locator('.day-column').last().getByRole('button', { name: /空闲/ }).click()
+    await expect(dialog.getByLabel('开始日期')).toHaveValue(nextWeekDate(13))
+    await page.keyboard.press('Escape')
+    await button('时间轴').click()
+    await expect(page.locator('.timeline-scroll')).toBeInViewport({ ratio: 1 })
   })
 })
 
