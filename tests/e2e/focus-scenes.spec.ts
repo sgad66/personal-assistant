@@ -4,6 +4,13 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
+// This spec is compiled with the Node project. Keep its browser contract
+// local rather than adding the DOM library to the whole Electron backend.
+type SceneCanvas = {
+  getContext(id: '2d'): { getImageData(x: number, y: number, w: number, h: number): { data: Uint8ClampedArray } }
+  toDataURL(): string
+}
+
 test('写代码自动匹配场景，暂停冻结动画，浮窗与主窗口共享计时', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'pa-focus-scenes-'))
   writeFileSync(join(dir, 'monitor-state.json'), JSON.stringify({ settings: { checkinEnabled: false } }))
@@ -37,8 +44,8 @@ test('写代码自动匹配场景，暂停冻结动画，浮窗与主窗口共�
     // Sample the actual painted tile, with time held still so ambient
     // effects cannot masquerade as the character appearing or disappearing.
     const tile = () => preview.evaluate(el => {
-      const canvas = el as HTMLCanvasElement
-      const data = canvas.getContext('2d')!.getImageData(69, 190, 46, 32).data
+      const canvas = el as unknown as SceneCanvas
+      const data = canvas.getContext('2d').getImageData(69, 190, 46, 32).data
       return data.reduce((sum, n) => sum + n, 0)
     })
     await expect.poll(tile).toBeGreaterThan(0)
@@ -72,8 +79,8 @@ test('写代码自动匹配场景，暂停冻结动画，浮窗与主窗口共�
     await expect(canvas).toBeVisible()
 
     // Compare the effects layer in the renderer so clock changes cannot affect the frame check.
-    const framesDiffer = (interval: number) => canvas.evaluate(async (el, ms) => {
-      const layer = el as typeof el & { toDataURL(): string }
+    const framesDiffer = (interval: number, target = canvas) => target.evaluate(async (el, ms) => {
+      const layer = el as unknown as SceneCanvas
       const first = layer.toDataURL()
       await new Promise(resolve => setTimeout(resolve, ms))
       return layer.toDataURL() !== first
@@ -88,6 +95,11 @@ test('写代码自动匹配场景，暂停冻结动画，浮窗与主窗口共�
     await expect.poll(() => framesDiffer(350)).toBe(true)
     await expect.poll(() => timer.innerText()).not.toBe(frozen)
 
+    await button('场景设置，霓虹阁楼').click()
+    await button('港湾咖啡馆').click()
+    await page.keyboard.press('Escape')
+    const cafe = page.locator('.focus-backdrop[data-scene="cafe"][data-activity="code"]')
+    const selectedImage = await cafe.locator('img.focus-art').getAttribute('src')
     const nextWindow = app.waitForEvent('window')
     await button('切换到置顶浮窗').click()
     const floating = await nextWindow
@@ -95,14 +107,43 @@ test('写代码自动匹配场景，暂停冻结动画，浮窗与主窗口共�
     await expect(floating).toHaveURL(/#focus-timer$/)
     await button('暂停计时', floating).click()
     await expect(button('继续计时', floating)).toBeVisible()
+    await expect(floating.locator('.focus-float-art')).toHaveAttribute('src', selectedImage!)
     const remaining = await floating.getByRole('timer').textContent()
     await Promise.all([floating.waitForEvent('close'), button('恢复专注界面', floating).click()])
     await expect(button('继续计时')).toBeVisible()
     await expect.poll(() => timer.textContent()).toBe(remaining)
-    await expect(scene).toBeVisible()
+    await expect(cafe).toBeVisible()
     await button('结束专注').click()
     await button('结束并退出').click()
     await expect(button('专注')).toBeVisible()
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    for (const [theme, library] of [['classic', '日光图书馆'], ['nebula', '轨道书舱']]) {
+      await page.evaluate(theme => {
+        const store = (globalThis as unknown as { localStorage: { setItem(key: string, value: string): void } }).localStorage
+        store.setItem('pa-ui-style-v1', theme)
+      }, theme)
+      await page.reload()
+      await button('专注').click()
+      await button('场景设置，' + library).click()
+      // At the reader's head and shoulders only the actor is opaque.
+      const opacity = () => preview.evaluate(el => {
+        const { data } = (el as unknown as SceneCanvas).getContext('2d').getImageData(6, 350, 160, 208)
+        let opaque = 0
+        for (let i = 3; i < data.length; i += 4) if (data[i] > 220) opaque++
+        return opaque
+      })
+      await expect.poll(opacity).toBeGreaterThan(4000)
+      expect(await framesDiffer(350, preview)).toBe(false)
+      await companion.click()
+      await expect.poll(opacity).toBeLessThan(100)
+      await companion.click()
+      await expect.poll(opacity).toBeGreaterThan(4000)
+      const panel = (await menu.boundingBox())!
+      expect(panel.x).toBeGreaterThanOrEqual(0)
+      expect(panel.x + panel.width).toBeLessThanOrEqual(390)
+      expect(panel.y + panel.height).toBeLessThanOrEqual(844)
+    }
     expect(errors).toEqual([])
   } finally {
     await app.close()

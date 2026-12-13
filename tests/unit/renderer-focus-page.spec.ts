@@ -171,6 +171,24 @@ it('renders an already paused timer in the floating window and offers restore', 
   expect(action).toHaveBeenLastCalledWith('restore')
 })
 
+it.each(['classic', 'pixel16', 'nebula'] as const)('shows the selected %s scene in the floating timer', async uiStyle => {
+  usePreferencesStore.setState({ uiStyle })
+  localStorage.setItem('pa-focus-scenes-v1', JSON.stringify({ activeScene: 'studio', brightness: 66 }))
+  read.mockResolvedValue({ task: '复习', phase: 'paused', remainingMs: 35_000, durationMs: MINUTE_MS })
+  await act(async () => root.render(createElement(FloatingFocusTimer)))
+  const plate = host.querySelector<HTMLImageElement>('.focus-float-art')!
+  expect(plate.getAttribute('src')).toBe(catalog[uiStyle].studio.image)
+  expect(plate.style.opacity).toBe('0.66')
+})
+
+it('preserves the plain view in the floating timer', async () => {
+  localStorage.setItem('pa-focus-scenes-v1', JSON.stringify({ activeScene: 'studio', plain: true }))
+  read.mockResolvedValue({ task: '读书', phase: 'paused', remainingMs: 25_000, durationMs: MINUTE_MS })
+  await act(async () => root.render(createElement(FloatingFocusTimer)))
+  expect(host.querySelector('.focus-float-art')).toBeNull()
+  expect(host.querySelector('[role=timer]')?.textContent).toBe('00:00:25')
+})
+
 it.each([
   ['背英语单词', 'library'], ['写代码', 'code'], ['准备考研', 'study'],
   ['学习高等数学', 'study'], ['健身', 'trail'], ['写小说', 'cafe'], ['画画', 'studio'],
@@ -180,6 +198,21 @@ it.each([
   change('input[maxlength]', task)
   expect(host.querySelector('.focus-backdrop')?.getAttribute('data-scene')).toBe(scene)
   expect(host.querySelector('.focus-art')?.getAttribute('src')).toContain(scene + '.webp')
+})
+
+it('keeps pixel workstations indoors and chooses the selected activity for unrecognized titles', async () => {
+  usePreferencesStore.setState({ uiStyle: 'pixel16' })
+  await render()
+  const backdrop = host.querySelector<HTMLElement>('.focus-backdrop')!
+  change('input[maxlength]', '写代码')
+  act(() => button('场景设置，霓虹阁楼').click())
+  act(() => button('霞光山道').click())
+  expect(backdrop.dataset.activity).toBe('trail')
+  change('input[maxlength]', '慢跑')
+  act(() => button('海风画室').click())
+  expect(backdrop.dataset.activity).toBe('studio')
+  change('input[maxlength]', '整理资料')
+  expect(backdrop.dataset.activity).toBe('studio')
 })
 
 it('keeps the pixel companion on task through scene changes and handles Escape locally', async () => {

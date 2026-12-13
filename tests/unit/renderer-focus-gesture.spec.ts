@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest'
 import { gesture, restAfter } from '@renderer/focus/gesture'
 import { projectedElbow } from '@renderer/focus/reader'
+import { gait } from '@renderer/focus/gait'
 import { trailPosition } from '@renderer/focus/runner'
 
 it('samples repeatable poses at pause, with different pauses, blinks and turn lengths over time', () => {
@@ -64,6 +65,35 @@ it('bends the elbow continuously as the wrist crosses the shoulder line', () => 
     const elbows = [-.01, 0, .01].map(dy => projectedElbow(shoulder, { x: 350, y: 706 + dy },
       gesture('library', 2), far, false))
     expect(Math.hypot(elbows[2].x - elbows[0].x, elbows[2].y - elbows[0].y)).toBeLessThan(.2)
+  }
+})
+
+it('transfers weight between alternating footfalls and pumps the opposite arm', () => {
+  const sample = (phase: number, finish = 0) => gait({
+    ...gesture('trail', 1, 0, finish), stride: phase * 2 * Math.PI
+  })
+  let airborne = 0
+  let last = sample(0)
+  for (let i = 1; i <= 240; i++) {
+    const pose = sample(i / 240)
+    if (pose.left.lift > 0 && pose.right.lift > 0) airborne++
+    expect(pose.left.lift + pose.right.lift).toBeGreaterThan(0)
+    expect(pose.left.arm).toBeCloseTo(-pose.right.arm)
+    expect(Math.abs(pose.left.lift - last.left.lift)).toBeLessThan(.04)
+    expect(Math.abs(pose.right.lift - last.right.lift)).toBeLessThan(.04)
+    last = pose
+  }
+  expect(airborne).toBeGreaterThan(30)
+  expect(airborne).toBeLessThan(90)
+  expect(sample(.18).left.lift).toBe(0)
+  expect(sample(.18).rise).toBeCloseTo(0)
+  expect(sample(.8).left.knee).toBe(1)
+  expect(sample(.8).right.arm).toBeGreaterThan(.6)
+  expect(sample(.8).right.lift).toBe(0)
+  const resting = sample(.6, 2.9)
+  for (const foot of [resting.left, resting.right]) {
+    expect(foot.lift).toBe(0)
+    expect(Math.abs(foot.arm)).toBe(0)
   }
 })
 
