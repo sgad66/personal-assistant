@@ -14,6 +14,8 @@ export interface ConversationContext {
     readonly title: string
     readonly startAt: number
     readonly endAt: number
+    readonly isDeadlineOnly?: boolean
+    readonly deadlineAt?: number
     readonly location?: string
   }[]
 }

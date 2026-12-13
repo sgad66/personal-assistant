@@ -189,9 +189,24 @@ describe('本地解析回归', () => {
     ['下周三下午2点到4点在第一教学楼302室参加项目答辩，带上电脑', { title: '参加项目答辩', location: '第一教学楼302室', note: '带上电脑' }],
     ['明天下午三点半在A座302会议室开项目会，持续一个半小时', { title: '开项目会', location: 'A座302会议室' }],
     ['明天下午3点开会，提前10分钟提醒我', { title: '开会', note: '提前10分钟提醒我' }],
+    ['周五16点开会', { title: '开会' }],
+    ['星期二十点上课', { title: '上课' }],
+    ['明天上午9点提醒我查看课程安排', { title: '查看课程安排' }],
+    ['今天下午2点提醒我看看明天的日程', { title: '看看明天的日程' }],
+    ['明天19:00-21:00 自习 图书馆三楼', { title: '自习', location: '图书馆三楼' }],
+    ['明天9点在3-201开会', { title: '开会', location: '3-201' }],
     ['明天15:00项目会（会议号 215-620-888）', { title: '项目会', note: '会议号 215-620-888' }]
   ] as const)('标题、地点和备注分离 %s', (input, fields) => {
     expect(localParse(input, REF).candidates).toMatchObject([fields])
+  })
+
+  it('提前提醒不吞掉后续时长，课后结束时刻算入同一条', () => {
+    const meeting = localParse('明天上午9点开会，提前半小时提醒我，持续90分钟', REF).candidates[0]!
+    expect(meeting).toMatchObject({ title: '开会', note: '提前半小时提醒我' })
+    expect(normalizeExpression(meeting.sourceText!, REF).endAt).toBe(new Date(2026, 10, 10, 10, 30).getTime())
+    const lesson = localParse('明天下午三点半上课，到五点半下课', REF).candidates
+    expect(lesson).toMatchObject([{ title: '上课' }])
+    expect(normalizeExpression(lesson[0]!.sourceText!, REF).endAt).toBe(new Date(2026, 10, 10, 17, 30).getTime())
   })
 
   it('可用时间和变更询问只回复，明确改期仅提取目标时刻', () => {
@@ -199,7 +214,8 @@ describe('本地解析回归', () => {
       expect(localParse(input, REF), input).toMatchObject({ intentKind: 'chitchat', candidates: [] })
     }
     for (const [input, day, hour] of [
-      ['把明天下午3点的会议改到后天上午10点', 11, 10], ['明天上午9点开会改到下午2点', 10, 14]
+      ['把明天下午3点的会议改到后天上午10点', 11, 10], ['明天上午9点开会改到下午2点', 10, 14],
+      ['把周三15点的面试改到周五16点', 13, 16]
     ] as const) {
       const result = localParse(input, REF)
       expect(result.intentKind).toBe('modify')

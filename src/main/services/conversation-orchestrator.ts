@@ -358,6 +358,10 @@ export class ConversationOrchestrator {
       if (this.deps.concierge) contextHints.push(this.deps.concierge.context(now))
       const parsed = await this.deps.parser.parse(envelope, {
         fromScreen: inheritedMedia || quotedPrivate,
+        readLocalSchedule: () => this.deps.store.snapshot().events
+          .filter(event => event.status === 'active')
+          .map(({ title, startAt, endAt, location, isDeadlineOnly, deadlineAt }) =>
+            ({ title, startAt, endAt, location, isDeadlineOnly, deadlineAt })),
         referenceTime: now,
         timeZone: this.deps.timeZone,
         ...(contextHints.length > 0 ? { contextHints } : {}),

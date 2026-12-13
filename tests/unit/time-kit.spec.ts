@@ -187,6 +187,7 @@ describe('本地时间表达回归', () => {
     ['明天 12:05 am', 0, 5, 1, 5],
     ['明天 12:30 PM', 12, 30, 13, 30],
     ['明天早八去上课', 8, 0, 9, 0],
+    ['明天9-11点上课', 9, 0, 11, 0],
     ['明天晚7点到9点', 19, 0, 21, 0],
     ['明天上午三点到五点', 3, 0, 5, 0],
     ['明天下午三点零五开会，持续一小时半', 15, 5, 16, 35],
@@ -200,10 +201,26 @@ describe('本地时间表达回归', () => {
 
   it('非法日期和时间不进位，也不套用上午或下午的默认时刻', () => {
     for (const input of ['2027年2月29日上午九点', '2026-02-30 10:30', '4月31日前交稿', '明天25:10',
+      '2-30 9:00', '2.30 上午9点', '2027年2月28日23:00到2027年2月29日01:00',
       '明天下午3点65分开会', '明天上午25:70开会', '明天上午9:00-11:75', '明天24:15', '明天26点']) {
       expect(normalizeExpression(input, ref).startAt, input).toBeUndefined()
     }
     expect(normalizeExpression('2028年2月29日9:00', ref).startAt).toBe(at(2028, 2, 29, 9))
+  })
+
+  it('先确定无年份日期所属的年份，再验证闰日，避免移到三月', () => {
+    for (const text of ['2月29日', '2.29', '2/29', '2-29']) {
+      expect(normalizeExpression(text + ' 09:00', at(2027, 12, 1, 10)).startAt, text).toBe(at(2028, 2, 29, 9))
+    }
+  })
+
+  it('星期和紧随的钟点分开解析', () => {
+    const monday = at(2026, 11, 9, 10)
+    expect(normalizeExpression('周五16点开会', monday).startAt).toBe(at(2026, 11, 13, 16))
+    expect(normalizeExpression('星期二十点上课', monday).startAt).toBe(at(2026, 11, 10, 10))
+    expect(normalizeExpression('下周三九点至十一点值班', monday)).toMatchObject({
+      startAt: at(2026, 11, 18, 9), endAt: at(2026, 11, 18, 11)
+    })
   })
 
   it('夜间至凌晨跨日，普通逆序不擅自跨日', () => {

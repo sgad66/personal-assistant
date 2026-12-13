@@ -22,6 +22,7 @@ import {
   normalizeExpression,
   normalizeTimeText,
   parseChineseNumber,
+  resolveCalendarDay,
   startOfDay,
   startOfWeek
 } from '@shared/time-kit'
@@ -46,7 +47,12 @@ const CAPABILITY_QUERY_PATTERN =
 const CURRENT_TIME_QUERY_PATTERN =
   /(?:今天|现在)(?:是)?(?:几号|几月几号|星期几|周几|礼拜几|几点(?:了)?)/
 const SCHEDULE_QUERY_PATTERN =
-  /(?:(今天|今日|明天|明日|后天|本周|这周|下周).{0,6}(?:有什么|有哪些|有没有|啥).{0,4}(?:安排|日程|课|事|会议|计划)|(?:查看|查一下|看看|列出)(?:我|我的)?(?:今天|今日|明天|明日|后天|本周|这周|下周)?(?:的)?(?:日程|安排|待办))/
+  /(?:(?:今天|今日|今晚|明天|明日|明早|明晚|后天|本周|这周|下周|(?:星期|周|礼拜)[一二三四五六日天]|\d{1,2}[日号]).{0,6}(?:(?:有什么|有哪些|有没有|有啥|啥).{0,4}(?:安排|日程|课|事|会议|计划|活动|待办)|有(?:安排|日程|课|事|会议|计划|活动)吗)|(?:查看|查一下|看看|列出)(?:我|我的)?.{0,10}(?:日程|安排|待办))/
+const AVAILABILITY_QUERY_PATTERN = /(?:有空吗|有没有空|有空没|空闲吗|有时间吗|有冲突吗|有没有冲突)/
+
+export function isLocalCalendarQuestion(text: string): boolean {
+  return SCHEDULE_QUERY_PATTERN.test(text) || AVAILABILITY_QUERY_PATTERN.test(text)
+}
 const QUESTION_LIKE_PATTERN =
   /(?:[?？]\s*$|^(?:请问|怎么|为什么|为啥|如何|什么|哪[里儿个]|谁|多少|几|能否|可否|可以吗|行吗|好吗|对吗|是不是|有没有))/
 
@@ -143,7 +149,7 @@ function isSmallTalk(text: string): boolean {
 function isQuestionClause(clause: string): boolean {
   const trimmed = clause.trim()
   if (!trimmed) return false
-  if (CAPABILITY_QUERY_PATTERN.test(trimmed) || CURRENT_TIME_QUERY_PATTERN.test(trimmed) || SCHEDULE_QUERY_PATTERN.test(trimmed)) {
+  if (CAPABILITY_QUERY_PATTERN.test(trimmed) || CURRENT_TIME_QUERY_PATTERN.test(trimmed) || isLocalCalendarQuestion(trimmed)) {
     return true
   }
   if (/(?:[?？]|[吗么呢][。！!]?|有没有空|有空没|怎么样|几点开始|什么时候开始|在哪里|在哪儿|要带什么)$/.test(trimmed) &&
@@ -155,44 +161,33 @@ function isQuestionClause(clause: string): boolean {
 }
 
 function formatLocalScheduleReply(query: string, referenceTime: number, context?: ConversationContext): string {
-  const schedule = context?.schedule ?? []
-  const todayStart = startOfDay(referenceTime)
-  let rangeStart = todayStart
-  let rangeEnd = addDays(todayStart, 1)
-  let label = '今天'
-
-  if (/明天|明日/.test(query)) {
-    rangeStart = addDays(todayStart, 1)
-    rangeEnd = addDays(todayStart, 2)
-    label = '明天'
-  } else if (/后天/.test(query)) {
-    rangeStart = addDays(todayStart, 2)
-    rangeEnd = addDays(todayStart, 3)
-    label = '后天'
-  } else if (/下周/.test(query)) {
-    rangeStart = addDays(startOfWeek(referenceTime), 7)
-    rangeEnd = addDays(rangeStart, 7)
-    label = '下周'
-  } else if (/本周|这周/.test(query)) {
-    rangeStart = startOfWeek(referenceTime)
-    rangeEnd = addDays(rangeStart, 7)
-    label = '本周'
+  const date = (TIME_WORD_PATTERN.exec(query) ?? DOT_DATE_PATTERN.exec(query))?.[0]
+  const week = !date && query.match(/下周|本周|这周/)?.[0]
+  const day = date ? resolveCalendarDay(date, referenceTime) : startOfDay(referenceTime)
+  if (day === undefined) return '没有识别到有效日期，请核对要查询的日期。'
+  let from = week ? addDays(startOfWeek(referenceTime), week === '下周' ? 7 : 0) : day
+  let to = addDays(from, week ? 7 : 1)
+  let label = week || date || '今天'
+  const period = query.match(/上午|早上|下午|晚上|[今明][早晚]/)?.[0]
+  if (!week && period) {
+    const [begin, end] = period === '下午' ? [12, 18] : /晚/.test(period) ? [18, 24] : [0, 12]
+    from = new Date(day).setHours(begin)
+    to = new Date(day).setHours(end)
+    if (!label.includes(period)) label += period
   }
+  const matched = (context?.schedule ?? [])
+    .filter(item => {
+      if (!item.isDeadlineOnly) return item.startAt < to && item.endAt > from
+      const due = item.deadlineAt ?? item.endAt
+      return due >= from && due < to
+    })
+    .sort((a, b) => (a.deadlineAt ?? a.startAt) - (b.deadlineAt ?? b.startAt))
 
-  const matched = schedule
-    .filter((item) => item.startAt >= rangeStart && item.startAt < rangeEnd)
-    .sort((a, b) => a.startAt - b.startAt)
-
-  if (matched.length === 0) {
-    return `${label}暂时还没有安排日程，告诉我时间与事情我就可以帮你记下。`
-  }
-  const lines = matched.slice(0, 8).map(
-    (item, idx) =>
-      `${idx + 1}. ${item.title}（${formatDateLabel(item.startAt)} ${formatTime(item.startAt)}-${formatTime(item.endAt)}${
-        item.location ? ` · ${item.location}` : ''
-      }）`
-  )
-  return `${label}共有 ${matched.length} 项安排：\n${lines.join('\n')}`
+  if (!matched.length) return label + '暂时没有日程。'
+  const lines = matched.slice(0, 8).map((item, i) =>
+    (i + 1) + '. ' + item.title + '（' + formatScheduleTime(item) + (item.location ? ' · ' + item.location : '') + '）')
+  const limit = matched.length > lines.length ? '，先列出前 8 项' : ''
+  return label + '共有 ' + matched.length + ' 项安排' + limit + '：\n' + lines.join('\n')
 }
 
 function answerNonScheduleClause(
@@ -207,11 +202,12 @@ function answerNonScheduleClause(
   if (SCHEDULE_QUERY_PATTERN.test(clause)) {
     return formatLocalScheduleReply(clause, referenceTime, context)
   }
-  if (/(?:有空吗|有没有空|有空没|空闲吗|有时间吗|有冲突吗|有没有冲突)/.test(clause)) {
+  if (AVAILABILITY_QUERY_PATTERN.test(clause)) {
     const time = normalizeExpression(clause, referenceTime)
     if (time.startAt === undefined || time.endAt === undefined) return '请告诉我想查询的具体时间段。'
     const { startAt, endAt } = time
-    const matches = context?.schedule.filter(item => item.startAt < endAt && item.endAt > startAt) ?? []
+    if (endAt <= startAt) return '结束时间需晚于开始时间，请核对要查询的时间段。'
+    const matches = context?.schedule.filter(item => !item.isDeadlineOnly && item.startAt < endAt && item.endAt > startAt) ?? []
     return matches.length
       ? formatScheduleTime(time) + ' 有安排：' + matches.map(item => item.title).join('、') + '。'
       : formatScheduleTime(time) + '，当前日程中没有找到冲突。'

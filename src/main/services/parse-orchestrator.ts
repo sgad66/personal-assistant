@@ -7,6 +7,7 @@ import { normalizeGoalDraft, type GoalDraft } from '@shared/goals/schedule'
 import { LIMITS } from '@shared/schemas'
 import type { ConversationContext, ParsedGoal } from '@shared/parse/types'
 import { DEFAULT_IMAGE_PROMPT, parseImageInput } from '@shared/parse/image'
+import { isLocalCalendarQuestion } from '@shared/parse/local-parser'
 import {
   fail,
   ok,
@@ -76,6 +77,8 @@ export interface ParseOutcome {
 }
 
 export interface ParseContext {
+  /** Only evaluated for an explicit question on the local text channel. */
+  readonly readLocalSchedule?: () => ConversationContext['schedule']
   readonly fromScreen?: boolean
   readonly referenceTime: number
   readonly timeZone: string
@@ -664,12 +667,19 @@ export class ParseOrchestrator {
       const textBudget = budgetFor('text', access.timeouts)
       const textProvider = (access.text as Extract<ResolvedChannel, { kind: 'ready' }>)
         .provider as ITextUnderstandingProvider
-      const localImages = images.length && !voiceParts.length && !hasImportHeader &&
-        (access.text.actualPresetId === 'local' || access.text.endpoint === 'local')
+      const localText = access.text.actualPresetId === 'local' || access.text.endpoint === 'local'
+      const localImages = localText && images.length && !voiceParts.length && !hasImportHeader
       const imageInput = localImages ? {
         texts: images.map(image => image.text),
         question: [...textParts.map(part => part.text), envelope.attachment?.question].filter(Boolean).join('\n').trim()
       } : undefined
+      // The six-event preview is suitable for general conversation, but not for
+      // answering "am I free?" or "what's on next week?".
+      const calendar = localText && !images.length && !hasImportHeader && !envelope.attachment &&
+        isLocalCalendarQuestion(description) ? context.readLocalSchedule?.() : undefined
+      const conversationContext = calendar
+        ? { recent: [], goals: [], memories: [], ...context.conversationContext, schedule: calendar }
+        : context.conversationContext
       if (voicePartsCount(envelope) > 0) {
         context.onProgress?.('已听清语音，正在生成回复…')
       } else if (ocrText !== undefined) {
@@ -685,7 +695,7 @@ export class ParseOrchestrator {
               referenceTime: context.referenceTime,
               timeZone: context.timeZone,
               ...(context.contextHints ? { contextHints: context.contextHints } : {}),
-              ...(context.conversationContext ? { conversationContext: context.conversationContext } : {})
+              ...(conversationContext ? { conversationContext } : {})
             },
             { onReplyDelta: context.onReplyDelta }
           ),

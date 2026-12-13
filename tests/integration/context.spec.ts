@@ -1,12 +1,62 @@
 import { describe, expect, it } from 'vitest'
 import { ok, type Result } from '@shared/result'
 import type { ParseRequest, ParseResult } from '@main/providers/types'
-import type { ResolvedAccess } from '@main/ai/provider-resolver'
+import { LocalTextProvider, type ResolvedAccess } from '@main/ai/provider-resolver'
 import { at, createHarness } from '../helpers/harness'
 
 function tick(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, 20))
 }
+
+describe('本地日历问答', () => {
+  const local: ResolvedAccess = {
+    revision: 1, status: 'custom',
+    text: { kind: 'ready', presetId: 'custom', actualPresetId: 'local', endpoint: 'local',
+      model: 'rules', provider: new LocalTextProvider() },
+    vision: { kind: 'not_configured' }, asr: { kind: 'not_configured' }
+  }
+
+  it('查询会检查第七条和下周的日程，跨日、截止和空闲时间按实际情况回复', async () => {
+    const h = createHarness(at(2026, 11, 9, 10), { access: local })
+    const add = (title: string, startAt: number, endAt: number, deadlineAt?: number) => {
+      const res = h.schedule.createEvent({ title, startAt, endAt, sourceModality: 'text',
+        ...(deadlineAt ? { isDeadlineOnly: true, deadlineAt } : {}) }, { allowConflict: true })
+      expect(res.ok, title).toBe(true)
+    }
+    for (let i = 0; i < 6; i++) add('活动' + i, at(2026, 11, 9, 11 + i), at(2026, 11, 9, 12 + i))
+    add('夜间值班', at(2026, 11, 9, 23, 30), at(2026, 11, 10, 1))
+    add('提交报告', at(2026, 11, 10, 9), at(2026, 11, 10, 10), at(2026, 11, 10, 15))
+    add('研讨会', at(2026, 11, 18, 14), at(2026, 11, 18, 16))
+    add('实验课', at(2026, 11, 19, 9), at(2026, 11, 19, 11))
+    const ask = async (text: string) => {
+      const response = await h.submit(text)
+      if (!response.ok) throw new Error(response.error.code)
+      expect(response.data.state).toBe('idle')
+      return response.data.assistantMessage.content
+    }
+    const tomorrow = await ask('明天有什么安排？')
+    expect(tomorrow).toContain('23:30 至 11月10日 周二 01:00')
+    expect(tomorrow).toContain('提交报告（截止 11月10日 周二 15:00）')
+    expect(await ask('明天上午有什么安排')).not.toContain('提交报告')
+    expect(await ask('明天下午有什么安排')).not.toContain('夜间值班')
+    expect(await ask('下周有什么安排')).toContain('共有 2 项')
+    const wednesday = await ask('下周三有什么安排')
+    expect(wednesday).toContain('研讨会')
+    expect(wednesday).not.toContain('实验课')
+    expect(await ask('下周三下午三点有空吗')).toContain('研讨会')
+    expect(await ask('下周三下午四点有空吗')).toContain('没有找到冲突')
+    expect(h.store.snapshot().events).toHaveLength(10)
+  })
+
+  it('云端对话沿用原有上下文范围', async () => {
+    let captured: ParseRequest | undefined
+    const h = createHarness(at(2026, 11, 9, 10), { access: capturingAccess(request => { captured = request }) })
+    h.schedule.createEvent({ title: '下周实验课', startAt: at(2026, 11, 19, 9), endAt: at(2026, 11, 19, 10), sourceModality: 'text' })
+    await h.submit('下周有什么安排')
+    expect(captured?.conversationContext?.schedule).toEqual([])
+    expect(JSON.stringify(captured)).not.toContain('下周实验课')
+  })
+})
 
 function capturingAccess(
   capture: (request: ParseRequest) => void,

@@ -239,13 +239,21 @@ export function hasInvalidTime(text: string, referenceTime: number): boolean {
 }
 
 const DEADLINE_CUE_RE =
-  /(?:之前(?!的)|(?<!提)前(?:完成|提交|填写|交|报名|打卡|确认|回复)|截止|截稿|截至|\bddl\b|deadline)/i
+  /(?:之前(?!的)|(?<!提)前(?:完成|提交|填写|交|报名|打卡|确认|回复)|截止|截稿|截至|(?<![a-z])ddl(?![a-z])|deadline)/i
 const DATE_BEFORE_RE =
   /(?:\d{1,2}\s*月\s*\d{1,2}\s*[日号]?|\d{1,2}\s*[日号]|(?:本|这|下)?(?:个)?(?:周|星期|礼拜)[一二三四五六日天]|明天|明日|后天|大后天)\s*前(?!往|进|台|后|面|线|景|端)/
 
 export function isDeadlineExpression(text: string): boolean {
   return DEADLINE_CUE_RE.test(text) || DATE_BEFORE_RE.test(text) ||
     /(?:[:：][0-5]\d|[点时](?:半|一刻|三刻)?|分)\s*前(?!往|进|台|后|面|线|景|端)/.test(text)
+}
+
+/** The calendar date itself, without scheduling a reminder or advancing past hours. */
+export function resolveCalendarDay(text: string, referenceTime: number): number | undefined {
+  const normalized = normalizeTimeText(text)
+  if (hasInvalidTime(normalized, referenceTime)) return undefined
+  const hint = resolveDateHint(normalized, referenceTime)
+  return hint.found ? hint.dayStart : undefined
 }
 
 function resolveDateHint(text: string, referenceTime: number): DateHint {
