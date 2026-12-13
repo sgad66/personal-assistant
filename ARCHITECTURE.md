@@ -17,7 +17,7 @@
 | 日程、冲突、周视图、提醒 | `main/services/schedule-service.ts`、`week-view-assembler.ts`、`shared/schedule-conflicts.ts`、`shared/time-kit.ts`、`main/reminder/` | schedule、reminder |
 | 目标 | `renderer/pages/GoalsPage.tsx`、`renderer/components/GoalComposer.tsx`、`renderer/stores/goal-store.ts` → `main/services/goal-service.ts`、`goal-runner.ts` → `main/providers/goal-model.ts`。对话入口在 `conversation-orchestrator.ts`，定时逻辑在 `main/goal/`，进度与恢复见 `shared/goals/plan.ts`、`shared/storage/normalize.ts` | goal-plan、goal-runner、goal-schedule、goals、`tests/e2e/goal-plan.spec.ts` |
 | 应用记忆、回顾 | `main/services/` 下的 `memory-learner.ts`、`memory-service.ts`、`conversation-summary-service.ts`、`context-assembler.ts`、`daily-review.ts`。定时逻辑在 `main/care/` | memory、context、care、daily-review |
-| 专注与浮窗 | `renderer/pages/FocusPage.tsx`、`shared/focus-timer.ts`、`main/focus-timer.ts`，窗口生命周期见 `main/index.ts` | renderer-focus-page、desktop-window-lifecycle |
+| 专注与浮窗 | `renderer/pages/FocusPage.tsx`、`shared/focus-timer.ts`、`main/focus-timer.ts`，窗口生命周期见 `main/index.ts`。场景匹配、画布、像素角色和环境声见 `renderer/focus/`，本地插画在 `renderer/assets/focus/` | focus-timer、renderer-focus、desktop-window-lifecycle |
 | 监听、灵感、管家、接入 | `main/monitor/`、`main/mind/`、`main/proactive/`、`main/concierge/`、`main/connectors/` | monitor、mind、proactive-pacing、concierge、connectors |
 | 好友、社群 | `main/social/runtime.ts`、`shared/social.ts`、`renderer/pages/FriendsPage.tsx`、`CommunityPage.tsx`、`renderer/stores/forum-store.ts`。好友协议见 [说明](docs/social.md) | social、renderer-community-config、renderer-forum-service |
 | 设备互通 | `main/sync/mobile-api.ts`、`main/sync/`、`shared/sync/`。原生工程在根目录 `mobile/` 下的 `android-assistant/`、`android-konbini/`、`ios-konbini/` | mobile-api、sync-pairing、sync-storage |

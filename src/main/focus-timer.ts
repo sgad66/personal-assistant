@@ -13,6 +13,10 @@ const startSchema = z.union([
   z.object({ eventId: z.string().min(1).max(128) })
 ])
 
+function completed({ task, durationMs }: FocusTimer): FocusTimer {
+  return { phase: 'complete', task, durationMs }
+}
+
 export function registerFocusTimer(ctx: Pick<AppContext, 'clock' | 'scheduleService'>, mainWindow: () => BrowserWindow | null) {
   let timer: FocusTimer | null = null
   let floating: BrowserWindow | null = null
@@ -29,7 +33,7 @@ export function registerFocusTimer(ctx: Pick<AppContext, 'clock' | 'scheduleServ
     timer = next
     if (next?.phase === 'running') {
       deadline = setTimeout(() => {
-        if (timer === next) update(ctx.clock() >= next.endsAt ? { task: next.task, phase: 'complete' } : next)
+        if (timer === next) update(ctx.clock() >= next.endsAt ? completed(next) : next)
       }, Math.max(0, Math.min(next.endsAt - ctx.clock(), MINUTE_MS)))
     }
     broadcast()
@@ -111,7 +115,7 @@ export function registerFocusTimer(ctx: Pick<AppContext, 'clock' | 'scheduleServ
 
   function checkExpiry(): void {
     if (timer?.phase === 'running' && timer.endsAt <= ctx.clock()) {
-      update({ task: timer.task, phase: 'complete' })
+      update(completed(timer))
     }
   }
 
@@ -134,9 +138,10 @@ export function registerFocusTimer(ctx: Pick<AppContext, 'clock' | 'scheduleServ
       const items = week.data.days.find((day) => day.date === startOfDay(now))?.items ?? []
       const item = ongoingFocusItems(items, now).find((event) => event.eventId === input.eventId)
       if (!item) throw new Error('这个日程当前没有进行，请重新选择。')
-      update({ phase: 'running', task: item.title, endsAt: item.endAt })
+      update({ phase: 'running', task: item.title, endsAt: item.endAt, durationMs: item.endAt - now })
     } else {
-      update({ phase: 'running', task: input.task, endsAt: now + input.minutes * MINUTE_MS })
+      const durationMs = input.minutes * MINUTE_MS
+      update({ phase: 'running', task: input.task, endsAt: now + durationMs, durationMs })
     }
   })
 
@@ -149,10 +154,10 @@ export function registerFocusTimer(ctx: Pick<AppContext, 'clock' | 'scheduleServ
     if (action === 'pause' && timer.phase === 'running') {
       const remainingMs = timer.endsAt - now
       update(remainingMs > 0
-        ? { phase: 'paused', task: timer.task, remainingMs }
-        : { phase: 'complete', task: timer.task })
+        ? { phase: 'paused', task: timer.task, durationMs: timer.durationMs, remainingMs }
+        : completed(timer))
     } else if (action === 'resume' && timer.phase === 'paused') {
-      update({ phase: 'running', task: timer.task, endsAt: now + timer.remainingMs })
+      update({ phase: 'running', task: timer.task, durationMs: timer.durationMs, endsAt: now + timer.remainingMs })
     } else if (action === 'float' && fromMain) {
       float()
     } else if (action === 'restore') {

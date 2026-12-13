@@ -10,6 +10,8 @@ export type FocusStart =
 
 export type FocusTimer = {
   readonly task: string
+  /** Time available at the start of this session, unchanged across pauses. */
+  readonly durationMs: number
 } & (
   | { readonly phase: 'running'; readonly endsAt: number }
   | { readonly phase: 'paused'; readonly remainingMs: number }
@@ -24,9 +26,20 @@ export function ongoingFocusItems(items: readonly WeekItem[], now: number): Week
   ).sort((a, b) => a.endAt - b.endAt)
 }
 
-export function focusTimeLeft(timer: FocusTimer, now: number): string {
+function remainingTimeMs(timer: FocusTimer, now: number): number {
   const left = timer.phase === 'running' ? timer.endsAt - now : timer.phase === 'paused' ? timer.remainingMs : 0
-  const seconds = Math.max(0, Math.ceil(left / 1000))
+  return Math.max(0, left)
+}
+
+export function focusProgress(timer: FocusTimer, now: number): number {
+  if (timer.phase === 'complete') return 1
+  if (!(timer.durationMs > 0)) return 0
+  const elapsed = timer.durationMs - remainingTimeMs(timer, now)
+  return Math.max(0, elapsed / timer.durationMs)
+}
+
+export function focusTimeLeft(timer: FocusTimer, now: number): string {
+  const seconds = Math.ceil(remainingTimeMs(timer, now) / 1000)
   return [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
     .map((value) => String(value).padStart(2, '0')).join(':')
 }
