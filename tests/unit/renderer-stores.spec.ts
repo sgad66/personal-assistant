@@ -72,6 +72,29 @@ it('defers reload during an awaited submission and keeps busy until its IPC prom
   expect(useAgentStore.getState().messages).toEqual([turn.userMessage, turn.assistantMessage])
 })
 
+it('guards a pending decision against double clicks, navigation and stale replies after reset', async () => {
+  const waiting = deferred<ConversationTurn>()
+  const resolve = vi.fn(() => waiting.promise)
+  vi.stubGlobal('pa', { agent: { resolve } })
+  const store = useAgentStore.getState()
+  const confirmation = store.resolve({ kind: 'confirm_candidates', selectedIndexes: [0] })
+  expect(useAgentStore.getState().busy).toBe(true)
+  expect(await store.resolve({ kind: 'reject_candidates' })).toBe(false)
+  expect(await store.switchConversation('archived')).toBe(false)
+  expect(await store.sendText('新输入')).toBe(false)
+  expect(resolve).toHaveBeenCalledTimes(1)
+  store.resetLocalState()
+  const message = { content: '旧对话', status: 'parsed', modality: 'text', createdAt: 1 } as const
+  waiting.resolve({
+    userMessage: { ...message, messageId: '1', role: 'user' },
+    assistantMessage: { ...message, messageId: '2', role: 'assistant' },
+    state: 'idle'
+  })
+  expect(await confirmation).toBe(false)
+  expect(useAgentStore.getState().messages).toEqual([])
+  expect(useAgentStore.getState().busy).toBe(false)
+})
+
 it('ignores a late history read and an out-of-order switch response', async () => {
   const oldest = deferred<object>()
   const latest = deferred<object>()

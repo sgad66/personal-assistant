@@ -23,7 +23,7 @@ import type {
   FailurePresentationDto,
   RetryAffordance
 } from '@shared/ipc-contracts'
-import { messageKeyOf } from '@shared/error-catalog'
+import { messageKeyOf, type AppErrorCode } from '@shared/error-catalog'
 import { containsSensitiveText, modelExcerpt } from '@shared/privacy'
 import { errorText, translate } from '@shared/message-catalog'
 import { goalCadenceLabel } from '@shared/goals/schedule'
@@ -644,7 +644,7 @@ export class ConversationOrchestrator {
       let lastEventId = session.lastEventId
       const conflictingCandidates: PendingIntent[] = []
       let duplicates = 0
-      let lastError: string | undefined
+      let lastError: AppErrorCode | undefined
       const lines: string[] = []
       const importContext = session.importContext
 

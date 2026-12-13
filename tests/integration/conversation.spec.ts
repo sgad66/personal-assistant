@@ -380,6 +380,33 @@ describe('冲突与重复（T6、T8）', () => {
     })
   })
 
+  it('改期卡与实际截止点一致，二次改期保留原时段长度，核对取消时也展示截止点', async () => {
+    const harness = createHarness(at(2026, 11, 9, 10))
+    const initial = harness.schedule.createEvent({
+      title: '提交报告', startAt: at(2026, 11, 10, 15), endAt: at(2026, 11, 10, 16),
+      isDeadlineOnly: true, deadlineAt: at(2026, 11, 10, 16), sourceModality: 'text'
+    })
+    if (!initial.ok) throw new Error(initial.error.code)
+    harness.store.write(draft => { draft.session.lastEventId = initial.data.eventId })
+    const change = await harness.submit('改到明天下午五点')
+    if (!change.ok || !change.data.parsePreview?.change) throw new Error('缺少改期卡')
+    expect(change.data.parsePreview.change.before).toContain('截止 11月10日 周二 16:00')
+    expect(change.data.parsePreview.deadlineAt).toBe(at(2026, 11, 10, 17))
+    await harness.conversation.resolve({ kind: 'review_change', choice: 'reschedule', token: change.data.parsePreview.change.token })
+    const revised = await harness.conversation.resolve({ kind: 'supplement', text: '后天中午十二点' })
+    if (!revised.ok || !revised.data.parsePreview?.change) throw new Error('缺少二次改期卡')
+    expect(revised.data.parsePreview.deadlineAt).toBe(at(2026, 11, 11, 12))
+    expect(harness.schedule.findEvent(initial.data.eventId)?.deadlineAt).toBe(at(2026, 11, 10, 16))
+    const done = await harness.conversation.resolve({ kind: 'review_change', choice: 'apply', token: revised.data.parsePreview.change.token })
+    expect(done).toMatchObject({ ok: true, data: { assistantMessage: { content: expect.stringContaining('截止 11月11日 周三 12:00') } } })
+    expect(harness.schedule.findEvent(initial.data.eventId)).toMatchObject({
+      startAt: at(2026, 11, 11, 11), endAt: at(2026, 11, 11, 12), deadlineAt: at(2026, 11, 11, 12)
+    })
+    expect(await harness.submit('取消最近的日程')).toMatchObject({
+      ok: true, data: { parsePreview: { isDeadlineOnly: true, deadlineAt: at(2026, 11, 11, 12) } }
+    })
+  })
+
   it('批量确认保留其余冲突供逐个处理', async () => {
     const harness = createHarness(at(2026, 11, 9, 10))
     const startAt = at(2026, 11, 10, 9)
@@ -419,6 +446,8 @@ describe('冲突与重复（T6、T8）', () => {
     expect(harness.store.session.state).toBe(result.data.state)
     expect(result.data.assistantMessage.content).toContain('已安排 1 项')
     expect(result.data.assistantMessage.content).toContain('成功事项')
+    expect(result.data.assistantMessage.content).toContain('1 项已存在')
+    expect(result.data.assistantMessage.content).toContain('1 项未写入')
     expect(result.data.assistantMessage.content).not.toMatch(/重复事项|失败事项/)
   })
   it('T6 冲突后放弃不产生任何数据', async () => {

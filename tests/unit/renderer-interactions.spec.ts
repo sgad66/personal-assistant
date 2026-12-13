@@ -83,6 +83,29 @@ it('retains the original end date when editing a cross-midnight event', async ()
   expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ startAt, endAt }))
 })
 
+it('shows deadlines and overnight dates and keeps the selection when a submission fails', () => {
+  const onResolve = vi.fn()
+  const startAt = new Date(2026, 11, 15, 23, 30).getTime()
+  const endAt = new Date(2026, 11, 16, 1).getTime()
+  useAgentStore.setState({ candidates: [
+    { title: '值班', startAt, endAt, missingFields: [] },
+    { title: '提交报告', startAt, endAt, deadlineAt: startAt, isDeadlineOnly: true, missingFields: [] }
+  ] })
+  render(createElement(ActionPanel, { conversationState: 'candidate_select', onResolve, onReparse: vi.fn() }))
+  const rows = container.querySelectorAll('.candidate-body em')
+  expect(rows[0]?.textContent).toBe('12月15日 周二 23:30 至 12月16日 周三 01:00')
+  expect(rows[1]?.textContent).toBe('截止 12月15日 周二 23:30')
+  const first = container.querySelector<HTMLInputElement>('input[type=checkbox]')!
+  act(() => first.click())
+  act(() => button('写入 1 项').click())
+  expect(onResolve).toHaveBeenCalledWith({ kind: 'confirm_candidates', selectedIndexes: [1] })
+  act(() => { useAgentStore.setState({ busy: true }) })
+  expect(button('写入 1 项').disabled).toBe(true)
+  act(() => { useAgentStore.setState({ busy: false, error: '写入失败' }) })
+  expect(first.checked).toBe(false)
+  expect(button('写入 1 项').disabled).toBe(false)
+})
+
 it('requires a distinct decision for schedule changes and highlights only the verified source', async () => {
   const onResolve = vi.fn()
   useAgentStore.setState({

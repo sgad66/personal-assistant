@@ -120,6 +120,7 @@ html[data-theme="dark"] .agent-page .bubble.user .voice-play-btn { color: var(--
 .agent-page .bubble { min-width: 0; max-width: 100%; }
 .decision-card { overflow-wrap: anywhere; }
 .preview-block dd { white-space: pre-wrap; }
+.candidate-body em, .conflict-list span { text-wrap: balance; word-break: keep-all; }
 .conflict-list li { flex-wrap: wrap; gap: 4px 12px; }
 .conflict-list span { flex-shrink: 1; }
 .candidate-item:has(input:focus-visible) {

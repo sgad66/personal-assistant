@@ -457,6 +457,41 @@ test('从选中周新建跨天日程，在小窗口修改、跨周移动并确�
   })
 })
 
+test('对话缩窗后长标题和文件名可换行，跨天与截止时间可核对，勾选生效', async () => {
+  await withDesktop(async page => {
+    const button = (name: string) => page.getByRole('button', { name, exact: true })
+    const scroll = page.locator('.agent-scroll')
+    const send = async (text: string): Promise<void> => {
+      await page.getByLabel('对话输入框').fill(text)
+      await button('发送').click()
+    }
+    const checkFit = async (action: string): Promise<void> => {
+      await page.setViewportSize({ width: 390, height: 740 })
+      await expect(button(action)).toBeInViewport({ ratio: 1 })
+      await expect.poll(() => scroll.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+    }
+    await page.setViewportSize({ width: 1220, height: 800 })
+    await page.keyboard.press('Control+2')
+    await send('明天下午3点前提交报告\n后天23:30-次日01:00 数据整理\n明天9:00-10:00 ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789ABCDEFGHIJ')
+    const rows = page.locator('.candidate-item')
+    await expect(rows).toHaveCount(3)
+    await expect(rows.nth(0)).toContainText(/截止 .*15:00/)
+    await expect(rows.nth(1)).toContainText(/23:30 至 .*01:00/)
+    await checkFit('写入 3 项')
+    await rows.last().click()
+    await expect(button('写入 2 项')).toBeEnabled()
+    await button('全部放弃').click()
+    await expect(rows).toHaveCount(0)
+    await page.setViewportSize({ width: 1220, height: 800 })
+    const fileName = 'project_overview_for_the_monthly_review_20261226_version_final_final_final.pdf'
+    await send('明天上午10点到11点提醒我给同事发邮件，备注：' + fileName)
+    await expect(page.locator('.preview-block')).toContainText(fileName)
+    await checkFit('确认安排')
+    await button('放弃').click()
+    await expect(page.locator('.decision-card')).toHaveCount(0)
+  })
+})
+
 test('保留首页草稿，分层退出快捷菜单，最小窗口仍可输入并打开历史对话', async () => {
   await withDesktop(async (page) => {
     const button = (name: string) => page.getByRole('button', { name, exact: true })

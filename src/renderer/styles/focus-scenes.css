@@ -40,10 +40,9 @@
   content: "";
   position: absolute;
   inset: 0;
-  background: linear-gradient(#04111e61, transparent 14%, transparent 91%, #02091929);
-}
-.focus-backdrop[data-scene="trail"]::after {
-  background: radial-gradient(ellipse 36% 58% at 50% 42%, #02152a99, transparent);
+  background:
+    radial-gradient(ellipse 37% 55% at 50% 47%, rgb(var(--shade) / 52%), transparent),
+    linear-gradient(#03091280, transparent 17%, transparent 85%, #02091940);
 }
 
 .focus-tools {
@@ -51,17 +50,27 @@
   right: var(--inset);
   bottom: clamp(12px, 3.3vh, 40px);
   display: flex;
-  gap: clamp(10px, 1.3vw, 24px);
+  width: fit-content;
+  padding-inline: 4px;
+  align-items: center;
+  border-radius: var(--round);
+  background: rgb(var(--shade) / 66%);
+  backdrop-filter: blur(14px);
   align-items: center;
   z-index: 1;
 }
 .focus-tools[data-side="left"] { left: var(--inset); right: auto; }
 .focus-tools .focus-button {
   min-height: var(--tool-height);
-  font-size: clamp(15px, 1.8vw, 20px);
-  padding: 0 1.1em;
+  font-size: 14px;
+  padding-inline: 10px;
   gap: .6em;
+  border-radius: min(12px, var(--round));
 }
+.focus-tools .focus-button > svg:first-child { width: 17px; height: 17px; }
+.focus-picker { display: flex; align-items: center; }
+.focus-picker::after { content: ""; height: 16px; width: 1px; background: var(--edge); }
+.focus-audio[aria-pressed=true] { color: var(--accent-face); background: #fff1; }
 .focus-tools .focus-audio {
   width: var(--tool-height);
   padding: 0;
@@ -78,10 +87,12 @@
   display: grid;
   gap: clamp(10px, 2.15vh, 16px);
   background: color-mix(in srgb, var(--panel) 97%, transparent);
-  border: 1px solid rgb(248 250 255 / 26%);
+  border: 1px solid var(--edge);
+  box-shadow: 0 12px 48px #0004;
   border-radius: min(21px, var(--round));
   box-shadow: 0 12px 64px #01091859;
   font-size: 14px;
+  text-align: left;
 }
 .focus-scene-options, .focus-scene-grid {
   display: grid;
@@ -98,7 +109,7 @@
   background: #ffffff12;
 }
 .focus-swatch { width: 13px; height: 13px; background: var(--panel); border: 1px solid #bde0df; border-radius: 3px; }
-.focus-scene-options [aria-pressed="true"] { background: var(--ivory); color: var(--accent-ink); }
+.focus-scene-options [aria-pressed="true"] { background: var(--accent-face); color: var(--accent-ink); }
 .focus-scene-grid { grid-template-columns: repeat(3, 1fr); gap: 12px 9px; }
 .focus-scene-grid button { display: grid; gap: 5px; font-size: 13px; }
 .focus-scene-grid img {
@@ -160,7 +171,8 @@ html[data-ui-theme] .focus-scene-menu input {
 .focus-tools .focus-timer-error { position: absolute; bottom: calc(100% + 6px); min-width: max-content; }
 @media (max-aspect-ratio: 5/4) {
   .focus-backdrop:not([data-scene="plain"])::after {
-    background: radial-gradient(ellipse 56% 46% at 50% 40%, #06142299, transparent);
+    background: radial-gradient(ellipse 55% 48% at 50% 44%, rgb(var(--shade) / 66%), transparent),
+      linear-gradient(#03091277, transparent 18%);
   }
 }
 /* Keep the whole working surface in frame on square windows. Leave the
@@ -221,20 +233,19 @@ html[data-ui-theme] .focus-scene-menu input {
     mask-image: linear-gradient(transparent, #000 17% 91%, transparent);
   }
   .focus-backdrop:not([data-scene="plain"])::after {
-    background: linear-gradient(transparent 30%, #020d194d 42%, transparent 63%);
+    background: linear-gradient(transparent 16%, rgb(var(--shade) / 60%) 42%, transparent 68%);
   }
   .focus-workspace { --tool-height: 39px; }
   .focus-tools, .focus-tools[data-side="left"] {
     bottom: max(12px, 1.8vh);
     inset-inline: var(--inset);
     justify-content: center;
+    margin-inline: auto;
   }
-  .focus-tools .focus-scene-menu, .focus-tools[data-side="left"] .focus-scene-menu { inset-inline: 0; margin: auto; }
-}
-@media (max-width: 660px) {
-  .focus-tools { gap: 8px; }
-  .focus-tools .focus-button { font-size: 14px; }
-  .focus-picker > .focus-button { padding-inline: 12px; }
+  .focus-tools .focus-scene-menu, .focus-tools[data-side="left"] .focus-scene-menu {
+    inset-inline: 50% auto;
+    transform: translateX(-50%);
+  }
 }
 @media (max-width: 375px) {
   .focus-tools .focus-button { font-size: 13px; gap: 4px; }

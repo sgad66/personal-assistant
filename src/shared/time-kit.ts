@@ -168,6 +168,7 @@ export function parseChineseNumber(raw: string): number | undefined {
   const text = raw.trim()
   if (text.length === 0) return undefined
   if (/^\d+$/.test(text)) return Number(text)
+  if (/^[零〇][一二三四五六七八九]$/.test(text)) return CN_DIGITS[text[1]]
   if (text === '十') return 10
   if (text === '半') return 0.5
   const tenIndex = text.indexOf('十')
@@ -199,6 +200,45 @@ interface DateHint {
   found: boolean
 }
 
+/** Normalize only time-related typography. Leave labels, links and note text intact. */
+export function normalizeTimeText(text: string): string {
+  return text
+    .replace(/[０-９－／．]/g, char => String.fromCharCode(char.charCodeAt(0) - 0xfee0))
+    .replace(/[\u200b\ufeff]/g, '')
+    .replace(/(\d)[ \t　]*(年|月)[ \t　]*(?=\d)/g, '$1$2')
+    .replace(/(\d)[ \t　]+([日号])/g, '$1$2')
+    .replace(/(?<!\d)(1[0-2]|0?[1-9])(?:[:：]([0-5]\d))?[ \t]*([ap])\.?m\.?(?![a-z])/gi,
+      (_, h: string, m: string | undefined, part: string) =>
+        String(Number(h) % 12 + (part.toLowerCase() === 'p' ? 12 : 0)) + ':' + (m ?? '00'))
+    .replace(/(?<![今明])[早晚](?=[ \t]*(?:[\d一二两三四五六七八九十]{1,3}[点时]|[0-2]?\d[:：]))/g, part => part + '上')
+    .replace(/早八(?![点时\d])/g, '早上八点')
+    .replace(/(上午|中午|下午|晚上|早上|傍晚|凌晨)\s*([一二两三四五六七八九十\d]{1,2})\s*([-~～—–至到])\s*(?=[一二两三四五六七八九十\d]{1,2}\s*[点时])/g, '$1$2点$3')
+}
+
+/** Date#setHours and new Date(y,m,d) otherwise silently carry invalid values forward. */
+export function hasInvalidTime(text: string, referenceTime: number): boolean {
+  const date = /(?<!\d)(?:(\d{4})[-/.年])?(\d{1,2})[-/月](\d{1,2})(?![\d:：])/.exec(text)
+    ?? /(?<!\d)(\d{4})\.(\d{1,2})\.(\d{1,2})(?!\d)/.exec(text)
+  if (date && (date[1] || date[0].includes('月') || date[0].includes('/') ||
+    (Number(date[2]) <= 12 && !/[:：.\d-]$/.test(text.slice(0, date.index)) && !/^[-.]/.test(text.slice(date.index + date[0].length))))) {
+    const year = date[1] ? Number(date[1]) : new Date(referenceTime).getFullYear()
+    const month = Number(date[2])
+    const day = Number(date[3])
+    const targetYear = !date[1] && new Date(year, month - 1, day).getTime() < startOfDay(referenceTime) ? year + 1 : year
+    if (month < 1 || month > 12 || day < 1 || day > new Date(targetYear, month, 0).getDate()) return true
+  }
+  for (const match of text.matchAll(/(?<!\d)(\d{1,2})\s*[:：]\s*(\d{2})(?!\d)/g)) {
+    if (Number(match[1]) > 24 || Number(match[2]) > 59 || (Number(match[1]) === 24 && Number(match[2]) !== 0)) return true
+  }
+  for (const match of text.matchAll(/(?<![\d周拜期])([零一二两三四五六七八九十\d]{1,3})[点時时](?!间|钟)\s*([零一二两三四五六七八九十\d]{1,2}(?=分(?!钟)))?/g)) {
+    const hour = parseChineseNumber(match[1])
+    const minute = parseChineseNumber(match[2] ?? '0')
+    if (hour !== undefined && (hour > 24 || (hour === 24 && minute))) return true
+    if (minute !== undefined && minute > 59) return true
+  }
+  return false
+}
+
 const DEADLINE_CUE_RE =
   /(?:之前|前完成|前提交|前填写|前交|前报名|前打卡|前确认|前回复|截止|截稿|截至|ddl|deadline)/i
 const DATE_BEFORE_RE =
@@ -206,7 +246,7 @@ const DATE_BEFORE_RE =
 
 export function isDeadlineExpression(text: string): boolean {
   return DEADLINE_CUE_RE.test(text) || DATE_BEFORE_RE.test(text) ||
-    /(?:[:：][0-5]\d|[点时分])\s*前\s*$/.test(text)
+    /(?:[:：][0-5]\d|[点时](?:半|一刻|三刻)?|分)\s*前(?!往|进|台|后|面|线|景|端)/.test(text)
 }
 
 function resolveDateHint(text: string, referenceTime: number): DateHint {
@@ -466,6 +506,8 @@ function resolveTimeHint(text: string): TimeHint {
 }
 
 export function parseDurationMs(text: string): number | undefined {
+  // Lead time describes the reminder or arrival, never the length of the event.
+  text = text.replace(/提前\s*(?:\d+(?:\.\d+)?|半|[一二两三四五六七八九十]{1,3})\s*个?半?\s*(?:小时|钟头|分钟)(?:\s*\d+\s*分(?:钟)?)?/g, ' ')
   const compound =
     /(\d+|[一二两三四五六七八九十]{1,3})\s*(?:个)?\s*(?:小时|钟头)\s*(\d+|[一二两三四五六七八九十]{1,3})\s*分(?:钟)?/.exec(
       text
@@ -478,7 +520,7 @@ export function parseDurationMs(text: string): number | undefined {
     }
   }
 
-  const halfAfterHour = /(\d+|[一二两三四五六七八九十]{1,2})\s*(?:个)?\s*半\s*(?:小时|钟头)/.exec(text)
+  const halfAfterHour = /(\d+|[一二两三四五六七八九十]{1,2})\s*个?\s*(?:半\s*(?:小时|钟头)|(?:小时|钟头)半)/.exec(text)
   if (halfAfterHour) {
     const hours = parseChineseNumber(halfAfterHour[1])
     if (hours !== undefined && hours > 0) {
@@ -549,6 +591,8 @@ export function resolveDateOnlyFallback(
   referenceTime: number,
   preferDayBefore = false
 ): { readonly startAt: number; readonly endAt: number } | undefined {
+  text = normalizeTimeText(text)
+  if (hasInvalidTime(text, referenceTime)) return undefined
   const hint = resolveDateHint(text, referenceTime)
   if (!hint.found) return undefined
   const startAt = resolveDeadlineDayStart(hint.dayStart, referenceTime, preferDayBefore || isDeadlineExpression(text))
@@ -559,6 +603,8 @@ export function resolveDateOnlyFallback(
 }
 
 export function resolveDeadlineAt(text: string, referenceTime: number): number | undefined {
+  text = normalizeTimeText(text)
+  if (hasInvalidTime(text, referenceTime)) return undefined
   const startFragment = extractStartFragment(text)
   const dateHint = resolveDateHint(startFragment, referenceTime)
   const timeHint = resolveTimeHint(startFragment)
@@ -619,6 +665,10 @@ export function resolveRelativeOffsetMs(text: string): number | undefined {
 }
 
 export function normalizeExpression(text: string, referenceTime: number): ParsedTimeExpression {
+  text = normalizeTimeText(text)
+  if (hasInvalidTime(text, referenceTime)) {
+    return { dateFound: false, timeFound: false, explicitEnd: false, durationFound: false }
+  }
   const relativeOffset = resolveRelativeOffsetMs(text)
   if (relativeOffset !== undefined) {
     const startAt = truncateToMinute(referenceTime + relativeOffset)
@@ -705,7 +755,9 @@ export function normalizeExpression(text: string, referenceTime: number): Parsed
       endFragment !== undefined &&
       endDateHint.found &&
       /(明天|明日|后天|大后天|今天|今日|昨天|周|星期|礼拜|月|日|号|\d{4}[-/])/.test(endFragment)
-    const baseDay = endHasExplicitDate ? endDateHint.dayStart : /次日|第二天/.test(endFragment ?? '') ? addDays(startOfDay(startAt), 1) : startOfDay(startAt)
+    const afterMidnight = timeHint.hour >= 18 && /凌晨/.test(endFragment ?? '') && explicitEndHint.hour < 12
+    const baseDay = endHasExplicitDate ? endDateHint.dayStart :
+      afterMidnight || /次日|第二天/.test(endFragment ?? '') ? addDays(startOfDay(startAt), 1) : startOfDay(startAt)
     const endDate = new Date(baseDay)
     endDate.setHours(explicitEndHint.hour, explicitEndHint.minute, 0, 0)
     const endAt = truncateToMinute(endDate.getTime())
