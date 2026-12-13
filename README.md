@@ -316,6 +316,8 @@ tests/
 
 ## 开发说明
 
+新成员或 AI 接手任务时，请先读[开发与协作指南](docs/development.md)，其中有本地开发步骤、模块入口、验证命令和任务交接模板。
+
 - `package.json` 中的 `overrides.esbuild = 0.25.12` 用于兼容部分 Windows 环境（旧版 esbuild 二进制可能无法执行）
 - `.npmrc` 配置了 Electron 下载镜像，网络受限环境可保留；网络正常时可按需调整
 - 新增逻辑请补充对应测试，提交前至少运行 `typecheck`、`test`、`build`

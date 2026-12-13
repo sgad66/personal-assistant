@@ -1,0 +1,92 @@
+# 开发与协作指南
+
+人和 AI 可以用同一套流程接手任务。用仓库中的代码和测试确认当前行为，用 Issue、PR 或交接记录传递任务目标、验证结果和下一步。
+
+## 本地开发
+
+桌面端主要在 Windows 10 / 11 上开发。按 [README 的环境要求](../README.md#环境要求)准备 Node.js 22+ 和 npm 10+。在新检出的仓库根目录运行以下命令。`npm ci` 按 `package-lock.json` 安装依赖。
+
+```powershell
+node --version
+npm --version
+npm ci
+Remove-Item Env:ELECTRON_RUN_AS_NODE -ErrorAction SilentlyContinue
+npm run dev
+```
+
+如果这个目录已经通过 `.bat` 启动过，可先用 `Get-Item node_modules | Select-Object LinkType, Target` 检查 `node_modules`。发现它指向 `个人助理共享\npm\node_modules` 时，在现有目录复用依赖，用新 checkout 安装不同锁文件的依赖，避免覆盖其他版本共用的安装。
+
+用独立资料启动桌面端时，在检出目录的独立 PowerShell 窗口中运行以下命令。需要验证退出后能否恢复数据时，在同一窗口重新运行 `npm run dev`，继续使用当前测试资料。
+
+```powershell
+$testRoot = Join-Path ([System.IO.Path]::GetTempPath()) ('pa-dev-' + [guid]::NewGuid().ToString('N'))
+$env:PA_USER_DATA = Join-Path $testRoot 'data'
+$env:PA_SHARED_DIR = Join-Path $testRoot 'shared'
+Remove-Item Env:ELECTRON_RUN_AS_NODE -ErrorAction SilentlyContinue
+npm run dev
+```
+
+`PA_USER_DATA` 指定 Electron 的资料目录，并跳过旧资料自动迁入。`PA_SHARED_DIR` 指定共享目录，默认是实际桌面下的 `个人助理共享`。`.bat` 启动器也使用共享目录来保存依赖、模型和启动状态。专门排查 `.bat` 时，用新的 checkout 配合仓库外的独立 `PA_SHARED_DIR`，避免和日常版本竞争共享启动状态。
+
+遇到双击启动失败，可先运行 [`检查运行环境.bat`](../检查运行环境.bat)，再查看当前 checkout 的 `.launcher/logs/launch-YYYYMMDD.log`。用 [`开发模式启动.bat`](../开发模式启动.bat) 或 [`生产模式启动.bat`](../生产模式启动.bat) 缩小范围。窗口已启动后出现的应用问题，可以查看当前资料目录下的 `logs/app.log`。交接时摘录相关阶段和首个错误，先去掉路径里的个人信息、Token、Cookie 和私有内容。
+
+## 代码入口
+
+桌面端由 Electron 主进程、preload 和 React 渲染进程组成。需要跨进程改动时，从页面里的 `window.pa` 调用追到 [preload](../src/preload/index.ts)、[IPC 契约](../src/shared/ipc-contracts.ts)和[主进程处理器](../src/main/ipc/handlers.ts)。部分功能会在自己的主进程模块注册处理器。从 [`src/main/index.ts`](../src/main/index.ts) 可以追到注册点和应用生命周期。
+
+| 任务 | 从这里开始 |
+| --- | --- |
+| 首页、简约封面、待办和随想 | [HomePage](../src/renderer/pages/HomePage.tsx)、[ClassicHomeCover](../src/renderer/components/home/ClassicHomeCover.tsx)、[首页组件及布局](../src/renderer/components/home/)和[主题样式](../src/renderer/styles/) |
+| 周日程和冲突 | [WeekPage](../src/renderer/pages/WeekPage.tsx)、[周视图组装](../src/main/services/week-view-assembler.ts)、[日程服务](../src/main/services/schedule-service.ts)、[共享时间工具](../src/shared/time-kit.ts) |
+| AI 对话和模型配置 | [对话编排](../src/main/services/conversation-orchestrator.ts)、[上下文装配](../src/main/services/context-assembler.ts)、[AI 配置及模型解析](../src/main/ai/)和[服务商实现](../src/main/providers/) |
+| 复盘和近期焦点 | [复盘日记书](../src/renderer/components/home/ReviewBook.tsx)、[AI 复盘服务](../src/main/services/daily-review.ts)、[近期焦点](../src/renderer/components/home/FocusCloud.tsx) |
+| 专注模式、小浮窗和提醒 | [FocusPage](../src/renderer/pages/FocusPage.tsx)、[主进程专注计时](../src/main/focus-timer.ts)、[提醒调度和通知](../src/main/reminder/)、[提醒设置](../src/renderer/components/settings/NotifySettings.tsx) |
+| 本地存储、同步和手机端 | [应用服务装配](../src/main/app-context.ts)、[桌面存储](../src/main/storage/)、[同步服务和 Mobile API](../src/main/sync/)、[移动端工程](../mobile/) |
+| Windows 启动和打包 | [启动器脚本](../scripts/launcher/)、[electron-vite 配置](../electron.vite.config.ts)、[npm 脚本与打包配置](../package.json) |
+
+改 IPC 时同步接口类型、preload 方法和主进程参数校验，复用现有 Zod schema 和错误返回格式。日程、对话等主进程记录主要存于 `userData/data.json`，待办、随想、复盘和部分布局还使用渲染端 `localStorage`。改持久化字段、日期规则或存储键时，验证已有记录能打开、新记录能保存、重启后能恢复。检查不同窗口或入口是否读到同一份状态。
+
+## 并行开发与交接
+
+1. 开工先核对 `git status --short --branch` 和 `git rev-parse --short HEAD`。在任务里记下目标、可观察的验收条件、负责人或会话，以及预计会改的目录。接已有改动时，先读 diff 和交接记录，确认当前 HEAD 和未提交文件的位置。
+2. 独立任务各用一个分支和 checkout。下面的例子从远端 `main` 创建一个独立 worktree。`origin` 对应上游时可直接用，个人 fork 的 checkout 先用 `git remote -v` 核对上游对应的远端名。Codex 中创建 worktree 时，也可用客户端为任务分配的目录。
+
+   ```powershell
+   git fetch origin
+   git worktree add -b codex/fix-reminder '../personal-assistant-fix-reminder' origin/main
+   ```
+
+3. 多人会改同一文件时，先约定接口和整合顺序。例如提醒设置会同时涉及 UI、IPC 和通知逻辑，可以先定共享类型，再分头实现。由一位负责人整合并在合并后的版本上走一遍完整场景。已有同一任务分支的接手者继续使用该分支，保留前一位留下的有效改动。
+4. 提交前看 `git diff` 和 `git diff --cached`，按文件暂存本任务改动。用小提交或草稿 PR 交接可审查的进度，记录具体验证命令和结果。未提交的改动要写明 checkout 路径，让同机接手者知道到哪里读取。跨设备交接时，把双方可访问的分支、提交或 PR 一并写入记录。
+
+仓库附带 Windows Git 自动同步。启用后，定时任务可在 `main` 自动暂存、提交并推送改动，已安装的提交钩子也能在 `main` 提交后推送。多人协作时优先用任务分支。可在安装了该脚本的普通 checkout 里用 `npm run git:auto-status` 查看状态。任务交接和 PR 只需要脱敏的日志、截图和测试数据，真实资料留在本机。
+
+### 可复制的交接模板
+
+```markdown
+任务目标和验收条件：<用户需要看到的结果，如何复现或验收>
+工作位置：<分支、当前提交 SHA、checkout 路径或 PR 链接>
+当前进度：<已完成的部分、未提交文件和所在位置>
+关键改动与决定：<文件或入口、采用的方案和原因>
+验证记录：<命令、结果；手动步骤和结果；尚未验证的场景及原因>
+下一步或阻塞：<具体到可执行的下一步，或所缺的权限/信息>
+```
+
+把这份记录和相关文件一起给下一位开发者或模型。接手时先复核记录中的提交和验证结果，沿验收条件继续做。某项检查失败时，附上能重现的命令和实际错误，标明它是在修改前还是修改后出现的。
+
+## 验证与提交
+
+[`package.json`](../package.json)定义了可执行的命令。代码提交前运行 `npm run typecheck`、`npm test`、`npm run build`。修改范围明确时，可先跑相关单测，再跑完整检查。
+
+| 命令 | 检查内容 |
+| --- | --- |
+| `npm run typecheck` | 主进程、渲染端和 Mobile API 对应的 TypeScript 配置 |
+| `npm test` | `tests/unit/` 和 `tests/integration/` 下的 Vitest 测试 |
+| `npm test -- tests/integration/reminder.spec.ts` | 定向运行提醒集成测试，路径可换成相关测试 |
+| `npm run build` | 构建 `out/` 下的主进程、preload、渲染端产物 |
+| `npm run e2e -- tests/e2e/desktop.spec.ts` | 先运行 `npm run build`，再在可运行 Electron 的桌面环境执行这个命令 |
+| `npm run package` | 变更影响 Windows 安装包时验证，产物位于 `release/` |
+
+页面改动应从用户实际使用的入口复现，例如在简约模式点击封面卡片、切换面板并滚动，顺带检查小窗口和空数据状态。定时器和提醒改动应检查触发时间、重复提醒、关闭与恢复，以及受影响的应用内和系统通知。AI 逻辑优先复用 [`tests/helpers/`](../tests/helpers/) 的测试替身和数据，再记录真实模型调用是否实测。启动器改动用实际 `.bat` 和日志验证。
+
+提交前复核变更，避免暂存 `.launcher/`、`.app-data/`、`out/`、凭据、真实对话与资料、生成的安装包。改变启动方式、模块入口或协作过程时，把本文和相关 README 段落随改动一起更新。
