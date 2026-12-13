@@ -492,6 +492,30 @@ test('对话缩窗后长标题和文件名可换行，跨天与截止时间可�
   })
 })
 
+test('小窗口一次选择六张图，发送按钮和超限提示可见，移除后恢复发送', async () => {
+  await withDesktop(async page => {
+    await page.keyboard.press('Control+2')
+    await page.setViewportSize({ width: 390, height: 510 })
+    const input = page.getByLabel('对话输入框')
+    const send = page.getByRole('button', { name: '发送', exact: true })
+    const buffer = await page.locator('.agent-empty').screenshot()
+    await page.locator('.composer input[type=file]').setInputFiles(Array.from({ length: 6 }, (_, i) => ({
+      name: 'sample' + i + '.png', mimeType: 'image/png', buffer
+    })))
+    await expect(page.locator('.attachment-chip')).toHaveCount(6)
+    await expect(send).toBeEnabled()
+    await expect(send).toBeInViewport({ ratio: 1 })
+    await input.fill('帮我提取表中文字')
+    await expect(send).toBeDisabled()
+    await expect(page.locator('.composer-error')).toBeInViewport({ ratio: 1 })
+    await expect(send).toBeInViewport({ ratio: 1 })
+    await page.getByRole('button', { name: '移除附件 3' }).click()
+    await expect(page.locator('.attachment-chip')).toHaveCount(5)
+    await expect(send).toBeEnabled()
+    await expect(page.locator('.composer-error')).toHaveCount(0)
+  })
+})
+
 test('保留首页草稿，分层退出快捷菜单，最小窗口仍可输入并打开历史对话', async () => {
   await withDesktop(async (page) => {
     const button = (name: string) => page.getByRole('button', { name, exact: true })

@@ -101,6 +101,19 @@ html[data-ui-theme="pixel16"] :is(.agent-page, .goals-page, .board-page, .week-p
 }
 
 .agent-page .composer { border-radius: var(--r-lg); }
+.agent-body .composer .attachment-row {
+  max-height: min(30vh, 160px);
+  overflow-y: auto;
+}
+.agent-body .attachment-chip button {
+  min-width: 22px;
+  min-height: 22px;
+  color: var(--ink-2);
+}
+.agent-body .composer .composer-error {
+  color: var(--ink);
+  border-inline-start: 3px solid var(--danger);
+}
 .agent-page .composer:focus-within {
   border-color: var(--accent);
   box-shadow: 0 0 0 3px var(--accent-soft);
@@ -141,6 +154,22 @@ html[data-ui-theme="pixel16"] .page.agent-page .agent-rail {
 }
 
 @container chat (max-width: 470px) {
+  .agent-body .composer .attachment-row:not(:has(.is-voice)) {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(75px, 100%), 1fr));
+    gap: 4px;
+    padding: 2px 0 6px;
+  }
+  .agent-body .composer .attachment-chip:not(.is-voice) {
+    justify-content: space-between;
+    gap: 2px;
+    padding: 2px 4px;
+    min-width: 0;
+    max-width: 115px;
+  }
+  .agent-body .composer .px-attach-thumb { width: 30px; height: 30px; }
+  .attachment-row:has(.attachment-chip:nth-child(3)) .attachment-label > span { display: none; }
+  .agent-body .composer .composer-error { margin-bottom: 4px; padding: 4px 6px; line-height: 1.4; }
   .prompt-example { padding-inline: 4px; gap: 8px; font-size: 13px; }
   .agent-body .agent-empty { padding-inline: 10px; }
   .agent-body .message-stack { max-width: 84%; }

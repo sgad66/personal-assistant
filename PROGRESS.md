@@ -7,7 +7,7 @@
 - 2026-12-14 02:09 北京时间 · F37–38 专注 UI 完成，personal-assistant-main / main，基准 241d24e。定时同步 5510620、ce2027f 已覆盖 D18 三主题预览、计时、工具栏、复盘及测试，main 与 origin/main 均为 ce2027f。去除续做重复标题、窄窗复盘间距和对应测试仍在工作树（FocusPage.tsx、focus-mode.css、renderer-focus-page.spec.ts、TODO 和本记录）。保留并行录入改动，未手动提交推送。
 - `npm test -- renderer-focus` 87 项、`npm test -- --maxWorkers=4 --minWorkers=1` 143 文件 1088 项、`npm run typecheck`、`npm run build`、`npm run e2e -- tests/e2e/focus-scenes.spec.ts` 和专注 diff 空白检查通过。隔离 Electron 实测三主题 54 个状态无整页溢出，含自定义、待办、估时、切景、键盘、方窗、浮窗、长标题接续，390×720 确认完成按钮全显。%TEMP%/pa-focus-ui-a688a0/compare.html 可切换 24 组新旧截图，复测用该目录 shots.cjs polish。未测真实麦克风或安装包。专注无阻塞、在途操作或待办，后续入口见 D18。
 
-- 2026-12-14 02:22 北京时间 · 录入排障，personal-assistant-main / main / 3ccddb7。基准 0199ae5，自动同步到 3ccddb7。A1 三主题与 A2 文本链路已验，保留专注改动。A3a/b 见决策，OCR、image.ts、解析/对话编排和管家凭证及相应测试在工作树。Python 3 项、类型、npm test -- concierge privacy-sandbox local-parser 59 项通过，含重启草案与同名高亮。%TEMP%/pa-input-0199ae5 下 test-ocr.ps1 fixed、image-probe.cjs 9 图含 15 行长课表，VL 旧版 3 图均缺字段回退且丢框。下一步改 provider-resolver 视觉分支，node model.cjs vlcheck card table dark、autocheck，复测本机模型与 Electron，全量回归。无在途或手动提交。
+- 2026-12-14 02:35 北京时间 · 录入排障，personal-assistant-main / main / e3930b8。基准 0199ae5，自动同步至 e3930b8，保留并行专注工作。A1–A4 见决策，A4 输入、PNG、截图放大及测试在工作树。%TEMP%/pa-input-0199ae5 中 auto-improved.log 9 图含 15 行长表，前 3 图 4–6 秒，vl-improved.log 51–59 秒。定向 98 项、构建及隔离 Electron image-zoom.cjs 通过，4 选 3 保存原图和高亮，390×510 六图可发送。类型发现新测试漏传时间，已补，待复验。下一步 npm run typecheck、npm test -- --maxWorkers=4 --minWorkers=1、npm run build、npm run e2e 并将日志输出至上述临时目录，再核对三主题及清理临时模型。无手动提交推送。
 
 ## 近期里程碑
 

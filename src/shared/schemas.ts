@@ -3,6 +3,7 @@ import { GOAL_STEP_LENGTH, GOAL_STEP_LIMIT } from './goals/plan'
 import { REMINDER_PRESENTATIONS } from './reminder/presentation'
 
 export const LIMITS = {
+  inputParts: 6,
   textChars: 500,
   attachmentChars: 32_000,
   voiceMs: 60_000,
@@ -45,7 +46,7 @@ export const submitEnvelopeSchema = z
     attachment: z.object({ name: z.string().min(1).max(255), question: z.string().max(LIMITS.textChars).optional() }).optional(),
     clientMessageId: z.string().min(8).max(128),
     modality: z.enum(['text', 'voice', 'image', 'composite']),
-    parts: z.array(partSchema).min(1).max(6),
+    parts: z.array(partSchema).min(1).max(LIMITS.inputParts),
     quotes: z.array(messageQuoteSchema).max(5).optional(),
     memories: z.array(z.string().min(1).max(200)).max(20).optional(),
     retryOf: z.string().min(8).max(128).optional()

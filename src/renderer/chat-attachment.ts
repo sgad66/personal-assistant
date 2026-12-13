@@ -55,8 +55,8 @@ async function decodeImageDimensions(
 }
 
 /**
- * Downscales & JPEG-compresses oversized screenshots/photos (>220 KB) before IPC staging
- * so upload and multimodal base64 latency drop sharply. Falls back cleanly to raw bytes.
+ * Preserve PNG glyphs up to the OCR resolution. Photos use the smaller JPEG budget.
+ * Long screenshots are tiled by the local recognizer, so cap their short edge.
  */
 export async function compressImageFile(file: File): Promise<CompressedImageResult> {
   const originalMime = (file.type || 'image/png') as ImagePart['mimeType']
@@ -86,7 +86,11 @@ export async function compressImageFile(file: File): Promise<CompressedImageResu
     const maxEdge = Math.max(loaded.width, loaded.height)
     const shortEdge = Math.min(loaded.width, loaded.height)
     const scaleEdge = maxEdge / shortEdge > 2.2 ? shortEdge : maxEdge
-    const scale = Math.min(1, MAX_IMAGE_EDGE_PX / scaleEdge)
+    const screenshot = originalMime === 'image/png'
+    const scale = Math.min(1, (screenshot ? 2200 : MAX_IMAGE_EDGE_PX) / scaleEdge)
+    if (screenshot && scale === 1) {
+      return { bytes: await file.arrayBuffer(), mimeType: originalMime, byteSize: file.size, fileName: fallbackName }
+    }
     const targetW = Math.max(1, Math.round(loaded.width * scale))
     const targetH = Math.max(1, Math.round(loaded.height * scale))
 
@@ -107,17 +111,17 @@ export async function compressImageFile(file: File): Promise<CompressedImageResu
     ctx.fillRect(0, 0, targetW, targetH)
     loaded.draw(ctx, targetW, targetH)
 
+    const mimeType = screenshot ? 'image/png' : 'image/jpeg'
     const blob = await new Promise<Blob | null>((resolve) => {
-      canvas.toBlob((out) => resolve(out), 'image/jpeg', JPEG_QUALITY)
+      canvas.toBlob((out) => resolve(out), mimeType, JPEG_QUALITY)
     })
 
     if (blob && blob.size > 0 && blob.size < file.size) {
-      const jpgName = fallbackName.replace(/\.[^.]+$/, '') + '.jpg'
       return {
         bytes: await blob.arrayBuffer(),
-        mimeType: 'image/jpeg',
+        mimeType,
         byteSize: blob.size,
-        fileName: jpgName
+        fileName: screenshot ? fallbackName : fallbackName.replace(/\.[^.]+$/, '') + '.jpg'
       }
     }
   } catch {

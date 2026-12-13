@@ -47,12 +47,28 @@
 .source-proof-image {
   position: relative;
   display: block;
+  width: 100%;
+  max-width: none;
+  padding: 0;
+  border: 0;
+  cursor: zoom-in;
+}
+
+.source-proof-image[aria-pressed="true"] {
+  width: clamp(165%, 1100px, 300%);
+  cursor: zoom-out;
+}
+
+.source-proof-image:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }
 
 .source-proof-image img {
   width: 100%;
   height: auto;
   display: block;
+  image-rendering: auto;
 }
 
 .source-proof-region {

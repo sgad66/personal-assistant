@@ -9,6 +9,7 @@ import type { ClipboardSnapshotDto, ConversationMessageDto } from '@shared/ipc-c
 import EventForm from '@renderer/components/EventForm'
 import ActionPanel from '@renderer/components/ActionPanel'
 import InputBar from '@renderer/components/InputBar'
+import { compressImageFile } from '@renderer/chat-attachment'
 import AiSettingsDialog from '@renderer/components/ai-settings/AiSettingsDialog'
 import QuickCapture from '@renderer/components/home/QuickCapture'
 import WeekOverview from '@renderer/components/WeekOverview'
@@ -266,6 +267,65 @@ it('waits for a staged image before sending text and attachments together', asyn
     { kind: 'text', text: '看一下截图' }, expect.objectContaining({ kind: 'image', tempFilePath: 'queued.png' })
   ])
   releaseLocalMediaPreview('queued.png')
+})
+
+it.each(['change', 'drop', 'paste'])('stages all selected images in order on %s and reports oversized batches', async kind => {
+  const stageTempFile = vi.fn(async (part: { fileName: string }) => ({ tempFilePath: part.fileName }))
+  vi.stubGlobal('pa', { agent: { stageTempFile } })
+  vi.stubGlobal('URL', class extends URL {
+    static createObjectURL() { return 'blob:batch' }
+    static revokeObjectURL() {}
+  })
+  const onSend = vi.fn().mockResolvedValue(true)
+  render(createElement(InputBar, {
+    disabled: false, onSend, channelStates: { text: 'available', vision: 'available', asr: 'disabled' }
+  }))
+  const picker = container.querySelector<HTMLInputElement>('input[type=file]')!
+  const input = container.querySelector('textarea')!
+  expect(picker.multiple).toBe(true)
+  const select = (count: number) => {
+    const files = Array.from({ length: count }, (_, i) => {
+      const file = new File(['a'], 'shot' + i + '.png', { type: 'image/png' })
+      Object.defineProperty(file, 'arrayBuffer', { value: async () => new ArrayBuffer(1) })
+      return file
+    })
+    const event = new Event(kind, { bubbles: true, cancelable: true })
+    if (kind === 'change') {
+      Object.defineProperty(picker, 'files', { value: files, configurable: true })
+      picker.dispatchEvent(event)
+    } else {
+      Object.defineProperty(event, kind === 'drop' ? 'dataTransfer' : 'clipboardData', { value: { files } })
+      input.dispatchEvent(event)
+    }
+  }
+  change(input, '提取图片里的文字')
+  await act(async () => select(6))
+  expect(stageTempFile).not.toHaveBeenCalled()
+  expect(container.querySelector('[role=alert]')?.textContent).toContain('最多包含 6 项')
+  await act(async () => select(2))
+  expect(container.querySelectorAll('.attachment-chip')).toHaveLength(2)
+  expect(container.querySelector('[role=alert]')).toBeNull()
+  await act(async () => container.querySelector<HTMLButtonElement>('.send-button')!.click())
+  expect(onSend).toHaveBeenCalledWith([
+    { kind: 'text', text: '提取图片里的文字' },
+    expect.objectContaining({ kind: 'image', tempFilePath: 'shot0.png' }),
+    expect.objectContaining({ kind: 'image', tempFilePath: 'shot1.png' })
+  ])
+  for (const name of ['shot0.png', 'shot1.png']) releaseLocalMediaPreview(name)
+})
+
+it('keeps PNG screenshots and tall captures lossless at the OCR input resolution', async () => {
+  const bytes = new ArrayBuffer(230_000)
+  const file = new File([bytes], 'table.png', { type: 'image/png' })
+  Object.defineProperty(file, 'arrayBuffer', { value: async () => bytes })
+  for (const [width, height] of [[1920, 1080], [980, 5400]]) {
+    const close = vi.fn()
+    vi.stubGlobal('createImageBitmap', async () => ({ width, height, close }))
+    const result = await compressImageFile(file)
+    expect(result.bytes).toBe(bytes)
+    expect(result.mimeType).toBe('image/png')
+    expect(close).toHaveBeenCalledOnce()
+  }
 })
 
 it('preserves new text typed while a previous submission is completing', async () => {

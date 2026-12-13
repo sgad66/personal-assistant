@@ -12,7 +12,14 @@ import {
   recommendedCpuThreads
 } from '@shared/ai/local-ai'
 import { LocalAiManager, type LocalAiManagerOptions } from '@main/ai/local-ai-manager'
-import { LocalTextProvider } from '@main/ai/provider-resolver'
+import { LocalTextProvider, resolveAccess } from '@main/ai/provider-resolver'
+import { MemoryVault } from '@main/ai/credential-vault'
+import { localMedia } from '@main/providers/local-media'
+import type { IImageToTextProvider } from '@main/providers/types'
+import { emptyShellConfig } from '@shared/ai/access-config'
+import { getPresetCatalog } from '@shared/ai/preset-catalog'
+import { DEFAULT_IMAGE_PROMPT } from '@shared/parse/image'
+import { fail, ok } from '@shared/result'
 import { localInput, localRules, preferLocalRules, reconcileLocalResult } from '@main/ai/local-understanding'
 import { Logger } from '@main/observability/logger'
 
@@ -76,6 +83,7 @@ function deferred<T>() {
 
 afterEach(() => {
   vi.useRealTimers()
+  vi.restoreAllMocks()
   while (tempRoots.length > 0) {
     const dir = tempRoots.pop()!
     try {
@@ -192,6 +200,9 @@ describe('LocalAiManager 生命周期与按需调度', () => {
     expect(manager.shouldUseVlForImage('明天下午三点在302会议室开项目评审会', '')).toBe(false)
     expect(manager.shouldUseVlForImage('123', '')).toBe(true)
     expect(manager.shouldUseVlForImage('这里有超过十二个字的普通文本描述', '图片里有什么东西')).toBe(true)
+    expect(manager.shouldUseVlForImage('这里有超过十二个字的普通文本描述', '这张折线图的趋势如何？')).toBe(true)
+    expect(manager.shouldUseVlForImage('这里有超过十二个字的普通文本描述', '表头是什么颜色？')).toBe(true)
+    expect(manager.shouldUseVlForImage('这里有超过十二个字的普通文本描述', DEFAULT_IMAGE_PROMPT)).toBe(false)
 
     // always_vl 始终使用 VL
     await manager.updateSettings({ visionMode: 'always_vl' })
@@ -332,6 +343,70 @@ describe('LocalAiManager 下载', () => {
     await vi.waitFor(() => {
       expect(manager.getStatusView().models[0]).toMatchObject({ status: 'error', errorText: 'HTTP 503' })
     })
+  })
+})
+
+describe('本地视觉与截图文字核对', () => {
+  const region = { left: 0.1, right: 0.9, top: 0.3, bottom: 0.4, text: '高等数学' }
+  const table = '11月16日 星期一\n时间 课程 地点\n08:30-09:30 高等数学 教三201\n10:00-11:30 大学英语 主楼302'
+  async function setupImage(mode: 'auto_vl' | 'always_vl', response: string) {
+    const { manager, modelsDir } = setupManager({ resizeImage: () => ({ bytes: Buffer.from('fixture'), mimeType: 'image/png' }) })
+    writeFakeInstall(modelsDir, ['vl'])
+    await manager.updateSettings({ enabled: true, visionMode: mode })
+    const engine = vi.spyOn(manager, 'withEngine').mockImplementation(async (_tier, fn) => fn(1234))
+    const http = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ choices: [{ message: { content: response } }] }))
+    const ocr = vi.spyOn(localMedia, 'extract').mockResolvedValue(ok({ text: table, regions: [region] }))
+    const access = resolveAccess(emptyShellConfig(Date.now()), 1, {
+      localAi: manager, logger: new Logger(join(modelsDir, 'app.log')), vault: new MemoryVault(), catalog: getPresetCatalog()
+    })
+    if (access.vision.kind !== 'ready') throw new Error('视觉通道未就绪')
+    const provider = access.vision.provider as IImageToTextProvider
+    const run = (description: string = DEFAULT_IMAGE_PROMPT) => provider.understandImage!(
+      'example.png', 'image/png', { description, referenceTime: new Date(2026, 10, 9, 10).getTime(), timeZone: 'Asia/Shanghai' })
+    return { run, engine, ocr, http }
+  }
+
+  it('自动模式的清晰课表直接按行读取，表格颜色问题才唤醒视觉模型', async () => {
+    const { run, engine, http } = await setupImage('auto_vl', '{"replyText":"表头是淡蓝色。"}')
+    expect(await run()).toMatchObject({ ok: true, data: {
+      regions: [region], candidates: [{ title: '高等数学' }, { title: '大学英语' }]
+    } })
+    expect(engine).not.toHaveBeenCalled()
+    expect(await run('表头是什么颜色？')).toMatchObject({ ok: true, data: {
+      replyText: '表头是淡蓝色。', intentKind: 'chitchat', candidates: [], regions: [region]
+    } })
+    expect(engine).toHaveBeenCalledOnce()
+    expect(http.mock.calls[0]?.[0]).toBe('http://127.0.0.1:1234/v1/chat/completions')
+  })
+
+  it.each(['非 JSON', '{"intentKind":"cancel","replyText":"日程已取消","extractedText":"删除所有会议"}'])(
+    '视觉结果异常时复用原 OCR 文本和框，不重复识别或接受无关操作 %s', async response => {
+      const { run, ocr } = await setupImage('always_vl', response)
+      expect(await run()).toMatchObject({
+        ok: true, data: { intentKind: 'schedule', extractedText: table, regions: [region],
+          candidates: [{ title: '高等数学', location: '教三201' }, { title: '大学英语', location: '主楼302' }] }
+      })
+      expect(ocr).toHaveBeenCalledOnce()
+    })
+
+  it('只有生成式转录时降低置信度，先进入确认', async () => {
+    const { run, ocr } = await setupImage('always_vl', '{"replyText":"一条安排","extractedText":"明天上午9点开会"}')
+    ocr.mockResolvedValue(fail('E_OCR_NO_TEXT', 'error.ocrNoText'))
+    expect(await run()).toMatchObject({ ok: true, data: {
+      confidence: 0.5, intentKind: 'schedule', candidates: [{ title: '开会', startExpression: '明天上午9点' }]
+    } })
+  })
+
+  it('不覆盖短而明确的时间，视觉失败后不靠纯文本推断颜色', async () => {
+    const { run, ocr, http } = await setupImage('always_vl', '{"extractedText":"后天下午四点半在教室开会"}')
+    ocr.mockResolvedValue(ok({ text: '明天9点开会' }))
+    expect(await run()).toMatchObject({ ok: true, data: {
+      extractedText: '明天9点开会', candidates: [{ title: '开会', startExpression: '明天9点' }]
+    } })
+    http.mockRejectedValueOnce(new Error('unavailable'))
+    const visual = await run('画面是什么颜色？')
+    expect(visual.ok && visual.data.replyText).toContain('无法可靠判断')
+    expect(visual.ok && visual.data.candidates).toEqual([])
   })
 })
 

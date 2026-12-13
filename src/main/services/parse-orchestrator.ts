@@ -327,7 +327,7 @@ export class ParseOrchestrator {
               ...(extracted ? { images: [{ text: extracted, regions: singleRes.data.regions }] } : {})
             })
           }
-          if (singleRes.error.failureCategory !== 'unparsable') {
+          if (singleRes.error.failureCategory !== 'unparsable' || access.vision.actualPresetId === 'local') {
             trace.push(traceOf('vision', access.vision, 'failed'))
             this.lastTrace = trace
             this.noteFailure({

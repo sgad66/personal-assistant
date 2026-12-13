@@ -322,9 +322,10 @@ function createLocalVisionProvider(
         if (parsed.success) {
           const { replyText, extractedText } = parsed.data
           const weakOcr = recognized.replace(/\s/g, '').length < 12
-          const useVisionText = weakOcr && extractedText.length > recognized.length
+          const ocrResult = parseImageInput({ texts: [recognized], question }, request.referenceTime)
+          const useVisionText = weakOcr && !ocrResult.candidates.length && extractedText.length > recognized.length
           const text = useVisionText ? extractedText : recognized
-          const result = parseImageInput({ texts: [text], question }, request.referenceTime)
+          const result = useVisionText ? parseImageInput({ texts: [text], question }, request.referenceTime) : ocrResult
           const source = {
             ...(text ? { extractedText: text } : {}),
             ...(ocr.ok ? { regions: ocr.data.regions } : {})

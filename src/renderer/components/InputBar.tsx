@@ -170,47 +170,56 @@ export default function InputBar({
       onError: () => setLocalError('无法访问麦克风，请在系统设置中允许麦克风权限')
     })
 
-  const pickImage = async (file: File): Promise<void> => {
-    const validation = validateImage(file.size, file.type)
-    if (!validation.ok) {
-      setLocalError(validation.message ?? '图片不符合要求')
-      return
-    }
-    setPreparing(count => count + 1)
-    try {
-      const compressed = await compressImageFile(file)
-      if (!mountedRef.current) return
-      const staged = await window.pa.agent.stageTempFile({
-        fileName: compressed.fileName,
-        mimeType: compressed.mimeType,
-        bytes: compressed.bytes
-      })
-      if (!mountedRef.current) return
-      ownedPreviews.current.add(staged.tempFilePath)
-      registerLocalMediaPreview(staged.tempFilePath, URL.createObjectURL(file))
-      const part: ImagePart = {
-        kind: 'image',
-        tempFilePath: staged.tempFilePath,
-        byteSize: compressed.byteSize,
-        mimeType: compressed.mimeType
-      }
-      setAttachments((current) => [...current, part])
-      setLocalError(undefined)
-    } catch {
-      setLocalError('图片保存失败，请重试')
-    } finally {
-      setPreparing(count => count - 1)
-      textareaRef.current?.focus()
-    }
-  }
-
-  const guardImage = (file: File): void => {
-    if (disabled || sending || recording || confirmation) return
+  const partsLimitMessage = '最多包含 ' + LIMITS.inputParts + ' 项，文字算一项。请分开发送。'
+  const tooManyParts = attachments.length + (text.trim() ? 1 : 0) > LIMITS.inputParts
+  const pickImages = async (files: File[]): Promise<void> => {
+    if (!files.length || busy || recording || confirmation) return
     if (!visionReady) {
       blockChannel('vision')
       return
     }
-    void pickImage(file)
+    if (files.length + attachments.length + (text.trim() ? 1 : 0) > LIMITS.inputParts) {
+      setLocalError(partsLimitMessage)
+      return
+    }
+    for (const file of files) {
+      const validation = validateImage(file.size, file.type)
+      if (!validation.ok) {
+        setLocalError(validation.message ?? '图片不符合要求')
+        return
+      }
+    }
+    setPreparing(count => count + 1)
+    setLocalError(undefined)
+    let added = 0
+    try {
+      // Stage in selection order so each candidate links back to the right image.
+      for (const file of files) {
+        const compressed = await compressImageFile(file)
+        if (!mountedRef.current) return
+        const staged = await window.pa.agent.stageTempFile({
+          fileName: compressed.fileName,
+          mimeType: compressed.mimeType,
+          bytes: compressed.bytes
+        })
+        if (!mountedRef.current) return
+        ownedPreviews.current.add(staged.tempFilePath)
+        registerLocalMediaPreview(staged.tempFilePath, URL.createObjectURL(file))
+        const part: ImagePart = {
+          kind: 'image',
+          tempFilePath: staged.tempFilePath,
+          byteSize: compressed.byteSize,
+          mimeType: compressed.mimeType
+        }
+        setAttachments((current) => [...current, part])
+        added++
+      }
+    } catch {
+      setLocalError(added ? '已添加 ' + added + ' 张图片，其余图片未能添加，请重试。' : '图片保存失败，请重试')
+    } finally {
+      setPreparing(count => count - 1)
+      textareaRef.current?.focus()
+    }
   }
 
   const deliver = async (parts: readonly InputPart[]): Promise<void> => {
@@ -238,7 +247,7 @@ export default function InputBar({
   }
 
   const send = async (): Promise<void> => {
-    if (busy || recording || confirmation) return
+    if (busy || recording || confirmation || tooManyParts) return
     const trimmed = text.trim()
     const validation = validateText(trimmed)
     if (!validation.ok) {
@@ -312,7 +321,7 @@ export default function InputBar({
   }
 
   const overLimit = text.length > LIMITS.textChars
-  const canSend = !busy && !overLimit && !recording && (text.trim().length > 0 || attachments.length > 0)
+  const canSend = !busy && !overLimit && !tooManyParts && !recording && (text.trim().length > 0 || attachments.length > 0)
   const voiceTitle = voiceReady ? '录一段语音' : `语音不可用：${blockedMessageOf('asr')}`
   const imageTitle = visionReady ? '选择图片' : `图片不可用：${blockedMessageOf('vision')}`
 
@@ -347,8 +356,7 @@ export default function InputBar({
         onDrop={(event) => {
           event.preventDefault()
           setDragging(false)
-          const file = event.dataTransfer.files[0]
-          if (file && file.type.startsWith('image/')) guardImage(file)
+          void pickImages(Array.from(event.dataTransfer.files).filter(file => file.type.startsWith('image/')))
         }}
       >
         {quoted && quoted.length > 0 && (
@@ -369,10 +377,10 @@ export default function InputBar({
           </div>
         )}
 
-        {localError && (
+        {(localError || tooManyParts) && (
           <div className="composer-error" role="alert">
-            <span>{localError}</span>
-            {blockedChannel !== undefined && onOpenSettings && (
+            <span>{tooManyParts ? partsLimitMessage : localError}</span>
+            {!tooManyParts && blockedChannel !== undefined && onOpenSettings && (
               <button
                 type="button"
                 className="btn btn-quiet btn-sm"
@@ -385,16 +393,18 @@ export default function InputBar({
                 打开 AI 设置
               </button>
             )}
-            <button
-              type="button"
-              onClick={() => {
-                setLocalError(undefined)
-                setBlockedChannel(undefined)
-              }}
-              aria-label="关闭"
-            >
-              <Icon name="close" size={14} />
-            </button>
+            {!tooManyParts && (
+              <button
+                type="button"
+                onClick={() => {
+                  setLocalError(undefined)
+                  setBlockedChannel(undefined)
+                }}
+                aria-label="关闭"
+              >
+                <Icon name="close" size={14} />
+              </button>
+            )}
           </div>
         )}
 
@@ -434,10 +444,12 @@ export default function InputBar({
                       <span>{part.kind === 'voice' ? `语音 ${formatDuration(part.durationMs)}` : '图片'}</span>
                     </>
                   )}
-                  {part.kind === 'image' && <span>图片</span>}
+                  {part.kind === 'image' && <span className="attachment-label">
+                    <span>图片</span>{attachments.length > 1 && ' ' + (index + 1)}
+                  </span>}
                   <button
                     type="button"
-                    aria-label="移除附件"
+                    aria-label={attachments.length > 1 ? '移除附件 ' + (index + 1) : '移除附件'}
                     disabled={sending}
                     onMouseDown={(event) => event.preventDefault()}
                     onClick={() => {
@@ -446,6 +458,7 @@ export default function InputBar({
                         releaseLocalMediaPreview(part.tempFilePath)
                       }
                       setAttachments((current) => current.filter((_item, i) => i !== index))
+                      setLocalError(undefined)
                       textareaRef.current?.focus()
                     }}
                   >
@@ -491,10 +504,10 @@ export default function InputBar({
               }
             }}
             onPaste={(event) => {
-              const file = Array.from(event.clipboardData.files).find((item) => item.type.startsWith('image/'))
-              if (file) {
+              const files = Array.from(event.clipboardData.files).filter(item => item.type.startsWith('image/'))
+              if (files.length) {
                 event.preventDefault()
-                guardImage(file)
+                void pickImages(files)
               }
             }}
             placeholder={UI_TEXT.inputPlaceholder}
@@ -549,10 +562,10 @@ export default function InputBar({
               ref={fileInputRef}
               type="file"
               accept="image/png,image/jpeg,image/webp"
+              multiple
               hidden
               onChange={(event) => {
-                const file = event.target.files?.[0]
-                if (file) guardImage(file)
+                void pickImages(Array.from(event.target.files ?? []))
                 event.target.value = ''
                 textareaRef.current?.focus()
               }}

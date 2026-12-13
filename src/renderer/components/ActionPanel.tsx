@@ -186,7 +186,7 @@ export default function ActionPanel({
           </span>
           <div>
             <h3>识别到 {candidates.length} 项安排</h3>
-            <p>勾选需要写入的条目，未勾选的会忽略。</p>
+            <p>勾选要写入日程的事项。</p>
           </div>
         </div>
         {importContext && <ImportContextBlock {...importContext} />}
