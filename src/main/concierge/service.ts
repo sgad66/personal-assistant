@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { sourceEvidence } from '../services/source-evidence'
-import type { ConversationMessage, ScheduleEvent } from '@shared/domain/types'
+import type { ConversationMessage, PendingIntent, ScheduleEvent } from '@shared/domain/types'
 import { errorText } from '@shared/message-catalog'
 import {
   DAY_MS,
@@ -178,11 +178,12 @@ export class ConciergeService {
   }
 
   // Background sources can only deliver data. They cannot issue user commands.
-  receive(text: string, background = true, quiet = false): string | undefined {
+  receive(text: string, background = true, quiet = false, imageCandidate?: PendingIntent): string | undefined {
     const db = this.store.snapshot()
     const s = db.concierge ?? normalizeConcierge()
     const incoming = incomingText(text, s.vip)
     if (!incoming) return
+    if (imageCandidate && incoming.length === 1 && !incoming[0].group) incoming[0].imageCandidate = imageCandidate
     return this.deliver(incoming, db, s, background, undefined, quiet)
   }
 
@@ -541,8 +542,9 @@ export class ConciergeService {
           endAt: time.endAt,
           location: item.location,
           note: item.body,
-          evidence: sourceEvidence(item.body, item.source || '收集箱', item),
-          sourceModality: 'text',
+          evidence: item.evidence ?? sourceEvidence(item.body, item.source || '收集箱', item),
+          sourceModality: item.evidence ? 'image' : 'text',
+          sourceMediaId: item.sourceMediaId,
           importSourceLabel: item.source,
           isDeadlineOnly: item.deadline !== undefined && !/开会|会议|参会|出发/.test(item.body),
           deadlineAt: item.deadline

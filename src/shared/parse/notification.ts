@@ -18,7 +18,7 @@ const keys = new Map<string, Field>()
 for (const key of Object.keys(FIELDS) as Field[]) {
   for (const label of FIELDS[key].split('|')) keys.set(label, key)
 }
-const label = '(?:会议|活动|讲座|考试|课程|培训|答辩|报告|预约|面试|上课)?(' + [...keys.keys()].join('|') + ')'
+const label = '(?:会议|活动|讲座|考试|课程|培训|答辩|报告|预约|面试|上课|提交)?(' + [...keys.keys()].join('|') + ')'
 const fieldPattern = new RegExp('^' + label + '(?:\\s*[:：]\\s*|\\s+)(.+)$', 'i')
 const nextField = new RegExp('[，,；;\\s]+(?=' + label + '\\s*[:：])', 'gi')
 const isolatedLabel = new RegExp('^' + label + '\\s*[:：]$', 'i')

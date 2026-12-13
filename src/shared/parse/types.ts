@@ -20,6 +20,8 @@ export interface ConversationContext {
 
 export interface ParseRequest {
   readonly attachment?: ChatAttachment
+  /** Local OCR sources, kept separate from any request typed alongside them. */
+  readonly imageInput?: { readonly texts: readonly string[]; readonly question: string }
   readonly description: string
   readonly referenceTime: number
   readonly timeZone: string
@@ -29,6 +31,7 @@ export interface ParseRequest {
 
 export interface ParsedCandidate {
   readonly sourceText?: string
+  readonly sourceImageIndex?: number
   readonly title?: string
   readonly startExpression?: string
   readonly endExpression?: string

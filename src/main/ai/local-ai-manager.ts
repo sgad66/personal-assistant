@@ -18,6 +18,7 @@ import { basename, dirname, join } from 'node:path'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { promisify } from 'node:util'
+import { asksAboutAppearance } from '@shared/parse/image'
 import {
   DEFAULT_LOCAL_AI_SETTINGS,
   LOCAL_AI_CATALOG,
@@ -166,11 +167,7 @@ export class LocalAiManager {
     if (mode === 'always_vl') return true
 
     const compactOcr = ocrText.replace(/\s+/g, '').trim()
-    if (compactOcr.length < 12) return true
-    if (/(图里有什么|图片里有什么|画面|照片里|长什么样|什么东西|识别物体|看图)/.test(userPrompt)) {
-      return true
-    }
-    return false
+    return compactOcr.length < 12 || asksAboutAppearance(userPrompt)
   }
 
   getStatusView(): LocalAiStatusView {

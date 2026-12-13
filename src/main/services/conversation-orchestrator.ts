@@ -39,6 +39,7 @@ import {
   type EndTimeReplyResolution
 } from '@shared/conversation/end-time'
 import { stripImportHeader } from '@shared/import/header'
+import { cleanImageText } from '@shared/parse/image'
 import type { ConversationRepository } from '../storage/conversation-repository'
 import type { DataStore } from '../storage/data-store'
 import type { ParseOrchestrator, ParseLastFailure, ParseOutcome } from './parse-orchestrator'
@@ -406,18 +407,22 @@ export class ConversationOrchestrator {
           this.replaceMessageMediaId(userMessage.messageId, oldId, enriched.canonicalId)
         }
       }
-      for (const item of outcome.candidates) {
+      const occurrences = new Map<string, number>()
+      for (const [position, item] of outcome.candidates.entries()) {
         const images = outcome.images ?? []
-        const match = images.findIndex(image => image.text.includes(item.title))
+        const match = outcome.imageIndices?.[position] ?? images.findIndex(image => image.text.includes(item.title))
         const index = match < 0 ? 0 : match
         const source = images[index]
+        const key = index + '\n' + item.title
+        const occurrence = occurrences.get(key) ?? 0
+        if (source) occurrences.set(key, occurrence + 1)
         const mediaId = index === 0 ? this.activeSourceMediaId : imageAttachments[index]?.mediaId
         if (mediaId) item.sourceMediaId = mediaId
         const label = source ? '截图识别' : envelope.attachment || outcome.importSource ? '导入文件' :
           envelope.modality === 'voice' ? '语音转写' : '对话原文'
         item.evidence = sourceEvidence(
           source?.text ?? outcome.description, label, item, userMessage.messageId,
-          index === 0 && mediaId !== turnImageMediaId ? undefined : source?.regions
+          index === 0 && mediaId !== turnImageMediaId ? undefined : source?.regions, occurrence
         )
         if (inheritedMedia && inherited) {
           item.sourceModality = inherited.sourceModality
@@ -449,9 +454,9 @@ export class ConversationOrchestrator {
         const hasQuestion = envelope.parts.some(p => p.kind === 'text' && p.text.trim())
         const hasImage = envelope.parts.some(p => p.kind === 'image')
         let reply: string | undefined
-        if (hasImage && !hasQuestion && outcome.extractedText) {
+        if (hasImage && !hasQuestion && outcome.extractedText && outcome.images?.length === 1) {
           if (outcome.candidates.length <= 1) {
-            reply = this.deps.concierge.receive(outcome.extractedText, false)
+            reply = this.deps.concierge.receive(cleanImageText(outcome.extractedText), false, false, outcome.candidates[0])
           }
         } else if (!hasImage && envelope.modality === 'voice' && outcome.description) {
           reply = this.deps.concierge.handle(outcome.description)

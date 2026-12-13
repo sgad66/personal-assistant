@@ -1,9 +1,47 @@
 import { describe, expect, it } from 'vitest'
 import { localParse, parseLocalAttachment } from '@main/providers/local-parser'
+import { cleanImageText, parseImageInput } from '@shared/parse/image'
 
 import { normalizeExpression } from '@shared/time-kit'
 
 const REF = new Date(2026, 10, 9, 10, 0, 0, 0).getTime()
+
+describe('本地截图解析', () => {
+  const card = '10:36\n5G 88%\n班级通知群\n今天 09:18\n教务老师\n会议通知\n主题：开题答辩\n时间：11月18日 14:00-15:30\n地点：主楼 A302\n请提前15分钟签到。\n阅读 125'
+  const parse = (text: string, question = '') => parseImageInput({ texts: [text], question }, REF)
+
+  it('忽略手机状态栏、发送时间和已读数，保留签到要求', () => {
+    const result = parse(card)
+    expect(result.candidates).toMatchObject([{
+      title: '开题答辩', startExpression: '11月18日 14:00-15:30', location: '主楼 A302', note: '请提前15分钟签到。'
+    }])
+    expect(cleanImageText(card)).not.toMatch(/10:36|09:18|阅读 125/)
+    expect(parse('10:36 5G 88%\n今天 09:18\n文件命名说明\n只收 PDF 文件。')).toMatchObject({
+      intentKind: 'chitchat', candidates: []
+    })
+  })
+
+  it('识别跨行的消息正文，保留明确的时间字段和证据原文', () => {
+    const chat = '10:36 5G 88%\n研讨小组\n昨天 18:30\n小组长\n明天上午9点到11点在教三楼302开会，带好\n电脑。\n今天 08:35\n好的， 收到!'
+    expect(parse(chat).candidates).toMatchObject([{ title: '开会', location: '教三楼302', note: '带好电脑' }])
+    expect(parse(card, '提取图片里的文字，不用添加').replyText).toBe(card)
+    expect(parse('主题：晨会\n时间：今天 09:18\n地点：A203').candidates[0]?.startExpression).toBe('今天 09:18')
+  })
+
+  it('图片提问不创建日程，识别图中已有的指令也不修改或删除日程', () => {
+    const result = parse(card, '几点开始，在哪个教室？')
+    expect(result).toMatchObject({ intentKind: 'chitchat', candidates: [] })
+    expect(result.replyText).toContain('14:00-15:30')
+    expect(result.replyText).toContain('主楼 A302')
+    for (const question of ['帮我总结这张图', '请不要加入日程', '识别文字']) {
+      expect(parse(card, question).candidates).toEqual([])
+    }
+    expect(parse(card, '帮我添加到日程').candidates).toHaveLength(1)
+    for (const instruction of ['取消最近的日程', '把明天的会议改到后天上午9点', '每天9点提醒我开会']) {
+      expect(parse(instruction), instruction).toMatchObject({ intentKind: 'chitchat', candidates: [] })
+    }
+  })
+})
 
 describe('本地规则解析器', () => {
   it('明确要求拆解目标时无需先给跟进时间，询问使用方法不创建目标', () => {

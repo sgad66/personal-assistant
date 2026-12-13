@@ -30,3 +30,4 @@
 | W1 | 桌面周视图按 eventId 记录反馈。完成沿用管家 completedEvents，部分完成、未完成和说明存本机 concierge.eventFeedback。清除恢复为未反馈。与原备注、提醒和改期独立，说明不发给复盘模型。 | schedule-service、concierge/inbox、WeekFeedback |
 | A1 | 对话确认、改期和回执统一显示实际截止点或跨天两端日期。单独改截止时间时以新时刻为截止点，保留展示区间长度。确认请求处理完才允许再次确认或切换会话，失败保留原勾选。 | `formatScheduleTime`、conversation-orchestrator、agent-store |
 | A2 | 同一份通知的日期、起止时间与备注分开提取，同名字段重复时保留独立记录。每条只用自身原文和明确的日期表头计算时刻，签到提前量不充当时长，非法时刻先澄清。本地轻量模型可精简标题、补全原文地点与备注，查询、改期、取消和周期目标依照明确意图，普通问答单独处理。 | `shared/parse/`、`time-kit.ts`、parse-orchestrator |
+| A3 | 图片保留原始 OCR 文本与位置。同一行有时间或字段名时跨列合并，普通分栏保留断行。识别结果和用户问题分开处理，状态栏与聊天时戳不作为日程依据。 | `scripts/media.py`、`shared/parse/image.ts`、本地视觉通道 |

@@ -48,6 +48,50 @@ afterEach(() => {
 })
 
 describe('隐私沙盒和来源凭证', () => {
+  it('同名日程按来源截图和行次高亮，日期表头不会串到其他图片', async () => {
+    const { harness, cloud } = cloudHarness()
+    const first = { ...region, top: 0.15, bottom: 0.2 }
+    const second = { ...region, top: 0.5, bottom: 0.55 }
+    vi.spyOn(localMedia, 'extract')
+      .mockResolvedValueOnce(ok({
+        text: '11月16日 星期一\n时间 课程 地点\n08:30-09:30 高等数学 教三201\n10:00-11:30 高等数学 主楼302',
+        regions: [{ text: '高等数学', ...second }, { text: '高等数学', ...first }]
+      }))
+      .mockResolvedValueOnce(ok({
+        text: '11月17日\n14:00-15:30 高等数学 A501', regions: [{ text: '高等数学', ...region }]
+      }))
+    const images = ['first.png', 'second.png'].map(name => ({
+      kind: 'image' as const, tempFilePath: harness.tempFiles.stageBytes(name, Buffer.from(name), 'image'),
+      mimeType: 'image/png' as const, byteSize: name.length
+    }))
+    const result = await harness.submitParts(images, 'image')
+    expect(result).toMatchObject({ ok: true, data: { state: 'candidate_select' } })
+    const saved = await harness.conversation.resolve({ kind: 'confirm_candidates', selectedIndexes: [0, 1, 2] })
+    expect(saved.ok).toBe(true)
+    expect(harness.store.snapshot().events).toMatchObject([
+      { title: '高等数学', location: '教三201', startAt: at(2026, 11, 16, 8, 30), evidence: { region: first } },
+      { title: '高等数学', location: '主楼302', startAt: at(2026, 11, 16, 10), evidence: { region: second } },
+      { title: '高等数学', location: 'A501', startAt: at(2026, 11, 17, 14), evidence: { region } }
+    ])
+    expect(cloud).not.toHaveBeenCalled()
+  })
+
+  it('文字加图片明确询问地点时不提交安排', async () => {
+    const { harness, cloud } = cloudHarness()
+    vi.spyOn(localMedia, 'extract').mockResolvedValue(ok({
+      text: '主题：小组讨论\n时间：明天10:00-11:00\n地点：主楼301'
+    }))
+    const result = await harness.submitParts([
+      { kind: 'text', text: '什么时候，地点在哪儿？' },
+      { kind: 'image', tempFilePath: harness.tempFiles.stageBytes('notice.png', Buffer.from('fixture'), 'image'),
+        byteSize: 7, mimeType: 'image/png' }
+    ], 'composite')
+    expect(result).toMatchObject({ ok: true, data: { state: 'idle' } })
+    expect(result.ok && result.data.assistantMessage.content).toContain('主楼301')
+    expect(harness.store.snapshot().events).toHaveLength(0)
+    expect(cloud).not.toHaveBeenCalled()
+  })
+
   it('原始截图只经本机 OCR 和本机解析，区域随日程保留，后续云请求不含原始媒体文本', async () => {
     const { harness, cloud, factory, image } = cloudHarness()
     const ocr = vi.spyOn(localMedia, 'extract').mockResolvedValue(ok({

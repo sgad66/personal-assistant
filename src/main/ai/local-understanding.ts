@@ -1,9 +1,11 @@
 import { localParse, parseLocalAttachment } from '@shared/parse/local-parser'
+import { cleanImageText, parseImageInput } from '@shared/parse/image'
 import type { ParseRequest, ParseResult, ParsedCandidate } from '@shared/parse/types'
 import { clockMatches, hasInvalidTime, normalizeTimeText } from '@shared/time-kit'
 import { buildParseInput } from '../providers/llm-provider'
 
 export function localRules(request: ParseRequest): ParseResult {
+  if (request.imageInput) return { ...parseImageInput(request.imageInput, request.referenceTime), usedLocalRules: true }
   const parsed = request.attachment
     ? parseLocalAttachment(request)
     : localParse(request.description, request.referenceTime, request.conversationContext)
@@ -12,6 +14,11 @@ export function localRules(request: ParseRequest): ParseResult {
 
 // Keep room for the current message and the reply in llama.cpp's 4096-token context.
 export function localInput(request: ParseRequest): string {
+  if (request.imageInput) {
+    const { texts, question } = request.imageInput
+    const excerpts = texts.map((text, i) => '图' + (i + 1) + '：' + cleanImageText(text).slice(0, Math.floor(1900 / texts.length)))
+    return [excerpts.join('\n'), '用户问题：' + (question || '简要概括图片内容，保留关键信息。')].join('\n')
+  }
   const web = request.contextHints?.filter(s => s.startsWith('【实时'))
   if (web?.length) {
     return buildParseInput({ ...request, conversationContext: undefined,
@@ -35,6 +42,7 @@ export function localInput(request: ParseRequest): string {
 
 /** Never mix appointments across rows or let a guessed clock override a malformed one. */
 export function preferLocalRules(request: ParseRequest, rules: ParseResult): boolean {
+  if (request.imageInput) return rules.intentKind === 'schedule' || rules.confidence >= 0.9
   if (request.contextHints?.some(s => s.startsWith('【实时'))) return false
   if (rules.intentKind === 'chitchat') return !request.attachment && rules.confidence >= 0.9
   if (rules.intentKind !== 'schedule') return true

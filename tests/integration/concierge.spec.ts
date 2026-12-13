@@ -282,6 +282,23 @@ describe('图片与课表走正确的入口', () => {
     })
   })
 
+  it('聊天截图中分行日期、起止时间与原始凭证经重启后仍保留在草案和日程', async () => {
+    const h = setup()
+    const result = await submitImage(h, '10:36 5G 88%\n今天 09:18\n会议主题：开题答辩\n日期：2026年12月18日（周五）\n开始时间：下午2:30\n结束时间：4:00\n地点：主楼 A302\n备注：提前十分钟到场。')
+    expect(result.assistantMessage.content).toContain('14:30 至 16:00 | 主楼 A302')
+    expect(h.ctx.store.snapshot().events).toHaveLength(0)
+    const reopened = h.load()
+    const response = await reopened.conversation.submit({
+      clientMessageId: 'confirm-image', modality: 'text', parts: [{ kind: 'text', text: '确认写入 #1' }]
+    })
+    expect(response.ok).toBe(true)
+    expect(reopened.store.snapshot().events).toMatchObject([{
+      title: '开题答辩', startAt: new Date(2026, 11, 18, 14, 30).getTime(),
+      endAt: new Date(2026, 11, 18, 16).getTime(), location: '主楼 A302',
+      sourceModality: 'image', evidence: { label: '截图识别', highlight: '开题答辩' }
+    }])
+  })
+
   it('裸发多日程图片保留多个候选与独立截止属性', async () => {
     const h = setup()
     const result = await submitImage(h, '明天09:00-10:30 高等数学\n12月18日24:00前提交报告')

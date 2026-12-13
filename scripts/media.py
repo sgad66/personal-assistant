@@ -7,16 +7,26 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 
-_TIME_OCR_ZERO_RE = re.compile(r"(?<=\d)[Oo](?=\d|:|：|点|时|分|月|日|号|-)|(?<=[:：年-])([Oo])(?=\d)")
-_TIME_OCR_ONE_RE = re.compile(r"(?<=\d)[lI](?=[:：]\d)|(?<=[:：])[lI](?=\d)")
+_NUMERIC_OCR = str.maketrans("OolI", "0011")
+_TIME_OCR_RE = re.compile(
+    r"(?<![a-zA-Z\d])(?:[\dOolI]{1,2}\s*[:：]\s*[\dOolI]{2}(?![a-zA-Z\d])"
+    r"|[\dOolI]{1,4}(?=\s*[年月日号点时分]))"
+)
+_CLOCK = re.compile(r"\d{1,2}\s*[:：]\s*\d{2}|\d{1,2}\s*[点时]")
+_ROW_LABEL = re.compile(
+    r"^(?:(?:会议|课程|活动|考试|开始|结束|截止|提交)?(?:主题|名称|时间|日期|地点|地址)|"
+    r"标题|事项|教室|备注|要求|会议号)\s*[:：]?$"
+)
 
 
 def _clean_ocr_line(text: str) -> str:
     text = text.strip()
     if not text:
         return ""
-    text = _TIME_OCR_ZERO_RE.sub("0", text)
-    text = _TIME_OCR_ONE_RE.sub("1", text)
+    # Confusables are common in clocks. Leave titles, links and room codes intact.
+    text = _TIME_OCR_RE.sub(
+        lambda m: m[0].translate(_NUMERIC_OCR) if any(c.isdigit() for c in m[0]) else m[0], text
+    )
     return re.sub(r"\s{2,}", " ", text)
 
 
@@ -71,10 +81,14 @@ def _reconstruct_ocr_lines(items) -> str:
     lines = []
     for row in rows:
         row.sort(key=lambda it: it[0])
+        # Keep a timetable row or a label/value pair together even when cells
+        # have large gutters. Unrelated columns still break at a wide gap.
+        cells = [it[4] for it in row]
+        structured = _ROW_LABEL.fullmatch(cells[0]) or _CLOCK.search(" ".join(cells))
         words = []
         right = None
         for x1, x2, _, height, text in row:
-            if right is not None and x1 - right > max(45, height * 3.5):
+            if right is not None and not structured and x1 - right > max(45, height * 3.5):
                 lines.append(" ".join(words))
                 words = []
             words.append(text)

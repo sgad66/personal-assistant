@@ -8,6 +8,7 @@ import {
   resolveDeadlineAt
 } from '@shared/time-kit'
 import { localParse } from '@shared/parse/local-parser'
+import type { PendingIntent } from '@shared/domain/types'
 
 const itemSchema = z.object({
   id: z.number(),
@@ -24,6 +25,11 @@ const itemSchema = z.object({
   endAt: z.number().optional(),
   deadline: z.number().optional(),
   location: z.string().optional(),
+  sourceMediaId: z.string().optional(),
+  evidence: z.object({
+    label: z.string(), excerpt: z.string(), highlight: z.string().optional(), messageId: z.string().optional(),
+    region: z.object({ left: z.number(), top: z.number(), right: z.number(), bottom: z.number() }).optional()
+  }).optional(),
   followAt: z.number().optional(),
   checkAt: z.number().optional(),
   eventId: z.string().optional(),
@@ -60,6 +66,7 @@ export interface Incoming {
   sender: string
   body: string
   group: boolean
+  imageCandidate?: PendingIntent
 }
 
 // Multiple numbered agenda items in a single notice retain their shared sender.
@@ -71,7 +78,7 @@ export function expandAgenda(message: Incoming): Incoming[] {
   return list
     .filter((line) => line.trim())
     .map((line) => ({
-      ...message,
+      ...message, imageCandidate: undefined,
       body: line.trim() + (header ? '\n' + header : '')
     }))
 }
@@ -86,7 +93,7 @@ function hasSender(line: string): boolean {
 }
 
 const field =
-  /^(?:地点|时间|日期|任务|标题|主题|截止(?:日期|时间)?|备注|内容|正文|发件人|收件人|会议号|https?)$/i
+  /^(?:(?:会议|课程|提交|活动|开始|结束|截止)?(?:地点|时间|日期|名称|主题)|任务|标题|事项|截止|备注|要求|内容|正文|发件人|收件人|会议号|https?)$/i
 const action =
   /请.{0,10}(?:提交|填写|回复|确认|准备|带|修改)|提交|待办|完成|填写|修改|报名|整理|记得|携带|带上|需要准备/
 const meeting = /会议|开会|参会|周会|评审|上课|面试|出发|航班|列车|预约|讲座|讨论会/
@@ -106,8 +113,8 @@ export function incomingText(input: string, vip: string[]): Incoming[] | undefin
     if (/^(?:发件人|From)\s*[:：]/i.test(text)) source = '邮件'
     else if (
       /^(?:各位同学|各位同事|会议通知|群公告|各位老师|各位家长)[，,：:\s]/.test(text) ||
-      (/^(?:主题|标题|事项|任务|会议名称)[：:]/.test(text) &&
-        /(?:\n|[，,])(?:时间|地点|截止)[：:]/.test(text)) ||
+      (/^(?:(?:会议|课程|活动)?(?:主题|名称)|标题|事项|任务)[：:]/.test(text) &&
+        /(?:\n|[，,])(?:开始时间|时间|日期|地点|截止(?:时间|日期)?)[：:]/.test(text)) ||
       (text.length >= 70 && /请(?:各位|大家|同学们|参会人员)|特此通知/.test(text))
     )
       source = '通知'
@@ -194,10 +201,13 @@ export function classify(m: Incoming, state: ConciergeState, now: number) {
   const scheduleClause = parts.find(
     (s) => !/截止|截至|DDL/i.test(s) && meeting.test(s) && normalizeExpression(s, now).timeFound
   )
-  const norm = normalizeExpression(explicitTime ?? scheduleClause ?? body, now)
-  const dated = norm.dateFound || norm.timeFound
+  const image = m.imageCandidate
+  const parsed = image ? undefined : localParse(body, now).candidates[0]
+  const card = parsed?.startExpression && parsed.startExpression === parsed.sourceText ? parsed : undefined
+  const norm = normalizeExpression(card?.startExpression ?? explicitTime ?? scheduleClause ?? body, now)
+  const dated = !!image || norm.dateFound || norm.timeFound
   const dueClause = parts.find((s) => isDeadlineExpression(s) || /(?:点|时|分|[:：]\d{2})前/.test(s))
-  const deadline = dueClause
+  const deadline = image ? image.deadlineAt : dueClause
     ? ((/(?:后|过).{0,8}(?:截止|提交)|(?:分钟|小时)后/.test(dueClause)
         ? normalizeExpression(dueClause, now).startAt
         : undefined) ?? resolveDeadlineAt(dueClause, now))
@@ -219,8 +229,8 @@ export function classify(m: Incoming, state: ConciergeState, now: number) {
     (dated && (wanted || meeting.test(body) || !!dueClause || /邮件|通知|截图|收集箱/.test(m.source))) ||
     meeting.test(body)
   const kind: InboxItem['kind'] = isSchedule ? '日程' : wanted ? '待办' : '参考资料'
-  const candidate = isSchedule ? localParse(body, now).candidates[0] : undefined
-  const title = /^(?:主题|标题|任务)[:：]\s*(.+)/m.exec(body)?.[1]?.trim() ?? candidate?.title ?? summarize(body)
+  const candidate = image ?? (isSchedule ? parsed : undefined)
+  const title = image?.title ?? card?.title ?? /^(?:主题|标题|任务)[:：]\s*(.+)/m.exec(body)?.[1]?.trim() ?? candidate?.title ?? summarize(body)
   const location = /(?:地点|地址)\s*[:：]\s*([^\r\n，,。；;]+)/.exec(body)?.[1]?.trim() || candidate?.location
   const reply = mention || /[?？]|请.{0,8}(?:回复|确认|反馈)|等你(?:回复|确认)/.test(body)
   const item: InboxItem = {
@@ -234,10 +244,12 @@ export function classify(m: Incoming, state: ConciergeState, now: number) {
     reply,
     buffered: false,
     done: false,
-    location,
+    location: image?.location ?? location,
     deadline,
-    startAt: isSchedule ? norm.startAt : undefined,
-    endAt: isSchedule ? norm.endAt : undefined
+    startAt: image ? image.startAt : isSchedule ? norm.startAt : undefined,
+    endAt: image ? image.endAt : isSchedule ? norm.endAt : undefined,
+    ...(image?.sourceMediaId ? { sourceMediaId: image.sourceMediaId } : {}),
+    ...(image?.evidence ? { evidence: image.evidence } : {})
   }
   return { item, p0, urgent, noise: !p0 && noise }
 }

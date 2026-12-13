@@ -6,6 +6,7 @@ import { messageKeyOf } from '@shared/error-catalog'
 import { normalizeGoalDraft, type GoalDraft } from '@shared/goals/schedule'
 import { LIMITS } from '@shared/schemas'
 import type { ConversationContext, ParsedGoal } from '@shared/parse/types'
+import { DEFAULT_IMAGE_PROMPT, parseImageInput } from '@shared/parse/image'
 import {
   fail,
   ok,
@@ -53,6 +54,7 @@ export interface ParsedCandidateResolved {
 
 export interface ParseOutcome {
   readonly images?: readonly OcrResult[]
+  readonly imageIndices?: readonly (number | undefined)[]
   readonly extractedText?: string
   readonly usedLocalRules?: boolean
   readonly description: string
@@ -268,10 +270,7 @@ export class ParseOrchestrator {
           ]
             .filter((s) => s.length > 0)
             .join('\n')
-          const promptDesc =
-            questionText.length > 0
-              ? questionText
-              : '请识别这张图片并总结内容，或提取其中的日程安排与待办。'
+          const promptDesc = questionText || DEFAULT_IMAGE_PROMPT
           context.onProgress?.('正在识别图片并生成回复…')
           const budget = budgetFor('vision', access.timeouts)
           const singleHop = await withAutoRetry<ParseResult & { readonly extractedText?: string; readonly regions?: OcrResult['regions'] }>(
@@ -622,11 +621,11 @@ export class ParseOrchestrator {
           sourcePresetId: actualPresetIdOf(access.vision),
           resolution: 'success'
         })
-        ocrText = ocr.data.text
         images.push(ocr.data)
         descriptionParts.push(ocr.data.text)
       }
 
+      if (images.length) ocrText = images.map(image => image.text).join('\n\n')
       const description = descriptionParts.filter((part) => part.length > 0).join('\n').trim()
       if (description.length === 0) {
         this.lastTrace = trace
@@ -665,6 +664,12 @@ export class ParseOrchestrator {
       const textBudget = budgetFor('text', access.timeouts)
       const textProvider = (access.text as Extract<ResolvedChannel, { kind: 'ready' }>)
         .provider as ITextUnderstandingProvider
+      const localImages = images.length && !voiceParts.length && !hasImportHeader &&
+        (access.text.actualPresetId === 'local' || access.text.endpoint === 'local')
+      const imageInput = localImages ? {
+        texts: images.map(image => image.text),
+        question: [...textParts.map(part => part.text), envelope.attachment?.question].filter(Boolean).join('\n').trim()
+      } : undefined
       if (voicePartsCount(envelope) > 0) {
         context.onProgress?.('已听清语音，正在生成回复…')
       } else if (ocrText !== undefined) {
@@ -676,6 +681,7 @@ export class ParseOrchestrator {
             {
               description,
               attachment: envelope.attachment,
+              ...(imageInput ? { imageInput } : {}),
               referenceTime: context.referenceTime,
               timeZone: context.timeZone,
               ...(context.contextHints ? { contextHints: context.contextHints } : {}),
@@ -886,8 +892,16 @@ export class ParseOrchestrator {
         ...(trace.length > 0 ? { sourceTrace: trace } : {})
       }
     }
+    // Providers that return only one item for a whole screenshot still need
+    // the same row grouping as the local path. Never expand a user's question.
+    let extracted = result.candidates
+    if (ocrText && modality === 'image' && description === ocrText && result.intentKind === 'schedule' &&
+        extracted.length === 1 && !extracted[0].sourceText) {
+      const rows = parseImageInput({ texts: [ocrText], question: '' }, context.referenceTime)
+      if (rows.candidates.length > 1) extracted = rows.candidates
+    }
     const candidates = buildCandidates(
-      result.candidates,
+      extracted,
       description,
       modality,
       ocrText,
@@ -904,6 +918,7 @@ export class ParseOrchestrator {
       ...(result.quoteText ? { quoteText: result.quoteText } : {}),
       confidence: result.confidence,
       candidates,
+      ...(ocrText ? { imageIndices: extracted.map(item => item.sourceImageIndex) } : {}),
       goals,
       ...(importMeta ? { importSource: importMeta } : {}),
       ...(trace.length > 0 ? { sourceTrace: trace } : {})
@@ -1080,7 +1095,8 @@ function buildCandidates(
     }
     const resolvedNote =
       candidate.note?.trim() ||
-      (source.length === 1 && !attachment ? deriveFallbackDetail(description, ocrText, title) : undefined)
+      (source.length === 1 && !attachment && !(ocrText && candidate.sourceText)
+        ? deriveFallbackDetail(description, ocrText, title) : undefined)
     if (intentKind === 'modify' && !explicitEnd && !durationFound) endAt = undefined
     items.push({
       title: title.slice(0, 50),
@@ -1095,47 +1111,6 @@ function buildCandidates(
       missingFields,
       confidence: startAt !== undefined ? 0.9 : 0.5
     })
-  }
-
-  if (ocrText && items.length === 1) {
-    const isStructuredCard = /^(?:主题|标题|活动|会议|课程|内容|时间|日期|地点|地址|教室)\s*[:：]/m.test(ocrText)
-    const lines = isStructuredCard
-      ? []
-      : ocrText
-          .split(/\n+/)
-          .map((line) => line.trim())
-          .filter(
-            (line) =>
-              line.length > 0 &&
-              /(?:\d{1,2}\s*[:：.．]\s*[0-5]\d|[零一二两三四五六七八九十\d]{1,3}\s*[点時时]|(?:今天|今日|明天|明日|后天|大后天|\d{1,2}月\d{1,2}[日号]?|(?:本|这|下)?(?:周|星期|礼拜)[一二三四五六日天]).*(?:上午|早上|早晨|中午|下午|傍晚|晚上|夜里|晚间|\d{1,2}\s*[点时:：]))/.test(
-                line
-              )
-          )
-    if (lines.length > 1) {
-      return lines.map((line) => {
-        const normalized = normalizeExpression(line, context.referenceTime)
-        const missingFields: string[] = []
-        if (normalized.startAt === undefined) {
-          missingFields.push('startAt', 'duration')
-        }
-        const cleanedTitle = line
-          .replace(/(?:\d{4}[-/年]\d{1,2}[-/月]\d{1,2}[日号]?|\d{1,2}月\d{1,2}[日号]?|今天|今日|明天|明日|后天|(?:本|这|下)?(?:周|星期|礼拜)[一二三四五六日天])/g, ' ')
-          .replace(/(?:凌晨|早上|早晨|上午|中午|下午|傍晚|晚上|夜里|晚间)?\s*(?:\d{1,2}\s*[:：.．]\s*[0-5]\d|[零一二两三四五六七八九十\d]{1,3}\s*[点時时]\s*(?:半|一刻|三刻|整|[零一二两三四五六七八九十\d]{1,2}\s*分?)?)/g, ' ')
-          .replace(/[~—\-到至]+/g, ' ')
-          .replace(/\s+/g, ' ')
-          .trim()
-        return {
-          title: (cleanedTitle.length >= 2 ? cleanedTitle : summarize(line)).slice(0, 50),
-          ...(normalized.startAt !== undefined ? { startAt: truncateToMinute(normalized.startAt) } : {}),
-          ...(normalized.endAt !== undefined ? { endAt: truncateToMinute(normalized.endAt) } : {}),
-          ...(normalized.isDeadline ? { isDeadlineOnly: true, deadlineAt: normalized.deadlineAt } : {}),
-          sourceModality: modality,
-          originalText: line,
-          missingFields,
-          confidence: 0.85
-        }
-      })
-    }
   }
 
   return items
