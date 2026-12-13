@@ -115,17 +115,24 @@ function drawInk(ctx: Brush, near: Point[], far: Point[]): void {
 }
 
 export function pageTurnPhase(time: number): number {
-  // Leave the book open for four seconds after entering, and between turns.
+  // First turn four seconds in, then one turn every nineteen seconds.
   const phase = ((time + 15) % 19) / 4.2
   return phase < 1 ? phase : 0
 }
 
-export function drawPageTurn(ctx: Brush, time: number): void {
-  const phase = pageTurnPhase(time)
-  if (!phase) return
+// The hand grasps the quadratic free edge a little way in from the near
+// corner. Return that exact point, including at rest on either stack.
+export function drawPageTurn(ctx: Brush, at: number | { leaf: number }): Point {
+  const phase = typeof at === 'number' ? pageTurnPhase(at) : at.leaf
   const lift = Math.sin(pi * phase)
-  const near = nearEdge(phase + .018 * lift)
-  const far = farEdge(phase - .021 * lift)
+  const near = phase === 0 ? nearRight : phase === 1 ? nearLeft : nearEdge(phase + .018 * lift)
+  const far = phase === 0 ? farRight : phase === 1 ? farLeft : farEdge(phase - .021 * lift)
+  const v = .18
+  const grip = {
+    x: near[strips].x * (1 - v) + far[strips].x * v,
+    y: near[strips].y * (1 - v) + far[strips].y * v + 16 * lift * v * (1 - v)
+  }
+  if (phase === 0 || phase === 1) return grip
 
   ctx.save()
   shadow(ctx, lift, phase)
@@ -152,4 +159,5 @@ export function drawPageTurn(ctx: Brush, time: number): void {
   pageEdge(ctx, near, far, lift)
   ctx.stroke()
   ctx.restore()
+  return grip
 }

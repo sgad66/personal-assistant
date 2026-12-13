@@ -69,13 +69,16 @@ export default function SceneBackdrop({ scene, activity, style, motion, progress
       let previous = performance.now()
       const tick = (): void => {
         const now = performance.now()
-        time.current += Math.min(now - previous, 200) * (motion / 55) / 1000
-        previous = now
-        paint()
+        // Avoid redrawing the whole layer at 120+ Hz on high-refresh displays.
+        if (now - previous >= 15) {
+          time.current += Math.min(now - previous, 200) * (motion / 55) / 1000
+          previous = now
+          paint()
+        }
         schedule()
       }
       function schedule(): void {
-        // Only the fast-moving edge of a lifted sheet needs a frame per refresh.
+        // Synchronise with the display only while the paper is moving.
         if (!pixel && scene === 'library' && pageTurnPhase(time.current)) {
           frame = window.requestAnimationFrame(tick)
         } else {

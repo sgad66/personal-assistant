@@ -1,9 +1,22 @@
+import type { UiStyle } from '../stores/preferences-store'
 import library from '../assets/focus/library.webp'
-import code from '../assets/focus/code.webp'
-import study from '../assets/focus/study.webp'
+import code from '../assets/focus/classic/code.webp'
+import study from '../assets/focus/classic/study.webp'
 import trail from '../assets/focus/trail.webp'
-import cafe from '../assets/focus/cafe.webp'
+import cafe from '../assets/focus/classic/cafe.webp'
 import studio from '../assets/focus/studio.webp'
+import treehouse from '../assets/focus/pixel/library.webp'
+import loft from '../assets/focus/pixel/code.webp'
+import blossom from '../assets/focus/pixel/study.webp'
+import ridge from '../assets/focus/pixel/trail.webp'
+import harbour from '../assets/focus/pixel/cafe.webp'
+import seaside from '../assets/focus/pixel/studio.webp'
+import station from '../assets/focus/nebula/library.webp'
+import pulsar from '../assets/focus/nebula/code.webp'
+import observatory from '../assets/focus/nebula/study.webp'
+import moon from '../assets/focus/nebula/trail.webp'
+import supernova from '../assets/focus/nebula/cafe.webp'
+import dust from '../assets/focus/nebula/studio.webp'
 
 export const scenes = {
   library: { title: '日光图书馆', image: library },
@@ -16,6 +29,26 @@ export const scenes = {
 
 export type FocusScene = keyof typeof scenes
 export type SceneChoice = FocusScene | 'auto' | 'plain'
+
+export const catalog = {
+  classic: scenes,
+  pixel16: {
+    library: { title: '树屋书阁', image: treehouse },
+    code: { title: '霓虹阁楼', image: loft },
+    study: { title: '樱花教室', image: blossom },
+    trail: { title: '霞光山道', image: ridge },
+    cafe: { title: '港湾咖啡馆', image: harbour },
+    studio: { title: '海风画室', image: seaside }
+  },
+  nebula: {
+    library: { title: '轨道书舱', image: station },
+    code: { title: '脉冲星控制室', image: pulsar },
+    study: { title: '星环观测台', image: observatory },
+    trail: { title: '极光月径', image: moon },
+    cafe: { title: '超新星咖啡馆', image: supernova },
+    studio: { title: '星云画室', image: dust }
+  }
+} satisfies Record<UiStyle, typeof scenes>
 
 // Specific activities take precedence over broad subjects like “学习” or “英语”.
 const activities: readonly [FocusScene, RegExp][] = [
