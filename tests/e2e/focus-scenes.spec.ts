@@ -165,16 +165,17 @@ test('写代码自动匹配场景，暂停冻结动画，浮窗与主窗口共�
       await expect(page.locator('.focus-backdrop[data-scene="studio"]')).toBeVisible()
       for (const [width, height] of [[650, 660], [850, 710], [1140, 785], [1366, 768]]) {
         const film = await resizeFilm(width, height)
-        // A cover crop can bring the near edge of the easel under the controls.
-        // Measure that edge using the actual 16:9 frame, including cropped pixels.
+        // Account for any cover crop. Electron can briefly report the portrait
+        // button position even after the video has reached the requested width.
         const frameWidth = Math.max(film.width, film.height * 16 / 9)
         for (const selector of ['.focus-task', '.focus-durations', '.focus-custom .focus-primary']) {
-          const box = (await page.locator(selector).boundingBox())!
-          if (theme === 'classic') {
-            expect(box.x + box.width).toBeLessThan(film.x + film.width - frameWidth * .29)
-          } else {
-            expect(box.x).toBeGreaterThan(film.x + frameWidth * .31)
-          }
+          const control = page.locator(selector)
+          await expect.poll(async () => {
+            const box = (await control.boundingBox())!
+            return theme === 'classic'
+              ? film.x + film.width - frameWidth * .29 - (box.x + box.width)
+              : box.x - (film.x + frameWidth * .31)
+          }, { message: `${theme} ${width}×${height} ${selector} must clear the easel` }).toBeGreaterThan(0)
         }
       }
       await page.getByLabel('专注事项', { exact: true }).fill('写代码')

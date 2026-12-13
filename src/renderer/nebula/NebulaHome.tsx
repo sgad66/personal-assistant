@@ -29,7 +29,7 @@ import {
   type Rect
 } from './orbit-math'
 import { useNebulaStore, samplePlanets, createDemoSandbox, type Asteroid, type Satellite } from './nebula-store'
-import { EXPIRY_MS, planetTimeline } from './planet-expiry'
+import { DUST_END_MS, planetTimeline } from './planet-expiry'
 import { classifyNebulaInput, NEBULA_QUICK_HINTS, planAsteroidAutoSchedule, type NebulaIntent } from './nebula-input'
 
 const WEEKDAYS = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六']
@@ -412,7 +412,7 @@ export default function NebulaHome({ onOpenSettings }: NebulaHomeProps): React.R
     () => buildPlanets(effectiveSources, demoSandbox?.dayStart ?? selectedDayStart, nowMs, demoSandbox ? true : isToday),
     [effectiveSources, demoSandbox, selectedDayStart, nowMs, isToday]
   )
-  const { active: planets, visible: scenePlanets, refreshAt } = useMemo(
+  const { active: planets, visible: scenePlanets, canvas: canvasPlanets, refreshAt } = useMemo(
     () => planetTimeline(dayPlanets, nowMs, isToday, reducedMotion),
     [dayPlanets, nowMs, isToday, reducedMotion]
   )
@@ -423,11 +423,11 @@ export default function NebulaHome({ onOpenSettings }: NebulaHomeProps): React.R
       const day = startOfDay(now)
       // Let a midnight exit finish before replacing the entire orbit with the next day.
       const finishing = isToday && !reducedMotion && day > todayStart &&
-        scenePlanets.some(p => !p.sample && p.endAt <= day && p.endAt + EXPIRY_MS > now)
+        canvasPlanets.some(p => !p.sample && p.endAt <= day && p.endAt + DUST_END_MS > now)
       setOrbitTime({ nowMs: now, todayStart: finishing ? todayStart : day })
     }, Math.max(0, refreshAt - Date.now()))
     return () => window.clearTimeout(timer)
-  }, [refreshAt, todayStart, isToday, reducedMotion, scenePlanets])
+  }, [refreshAt, todayStart, isToday, reducedMotion, canvasPlanets])
 
   const planetKeys = useMemo(() => new Set(planets.map((planet) => planet.key)), [planets])
   const anchorKey = anchorPlanetKey(planets)
@@ -972,7 +972,7 @@ export default function NebulaHome({ onOpenSettings }: NebulaHomeProps): React.R
 
   useEffect(() => {
     sceneRef.current?.setData({
-      planets: scenePlanets,
+      planets: canvasPlanets,
       satellites,
       asteroids,
       gaps,
@@ -980,7 +980,7 @@ export default function NebulaHome({ onOpenSettings }: NebulaHomeProps): React.R
       dayStart: selectedDayStart,
       isToday
     })
-  }, [scenePlanets, satellites, asteroids, gaps, nowMs, selectedDayStart, isToday])
+  }, [canvasPlanets, satellites, asteroids, gaps, nowMs, selectedDayStart, isToday])
 
   useEffect(() => {
     const scene = sceneRef.current

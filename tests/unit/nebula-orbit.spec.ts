@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { dustLight, expiryFrame, planetTimeline, projectedTangent } from '@renderer/nebula/planet-expiry'
+import { dustLight, dustTravel, expiryFrame, planetTimeline, projectedTangent } from '@renderer/nebula/planet-expiry'
 import {
   DAY_MS,
   anchorPlanetKey,
@@ -132,7 +132,7 @@ describe('planet expiry', () => {
   const sources = [{ ...SOURCES[0]!, endAt: end }, ...SOURCES.slice(1)]
   const timeline = (now: number, reduced = false) => planetTimeline(buildPlanets(sources, DAY, now), now, true, reduced)
 
-  it('schedules the exact end, keeps only a visual for 850ms and advances the satellite anchor', () => {
+  it('schedules the exact end, keeps the label for 850ms and advances the satellite anchor', () => {
     expect(timeline(end - 1).refreshAt).toBe(end)
     expect(anchorPlanetKey(timeline(end - 1).active)).toBe('a')
     const exit = timeline(end)
@@ -143,6 +143,17 @@ describe('planet expiry', () => {
     expect(timeline(end + 850).visible).toEqual(exit.active)
     expect(timeline(end, true).visible).toEqual(exit.active)
     expect(timeline(at(23)).visible).toEqual([])
+  })
+
+  it('keeps only a canvas afterglow past the ring, skipping it for reduced motion', () => {
+    expect(timeline(end + 849).canvas).toEqual(timeline(end + 849).visible)
+    const trail = timeline(end + 850)
+    expect(trail.visible).toEqual(trail.active)
+    expect(trail.canvas.map(p => p.key).sort()).toEqual(timeline(end).canvas.map(p => p.key).sort())
+    expect(trail.refreshAt).toBe(end + 1600)
+    expect(timeline(end + 1599).canvas).toEqual(trail.canvas)
+    expect(timeline(end + 1600).canvas).toEqual(trail.active)
+    expect(timeline(end + 900, true).canvas).toEqual(trail.active)
   })
 
   it('preserves past dates, sample planets and the lanes of overlapping events', () => {
@@ -163,7 +174,7 @@ describe('planet expiry', () => {
     expect(expiryFrame(850)).toMatchObject({ ringScale: 2.2, pulse: 1, bodyAlpha: 0 })
   })
 
-  it('separates peak core, flare and ring brightness and leaves no residual light', () => {
+  it('separates peak core, flare and ring brightness and clears all three by 850ms', () => {
     expect(expiryFrame(0)).toMatchObject({ core: 0, flare: 0, ringAlpha: 0 })
     expect(expiryFrame(300).core).toBe(1)
     expect(expiryFrame(300).flare).toBeLessThan(expiryFrame(336).flare)
@@ -173,15 +184,27 @@ describe('planet expiry', () => {
     expect(expiryFrame(850)).toMatchObject({ core: 0, flare: 0, ringAlpha: 0 })
   })
 
-  it('staggered dust glints appear after release, with a few points lingering to the end', () => {
-    const atPulse = (pulse: number) => Array.from({ length: 16 }, (_, i) => dustLight(pulse, i))
-    expect(atPulse(0).every(dust => dust.opacity === 0)).toBe(true)
-    const early = atPulse(0.05).filter(dust => dust.opacity > 0)
+  it('launches quickly, coasts beyond the ring and limits close-up travel', () => {
+    const reach = (ms: number) => dustTravel(20, expiryFrame(ms).dust)
+    expect(reach(300)).toBe(0)
+    expect(reach(850)).toBeGreaterThan(20 * 3.1)
+    expect(reach(950)).toBeGreaterThan(reach(1600) / 2)
+    expect(reach(1600)).toBeCloseTo(20 * 7.4)
+    expect(reach(1900)).toBe(reach(1600))
+    expect(dustTravel(100, 1)).toBe(250)
+  })
+
+  it('lights the dust promptly and leaves only three glints before it fades out', () => {
+    const atTime = (ms: number) => Array.from({ length: 16 }, (_, i) => dustLight(expiryFrame(ms).dust, i))
+    expect(atTime(300).every(dust => dust.opacity === 0)).toBe(true)
+    const early = atTime(325).filter(dust => dust.opacity > 0)
     expect(early.length).toBeGreaterThan(0)
     expect(early.length).toBeLessThan(16)
-    expect(atPulse(0.3).every(dust => dust.opacity === 1)).toBe(true)
-    expect(atPulse(0.98).filter(dust => dust.opacity > 0)).toHaveLength(3)
-    expect(atPulse(1).every(dust => dust.opacity === 0)).toBe(true)
+    expect(atTime(425).every(dust => dust.opacity === 1)).toBe(true)
+    expect(atTime(850).every(dust => dust.opacity > 0.8)).toBe(true)
+    expect(atTime(1300).filter(dust => dust.opacity > 0.6)).toHaveLength(3)
+    expect(atTime(1550).filter(dust => dust.opacity > 0)).toHaveLength(3)
+    expect(atTime(1600).every(dust => dust.opacity === 0)).toBe(true)
   })
 
   it.each(['default', 'top', 'side'] as const)('drifts along increasing time in the %s view', (view) => {

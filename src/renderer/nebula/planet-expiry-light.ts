@@ -1,5 +1,5 @@
 import { clamp, easeOutCubic, lerp, orbitPoint, project, type Camera, type PlanetModel, type Viewport } from './orbit-math'
-import { dustLight, type ExpiryFrame } from './planet-expiry'
+import { dustLight, dustTravel, type ExpiryFrame } from './planet-expiry'
 
 const TAU = Math.PI * 2
 
@@ -115,20 +115,22 @@ export function drawTangentDust(
   exit: ExpiryFrame,
   random: () => number
 ): void {
-  const { pulse } = exit
+  const { dust } = exit
   const offset = random() * TAU
-  const drift = clamp(r * 3.1, 23, 108)
+  const drift = dustTravel(r, dust)
+  const streakLength = Math.min(12, r * 0.4 + 3) * Math.sin(Math.PI * Math.sqrt(dust))
   const count = 16
   for (let i = 0; i < count; i++) {
     const phase = offset + i * 2.399963 // golden angle
     const distance = r * exit.scale * Math.sqrt((i + 0.5) / count)
-    const speed = 0.36 + 0.76 * random()
-    const size = 0.48 + random() * 0.68
-    const { bright, opacity, glint } = dustLight(pulse, i)
+    const { bright, opacity, glint } = dustLight(dust, i)
+    // Space the three longest-lived stars across the trail even when the seed changes.
+    const speed = bright ? 0.5 + i * 0.05 + random() * 0.06 : 0.36 + 0.76 * random()
+    const size = bright ? 1 + random() * 0.28 : 0.48 + random() * 0.68
     if (!opacity) continue
-    const x = Math.cos(phase) * distance + drift * speed * pulse * (1.55 - 0.55 * pulse)
+    const x = Math.cos(phase) * distance + drift * speed
     const y = Math.sin(phase) * distance
-    const tail = Math.min(10, drift * 0.19) * speed * Math.sin(Math.PI * Math.sqrt(pulse))
+    const tail = streakLength * speed
     const color = bright ? '#84efff' : i % 2 ? '#7aafff' : '#baa6ff'
     ctx.save()
     ctx.translate(x, y)
@@ -147,7 +149,7 @@ export function drawTangentDust(
     glow(ctx, head * 4, head * 3, color, 0.55)
     glow(ctx, head * 1.45, head * 1.45, '#ffffff', 1)
     if (bright) {
-      const tip = head * (2.5 + glint * 4)
+      const tip = head * (3 + glint * 3.5)
       glow(ctx, tip, 0.84, '#eaffff', 1)
       glow(ctx, 0.84, tip * 0.76, '#eaffff', 1)
     }

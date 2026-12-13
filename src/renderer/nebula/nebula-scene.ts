@@ -34,7 +34,7 @@ import {
   type Vec3,
   type Viewport
 } from './orbit-math'
-import { EXPIRY_MS, expiryFrame, hasExpired, projectedTangent, type ExpiryFrame } from './planet-expiry'
+import { DUST_END_MS, expiryFrame, hasExpired, projectedTangent, type ExpiryFrame } from './planet-expiry'
 import { drawChargingRim, drawCoreFlare, drawOrbitGleam, drawTangentDust } from './planet-expiry-light'
 
 export interface SceneSatellite {
@@ -1506,11 +1506,11 @@ export class NebulaScene {
     for (const planet of this.data.planets) {
       let exit: ExpiryFrame | undefined
       if (hasExpired(planet, nowTs, this.data.isToday)) {
-        exit = expiryFrame(reduced ? EXPIRY_MS : nowTs - planet.endAt)
+        exit = expiryFrame(reduced ? DUST_END_MS : nowTs - planet.endAt)
         exits.set(planet.key, exit)
         this.arrivals.delete(planet.key)
         if (this.hoverPlanet === planet.key) this.setHoverPlanet(null)
-        if (exit.pulse === 1) continue
+        if (exit.dust === 1) continue
       }
       const world = this.planetWorld(planet)
       let p = project(world, cam, vp)
@@ -2437,7 +2437,7 @@ export class NebulaScene {
     }
     ctx.globalAlpha = alpha
     drawCoreFlare(ctx, r, exit)
-    if (exit.pulse > 0) drawTangentDust(ctx, r, exit, mulberry32(hashString(planet.key)))
+    if (exit.dust > 0) drawTangentDust(ctx, r, exit, mulberry32(hashString(planet.key)))
     ctx.restore()
   }
 

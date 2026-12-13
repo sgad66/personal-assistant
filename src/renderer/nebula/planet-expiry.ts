@@ -2,22 +2,27 @@ import { MINUTE_MS, clamp, easeOutCubic, lerp, orbitPoint, project, type Camera,
 
 const COLLAPSE_MS = 300
 export const EXPIRY_MS = 850
+export const DUST_END_MS = 1600
 
 export function hasExpired(planet: PlanetModel, now: number, isToday: boolean): boolean {
   return isToday && !planet.sample && now >= planet.endAt
 }
 
-/** Keep the original orbital lanes and the outgoing label until its last frame. */
+/** After the ring fades, only the canvas needs the original orbital lane. */
 export function planetTimeline(planets: readonly PlanetModel[], now: number, isToday: boolean, reduced: boolean) {
   const active: PlanetModel[] = []
   const visible: PlanetModel[] = []
+  const afterglows: PlanetModel[] = []
   let refreshAt = now - (now % MINUTE_MS) + MINUTE_MS
   for (const planet of planets) {
     if (hasExpired(planet, now, isToday)) {
-      const removeAt = planet.endAt + EXPIRY_MS
-      if (!reduced && now < removeAt) {
+      if (reduced || now >= planet.endAt + DUST_END_MS) continue
+      if (now < planet.endAt + EXPIRY_MS) {
         visible.push(planet)
-        refreshAt = Math.min(refreshAt, removeAt)
+        refreshAt = Math.min(refreshAt, planet.endAt + EXPIRY_MS)
+      } else {
+        afterglows.push(planet)
+        refreshAt = Math.min(refreshAt, planet.endAt + DUST_END_MS)
       }
       continue
     }
@@ -26,7 +31,8 @@ export function planetTimeline(planets: readonly PlanetModel[], now: number, isT
     active.push(planet)
     visible.push(planet)
   }
-  return { active, visible, refreshAt }
+  const canvas = afterglows.length ? visible.concat(afterglows) : visible
+  return { active, visible, canvas, refreshAt }
 }
 
 // CSS ease-in, cubic-bezier(.42, 0, 1, 1). Invert its x coordinate for the canvas clock.
@@ -60,20 +66,26 @@ export function expiryFrame(elapsed: number) {
     ringAlpha: sinceRelease < 0 ? 0 :
       (0.38 + 0.62 * smoothstep(0, 60, sinceRelease)) * (1 - smoothstep(95, EXPIRY_MS - COLLAPSE_MS, sinceRelease)),
     pulse,
+    dust: clamp(sinceRelease / (DUST_END_MS - COLLAPSE_MS), 0, 1),
     ringScale: lerp(0.82, 2.2, easeOutCubic(pulse))
   }
 }
 
+/** A quick launch and a slow coast, with a bounded reach in close-up views. */
+export function dustTravel(radius: number, progress: number): number {
+  return clamp(radius * 7.4, 54, 250) * progress * (2 - progress)
+}
+
 /** Stagger the glints without accumulating frame-to-frame randomness. */
-export function dustLight(pulse: number, index: number) {
+export function dustLight(progress: number, index: number) {
   const bright = index % 6 === 0
-  const delay = ((index * 7) % 16) * 0.006
+  const delay = ((index * 7) % 16) * 0.0025
   const end = bright ? 1 : 0.69 + ((index * 5) % 13) * 0.022
-  const life = clamp((pulse - delay) / (end - delay), 0, 1)
+  const life = clamp((progress - delay) / (end - delay), 0, 1)
   const glint = Math.sin(Math.PI * life) ** 2
   return {
     bright,
-    opacity: smoothstep(0, 0.12, life) * (1 - smoothstep(0.54, 1, life)),
+    opacity: smoothstep(0, 0.055, life) * (1 - smoothstep(bright ? 0.68 : 0.5, 1, life)),
     glint: glint * (0.65 + 0.35 * Math.cos(life * 14 + index * 2.4))
   }
 }
