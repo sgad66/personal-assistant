@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react'
 import type { DayColumn, WeekItem } from '@shared/domain/types'
 import { formatDateLabel, formatTime } from '@shared/time-kit'
 import { dayTimeLabel, eventWhen } from '../schedule-display'
-import ScheduleDrawer from './ScheduleDrawer'
+import DrawerLayer from './DrawerLayer'
 import { pastelOf, type PastelTheme } from '@shared/pastel'
 import { usePreferencesStore } from '../stores/preferences-store'
 import { usePixelStore } from '../pixel/pixel-store'
@@ -262,7 +262,7 @@ export default function WeekTimeline({
         </div>
       </div>
       {picker && (
-        <ScheduleDrawer label="查看当天安排" busy={false} onDismiss={() => setPicker(undefined)}>
+        <DrawerLayer label="查看当天安排" busy={false} onDismiss={() => setPicker(undefined)}>
           <aside className="event-drawer">
             <header className="drawer-head">
               <h2 className="drawer-title">{formatDateLabel(picker.date)} · {picker.items.length} 项</h2>
@@ -279,7 +279,7 @@ export default function WeekTimeline({
               </button>
             ))}
           </aside>
-        </ScheduleDrawer>
+        </DrawerLayer>
       )}
     </div>
   )

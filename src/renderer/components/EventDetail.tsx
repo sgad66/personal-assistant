@@ -10,7 +10,7 @@ import { useImportStore } from '../stores/import-store'
 import { resolveMediaPreviewUrl } from '../media-preview-cache'
 import EventForm from './EventForm'
 import Icon from './Icon'
-import ScheduleDrawer from './ScheduleDrawer'
+import DrawerLayer from './DrawerLayer'
 
 interface EventDetailProps {
   readonly onClose: () => void
@@ -143,7 +143,7 @@ export default function EventDetail({ onClose }: EventDetailProps): React.ReactE
   }
 
   return (
-    <ScheduleDrawer label={editing ? '编辑日程' : '事项详情'} busy={saving} onDismiss={onClose}
+    <DrawerLayer label={editing ? '编辑日程' : '事项详情'} busy={saving} onDismiss={onClose}
       onEscape={() => {
         if (lightboxOpen) setLightboxOpen(false)
         else if (editing) setEditing(false)
@@ -467,7 +467,7 @@ export default function EventDetail({ onClose }: EventDetailProps): React.ReactE
           </div>
         </div>
       )}
-    </ScheduleDrawer>
+    </DrawerLayer>
   )
 }
 

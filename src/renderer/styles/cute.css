@@ -907,7 +907,7 @@ body {
 }
 
 /* Event detail inline form & sync pairing UI */
-.schedule-drawer {
+dialog.drawer-layer {
   width: 100%;
   height: 100%;
   max-width: none;
@@ -921,13 +921,13 @@ body {
   backdrop-filter: none;
 }
 
-.schedule-drawer:not([open]) { display: none; }
-.schedule-drawer::backdrop {
+dialog.drawer-layer:not([open]) { display: none; }
+dialog.drawer-layer::backdrop {
   background: rgb(12 14 24 / 36%);
   backdrop-filter: blur(3px);
 }
 
-.schedule-drawer .event-drawer {
+dialog.drawer-layer .event-drawer:not(.history-drawer) {
   --inset: clamp(16px, 4vw, 26px);
   width: min(448px, 100%);
   padding: 0 var(--inset);
@@ -936,7 +936,7 @@ body {
   scroll-padding-block: 80px 108px;
 }
 
-.schedule-drawer .drawer-head {
+dialog.drawer-layer .drawer-head {
   position: sticky;
   top: 0;
   z-index: 2;
@@ -947,11 +947,11 @@ body {
 }
 
 .drawer-caption { font-size: 14px; font-weight: 600; color: var(--ink-2); }
-.schedule-drawer .drawer-title { font-size: 22px; }
-.schedule-drawer .drawer-chips { flex-wrap: wrap; }
-.schedule-drawer .drawer-chips .chip { max-width: 100%; overflow-wrap: anywhere; }
-.schedule-drawer .drawer-range { font-size: 18px; overflow-wrap: anywhere; }
-.schedule-drawer .drawer-actions {
+dialog.drawer-layer .drawer-title { font-size: 22px; }
+dialog.drawer-layer .drawer-chips { flex-wrap: wrap; }
+dialog.drawer-layer .drawer-chips .chip { max-width: 100%; overflow-wrap: anywhere; }
+dialog.drawer-layer .drawer-range { font-size: 18px; overflow-wrap: anywhere; }
+dialog.drawer-layer .drawer-actions {
   position: sticky;
   bottom: 0;
   z-index: 1;
@@ -962,8 +962,8 @@ body {
   background: var(--surface);
 }
 
-.schedule-drawer .drawer-actions .btn { min-height: 36px; }
-.schedule-drawer .drawer-actions .btn:disabled { opacity: .55; }
+dialog.drawer-layer .drawer-actions .btn { min-height: 36px; }
+dialog.drawer-layer .drawer-actions .btn:disabled { opacity: .55; }
 .drawer-edit-error { grid-column: 1 / -1; overflow-wrap: anywhere; }
 
 .drawer-edit-form {
@@ -1017,8 +1017,8 @@ body {
 }
 
 @media (max-height: 560px) {
-  .schedule-drawer .drawer-head { padding: 8px 0; margin-bottom: 10px; }
-  .schedule-drawer .drawer-actions { padding: 8px 0; }
+  dialog.drawer-layer .drawer-head { padding: 8px 0; margin-bottom: 10px; }
+  dialog.drawer-layer .drawer-actions { padding: 8px 0; }
   .drawer-edit-fields { gap: 8px; }
 }
 

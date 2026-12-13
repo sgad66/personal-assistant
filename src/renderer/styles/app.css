@@ -5033,7 +5033,7 @@
   color: var(--muted);
 }
 
-.schedule-drawer:has(> .week-video-notice) {
+dialog.drawer-layer:has(> .week-video-notice) {
   align-items: center;
   justify-content: center;
 }

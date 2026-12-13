@@ -3,7 +3,7 @@ import type { CreateOutcome } from '@shared/domain/types'
 import { useScheduleStore } from '../stores/schedule-store'
 import EventForm from './EventForm'
 import Icon from './Icon'
-import ScheduleDrawer from './ScheduleDrawer'
+import DrawerLayer from './DrawerLayer'
 
 interface CreateEventDrawerProps {
   readonly startAt: number
@@ -16,7 +16,7 @@ export default function CreateEventDrawer({ startAt, onClose, onCreated }: Creat
   const [creating, setCreating] = useState(false)
 
   return (
-    <ScheduleDrawer label="手动新建日程" busy={creating} onDismiss={onClose}>
+    <DrawerLayer label="手动新建日程" busy={creating} onDismiss={onClose}>
       <aside className="event-drawer">
         <header className="drawer-head">
           <h2 className="drawer-title">手动新建日程</h2>
@@ -47,6 +47,6 @@ export default function CreateEventDrawer({ startAt, onClose, onCreated }: Creat
           }}
         />
       </aside>
-    </ScheduleDrawer>
+    </DrawerLayer>
   )
 }

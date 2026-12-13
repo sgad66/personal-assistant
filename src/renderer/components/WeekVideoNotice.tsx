@@ -1,12 +1,12 @@
 import React from 'react'
 import { translate, UI_TEXT } from '@shared/message-catalog'
 import Icon from './Icon'
-import ScheduleDrawer from './ScheduleDrawer'
+import DrawerLayer from './DrawerLayer'
 
 export default function WeekVideoNotice({ onClose }: { readonly onClose: () => void }): React.ReactElement {
   const title = translate('import.videoUnsupported')
   return (
-    <ScheduleDrawer label={title} busy={false} onDismiss={onClose}>
+    <DrawerLayer label={title} busy={false} onDismiss={onClose}>
       <div className="confirm-card week-video-notice">
         <h3>{title}</h3>
         <ul className="gap-consequences">
@@ -20,6 +20,6 @@ export default function WeekVideoNotice({ onClose }: { readonly onClose: () => v
           </button>
         </div>
       </div>
-    </ScheduleDrawer>
+    </DrawerLayer>
   )
 }
