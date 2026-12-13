@@ -5,14 +5,14 @@ import { ease, mix, type Gesture } from './gesture'
 
 // Project two linked bones onto the shoulder-to-wrist line. The elbow bends
 // outwards, with some foreshortening when the arm reaches across the table.
-export function elbowAt(shoulder: Point, wrist: Point, far: boolean): Point {
+function elbowAt(shoulder: Point, wrist: Point): Point {
   const x = wrist.x - shoulder.x
   const y = wrist.y - shoulder.y
   const d = Math.max(1, Math.hypot(x, y))
-  const upper = far ? 135 : 153
-  const lower = far ? 121 : 134
+  const upper = 153
+  const lower = 134
   const along = Math.min(d, (upper ** 2 - lower ** 2 + d ** 2) / (2 * d))
-  const bend = Math.sqrt(Math.max(0, upper ** 2 - along ** 2)) * (far ? Math.tanh(y / 50) : 1)
+  const bend = Math.sqrt(Math.max(0, upper ** 2 - along ** 2))
   return {
     x: shoulder.x + (along * x - bend * y) / d,
     y: shoulder.y + (along * y + bend * x) / d
@@ -22,7 +22,8 @@ export function elbowAt(shoulder: Point, wrist: Point, far: boolean): Point {
 function stretching(target: Contact, shoulder: Point, amount: number, far: boolean): Contact {
   if (!amount) return target
   const lift = Math.sin(Math.PI * amount)
-  const angle = mix(target.angle, far ? -1.97 : -1.21, amount)
+  const turn = target.angle > 1 ? ease(0, .64, amount) : amount
+  const angle = mix(target.angle, far ? -1.97 : -1.21, turn)
   const x = mix(target.at.x, far ? 56 : 284, amount) + lift * (far ? -98 : 78)
   const y = mix(target.at.y, shoulder.y - 337, amount)
   const width = (far ? 76 : 85) + 14 * amount
@@ -30,9 +31,29 @@ function stretching(target: Contact, shoulder: Point, amount: number, far: boole
     contact('open', x, y, width, angle, far), ease(.2, .48, amount))
 }
 
+function limitLength(joint: Point, anchor: Point, length: number): void {
+  const x = joint.x - anchor.x
+  const y = joint.y - anchor.y
+  const d = Math.hypot(x, y)
+  if (d > length) {
+    joint.x = anchor.x + x * length / d
+    joint.y = anchor.y + y * length / d
+  }
+}
+
 export function projectedElbow(shoulder: Point, wrist: Point, g: Gesture, far: boolean, painting: boolean): Point {
-  const elbow = elbowAt(shoulder, wrist, far)
-  if (far) return elbow
+  if (far) {
+    // The far elbow passes behind the shoulder during a stretch. Use a
+    // smooth depth projection across this near-singular configuration.
+    const elbow = {
+      x: mix(shoulder.x, wrist.x, .5) - 33 - 24 * g.stretch,
+      y: mix(shoulder.y, wrist.y, .52) + 59 * (1 - g.stretch)
+    }
+    limitLength(elbow, wrist, 125)
+    limitLength(elbow, shoulder, 139)
+    return elbow
+  }
+  const elbow = elbowAt(shoulder, wrist)
   if (g.grip > 0) {
     // Let the elbow swing back past the chair post as the page approaches.
     // The forearm must still have visible length on the near stack.
@@ -44,13 +65,15 @@ export function projectedElbow(shoulder: Point, wrist: Point, g: Gesture, far: b
     // viewer. A purely planar IK solution would flip at the shoulder.
     const lift = ease(.28, .79, g.cup)
     elbow.x = mix(elbow.x, shoulder.x + 30 + .36 * (wrist.x - shoulder.x), lift)
-    elbow.y = mix(elbow.y, shoulder.y + 110, lift)
+    elbow.y = mix(elbow.y, shoulder.y + 87, lift)
   }
   if (painting) {
-    const support = (1 - g.stretch) * (1 - ease(.76, 1, g.settle))
-    elbow.x = mix(elbow.x, shoulder.x + 84 + 8 * g.stroke, support)
-    elbow.y = mix(elbow.y, shoulder.y + 100 + 5 * g.flutter, support)
+    const support = (1 - ease(0, .55, g.settle)) * (1 - ease(-35, 26, wrist.y - shoulder.y))
+    elbow.x = mix(elbow.x, shoulder.x + 80 + 8 * g.stroke, support)
+    elbow.y = mix(elbow.y, shoulder.y + 99 + 5 * g.flutter, support)
   }
+  limitLength(elbow, wrist, 136)
+  limitLength(elbow, shoulder, 155)
   return elbow
 }
 
@@ -131,10 +154,14 @@ export function drawReader(ctx: Brush, art: Art, image: HTMLImageElement, scene:
   shade(ctx, 217, 865, 233, 41, .64)
   shade(ctx, 192, 824, 156, 76, .42)
   let target = workAtDesk(ctx, art, scene, space, g, t, progress, mouth)
-  const left = typing ? contact('farKeys', 393 - g.tap * 4, 816 - 3 * g.tap, 86, -.018 * g.tap)
+  // Both sets of fingertips land on the keycaps, including the receding
+  // edge of the angled keyboard on the rain desk.
+  const keysX = space ? 382 : 369
+  const left = typing ? changeGrip(contact('farKeys', keysX - g.tap * 4, 821 - 3 * g.tap, 86, -.018 * g.tap),
+    contact('hand', keysX, 821, 76, .05), g.settle)
     : artist && !space ? contact('hand', 145, 772, 72, 1.27)
     : artist ? contact('hand', 290, 836, 74, .13)
-    : contact('hand', 278 - 91 * g.grip, 793 - 35 * g.grip, 76, .13)
+    : contact('hand', 278 - 91 * g.grip, 800 - 35 * g.grip, 76, .13)
   hand(ctx, art, space, g, left, { x: neckX - 42, y: neckY + 68 }, true)
   if (g.grip && (scene === 'library' || scene === 'study')) {
     target = turnPage(ctx, scene, space, g, target)

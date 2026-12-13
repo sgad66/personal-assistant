@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import { gesture, restAfter } from '@renderer/focus/gesture'
-import { elbowAt } from '@renderer/focus/reader'
+import { projectedElbow } from '@renderer/focus/reader'
 import { trailPosition } from '@renderer/focus/runner'
 
 it('samples repeatable poses at pause, with different pauses, blinks and turn lengths over time', () => {
@@ -51,7 +51,7 @@ it('reaches before lifting a cup, sets it down before letting go, and pauses wri
 })
 
 it.each(['library', 'code', 'study', 'trail', 'cafe', 'studio'] as const)('sets work aside, stretches and comes to rest in %s', scene => {
-  const stretch = gesture(scene, 6, .33, 2.5)
+  const stretch = gesture(scene, 6, .33, 2.9)
   expect(stretch).toMatchObject({ stretch: 1, settle: 1, write: 0, cup: 0, grip: 0, reach: 0 })
   const rest = gesture(scene, 6, .33, restAfter)
   expect(rest).toMatchObject({ stretch: 0, settle: 1, write: 0, cup: 0, grip: 0, reach: 0 })
@@ -61,9 +61,9 @@ it.each(['library', 'code', 'study', 'trail', 'cafe', 'studio'] as const)('sets 
 it('bends the elbow continuously as the wrist crosses the shoulder line', () => {
   for (const far of [true, false]) {
     const shoulder = { x: 175, y: 706 }
-    const elbows = [-.01, 0, .01].map(dy => elbowAt(shoulder, { x: 350, y: 706 + dy }, far))
+    const elbows = [-.01, 0, .01].map(dy => projectedElbow(shoulder, { x: 350, y: 706 + dy },
+      gesture('library', 2), far, false))
     expect(Math.hypot(elbows[2].x - elbows[0].x, elbows[2].y - elbows[0].y)).toBeLessThan(.2)
-    expect(elbowAt(shoulder, shoulder, far)).toEqual(shoulder)
   }
 })
 

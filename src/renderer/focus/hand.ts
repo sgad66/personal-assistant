@@ -9,7 +9,7 @@ const anchors = {
   open:   [468, 105,  28, 144],
   hold:   [388, 136,  30, 152],
   keys:   [476, 275,  48, 191],
-  farKeys:[449, 222,  54, 137],
+  farKeys: [449, 222,  54, 137],
   pencil: [548, 455,  38, 310],
   brush:  [534,  12,  65, 485],
   grasp:  [305,  49,  24, 263],
@@ -22,7 +22,6 @@ interface Palm {
   at: Point
   angle: number
   width: number
-  alpha: number
   mirrored: boolean
 }
 
@@ -30,7 +29,7 @@ export interface Contact {
   at: Point
   angle: number
   wrist: Point
-  palms: Palm[]
+  palm: Palm
 }
 
 export function contact(id: Shape, x: number, y: number, width: number, angle = 0, mirrored = false): Contact {
@@ -43,11 +42,11 @@ export function contact(id: Shape, x: number, y: number, width: number, angle = 
     x: x + dx * Math.cos(angle) - dy * Math.sin(angle),
     y: y + dy * Math.cos(angle) + dx * Math.sin(angle)
   }
-  return { at, angle, wrist, palms: [{ id, at, angle, width, mirrored, alpha: 1 }] }
+  return { at, angle, wrist, palm: { id, at, angle, width, mirrored } }
 }
 
-// During a grip change interpolate the wrist once for both drawings. The
-// prop stays registered while the thumb moves around the handle or shaft.
+// Move the wrist continuously but expose just ONE opaque hand per frame.
+// Cross-fading would let the desk show through the fingers at half grip.
 export function changeGrip(from: Contact, to: Contact, amount: number): Contact {
   if (amount <= 0) return from
   if (amount >= 1) return to
@@ -56,21 +55,18 @@ export function changeGrip(from: Contact, to: Contact, amount: number): Contact 
     at: point(from.at, to.at),
     angle: mix(from.angle, to.angle, amount),
     wrist: point(from.wrist, to.wrist),
-    palms: [...from.palms.map(p => ({ ...p, alpha: p.alpha * (1 - amount) })),
-      ...to.palms.map(p => ({ ...p, alpha: p.alpha * amount }))]
+    palm: amount < .5 ? from.palm : to.palm
   }
 }
 
 export function drawPalm(ctx: Brush, art: Art, target: Contact): void {
-  for (const p of target.palms) {
-    const [x, y] = anchors[p.id]
-    const { w, h } = partSize(p.id)
-    ctx.save()
-    ctx.globalAlpha *= p.alpha
-    ctx.translate(p.at.x, p.at.y)
-    ctx.rotate(p.angle)
-    if (p.mirrored) ctx.scale(1, -1)
-    part(ctx, art, p.id, 0, 0, p.width, x / w, y / h)
-    ctx.restore()
-  }
+  const p = target.palm
+  const [x, y] = anchors[p.id]
+  const { w, h } = partSize(p.id)
+  ctx.save()
+  ctx.translate(p.at.x, p.at.y)
+  ctx.rotate(p.angle)
+  if (p.mirrored) ctx.scale(1, -1)
+  part(ctx, art, p.id, 0, 0, p.width, x / w, y / h)
+  ctx.restore()
 }

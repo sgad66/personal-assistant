@@ -43,8 +43,8 @@ function pen(ctx: Brush, x: number, y: number, angle: number, paint: boolean, sp
 function paintCanvas(ctx: Brush, space: boolean, g: Gesture): Contact {
   // Lay the brush on the wooden ledge of the easel before opening the hand.
   // The centre of the palette is wet paint, not a place to rest the fingers.
-  const down = ease(0, .78, g.settle)
-  const release = ease(.78, 1, g.settle)
+  const down = ease(0, .72, g.settle)
+  const release = g.releaseBrush
   const angle = mix(-.68 + .12 * g.stroke, space ? .012 : -.05, down)
   const x = mix((space ? 384 : 402) + 24 * g.stroke, 428, down)
   const y = mix((space ? 615 : 477) + 19 * g.flutter, space ? 752 : 638, down)
@@ -52,19 +52,17 @@ function paintCanvas(ctx: Brush, space: boolean, g: Gesture): Contact {
   const holdY = y - 93 * Math.sin(angle)
   const resting = space ? contact('hand', 331, 850, 85, .06) : contact('hand', 180, 872, 84, 1.33)
   const painted = 1 - ease(.19, .54, down)
-  if (painted < 1) {
-    ctx.save()
-    ctx.globalAlpha = 1 - painted
+  if (painted < .5) {
     if (down === 1) shade(ctx, holdX, holdY + 6, 102, 6)
     pen(ctx, holdX, holdY, angle, true, space)
-    ctx.restore()
   }
   const moving = contact('brush', x, y, 122, angle + .73)
   const laying = contact('hold', holdX, holdY, 88, -.28)
   const hand = changeGrip(laying, moving, painted)
   if (!release) return hand
-  return contact('hand', mix(holdX, resting.at.x, release), mix(holdY, resting.at.y, release),
+  const restingHand = contact('hand', mix(holdX, resting.at.x, release), mix(holdY, resting.at.y, release),
     85, mix(-.28, resting.angle, release))
+  return changeGrip(laying, restingHand, ease(0, .1, release))
 }
 
 export function cupPosition(g: Gesture, space: boolean, mouth: Point) {
@@ -91,13 +89,17 @@ function keyboard(ctx: Brush, art: Art, space: boolean, g: Gesture, t: number, m
   const { base, x, y, diameter, angle } = cupPosition(g, space, mouth)
   shade(ctx, base + diameter * .45, 854, 69, 11, .73 * (1 - ease(0, .24, g.cup)))
   const close = ease(.88, 1, g.reach)
-  if (close < 1) part(ctx, art, 'mug', x, y, diameter * 425 / 290, .295, .124)
+  const rotate = ease(.31, .59, g.cup)
+  if (close < .5) {
+    part(ctx, art, 'mug', x, y, diameter * 425 / 290, .295, .124, angle)
+  }
   const reach = contact('keys', mix(318 + 6 * g.stroke, base - 2, g.reach),
     mix(833 + 3 * g.tap, y + 48, g.reach) - 26 * Math.sin(Math.PI * g.reach),
     88, g.tap * .029 - g.reach * .24)
   const grip = contact('grasp', x, y, diameter * 598 / 283, angle)
   const lift = contact('sip', x, y, diameter * 535 / 272, angle)
-  return changeGrip(reach, changeGrip(grip, lift, ease(.31, .59, g.cup)), close)
+  const free = changeGrip(reach, contact('hand', reach.at.x, reach.at.y, 85, reach.angle), g.settle)
+  return changeGrip(free, changeGrip(grip, lift, rotate), close)
 }
 
 function notes(ctx: Brush, scene: DeskScene, space: boolean, g: Gesture, progress: number): Contact {
@@ -120,12 +122,9 @@ function notes(ctx: Brush, scene: DeskScene, space: boolean, g: Gesture, progres
   const tipY = mix(space && !cafe ? 851 : y + 7, nibY, writing)
   const holdX = tipX - 24 * Math.cos(angle)
   const holdY = tipY - 24 * Math.sin(angle)
-  if (drawn < 1) {
-    ctx.save()
-    ctx.globalAlpha = 1 - drawn
+  if (drawn < .5) {
     shade(ctx, holdX - 18, holdY + 4, 56, 5)
     pen(ctx, holdX, holdY, angle, false, space)
-    ctx.restore()
   }
   const reachX = mix(316, holdX, grasp)
   const reachY = mix(y + 3, holdY, grasp) - Math.sin(Math.PI * grasp) * 14
