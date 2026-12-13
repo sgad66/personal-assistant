@@ -32,7 +32,7 @@ html[data-nav-pos="left"][data-ui-theme="nebula"] .app-shell .page.agent-page { 
   gap: clamp(3px, 1vh, 10px);
 }
 .side-dock button {
-  font-size: 14px;
+  font-size: 15px;
   border-radius: 9px;
   transition: background-color 150ms, color 150ms;
 }
@@ -137,6 +137,7 @@ html[data-ui-theme="pixel16"] .app-topbar .pixel-tab { padding-inline: 9px; }
   }
   html[data-ui-theme="nebula"] .sidebar.app-topbar { position: relative; flex-shrink: 0; }
   html[data-ui-theme="nebula"][data-nav-pos="center"] .app-shell:not(.is-home-locked) .page { padding-top: 12px; }
+  .sidebar.app-topbar .dock-brand { display: inline-flex; grid-area: 1 / 1; }
   .app-topbar .app-topbar-actions { grid-area: 1 / 2; }
   html[data-nav-pos] .app-topbar-nav {
     grid-column: 1 / -1;

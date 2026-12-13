@@ -94,7 +94,7 @@ export default function LocalAiSection(): React.ReactElement {
     return (
       <section className="settings-card">
         <header className="settings-head">
-          <h2>本地内置 AI 引擎</h2>
+          <h2>本地 AI 引擎</h2>
           <p>正在读取本机模型与硬件状态…</p>
         </header>
       </section>
@@ -118,14 +118,14 @@ export default function LocalAiSection(): React.ReactElement {
         ? '正在按需唤醒模型…'
         : engine.status === 'error'
           ? `异常：${engine.lastError ?? '启动失败'}`
-          : '已休眠（常驻 0 内存占用）'
+          : '已休眠'
 
   return (
     <section className="settings-card">
       <header className="settings-head">
-        <h2>本地内置 AI 引擎</h2>
+        <h2>本地 AI 引擎</h2>
         <p>
-          完全离线运行：平时常驻 0 占用，仅在本地模式下发消息时按需拉起，闲置 {settings.idleUnloadMinutes} 分钟自动释放全部内存。
+          模型在本机离线运行，收到消息时启动，闲置 {settings.idleUnloadMinutes} 分钟后自动释放内存。
         </p>
       </header>
 
@@ -136,7 +136,7 @@ export default function LocalAiSection(): React.ReactElement {
             <strong>{engineStatusText}</strong>
           </div>
           <span>
-            本机硬件：{hardware.totalMemoryGb} GB 内存 · {hardware.cpuCores} 核 CPU（默认限制 {effectiveThreads} 核防卡顿）
+            {hardware.totalMemoryGb} GB 内存 · {hardware.cpuCores} 核 CPU（默认使用 {effectiveThreads} 核）
           </span>
         </div>
         <div className="local-ai-status-actions">
@@ -157,8 +157,8 @@ export default function LocalAiSection(): React.ReactElement {
 
       <div className="settings-row">
         <div className="settings-row-copy">
-          <strong>启用内置本地 AI 解析</strong>
-          <p>开启后，本地模式（未连接云端 AI 时）优先使用已下载的本地小模型回答问题与整理日程，未下载或异常时自动回退本地规则。</p>
+          <strong>启用本地模型</strong>
+          <p>未连接云端时，优先用已下载的模型回答问题和整理日程。模型不可用时改用本地规则。</p>
         </div>
         <button
           type="button"
@@ -173,8 +173,8 @@ export default function LocalAiSection(): React.ReactElement {
 
       <div className="settings-row">
         <div className="settings-row-copy">
-          <strong>闲置自动卸载释放内存</strong>
-          <p>对话结束后超过设定时长无请求，自动关闭本地引擎子进程，恢复 0 内存占用。</p>
+          <strong>闲置后释放内存</strong>
+          <p>超过设定时间没有新请求时，自动停止引擎。</p>
         </div>
         <div className="segmented" role="radiogroup" aria-label="闲置自动释放时长">
           {IDLE_MINUTE_OPTIONS.map((min) => (
@@ -195,7 +195,7 @@ export default function LocalAiSection(): React.ReactElement {
       <div className="settings-row">
         <div className="settings-row-copy">
           <strong>降低后台优先级并限制线程</strong>
-          <p>开启后将推理线程限制为 {hardware.recommendedThreads} 核（总计 {hardware.cpuCores} 核的一半）并降低进程优先级，避免前台操作掉帧。</p>
+          <p>推理时最多使用 {hardware.recommendedThreads} 个核心，优先保障前台应用。</p>
         </div>
         <button
           type="button"

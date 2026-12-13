@@ -109,8 +109,8 @@ export default function VisionSettings({ onOpenAiSettings }: VisionSettingsProps
     <>
       <section className="settings-card">
         <header className="settings-head">
-          <h2>后台桌面监听</h2>
-          <p>应用在后台时定时识别桌面上的待办，带有明确时间的事项会自动安排进日程。</p>
+          <h2>桌面识别</h2>
+          <p>应用在后台时，定时截取桌面并识别待办事项。</p>
         </header>
 
         <div className="settings-row">
@@ -136,7 +136,7 @@ export default function VisionSettings({ onOpenAiSettings }: VisionSettingsProps
         <div className="settings-row">
           <div className="settings-row-copy">
             <strong>扫描间隔与自动安排</strong>
-            <p>识别到带有明确未来时间的事项后自动写入日程，并遵循「提醒与打扰」中的防打扰间隔通知你。</p>
+            <p>自动安排有明确时间的未来事项。通知频率沿用「提醒与打扰」的设置。</p>
           </div>
           <div className="monitor-controls">
             <select
@@ -220,18 +220,17 @@ export default function VisionSettings({ onOpenAiSettings }: VisionSettingsProps
         <header className="settings-head">
           <h2>原始截图存档</h2>
           <p>
-            桌面监听、主动扫描与对话中识别过的原始截图都会留档，方便核对模糊细节；
-            日程结束/取消后自动删除过期截图，重复截图也会自动去重清理。
+            桌面监听、手动扫描和对话识别的原图会保存在本机。系统会清理重复截图，并在日程结束或取消后删除过期截图。
           </p>
         </header>
 
         <div className="settings-row">
           <div className="settings-row-copy">
-            <strong>当前保留的原始截图</strong>
+            <strong>本机存档</strong>
             <p>
               {shotView && shotView.items.length > 0
                 ? `共 ${shotView.items.length} 张 · 占用 ${formatShotSize(shotView.totalBytes)}`
-                : '当前没有保留中的原始截图'}
+                : '暂无截图'}
             </p>
           </div>
           <div className="settings-row-actions">

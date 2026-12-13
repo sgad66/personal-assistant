@@ -1,3 +1,8 @@
+.app-shell:has(> .ob-layer) .app-main > .page {
+  /* 定位高亮框时已取到控件最终位置，避免切页动画带来的偏移。 */
+  animation-duration: 0s;
+}
+
 .ob-layer {
   --ob-veil: rgba(17, 30, 29, 0.36);
   position: fixed;
@@ -63,6 +68,11 @@
   font-weight: 650;
   line-height: 1.4;
   text-wrap: balance;
+}
+
+/* Each step announces its heading. Keep keyboard rings on the actual controls. */
+.ob-head .ob-title:focus {
+  outline: none;
 }
 
 .ob-count {

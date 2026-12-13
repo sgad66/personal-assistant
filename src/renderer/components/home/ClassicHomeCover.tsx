@@ -10,7 +10,6 @@ import ThoughtsPanel from './ThoughtsPanel'
 import type { Thought } from './thoughts'
 import ReviewBook from './ReviewBook'
 import { useReviewBookStore } from './review-book-storage'
-import '../../styles/classic-home-cover.css'
 
 const cards = [
   ...HOME_VIEWS.filter((item): item is Exclude<(typeof HOME_VIEWS)[number], { id: 'focus' }> => item.id !== 'focus'),

@@ -1700,13 +1700,17 @@ export class NebulaScene {
       const ox = -width * 0.12 - this.mouse.sx * amp - yawShift * amp * 1.6 + Math.sin(drift * (0.05 + i * 0.03) + i) * amp
       const oy = -height * 0.12 - this.mouse.sy * amp * 0.7 + Math.cos(drift * (0.04 + i * 0.025) + i * 2) * amp * 0.7
       const breathe = this.reducedMotion ? 0.9 : 0.82 + Math.sin(drift * 0.18 + i * 1.7) * 0.1
-      ctx.globalAlpha = breathe
+      ctx.globalAlpha = breathe * 0.24
       ctx.globalCompositeOperation = i === 0 ? 'source-over' : 'lighter'
       ctx.drawImage(layer, ox, oy, width * 1.24, height * 1.24)
     })
     ctx.globalAlpha = 1
     ctx.globalCompositeOperation = 'source-over'
-    if (this.vignetteLayer) ctx.drawImage(this.vignetteLayer, 0, 0, width, height)
+    if (this.vignetteLayer) {
+      ctx.globalAlpha = 0.3
+      ctx.drawImage(this.vignetteLayer, 0, 0, width, height)
+      ctx.globalAlpha = 1
+    }
   }
 
   private drawStars(t: number, cam: Camera): void {

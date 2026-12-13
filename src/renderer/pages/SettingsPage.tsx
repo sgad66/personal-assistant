@@ -30,6 +30,14 @@ export default function SettingsPage({ onOpenAiSettings }: SettingsPageProps): R
         <div className="page-top-copy">
           <h1>设置</h1>
         </div>
+        <select
+          className="settings-section-select"
+          value={current.key}
+          aria-label="设置分类"
+          onChange={(event) => setSection(SETTINGS_SECTIONS[event.target.selectedIndex].key)}
+        >
+          {SETTINGS_SECTIONS.map((item) => <option key={item.key} value={item.key}>{item.title}</option>)}
+        </select>
       </header>
 
       <div className="settings-layout">

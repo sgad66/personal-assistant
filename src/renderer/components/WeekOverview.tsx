@@ -2,10 +2,7 @@ import React, { useEffect, useRef, useState } from 'react'
 import type { DayColumn } from '@shared/domain/types'
 import { formatDateLabel, startOfDay } from '@shared/time-kit'
 import { dayTimeLabel, eventWhen } from '../schedule-display'
-import { pastelOf, type PastelTheme } from '@shared/pastel'
-import { usePreferencesStore } from '../stores/preferences-store'
-import { usePixelStore } from '../pixel/pixel-store'
-import { skyModeOfHour } from '../pixel/sky-math'
+import { pastelOf } from '@shared/pastel'
 import { busyMinutesOf } from '../schedule-insights'
 import { weekdayShort } from '../ui-text'
 import Icon from './Icon'
@@ -34,13 +31,6 @@ export default function WeekOverview({ days, onSelect, onCreate, highlightEventI
     if (!highlightEventId) return
     overview.current?.querySelector('.overview-event.is-new')?.scrollIntoView?.({ block: 'nearest' })
   }, [expandedDate, highlightedDay, highlightEventId])
-  const theme = usePreferencesStore((state) => state.theme)
-  const uiStyle = usePreferencesStore((state) => state.uiStyle)
-  const minutesOfDay = usePixelStore((state) => state.minutesOfDay)
-  const effectiveTheme: PastelTheme =
-    uiStyle === 'pixel16'
-      ? (skyModeOfHour(minutesOfDay / 60) === 'day' && theme !== 'dark' ? 'light' : 'dark')
-      : uiStyle === 'nebula' ? 'dark' : theme
   return (
     <div className="week-overview panel" ref={overview}>
       {days.map((day) => {
@@ -61,7 +51,7 @@ export default function WeekOverview({ days, onSelect, onCreate, highlightEventI
             {day.items.length > 0 && (
               <div className="overview-events">
                 {(expanded ? day.items : day.items.slice(0, 3)).map((item) => {
-                  const pastel = item.hasConflict ? undefined : pastelOf(item.eventId, effectiveTheme)
+                  const pastel = item.hasConflict ? undefined : pastelOf(item.eventId)
                   return (
                     <button
                       key={`${item.eventId}-${item.continuation}`}
@@ -69,7 +59,7 @@ export default function WeekOverview({ days, onSelect, onCreate, highlightEventI
                       className={`overview-event ${highlightEventId === item.eventId ? 'is-new' : ''} ${item.hasConflict ? 'has-conflict' : ''}`}
                       style={
                         pastel
-                          ? { backgroundColor: pastel.bg, color: pastel.fg, borderColor: pastel.border }
+                          ? { backgroundColor: `color-mix(in srgb, ${pastel.border} 15%, var(--surface))`, borderLeftColor: pastel.border }
                           : undefined
                       }
                       onClick={() => onSelect(item.eventId)}

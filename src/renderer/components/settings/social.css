@@ -46,8 +46,6 @@ html[data-ui-theme="pixel16"] .social-fields input {
   box-shadow: inset 2px 2px var(--px-shadow);
 }
 html[data-ui-theme="nebula"] .social-fields input { background: rgba(134, 162, 255, .07); }
-html[data-ui-theme="nebula"] .social-panel .btn-secondary { background: #c2dcff; color: #101933; }
-.social-panel .btn-secondary:hover { filter: brightness(.93); }
 @container (width < 460px) {
   .social-fields { grid-template-columns: minmax(0, 1fr); gap: 12px; }
   .social-panel footer { align-items: stretch; flex-direction: column; gap: 12px; }

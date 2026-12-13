@@ -6,7 +6,7 @@ import { useScheduleStore } from '../stores/schedule-store'
 import { useAgentStore } from '../stores/agent-store'
 import { useMindStore } from '../stores/mind-store'
 import { usePreferencesStore, usesClassicComponents } from '../stores/preferences-store'
-import { busyMinutesOf, formatCountdown, formatDuration, focusOf, freeBlocksOf } from '../schedule-insights'
+import { busyMinutesOf, formatCountdown, formatDuration, focusOf } from '../schedule-insights'
 import { pixelEvents, usePixelStore } from '../pixel/pixel-store'
 import { greetingOfMinutes } from '../pixel/sky-math'
 import ClassicHomeCover from '../components/home/ClassicHomeCover'
@@ -101,7 +101,6 @@ export default function HomePage(): React.ReactElement {
   const items = today?.items ?? []
   const error = bootError ?? scheduleError
   const busyMinutes = busyMinutesOf(items, dayStart)
-  const freeBlocks = freeBlocksOf(items, now)
   const focus = focusOf(items, now)
 
   const startWith = (prompt: string): void => {
@@ -190,7 +189,7 @@ export default function HomePage(): React.ReactElement {
               type="button"
               id="ai-mascot"
               ref={mascotRef}
-              className="mascot-box pixel-panel"
+              className="mascot-box"
               onClick={() => pokeMascot(true)}
               title="点我互动一下！"
               aria-label="点我与像素猫互动"
@@ -235,7 +234,7 @@ export default function HomePage(): React.ReactElement {
             {focus ? (
               <button
                 type="button"
-                className={`px-status-pill pixel-panel ${focus.kind === 'ongoing' ? 'is-now' : ''}`}
+                className={`px-status-pill ${focus.kind === 'ongoing' ? 'is-now' : ''}`}
                 onClick={() => {
                   void openDetail(focus.item.eventId)
                 }}
@@ -247,12 +246,12 @@ export default function HomePage(): React.ReactElement {
                     ? `还剩 ${formatDuration(focus.minutes * MINUTE_MS)}`
                     : `${formatCountdown(focus.minutes)} · ${formatTime(focus.item.startAt)}`}
                 </span>
-                <span className="px-arrow-tiny">▶</span>
+                <Icon name="chevronRight" size={15} />
               </button>
             ) : (
               <button
                 type="button"
-                className="px-status-pill pixel-panel"
+                className="px-status-pill"
                 onClick={() => {
                   navigate('week')
                 }}
@@ -261,11 +260,9 @@ export default function HomePage(): React.ReactElement {
                 <span>
                   {items.length > 0
                     ? `今日 ${items.length} 项 · ${formatDuration(busyMinutes * MINUTE_MS)} 已排，接下来可以慢下来`
-                    : freeBlocks.length > 0
-                      ? `今日留白 · 还有 ${freeBlocks.length} 段整块空档`
-                      : '今日留白，随时记下一件想做的事'}
+                    : '今天暂无日程'}
                 </span>
-                <span className="px-arrow-tiny">▶</span>
+                <Icon name="chevronRight" size={15} />
               </button>
             )}
 
@@ -277,7 +274,7 @@ export default function HomePage(): React.ReactElement {
                   setKickoffOpen(true)
                 }}
               >
-                🌅 明日启动包
+                明日启动包
               </button>
             )}
           </div>

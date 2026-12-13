@@ -123,17 +123,15 @@ html[data-ui-theme] .friends-page :is(.fr-search,.fr-input) input:focus-visible 
 }
 .friends-page input::placeholder { color: var(--fr-dim); opacity: .85; }
 .fr-filters > div:last-child { margin-top: 12px; display: flex; gap: 4px; border-bottom: 1px solid var(--fr-line); }
-.fr-filters button[aria-pressed], .fr-options button {
+.fr-options button {
   color: var(--fr-dim); border: 1px solid transparent; border-radius: var(--fr-pill);
   padding: 5px 11px; font-size: 12px;
 }
 .fr-options button[aria-pressed="true"] {
   color: var(--ink); background: var(--fr-card); border-color: var(--fr-line); box-shadow: var(--fr-lift);
 }
-.fr-filters button[aria-pressed] {
-  border: 0; border-radius: 0; padding: 8px 11px; font-size: 13px;
-}
-.fr-filters button[aria-pressed="true"] { color: var(--ink); font-weight: 600; box-shadow: inset 0 -2px var(--fr-key); }
+.fr-filters button[aria-pressed] { color: var(--fr-dim); padding: 8px 11px; font-size: 13px; }
+.fr-filters button[aria-pressed="true"] { color: var(--ink); font-weight: 600; border-bottom: 2px solid var(--fr-key); }
 .fr-people, .fr-messages, .fr-profile, .fr-archive { overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
 .fr-people { padding: 0 9px 10px; flex: 1; }
 .fr-person {
@@ -277,10 +275,17 @@ html[data-ui-theme] .friends-page :is(.fr-search,.fr-input) input:focus-visible 
   padding: 0; border-radius: var(--fr-r); border: var(--fr-edge) solid var(--fr-line);
   box-shadow: var(--shadow-lg); overflow-wrap: anywhere;
 }
-.fr-modal::backdrop, .fr-scrim { background: #03061562; backdrop-filter: blur(3px); }
+.fr-modal::backdrop, .fr-scrim { background: #03061566; }
 .fr-modal > div { padding: 19px 22px 22px; }
 .fr-modal header { margin-bottom: 15px; }
 .fr-form { display: grid; grid-template-columns: minmax(0,1fr); gap: 12px; }
+.fr-form-pair { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 12px; }
+.fr-modal:has(.fr-card-field) { width: min(520px, 94vw); max-height: 92vh; }
+.fr-form .fr-card-field textarea { font: 12px/1.5 Consolas, monospace; color: var(--ink-2); }
+.fr-form:has(.fr-card-field) small { overflow-wrap: anywhere; }
+@media (max-width: 450px) {
+  .fr-form-pair { grid-template-columns: minmax(0,1fr); }
+}
 .fr-form label { display: grid; gap: 5px; font-size: 13px; }
 .fr-form input, .fr-form textarea {
   background: var(--fr-fill); border: 1px solid var(--fr-line); border-radius: min(9px, var(--fr-r));
@@ -331,7 +336,6 @@ html[data-ui-theme="nebula"] .friends-page {
   --fr-own: rgba(174,148,255,.19);
   --fr-lift: inset 0 1px #ffffff09;
 }
-html[data-ui-theme="nebula"] .fr-frame { backdrop-filter: blur(20px); box-shadow: var(--nebula-glow); }
 html[data-ui-theme="nebula"] .fr-hero .fr-avatar { outline: 1px solid #9db8f326; outline-offset: 5px; }
 html[data-ui-theme="nebula"] .fr-dot[data-state="online"] { box-shadow: 0 0 9px #23dc9e45; }
 html[data-ui-theme="nebula"] .fr-avatar .fr-dot { border-color: #121932; }

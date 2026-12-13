@@ -183,7 +183,24 @@ html[data-ui-theme="pixel16"] #fx-canvas {
   image-rendering: crisp-edges;
 }
 
+.pixel-landscape, .pixel-landscape > div {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-position: center;
+  background-size: cover;
+}
+.pixel-landscape { background-image: url('../assets/dusk.png'); }
+.pixel-day { background-image: url('../assets/meadow.png'); }
+.pixel-night { background-image: url('../assets/night.png'); }
 html[data-ui-theme="pixel16"] #sky-canvas { z-index: 0; }
+html[data-ui-theme="pixel16"] .app-shell:not(.is-home-locked) {
+  background: var(--surface-2) !important;
+}
+.app-shell:not(.is-home-locked) :is(.pixel-landscape, #sky-canvas) { opacity: .16; }
+@media (min-aspect-ratio: 2/1) {
+  .pixel-landscape, .pixel-landscape > div { background-size: 100% 100%; }
+}
 /* Keep shooting stars and pets in the sky, below readable panels and controls. */
 html[data-ui-theme="pixel16"] #fx-canvas { z-index: 1; }
 
@@ -479,21 +496,21 @@ html[data-ui-theme="pixel16"] .page.home-page.px-home-page {
 html[data-ui-theme="pixel16"] .px-home-stage {
   flex: none;
   width: 100%;
-  max-width: 920px;
+  max-width: 828px;
   margin: 0 auto;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: flex-start;
-  padding-top: clamp(0px, 2vh, 18px);
-  gap: clamp(8px, 1.7vh, 16px);
+  padding-top: clamp(12px, 6vh, 72px);
+  gap: clamp(10px, 2.5vh, 30px);
 }
 
 /* Solar Dial (24h Draggable Arc) */
 html[data-ui-theme="pixel16"] .px-solar-wrap {
   position: relative;
-  width: min(326px, 100%);
-  height: clamp(104px, 18vh, 158px);
+  width: min(550px, 100%);
+  height: clamp(108px, 22vh, 196px);
   flex: none;
   user-select: none;
 }
@@ -508,7 +525,7 @@ html[data-ui-theme="pixel16"] .px-solar-svg {
 
 html[data-ui-theme="pixel16"] .px-solar-readout {
   position: absolute;
-  inset: 0 0 12px 0;
+  inset: 0 0 0 0;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -520,38 +537,51 @@ html[data-ui-theme="pixel16"] .px-solar-readout > * {
   pointer-events: auto;
 }
 
-html[data-ui-theme="pixel16"] .px-phase-badge {
-  font-size: 10px;
-  font-weight: 700;
-  padding: 2px 8px;
-  margin-bottom: 3px;
-  color: var(--px-gold);
+html[data-ui-theme="pixel16"] .px-home-page {
+  --sky-ink: #fff9eb;
+  --sky-shadow: 1px 2px #233356;
 }
-
+html[data-sky-mode="day"] .px-home-page {
+  --sky-ink: #182f53;
+  --sky-shadow: 1px 2px rgb(255 255 255 / 45%);
+}
+.px-solar-wrap { color: var(--sky-ink); }
 html[data-ui-theme="pixel16"] .px-clock {
-  font-size: clamp(22px, 3.2vw, 30px);
-  line-height: 1.1;
-  color: #FFFFFF;
-  letter-spacing: 0.04em;
+  font-size: clamp(25px, min(4.1vw, 6vh), 58px);
+  line-height: 1.2;
+  text-shadow: var(--sky-shadow);
 }
-
 html[data-ui-theme="pixel16"] .px-date-line {
-  font-size: 11px;
-  margin-top: 3px;
-  color: #FFF3E2;
-  opacity: 0.92;
+  margin-top: 6px;
+  font-size: 15px;
+  letter-spacing: .09em;
+  font-weight: 600;
+  text-shadow: var(--sky-shadow);
 }
-
-/* Mascot + Greeting + Status Row */
+.px-reset-time {
+  position: absolute;
+  bottom: -3px;
+  left: calc(50% + 90px);
+  white-space: nowrap;
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--px-border);
+  border-radius: 4px;
+  font-size: 12px;
+  padding: 3px 8px;
+  box-shadow: 2px 2px var(--px-border);
+}
+.px-reset-time:hover {
+  background: var(--sky);
+}
 html[data-ui-theme="pixel16"] .px-hero-center {
-  flex: none;
-  width: 100%;
   display: flex;
-  flex-direction: column;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  justify-content: center;
+  gap: 8px 16px;
+  width: 100%;
 }
-
 html[data-ui-theme="pixel16"] .px-greeting-row {
   position: relative;
   display: inline-flex;
@@ -599,12 +629,17 @@ html[data-ui-theme="pixel16"] .px-heart-pop {
 }
 
 html[data-ui-theme="pixel16"] .px-greeting-title {
-  margin: 0;
-  font-size: clamp(20px, 2.7vw, 28px);
-  font-weight: 800;
-  color: #FFFFFF;
-  letter-spacing: 0.02em;
+  font-size: 19px;
+  font-weight: 700;
+  color: var(--ink);
+  background: var(--surface);
+  border: 2px solid var(--px-border);
+  box-shadow: 2px 2px var(--px-border);
+  padding: 2px 18px;
+  border-radius: 8px;
+  text-shadow: none;
 }
+.mascot-box svg { filter: drop-shadow(0 2px 0 #263755) drop-shadow(1px 0 #263755) drop-shadow(-1px 0 #263755); width: 42px; height: 42px; }
 
 html[data-ui-theme="pixel16"] .px-mascot-speech {
   position: absolute;
@@ -632,16 +667,24 @@ html[data-ui-theme="pixel16"] .px-status-pill {
   align-items: center;
   gap: 8px;
   padding: 4px 12px;
-  font-size: 12px;
-  color: var(--px-text);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--sky-ink);
+  text-shadow: var(--sky-shadow);
+  max-width: 100%;
 }
 
+html[data-ui-theme="pixel16"]:not([data-sky-mode="day"]) .px-status-pill {
+  background: color-mix(in srgb, var(--px-bg) 72%, transparent);
+  border-radius: 4px;
+}
 html[data-ui-theme="pixel16"] .px-status-pill:hover {
   filter: brightness(1.06);
 }
 
 html[data-ui-theme="pixel16"] .px-status-pill.is-now {
-  border-color: var(--px-accent);
+  text-decoration: underline;
+  text-underline-offset: 4px;
 }
 
 html[data-ui-theme="pixel16"] .px-pulse-dot {
@@ -852,7 +895,11 @@ html[data-ui-theme="pixel16"] .px-cloud-section {
   width: 100%;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 0;
+  background: var(--surface);
+  border: 2px solid var(--px-border);
+  border-radius: 8px;
+  box-shadow: 3px 3px var(--px-border);
 }
 
 html[data-ui-theme="pixel16"] .px-cloud-head {
@@ -862,7 +909,8 @@ html[data-ui-theme="pixel16"] .px-cloud-head {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 0 2px;
+  padding: 6px;
+  border-bottom: 1px solid var(--line-strong);
 }
 
 html[data-ui-theme="pixel16"] .px-reset-btn {
@@ -872,6 +920,9 @@ html[data-ui-theme="pixel16"] .px-reset-btn {
 }
 
 html[data-ui-theme="pixel16"] #word-cloud-stage.cloud-stage {
+  border: 0;
+  border-radius: 6px;
+  box-shadow: none;
   position: relative;
   width: 100%;
   flex: none;
@@ -1766,8 +1817,7 @@ html[data-ui-theme="pixel16"] ::-webkit-scrollbar-thumb {
 @media (max-width: 780px) {
   html[data-ui-theme="pixel16"] .px-hide-sm,
   html[data-ui-theme="pixel16"] .px-world-hint,
-  html[data-ui-theme="pixel16"] .px-mascot-speech,
-  html[data-ui-theme="pixel16"] .px-topbar .dock-brand-name {
+  html[data-ui-theme="pixel16"] .px-mascot-speech {
     display: none;
   }
 
@@ -1876,37 +1926,11 @@ html[data-ui-theme="pixel16"] ::-webkit-scrollbar-thumb {
   }
 }
 
-@media (max-height: 680px) {
-  html[data-ui-theme="pixel16"] .px-solar-wrap {
-    height: clamp(86px, 15.5vh, 126px);
-  }
-
-  html[data-ui-theme="pixel16"] .px-clock {
-    font-size: clamp(18px, 3vw, 24px);
-  }
-
-  html[data-ui-theme="pixel16"] .mascot-box {
-    width: 36px;
-    height: 36px;
-  }
-
-  html[data-ui-theme="pixel16"] .px-greeting-title {
-    font-size: clamp(17px, 2.4vw, 22px);
-  }
-
-  html[data-ui-theme="pixel16"] .px-hero-center {
-    gap: 4px;
-  }
-}
-
-@media (max-height: 600px) {
-  html[data-ui-theme="pixel16"] .px-phase-badge {
-    display: none;
-  }
-
-  html[data-ui-theme="pixel16"] .px-solar-readout {
-    inset: 0 0 8px 0;
-  }
+@media (max-height: 720px) {
+  html[data-ui-theme="pixel16"] .px-home-stage { gap: 12px; padding-top: 12px; }
+  html[data-ui-theme="pixel16"] .px-solar-wrap { height: clamp(100px, 20vh, 130px); }
+  html[data-ui-theme="pixel16"] .px-clock { font-size: min(6.5vw, 33px); }
+  html[data-ui-theme="pixel16"] .px-date-line { font-size: 13px; margin-top: 2px; }
 }
 
 @media (max-height: 540px), (max-width: 450px) {

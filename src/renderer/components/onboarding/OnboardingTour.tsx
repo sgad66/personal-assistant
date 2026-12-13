@@ -67,9 +67,9 @@ interface OnboardingTourProps {
 export default function OnboardingTour({ onClose }: OnboardingTourProps): React.ReactElement {
   const navigate = useNavigationStore((state) => state.navigate)
   const [index, setIndex] = useState(0)
-  const [layout, setLayout] = useState<ReturnType<typeof layoutFor>>()
+  const [layout, setLayout] = useState<ReturnType<typeof layoutFor> | null>(null)
   const cardRef = useRef<HTMLDivElement>(null)
-  const nextRef = useRef<HTMLButtonElement>(null)
+  const titleRef = useRef<HTMLHeadingElement>(null)
   const entryPageRef = useRef(useNavigationStore.getState().page)
   const step = TOUR_STEPS[index]!
   const isLast = index === TOUR_STEPS.length - 1
@@ -78,21 +78,36 @@ export default function OnboardingTour({ onClose }: OnboardingTourProps): React.
     const card = cardRef.current
     if (!card) return
     if (useNavigationStore.getState().page !== step.page) navigate(step.page)
-    nextRef.current?.focus({ preventScroll: true })
-    setLayout(undefined)
+    titleRef.current?.focus({ preventScroll: true })
     let frame = 0
     let tries = 0
+    let observedTarget: HTMLElement | undefined
     const measure = (): void => {
       cancelAnimationFrame(frame)
       const target = findTarget(step.selectors)
       if (!target) {
-        setLayout(undefined)
         // 切页后等组件挂载。入口隐藏时说明仍可居中阅读。
-        if (tries++ < 20) frame = requestAnimationFrame(measure)
+        if (tries++ < 20) {
+          setLayout(null)
+          frame = requestAnimationFrame(measure)
+        } else {
+          setLayout(undefined)
+        }
         return
       }
+      if (target !== observedTarget) {
+        if (observedTarget) observer.unobserve(observedTarget)
+        observer.observe(target)
+        observedTarget = target
+      }
       target.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' })
-      setLayout(layoutFor(target.getBoundingClientRect(), card.offsetHeight))
+      let nextLayout = layoutFor(target.getBoundingClientRect(), card.offsetHeight)
+      if (!nextLayout) {
+        // 最小窗口中，输入框居中时两边都不够放说明。尽量把它移到滚动区域顶部。
+        target.scrollIntoView({ block: 'start', inline: 'nearest', behavior: 'instant' })
+        nextLayout = layoutFor(target.getBoundingClientRect(), card.offsetHeight)
+      }
+      setLayout(nextLayout)
     }
     const observer = new ResizeObserver(() => {
       cancelAnimationFrame(frame)
@@ -143,10 +158,10 @@ export default function OnboardingTour({ onClose }: OnboardingTourProps): React.
       aria-describedby="ob-body"
     >
       {layout && <div className="ob-spotlight" style={layout.spotlight} aria-hidden="true" />}
-      <div ref={cardRef} className="ob-card" style={layout?.card}>
+      <div ref={cardRef} className="ob-card" style={layout === null ? { opacity: 0, pointerEvents: 'none' } : layout?.card}>
         <header className="ob-head">
           <Icon name={step.icon} size={20} />
-          <h2 id="ob-title" className="ob-title">{step.title}</h2>
+          <h2 ref={titleRef} id="ob-title" className="ob-title" tabIndex={-1}>{step.title}</h2>
           <span className="ob-count">{index + 1} / {TOUR_STEPS.length}</span>
           <button type="button" className="ob-close" onClick={close} aria-label="退出教程">
             <Icon name="close" size={17} />
@@ -159,7 +174,7 @@ export default function OnboardingTour({ onClose }: OnboardingTourProps): React.
         <div className="ob-actions">
           {!isLast && <button type="button" className="ob-skip" onClick={close}>跳过教程</button>}
           {index > 0 && <button type="button" className="ob-btn" onClick={prev}>上一步</button>}
-          <button ref={nextRef} type="button" className="ob-btn ob-btn-primary" onClick={next}>
+          <button type="button" className="ob-btn ob-btn-primary" onClick={next}>
             {isLast ? '开始使用' : '下一步'}
             <Icon name={isLast ? 'check' : 'arrowRight'} size={15} />
           </button>

@@ -175,7 +175,7 @@ export default function NotifySettings(): React.ReactElement {
         <div className="settings-row">
           <div className="settings-row-copy">
             <strong>后台主动通知静音</strong>
-            <p>开启后，例行询问、晚间回顾、桌面监听与灵感提示仅静默展示不响铃；日程提前提醒保持正常响铃。</p>
+            <p>例行询问、晚间回顾、桌面监听和灵感提示将静音。日程提前提醒仍会响铃。</p>
           </div>
           <Toggle
             on={proactiveView?.settings.silentBackgroundNotify ?? true}
@@ -246,7 +246,7 @@ export default function NotifySettings(): React.ReactElement {
       <section className="settings-card">
         <header className="settings-head">
           <h2>主动关怀</h2>
-          <p>助理会在固定时段主动来问问你，回复都在「对话」页里。</p>
+          <p>在「对话」页查看和回复定时消息。</p>
         </header>
 
         <div className="settings-row">
@@ -261,21 +261,21 @@ export default function NotifySettings(): React.ReactElement {
           <div className="care-chip-row" aria-label="每日关怀子开关">
             <button
               type="button"
-              className={`btn btn-sm ${(careSettings?.morningEnabled ?? true) ? 'btn-secondary' : 'btn-quiet'}`}
+              aria-pressed={careSettings?.morningEnabled ?? true}
               onClick={() => void patchCare({ morningEnabled: !(careSettings?.morningEnabled ?? true) })}
             >
               早间计划 {careSettings?.morningTime ?? '08:30'} · {(careSettings?.morningEnabled ?? true) ? '开' : '关'}
             </button>
             <button
               type="button"
-              className={`btn btn-sm ${(careSettings?.eveningEnabled ?? true) ? 'btn-secondary' : 'btn-quiet'}`}
+              aria-pressed={careSettings?.eveningEnabled ?? true}
               onClick={() => void patchCare({ eveningEnabled: !(careSettings?.eveningEnabled ?? true) })}
             >
               晚间回顾 {careSettings?.eveningTime ?? '21:30'} · {(careSettings?.eveningEnabled ?? true) ? '开' : '关'}
             </button>
             <button
               type="button"
-              className={`btn btn-sm ${(careSettings?.weeklyEnabled ?? true) ? 'btn-secondary' : 'btn-quiet'}`}
+              aria-pressed={careSettings?.weeklyEnabled ?? true}
               onClick={() => void patchCare({ weeklyEnabled: !(careSettings?.weeklyEnabled ?? true) })}
             >
               每周回顾 · {(careSettings?.weeklyEnabled ?? true) ? '开' : '关'}

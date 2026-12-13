@@ -61,6 +61,7 @@
   width: 100%;
   padding: 13px 18px;
   text-align: left;
+  line-height: 1.5;
   transition: background-color 160ms ease;
 }
 
@@ -116,7 +117,7 @@
     display: grid;
     grid-template-columns: 36px 1fr auto;
     gap: 10px 12px;
-    padding: 21px;
+    padding: 25px 21px;
   }
 
   .more-group:not([data-group="settings"]) .more-row-icon {
@@ -195,23 +196,30 @@
   margin: 0;
 }
 
+.settings-section-select {
+  display: none;
+  height: 36px;
+  padding: 0 12px;
+  font-size: 14px;
+  background: var(--surface);
+  border-radius: var(--r-sm);
+  border: 1px solid var(--line-strong);
+}
+
 @media (max-width: 920px) {
   .settings-layout {
     grid-template-columns: minmax(0, 1fr);
     gap: 14px;
   }
 
-  .settings-nav {
-    position: static;
+  .settings-nav { display: none; }
+  .settings-section-select { display: block; }
+  .settings-page > .page-top, .more-page > .page-top {
     flex-direction: row;
-    overflow-x: auto;
-    scrollbar-width: thin;
+    align-items: center;
+    gap: 8px;
   }
-
-  .settings-nav-item {
-    width: auto;
-    flex-shrink: 0;
-  }
+  :is(.settings-page,.more-page) .page-top-copy { flex: 1 0 auto; }
 }
 
 html[data-ui-theme="pixel16"] :is(.more-list, .settings-nav) {
@@ -244,7 +252,6 @@ html[data-ui-theme="pixel16"] .settings-nav-item.is-active {
 html[data-ui-theme="nebula"] .settings-nav {
   background: var(--nebula-glass);
   border-color: var(--nebula-edge);
-  backdrop-filter: blur(16px);
 }
 
 /* =========================================================

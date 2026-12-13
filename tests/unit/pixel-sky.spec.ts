@@ -3,6 +3,7 @@ import {
   formatMinutesClock,
   getSkyBands,
   greetingOfMinutes,
+  landscapeOfHour,
   normalizeMinutes,
   skyModeOfHour,
   skyPhaseLabelOfHour
@@ -26,6 +27,17 @@ describe('16-bit 像素天空与昼夜计算', () => {
     expect(skyModeOfHour(17.5)).toBe('dusk')
     expect(skyModeOfHour(22)).toBe('night')
     expect(skyModeOfHour(2)).toBe('night')
+  })
+
+  it('前半夜和后半夜都显示夜景，在晨昏时渐变', () => {
+    expect(landscapeOfHour(2)).toEqual({ daylight: 0, night: 1 })
+    expect(landscapeOfHour(12)).toEqual({ daylight: 1, night: 0 })
+    expect(landscapeOfHour(17)).toEqual({ daylight: 0, night: 0 })
+    expect(landscapeOfHour(22)).toEqual({ daylight: 0, night: 1 })
+    expect(landscapeOfHour(5.2).night).toBeCloseTo(0.5)
+    expect(landscapeOfHour(18.6).night).toBeCloseTo(0.5)
+    expect(landscapeOfHour(7.2).daylight).toBeCloseTo(0.5)
+    expect(landscapeOfHour(15.6).daylight).toBeCloseTo(0.5)
   })
 
   it('生成匹配时段的阶段文案、问候语与像素时钟文本', () => {

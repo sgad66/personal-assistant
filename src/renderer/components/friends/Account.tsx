@@ -40,8 +40,10 @@ export function Account({ view, add, run, close, error }: {
         const fields = new FormData(e.currentTarget)
         void run({ op: 'start', address: String(fields.get('address')).trim(), nickname: String(fields.get('nickname')).trim() })
       }}>
-        <label>我的昵称<input name="nickname" required maxLength={40} defaultValue={view.me.nickname}/></label>
-        <label>本机地址<input name="address" required defaultValue={view.me.address}/></label>
+        <div className="fr-form-pair">
+          <label>我的昵称<input name="nickname" required maxLength={40} defaultValue={view.me.nickname}/></label>
+          <label>本机地址<input name="address" required defaultValue={view.me.address}/></label>
+        </div>
         <button className="fr-primary">开启连接</button>
       </form>}
       {view.me.address.startsWith('http://127.') && <p>当前地址仅限本机。跨设备请使用本机的局域网或虚拟局域网 IP。</p>}
@@ -61,8 +63,10 @@ export function Account({ view, add, run, close, error }: {
           prefs: { ...(remark && { remark }), ...(tags.length ? { tags } : {}) } })) close()
       }}>
         <label>好友名片<textarea required maxLength={2048} name="card" rows={3} placeholder="粘贴好友名片，自动读取昵称和地址"/></label>
-        <label>备注名<input name="remark" maxLength={40} placeholder="例如，设计组长"/></label>
-        <label>好友标签<input name="tags" placeholder="项目搭子，同校好友"/></label>
+        <div className="fr-form-pair">
+          <label>备注名<input name="remark" maxLength={40} placeholder="例如，设计组长"/></label>
+          <label>好友标签<input name="tags" placeholder="例如，项目组、同学"/></label>
+        </div>
         <div className="fr-end"><button type="button" onClick={close}>取消</button><button className="fr-primary">添加或更新好友</button></div>
       </form>}
       {(error || view.error) && <p role="alert">{error || view.error}</p>}

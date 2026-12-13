@@ -39,6 +39,16 @@
 }
 .settings-page .monitor-vision-hint { color: color-mix(in srgb, var(--warn) 54%, var(--ink)); }
 .settings-page .pair-countdown { color: var(--muted); font-variant-numeric: tabular-nums; }
+.care-chip-row button {
+  padding: 6px 11px;
+  font-size: 13px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  color: var(--muted);
+}
+.care-chip-row button[aria-pressed="true"] { background: var(--accent-soft); color: var(--ink); }
+.care-chip-row button:hover { border-color: var(--accent); }
+.settings-page .care-chip-row { padding-bottom: 16px; }
 
 /* Use the real theme scenes at a consistent aspect ratio in the picker. */
 .settings-row-theme { padding-block: 4px 20px; container: appearance / inline-size; }
@@ -144,6 +154,11 @@
 .settings-connection > .settings-connection:first-child { margin-top: 0; }
 .settings-subgrid .field { justify-content: flex-end; }
 
+html[data-ui-theme="nebula"] :is(.settings-page .settings-card, .more-page .more-list) {
+  backdrop-filter: none;
+  box-shadow: var(--shadow-sm);
+}
+
 html[data-ui-theme="pixel16"] :is(.settings-page .settings-card,.settings-modal,.connector-dialog) {
   border: 2px solid var(--px-border);
   background: var(--px-bg);
@@ -175,6 +190,6 @@ html[data-ui-theme="pixel16"] .theme-style-card.is-active {
   .settings-service-preset { flex-wrap: wrap; }
   .settings-page .settings-card { padding: 16px; }
   .settings-row:has(> .switch) { flex-wrap: nowrap; }
-  .settings-row .connector-actions, .connector-field-row, .settings-danger-confirm { flex-wrap: wrap; }
+  .connector-actions, .connector-field-row, .settings-danger-confirm { flex-wrap: wrap; max-width: 100%; }
   .connector-field, .connector-field input, .connector-field select, .sync-pair-meta { min-width: 0; }
 }

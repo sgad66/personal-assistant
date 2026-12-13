@@ -37,7 +37,7 @@ const GROUPS: readonly Group[] = [
       {
         key: 'memory',
         title: '长期记忆',
-        hint: '查看、编辑或置顶偏好、习惯与承诺',
+        hint: '添加、置顶或删除偏好、习惯与承诺',
         icon: 'pin',
         page: 'memory'
       }

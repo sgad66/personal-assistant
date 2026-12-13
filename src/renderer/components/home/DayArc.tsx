@@ -4,7 +4,7 @@ import { DAY_MS, formatRange, formatTime, startOfDay } from '@shared/time-kit'
 import { monthLabel, weekdayLong } from '../../ui-text'
 import { usePreferencesStore, usesClassicComponents } from '../../stores/preferences-store'
 import { usePixelStore } from '../../pixel/pixel-store'
-import { formatMinutesClock, skyPhaseLabelOfHour } from '../../pixel/sky-math'
+import { formatMinutesClock, skyModeOfHour, skyPhaseLabelOfHour } from '../../pixel/sky-math'
 
 interface DayArcProps {
   readonly now: number
@@ -12,17 +12,18 @@ interface DayArcProps {
   readonly onSelect: (eventId: string) => void
 }
 
-const ARC_CX = 170
-const ARC_CY = 164
-const ARC_R = 140
-const ARC_STEPS = 36
+const ARC_CX = 240
+const ARC_CY = 126
+const ARC_RX = 216
+const ARC_RY = 105
+const ARC_STEPS = 68
 
 function arcPoint(ratio: number): { x: number; y: number } {
   const clamped = Math.max(0, Math.min(1, ratio))
   const theta = Math.PI * (1 - clamped)
   return {
-    x: Math.round(ARC_CX + ARC_R * Math.cos(theta)),
-    y: Math.round(ARC_CY - ARC_R * Math.sin(theta))
+    x: Math.round(ARC_CX + ARC_RX * Math.cos(theta)),
+    y: Math.round(ARC_CY - ARC_RY * Math.sin(theta))
   }
 }
 
@@ -60,6 +61,7 @@ export default function DayArc({ now, items, onSelect }: DayArcProps): React.Rea
 
   const ratio = Math.max(0, Math.min(1, minutesOfDay / 1440))
   const sun = arcPoint(ratio)
+  const isNight = skyModeOfHour(minutesOfDay / 60) === 'night'
   const dayStart = startOfDay(now)
   const timedItems = items.filter((item) => item.timeLabel === 'timed')
   const dateObj = new Date(now)
@@ -78,12 +80,11 @@ export default function DayArc({ now, items, onSelect }: DayArcProps): React.Rea
   const updateFromPointer = (clientX: number, clientY: number): void => {
     const svg = svgRef.current
     if (!svg) return
-    const rect = svg.getBoundingClientRect()
-    if (rect.width <= 0 || rect.height <= 0) return
-    const svgX = (clientX - rect.left) * (340 / rect.width)
-    const svgY = (clientY - rect.top) * (190 / rect.height)
-    const angle = Math.atan2(Math.max(0, ARC_CY - svgY), svgX - ARC_CX)
-    setMinutesOfDay((1 - angle / Math.PI) * 1440, true)
+    const matrix = svg.getScreenCTM()
+    if (!matrix) return
+    const point = new DOMPoint(clientX, clientY).matrixTransform(matrix.inverse())
+    const angle = Math.atan2(Math.max(0, ARC_CY - point.y) / ARC_RY, (point.x - ARC_CX) / ARC_RX)
+    setMinutesOfDay(Math.min(1439, Math.round((1 - angle / Math.PI) * 1440)), true)
   }
 
   const phaseLabel = isManualTime
@@ -176,13 +177,13 @@ export default function DayArc({ now, items, onSelect }: DayArcProps): React.Rea
     <div
       id="solar-arc-container"
       className="px-solar-wrap"
-      aria-label={`当前时间 ${formatTime(now)}`}
+      aria-label={isManualTime ? `预览时间 ${formatMinutesClock(minutesOfDay)}` : `当前时间 ${formatTime(now)}`}
     >
       <svg
         id="solar-svg"
         ref={svgRef}
         className="px-solar-svg"
-        viewBox="0 0 340 190"
+        viewBox="0 0 480 145"
         shapeRendering="crispEdges"
         onPointerDown={(e) => {
           if ((e.target as Element | null)?.closest('.px-solar-marker')) return
@@ -206,70 +207,11 @@ export default function DayArc({ now, items, onSelect }: DayArcProps): React.Rea
           draggingRef.current = false
         }}
       >
-        <line
-          x1="20"
-          y1="164"
-          x2="320"
-          y2="164"
-          stroke="var(--px-track)"
-          strokeWidth="3"
-          strokeDasharray="6 6"
-        />
-
-        <text
-          x="170"
-          y="14"
-          textAnchor="middle"
-          fill="#FFFFFF"
-          fontSize="10"
-          className="font-pixel-num px-svg-shadow"
-        >
-          12:00
-        </text>
-        <text
-          x="30"
-          y="182"
-          textAnchor="middle"
-          fill="#FFFFFF"
-          fontSize="9"
-          className="font-pixel-num px-svg-shadow"
-        >
-          00:00
-        </text>
-        <text
-          x="310"
-          y="182"
-          textAnchor="middle"
-          fill="#FFFFFF"
-          fontSize="9"
-          className="font-pixel-num px-svg-shadow"
-        >
-          24:00
-        </text>
-
-        <g id="pixel-arc-dots">
-          {arcDots.map((dot) => {
-            const passed = dot.dotRatio <= ratio
-            const fill = passed
-              ? dot.dotRatio < 0.35
-                ? '#38BDF8'
-                : dot.dotRatio < 0.72
-                  ? '#FFCA3A'
-                  : '#FF6B35'
-              : 'rgba(255,255,255,0.22)'
-            return (
-              <rect
-                key={dot.dotRatio}
-                x={dot.x - 3}
-                y={dot.y - 3}
-                width="6"
-                height="6"
-                fill={fill}
-                stroke="#170D21"
-                strokeWidth="1.5"
-              />
-            )
-          })}
+        <title>{phaseLabel}</title>
+        <g id="pixel-arc-dots" fill="currentColor">
+          {arcDots.map(({ dotRatio, x, y }) => dotRatio === 0 || dotRatio === 1
+            ? <circle key={dotRatio} cx={x} cy={y} r="5" fill="white" stroke="#263755" strokeWidth="2" />
+            : <rect key={dotRatio} x={x - 1.5} y={y - 1.5} width="3" height="3" />)}
         </g>
 
         {timedItems.map((item) => {
@@ -315,11 +257,19 @@ export default function DayArc({ now, items, onSelect }: DayArcProps): React.Rea
         })}
 
         <g id="sun-node-group" transform={`translate(${sun.x}, ${sun.y})`}>
-          <rect x="-12" y="-12" width="24" height="24" fill="rgba(255, 202, 58, 0.25)" />
-          <rect x="-9" y="-9" width="18" height="18" fill="#170D21" />
-          <rect x="-7" y="-7" width="14" height="14" fill="#FF6B35" />
-          <rect x="-5" y="-5" width="6" height="6" fill="#FFCA3A" />
-          <rect x="-3" y="-3" width="2" height="2" fill="#FFFFFF" />
+          {isNight ? (
+            <>
+              <circle r="15" fill="#FFF4D1" stroke="#A7CAED" strokeWidth="2" />
+              <path d="M-6-2l2 2 2-2M3-2l2 2 2-2M-2 4h5" stroke="#233356" fill="none" strokeWidth="2" />
+              <path d="M-10-8h4v3h-4zM5 7h3v3H5z" fill="#DED8BE" />
+            </>
+          ) : (
+            <>
+              <circle r="14" fill="#FFCE46" stroke="#F39232" strokeWidth="2" />
+              <path d="M0-21v4M0 17v4M17 0h4M-21 0h4M12-12l3-3M12 12l3 3M-12-12l-3-3M-12 12l-3 3" stroke="#FFB937" strokeWidth="3" />
+              <path d="M-6-3v4M6-3v4M-3 3l2 2h2l2-2" fill="none" stroke="#25334b" strokeWidth="2" />
+            </>
+          )}
         </g>
       </svg>
 
@@ -328,9 +278,7 @@ export default function DayArc({ now, items, onSelect }: DayArcProps): React.Rea
         onDoubleClick={resetToRealTime}
         title={isManualTime ? '双击恢复真实当前时间' : '拖拽上方日晷滑块预览昼夜'}
       >
-        <span id="sky-phase-badge" className="px-phase-badge pixel-panel">
-          {phaseLabel}
-        </span>
+        {isManualTime && <button type="button" className="px-reset-time" onClick={resetToRealTime}>恢复当前时间</button>}
         <div id="clock-display" className="px-clock font-pixel-num pixel-text-shadow">
           {formatMinutesClock(minutesOfDay)}
         </div>

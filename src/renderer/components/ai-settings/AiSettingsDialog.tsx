@@ -258,7 +258,7 @@ export default function AiSettingsDialog({
           {draft && (
             <>
               <div className="settings-service-preset">
-                <span>已开通火山方舟的 <strong>Doubao-Seed-2.1-lite</strong> 时，文字、图片和语音可共用一个模型。</span>
+                <span>文字、图片和语音可以共用火山方舟的 <strong>Doubao-Seed-2.1-lite</strong>。</span>
                 <button
                   type="button"
                   className="btn btn-quiet btn-sm"

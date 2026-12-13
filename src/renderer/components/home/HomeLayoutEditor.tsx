@@ -44,11 +44,11 @@ export default function HomeLayoutEditor({ layout, onSave, pixel }: {
 
   return (
     <>
-      <button type="button" className={buttonClass + ' home-layout-edit'} aria-haspopup="dialog" onClick={() => {
+      <button type="button" className={buttonClass + ' home-layout-edit'} title="编辑首页" aria-label="编辑" aria-haspopup="dialog" onClick={() => {
         setDraft(layout)
         setError('')
         dialog.current?.showModal()
-      }}>编辑</button>
+      }}><Icon name="settings" size={17} /><span className="sr-only">编辑</span></button>
       <dialog ref={dialog} className="home-layout-dialog" aria-labelledby={titleId} onClose={endDrag}>
         <form onSubmit={save}>
           <h2 id={titleId}>编辑首页</h2>

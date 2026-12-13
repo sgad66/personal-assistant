@@ -1,7 +1,7 @@
 import React, { useEffect, useRef } from 'react'
 import { hasOpenModal } from '../modal'
 import type { Page } from '../stores/navigation-store'
-import { getSkyBands, skyModeOfHour } from './sky-math'
+import { landscapeOfHour, skyModeOfHour } from './sky-math'
 import { pixelEvents, usePixelStore } from './pixel-store'
 import {
   clampToPlatform,
@@ -189,7 +189,10 @@ export default function PixelWorldCanvas({ currentPage }: PixelWorldCanvasProps)
   const minutesOfDay = usePixelStore((state) => state.minutesOfDay)
   const crtEnabled = usePixelStore((state) => state.crtEnabled)
 
-  const skyMode = skyModeOfHour(minutesOfDay / 60)
+  const hour = minutesOfDay / 60
+  const skyMode = skyModeOfHour(hour)
+  // Fade through twilight while dragging the sundial. The three prints share a horizon.
+  const { daylight, night } = landscapeOfHour(hour)
 
   useEffect(() => {
     document.documentElement.dataset.skyMode = skyMode
@@ -251,36 +254,10 @@ export default function PixelWorldCanvas({ currentPage }: PixelWorldCanvasProps)
 
     const stars = Array.from({ length: 95 }, () => ({
       x: Math.random(),
-      y: Math.random() * 0.65,
+      y: Math.random() * 0.46,
       big: Math.random() < 0.25,
       phase: Math.random() * 6.28
     }))
-
-    const clouds = Array.from({ length: 7 }, (_, i) => ({
-      x: Math.random(),
-      y: 0.14 + (i % 4) * 0.11,
-      w: 18 + Math.floor(Math.random() * 16),
-      speed: 0.000025 + Math.random() * 0.00003
-    }))
-
-    const buildings: Array<{
-      x: number
-      w: number
-      h: number
-      windows: Array<{ wx: number; wy: number; phase: number }>
-    }> = []
-    for (let bx = 0; bx < 120; ) {
-      const bw = 5 + Math.floor(Math.random() * 8)
-      const bh = 10 + Math.floor(Math.random() * 24)
-      const windows: Array<{ wx: number; wy: number; phase: number }> = []
-      for (let wy = 3; wy < bh - 3; wy += 4) {
-        for (let wx = 1; wx < bw - 1; wx += 3) {
-          if (Math.random() < 0.55) windows.push({ wx, wy, phase: Math.random() * 10 })
-        }
-      }
-      buildings.push({ x: bx, w: bw, h: bh, windows })
-      bx += bw + Math.floor(Math.random() * 2)
-    }
 
     const spawnBubble = (x: number, y: number, text: string, color = '#FFFFFF'): void => {
       animalBubbles.push({ x, y, text, color, life: 1 })
@@ -657,36 +634,9 @@ export default function PixelWorldCanvas({ currentPage }: PixelWorldCanvasProps)
       })
     }
 
-    const drawDitherBand = (
-      ctx: CanvasRenderingContext2D,
-      yStart: number,
-      height: number,
-      colA: readonly number[],
-      colB: readonly number[]
-    ): void => {
-      ctx.fillStyle = `rgb(${colA.join(',')})`
-      ctx.fillRect(0, yStart, PW, height)
-      ctx.fillStyle = `rgb(${colB.join(',')})`
-      for (let row = 0; row < 4; row += 1) {
-        const y = yStart + height - 4 + row
-        const step = row < 2 ? 4 : 2
-        const offset = (row % 2) * (step / 2)
-        for (let x = offset; x < PW; x += step) {
-          ctx.fillRect(x, y, 1, 1)
-        }
-      }
-    }
-
     const drawPixelSky = (time: number): void => {
       const hour = usePixelStore.getState().minutesOfDay / 60
-      const bands = getSkyBands(hour)
-      const bandH = Math.ceil(PH / 4)
-
-      for (let i = 0; i < 4; i += 1) {
-        const nextCol = bands[Math.min(3, i + 1)]!
-        drawDitherBand(skyCtx, i * bandH, bandH + 1, bands[i]!, nextCol)
-      }
-
+      skyCtx.clearRect(0, 0, PW, PH)
       let nightAlpha = 0
       if (hour < 5.0 || hour > 19.5) nightAlpha = 1
       else if (hour >= 5.0 && hour < 6.8) nightAlpha = 1 - (hour - 5.0) / 1.8
@@ -694,7 +644,7 @@ export default function PixelWorldCanvas({ currentPage }: PixelWorldCanvasProps)
 
       if (nightAlpha > 0.08) {
         skyCtx.save()
-        skyCtx.globalAlpha = nightAlpha * 0.45
+        skyCtx.globalAlpha = nightAlpha * 0.13
         for (let x = 0; x < PW; x += 2) {
           const wy = Math.floor(PH * 0.22 + Math.sin(x * 0.06 + time * 0.0012) * 8)
           skyCtx.fillStyle = '#2DD4BF'
@@ -724,89 +674,6 @@ export default function PixelWorldCanvas({ currentPage }: PixelWorldCanvasProps)
         }
       }
 
-      if (hour >= 5.3 && hour <= 18.7) {
-        const sunProg = (hour - 5.5) / 13.0
-        const ang = Math.PI * (1 - sunProg)
-        const sx = Math.floor(PW * 0.5 + Math.cos(ang) * (PW * 0.42))
-        const sy = Math.floor(PH * 0.72 - Math.sin(ang) * (PH * 0.56))
-        const isGolden = hour < 7.5 || hour > 15.8
-
-        const rayDist = 11 + (Math.floor(time / 350) % 2) * 2
-        skyCtx.fillStyle = isGolden ? '#FF9F1C' : '#FDE047'
-        for (let r = 0; r < 8; r += 1) {
-          const ra = (Math.PI * 2 * r) / 8 + (Math.floor(time / 700) % 2) * 0.2
-          const rx = sx + Math.round(Math.cos(ra) * rayDist)
-          const ry = sy + Math.round(Math.sin(ra) * rayDist)
-          skyCtx.fillRect(rx - 1, ry - 1, 2, 2)
-        }
-
-        skyCtx.fillStyle = isGolden ? '#FF6B35' : '#FACC15'
-        skyCtx.fillRect(sx - 6, sy - 8, 12, 16)
-        skyCtx.fillRect(sx - 8, sy - 6, 16, 12)
-        skyCtx.fillStyle = isGolden ? '#FFCA3A' : '#FEF08A'
-        skyCtx.fillRect(sx - 5, sy - 6, 10, 12)
-        skyCtx.fillRect(sx - 6, sy - 5, 12, 10)
-        skyCtx.fillStyle = '#FFFFFF'
-        skyCtx.fillRect(sx - 3, sy - 4, 4, 4)
-      }
-
-      if (hour >= 17.8 || hour <= 6.2) {
-        const mh = hour >= 17.8 ? hour - 18.0 : hour + 6.0
-        const ang = Math.PI * (1 - mh / 12.0)
-        const mx = Math.floor(PW * 0.5 + Math.cos(ang) * (PW * 0.40))
-        const my = Math.floor(PH * 0.68 - Math.sin(ang) * (PH * 0.52))
-
-        skyCtx.fillStyle = 'rgba(186, 230, 253, 0.16)'
-        skyCtx.fillRect(mx - 10, my - 10, 20, 20)
-        skyCtx.fillStyle = '#E2E8F0'
-        skyCtx.fillRect(mx - 5, my - 7, 10, 14)
-        skyCtx.fillRect(mx - 7, my - 5, 14, 10)
-        skyCtx.fillStyle = '#FFFFFF'
-        skyCtx.fillRect(mx - 4, my - 5, 7, 7)
-        skyCtx.fillStyle = '#94A3B8'
-        skyCtx.fillRect(mx - 3, my - 2, 2, 2)
-        skyCtx.fillRect(mx + 1, my + 1, 3, 2)
-        skyCtx.fillRect(mx + 2, my - 4, 2, 1)
-      }
-
-      const cloudMain = nightAlpha > 0.65 ? '#262C56' : hour > 15.5 && hour < 18.6 ? '#FFB59E' : '#FFFFFF'
-      const cloudSub = nightAlpha > 0.65 ? '#1B2042' : hour > 15.5 && hour < 18.6 ? '#E07A7A' : '#CBD5E1'
-      clouds.forEach((c) => {
-        c.x = (c.x + c.speed) % 1.2
-        const cx = Math.floor((c.x - 0.1) * PW)
-        const cy = Math.floor(c.y * PH)
-        skyCtx.fillStyle = cloudSub
-        skyCtx.fillRect(cx, cy + 3, c.w, 4)
-        skyCtx.fillStyle = cloudMain
-        skyCtx.fillRect(cx + 2, cy, c.w - 4, 5)
-        skyCtx.fillRect(cx + 5, cy - 3, Math.floor(c.w * 0.5), 4)
-      })
-
-      const mountCol = nightAlpha > 0.5 ? '#151B3B' : hour > 15.5 && hour < 18.6 ? '#4C2A59' : '#5B7DB1'
-      skyCtx.fillStyle = mountCol
-      for (let x = 0; x < PW; x += 2) {
-        const mh = Math.floor(14 + Math.sin(x * 0.035) * 9 + Math.cos(x * 0.08) * 5)
-        skyCtx.fillRect(x, PH - mh - 10, 2, mh + 10)
-      }
-
-      const cityCol = nightAlpha > 0.5 ? '#0B0F24' : hour > 15.5 && hour < 18.6 ? '#261433' : '#2C3E50'
-      const scaleX = PW / 120
-      buildings.forEach((b) => {
-        const bx = Math.floor(b.x * scaleX)
-        const bw = Math.max(4, Math.ceil(b.w * scaleX))
-        const by = PH - b.h
-        skyCtx.fillStyle = cityCol
-        skyCtx.fillRect(bx, by, bw, b.h)
-
-        if (nightAlpha > 0.35 || hour > 17.2) {
-          skyCtx.fillStyle = '#FACC15'
-          b.windows.forEach((win) => {
-            if (Math.sin(time * 0.0005 + win.phase) > -0.7) {
-              skyCtx.fillRect(bx + win.wx, by + win.wy, 1, 2)
-            }
-          })
-        }
-      })
     }
 
     const drawPixelAnimal = (a: PixelAnimal, time: number): void => {
@@ -1846,6 +1713,10 @@ export default function PixelWorldCanvas({ currentPage }: PixelWorldCanvasProps)
 
   return (
     <>
+      <div className="pixel-landscape" aria-hidden="true">
+        <div className="pixel-day" style={{ opacity: daylight }} />
+        <div className="pixel-night" style={{ opacity: night }} />
+      </div>
       <canvas id="sky-canvas" ref={skyCanvasRef} aria-hidden="true" />
       <canvas id="fx-canvas" ref={fxCanvasRef} aria-hidden="true" />
       <div id="crt-overlay" aria-hidden="true" />

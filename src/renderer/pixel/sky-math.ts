@@ -55,6 +55,14 @@ export function getSkyBands(hourInput: number): [number, number, number][] {
   return k1.c.map((col, idx) => lerpRGB(col, k2.c[idx]!, t))
 }
 
+// The sunset illustration stays underneath the day and night layers through both transitions.
+export function landscapeOfHour(hour: number): { daylight: number; night: number } {
+  return {
+    daylight: Math.max(0, Math.min(1, hour - 6.7, 16.1 - hour)),
+    night: Math.max(0, Math.min(1, Math.max(5.7 - hour, hour - 18.1)))
+  }
+}
+
 export function skyModeOfHour(hour: number): SkyMode {
   if (hour >= 7.2 && hour < 15.6) return 'day'
   if ((hour >= 5.2 && hour < 7.2) || (hour >= 15.6 && hour < 18.6)) return 'dusk'

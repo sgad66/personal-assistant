@@ -151,7 +151,7 @@
   font-variant-numeric: tabular-nums;
 }
 
-.week-overview .overview-day {
+.week-page .week-overview .overview-day {
   display: grid;
   grid-template-columns: 190px minmax(0, 1fr) auto;
   align-items: center;
@@ -162,15 +162,16 @@
   border-radius: 0;
   background: transparent;
   box-shadow: none;
+  backdrop-filter: none;
   transform: none;
 }
 
-.week-overview .overview-day + .overview-day {
-  border-top: 1px solid color-mix(in srgb, var(--ink) 10%, transparent);
+.week-page .week-overview .overview-day + .overview-day {
+  border-top: 1px solid var(--rule);
 }
 
 .week-overview .overview-day.is-today {
-  background: color-mix(in srgb, var(--accent) 6%, transparent);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
 }
 
 .overview-head, .overview-date {
@@ -223,6 +224,7 @@
   padding: 6px 10px;
   border-radius: var(--r-sm);
   border: 1px solid transparent;
+  border-left: 3px solid var(--warn);
   background: var(--surface-2);
   text-align: left;
 }
@@ -264,7 +266,7 @@
 }
 
 @container planner (max-width: 725px) {
-  .week-overview .overview-day {
+  .week-page .week-overview .overview-day {
     grid-template-columns: minmax(0, 1fr) auto;
     padding: 10px 12px;
     gap: 0 8px;

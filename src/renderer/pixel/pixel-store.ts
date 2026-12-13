@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import { normalizeMinutes } from './sky-math'
+import { normalizeMinutes, skyModeOfHour } from './sky-math'
 
 const CRT_KEY = 'pa-px-crt'
 
@@ -132,7 +132,11 @@ export const usePixelStore = create<PixelState>((set, get) => ({
     }
     const start = get().minutesOfDay
     const h = start / 60
-    const target = h >= 6.5 && h < 18.5 ? 22 * 60 + 30 : 12 * 60
+    const target = skyModeOfHour(h) === 'night' ? 12 * 60 : 22 * 60 + 30
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+      set({ isManualTime: true, minutesOfDay: target })
+      return
+    }
     let diff = target - start
     if (diff < -720) diff += 1440
     if (diff > 720) diff -= 1440

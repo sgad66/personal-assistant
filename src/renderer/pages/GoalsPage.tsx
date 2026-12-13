@@ -189,7 +189,7 @@ export default function GoalsPage(): React.ReactElement {
                     <span className="goal-cadence">{goalCadenceLabel(goal)}</span>
                   </header>
 
-                  <p className="goal-instruction">{goal.instruction}</p>
+                  {goal.instruction !== goal.title && <p className="goal-instruction">{goal.instruction}</p>}
 
                   <div className="goal-progress-row">
                     <div className="goal-progress" aria-hidden="true">
@@ -199,10 +199,8 @@ export default function GoalsPage(): React.ReactElement {
                   </div>
 
                   <div className="goal-meta">
-                    {goal.status === 'active' ? (
+                    {goal.status === 'active' && (
                       <span>下次跟进 {goalNextRunLabel(goal.nextRunAt, now)}</span>
-                    ) : (
-                      <span>{goalStatusLabel(goal.status)}</span>
                     )}
                     {goal.runCount > 0 && <span>已跟进 {goal.runCount} 次</span>}
                     {goal.lastRunAt !== undefined && (
@@ -216,15 +214,17 @@ export default function GoalsPage(): React.ReactElement {
                   {goal.nextStep && <p className="goal-next-step">下一步：{goal.nextStep}</p>}
 
                   <div className="goal-actions">
-                    <button
-                      type="button"
-                      className="btn btn-primary btn-sm"
-                      disabled={isRunning || goal.status !== 'active'}
-                      onClick={() => void handleRun(goal)}
-                    >
-                      <Icon name="play" size={13} />
-                      {isRunning ? '跟进中…' : '立即跟进'}
-                    </button>
+                    {goal.status === 'active' && (
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        disabled={isRunning}
+                        onClick={() => void handleRun(goal)}
+                      >
+                        <Icon name="play" size={13} />
+                        {isRunning ? '跟进中…' : '立即跟进'}
+                      </button>
+                    )}
                     {goal.status === 'active' && (
                       <button
                         type="button"

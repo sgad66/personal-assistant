@@ -164,10 +164,7 @@ export default function ConnectorsSection(): React.ReactElement {
     <section className="settings-card connector-card">
       <header className="settings-head">
         <h2>消息接入</h2>
-        <p>
-          像登录第三方应用一样：点「连接」，按提示填一次登录信息，之后新邮件、飞书消息和订阅推文会自动进入助手收件箱，
-          不用再自己写脚本或配回调地址。
-        </p>
+        <p>连接后，新邮件、飞书消息和订阅文章会自动进入收件箱。</p>
       </header>
 
       {tip && (

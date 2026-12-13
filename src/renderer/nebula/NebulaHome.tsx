@@ -48,11 +48,11 @@ function countdown(ms: number): string {
   return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`
 }
 
-function rectOf(el: Element | null): Rect | null {
+function rectOf(el: Element | null, origin: DOMRect): Rect | null {
   if (!el) return null
   const r = el.getBoundingClientRect()
   if (r.width === 0 || r.height === 0) return null
-  return { x: r.left, y: r.top, w: r.width, h: r.height }
+  return { x: r.left - origin.left, y: r.top - origin.top, w: r.width, h: r.height }
 }
 
 function usePrefersReducedMotion(): boolean {
@@ -165,7 +165,7 @@ function NebulaClockCore({
   let nextLine: React.ReactNode
   if (!nextPlanet) {
     nextLine = canOpenDemo ? (
-      <span className="nebula-next-demo">今日轨道空闲 · ✦ 开启演示星系</span>
+      <span className="nebula-next-demo">今天暂无日程 · 开启演示星系</span>
     ) : (
       <span className="nebula-next-empty">{dayOffset === 0 ? '今天的轨道已经走完' : '这一天暂无待办行星'}</span>
     )
@@ -857,6 +857,8 @@ export default function NebulaHome({ onOpenSettings }: NebulaHomeProps): React.R
           onAsteroidDragState: (hud) => callbacksRef.current.onAsteroidDragState(hud),
           onViewCustomChange: (custom) => callbacksRef.current.onViewCustomChange(custom),
           getReservedAreas: () => {
+            // Projected orbits use canvas coordinates, even when the dock offsets the viewport.
+            const origin = canvas.getBoundingClientRect()
             const areas: ReservedArea[] = []
             const coreHost = coreRef.current
             if (coreHost && coreHost.dataset.hidden !== 'true') {
@@ -864,7 +866,7 @@ export default function NebulaHome({ onOpenSettings }: NebulaHomeProps): React.R
                 coreHost.dataset.angleMode === 'side'
                   ? coreHost.querySelector<HTMLElement>('.nebula-clock') ?? coreHost
                   : coreHost
-              const core = rectOf(target)
+              const core = rectOf(target, origin)
               if (core) areas.push({ rect: core, center: true })
             }
             for (const el of [
@@ -874,7 +876,7 @@ export default function NebulaHome({ onOpenSettings }: NebulaHomeProps): React.R
               beltDockRef.current,
               document.querySelector('.nebula-topbar')
             ]) {
-              const rect = rectOf(el)
+              const rect = rectOf(el, origin)
               if (rect) areas.push({ rect })
             }
             return areas
@@ -1659,9 +1661,9 @@ export default function NebulaHome({ onOpenSettings }: NebulaHomeProps): React.R
           type="button"
           className={`is-demo ${demoSandbox || sampleMode ? 'is-active' : ''}`}
           onClick={sampleMode && !demoSandbox ? dismissSamples : toggleDemoSandbox}
-          title={demoSandbox ? '退出演示星系' : sampleMode ? '隐藏示例星系' : '开启无损演示星系体验三体交互'}
+          title={demoSandbox ? '退出演示星系' : sampleMode ? '隐藏示例星系' : '开启演示星系'}
         >
-          {demoSandbox ? '退出演示' : sampleMode ? '示例星系 · 隐藏' : '✦ 演示星系'}
+          {demoSandbox ? '退出演示' : sampleMode ? '示例星系 · 隐藏' : '演示星系'}
         </button>
       </nav>
 
@@ -1937,7 +1939,7 @@ export default function NebulaHome({ onOpenSettings }: NebulaHomeProps): React.R
           placeholder={
             recording
               ? `正在聆听 ${recordSeconds}s… 再次点击麦克风结束`
-              : '输入日程、拆解子任务，或「把小行星见缝插针」…'
+              : '记下日程或待办…'
           }
           aria-label="星云快速指令输入框"
           maxLength={140}

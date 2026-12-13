@@ -113,6 +113,25 @@ it('offers a running event and still accepts a custom task and duration', async 
   expect(start).toHaveBeenCalledWith({ task: '整理资料', minutes: 12 })
 })
 
+it('updates the preview and validates preset and custom durations', async () => {
+  await render()
+  const preview = host.querySelector('.focus-timer-digits')!
+  expect(preview.textContent).toBe('25:00')
+  act(() => button('45 分钟').click())
+  expect(preview.textContent).toBe('45:00')
+  expect(button('45 分钟').getAttribute('aria-pressed')).toBe('true')
+  change('input[maxlength]', '读书')
+  change('input[type=number]', '1441')
+  expect(button('开始专注').disabled).toBe(true)
+  expect(host.querySelector('#focus-duration-error')).not.toBeNull()
+  change('input[type=number]', '90')
+  expect(host.querySelector('#focus-duration-error')).toBeNull()
+  expect(button('45 分钟').getAttribute('aria-pressed')).toBe('false')
+  expect(preview.textContent).toBe('01:30:00')
+  await act(async () => button('开始专注').click())
+  expect(start).toHaveBeenCalledWith({ task: '读书', minutes: 90 })
+})
+
 it('tracks server timer updates and exits after confirmation', async () => {
   await render()
   act(() => updateTimer({ task: '整理资料', phase: 'running', endsAt: now + MINUTE_MS }))

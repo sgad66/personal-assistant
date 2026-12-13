@@ -203,7 +203,6 @@ html[data-ui-theme="nebula"] .fw-page {
   --fw-panel: var(--nebula-glass); --fw-fill: rgba(151,179,255,.08);
   --fw-line: var(--nebula-edge);
 }
-html[data-ui-theme="nebula"] .fw-feed .fw-post { backdrop-filter: blur(16px); }
 html[data-ui-theme="nebula"][data-nav-pos="center"] .app-body:has(.fw-page) > .nebula-topbar { position: relative; flex-shrink: 0; }
 html[data-ui-theme="pixel16"] .app-shell:has(.fw-page) #fx-canvas { z-index: 1; }
 html[data-ui-theme="pixel16"] .fw-page {
@@ -235,8 +234,8 @@ html[data-ui-theme="pixel16"] .fw-empty { margin-top: 16px; }
   .fw-toolbar h1 { font-size: 20px; }
   .fw-toolbar .fw-primary { padding-inline: 10px; }
   .fw-toolbar > .fw-row { gap: 7px; }
-  .fw-filter-row { flex-wrap: wrap; padding-bottom: 6px; }
-  .fw-sort button { padding-left: 0; }
+  .fw-filter-row { align-items: flex-end; padding-bottom: 6px; }
+  .fw-sort button { padding-left: 0; font-size: 12px; }
   .fw-sort { margin-left: auto; }
   .fw-actions { gap: 12px; }
   .fw-feed .fw-post { padding: 14px 13px 11px; }
@@ -245,6 +244,10 @@ html[data-ui-theme="pixel16"] .fw-empty { margin-top: 16px; }
   .fw-author > span:last-child { gap: 4px 8px; }
   .fw-filters { column-gap: 13px; }
   .fw-filters button { font-size: 12px; }
+}
+@container (width < 345px) {
+  .fw-filter-row { flex-wrap: wrap; }
+  html[data-ui-theme="pixel16"] .fw-toolbar { padding: 10px; }
 }
 @media (max-width: 520px) {
   .fw-editor-head { grid-template-columns: minmax(0,1fr); }

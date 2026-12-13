@@ -92,11 +92,13 @@ export default function FocusPage({ onExit }: { readonly onExit: () => void }): 
   const [task, setTask] = useState('')
   const [minutes, setMinutes] = useState('25')
   const [starting, setStarting] = useState(false)
+  const workspace = useRef<HTMLElement>(null)
   const confirm = useRef<HTMLDialogElement>(null)
   const hasTimer = timer !== null
   const hadTimer = useRef(false)
 
   useEffect(() => {
+    if (hasTimer) workspace.current?.focus({ preventScroll: true })
     if (!hasTimer && hadTimer.current) onExit()
     hadTimer.current = hasTimer
   }, [hasTimer, onExit])
@@ -161,7 +163,7 @@ export default function FocusPage({ onExit }: { readonly onExit: () => void }): 
   }
 
   return (
-    <main className="focus-workspace" onKeyDown={(event) => {
+    <main ref={workspace} tabIndex={-1} className="focus-workspace" onKeyDown={(event) => {
       if (event.key !== 'Escape' || event.nativeEvent.isComposing || confirm.current?.open) return
       event.preventDefault()
       if (timer) end()
@@ -218,10 +220,16 @@ export default function FocusPage({ onExit }: { readonly onExit: () => void }): 
                 ))}
                 <label className="focus-minutes">
                   <input type="number" min={1} max={FOCUS_MAX_MINUTES} step={1} required aria-label="时长（分钟）"
+                    aria-invalid={!validDuration} aria-describedby={validDuration ? undefined : 'focus-duration-error'}
                     value={minutes} onChange={(event) => setMinutes(event.target.value)} />
                   分钟
                 </label>
               </div>
+              {!validDuration && (
+                <p id="focus-duration-error" className="focus-timer-error" role="status">
+                  请输入 1 至 {FOCUS_MAX_MINUTES} 之间的整数分钟
+                </p>
+              )}
               <button className="focus-button focus-primary" disabled={starting || !task.trim() || !validDuration} type="submit">
                 <Icon name="play" size={17} />开始专注
               </button>

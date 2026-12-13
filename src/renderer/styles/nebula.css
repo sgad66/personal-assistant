@@ -125,9 +125,8 @@ html[data-ui-theme="nebula"] .sidebar.nebula-topbar {
   overflow: hidden !important;
   padding: 0 !important;
   isolation: isolate;
-  background:
-    radial-gradient(70% 60% at 50% 46%, #0E1636 0%, #070C20 56%, #040612 100%);
-  animation: nebula-fade-in 900ms ease both;
+  background: #090e20 url('../assets/cosmos.png') center / cover;
+  animation: nebula-fade-in 320ms ease both;
 }
 
 @keyframes nebula-fade-in {
@@ -209,7 +208,7 @@ html[data-ui-theme="nebula"] .sidebar.nebula-topbar {
 }
 
 .nebula-label[data-state="past"] {
-  color: rgba(214, 204, 246, 0.55);
+  color: rgba(221, 215, 255, 0.76);
   background: rgba(14, 8, 36, 0.3);
 }
 
@@ -378,8 +377,7 @@ html[data-ui-theme="nebula"] .sidebar.nebula-topbar {
   padding: 0 12px;
   border-radius: 999px;
   border: 1px solid rgba(141, 215, 234, 0.24);
-  background: var(--nebula-glass);
-  backdrop-filter: blur(14px);
+  background: rgba(14, 22, 51, .85);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
   color: rgba(236, 242, 255, 0.92);
   font-size: 12px;
@@ -642,12 +640,12 @@ html[data-ui-theme="nebula"] .sidebar.nebula-topbar {
 
 .nebula-clock {
   position: relative;
-  font-family: var(--nebula-display);
-  font-size: clamp(44px, 5.4vw, 70px);
+  font-family: Georgia, serif;
+  font-size: clamp(44px, 6.4vw, 88px);
   font-weight: 200;
   line-height: 1;
   letter-spacing: -0.02em;
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: lining-nums tabular-nums;
   transform: translate3d(calc(var(--cam-yaw, 0) * -6px), 0, 18px);
   filter: drop-shadow(0 0 22px rgba(146, 184, 255, 0.34));
   transition: letter-spacing 480ms cubic-bezier(0.22, 1, 0.36, 1), filter 480ms ease;
@@ -656,17 +654,7 @@ html[data-ui-theme="nebula"] .sidebar.nebula-topbar {
 .nebula-clock-hm,
 .nebula-clock-min {
   display: inline-block;
-  background: linear-gradient(
-    108deg,
-    #afc6f4 0%,
-    #dceaff calc(var(--cam-sheen, 50%) - 18%),
-    #ffffff var(--cam-sheen, 50%),
-    #d8e7ff calc(var(--cam-sheen, 50%) + 18%),
-    #a7bff0 100%
-  );
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+  color: #f6f3ff;
 }
 
 .nebula-clock-min {
@@ -697,14 +685,11 @@ html[data-ui-theme="nebula"] .sidebar.nebula-topbar {
   display: inline-block;
   margin-left: 0.12em;
   font-family: var(--nebula-serif);
-  font-size: 0.3em;
+  font-size: 0.24em;
   font-weight: 400;
   vertical-align: top;
   letter-spacing: 0.04em;
-  background: linear-gradient(180deg, #fff0d4, #f0b67f);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+  color: #cdc6ec;
   animation: nebula-sec-tick 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
@@ -921,72 +906,40 @@ html[data-ui-theme="nebula"] .sidebar.nebula-topbar {
   pointer-events: none;
 }
 
-/* View presets: a quiet column in the lower-left corner */
+/* Keep the orbit clear while the camera moves. */
 .nebula-views {
   position: absolute;
-  left: 28px;
-  bottom: 34px;
+  left: 22px;
+  bottom: 28px;
   z-index: 3;
   display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding-left: 12px;
-  border-left: 1px solid rgba(226, 210, 255, 0.14);
+  flex-wrap: wrap;
+  gap: 4px;
+  width: 226px;
+  padding: 6px;
+  border: 1px solid var(--nebula-edge);
+  background: var(--nebula-glass);
+  border-radius: 18px;
 }
-
 .nebula-views button {
-  position: relative;
-  padding: 4px 0;
-  text-align: left;
+  padding: 6px 10px;
+  flex: auto;
   font-size: 12px;
-  letter-spacing: 0.16em;
-  color: rgba(206, 196, 240, 0.5);
-  transition: color 200ms ease;
+  color: #c4c7e0;
+  border-radius: 12px;
+  transition: color 180ms, background-color 180ms;
 }
-
-.nebula-views button:hover {
-  color: #fff;
+.nebula-views button:hover { color: white; background: #ffffff12; }
+.nebula-views button.is-active { color: white; background: #65569f99; }
+.nebula-views button.is-demo { color: #ece7ff; }
+.nebula-views button.is-reset { color: var(--sage); }
+@media (min-width: 761px) and (max-width: 1230px) {
+  .nebula-views { width: 138px; left: 14px; }
+  .nebula-views button { padding: 4px; }
+  .nebula-home .nebula-capsule { width: min(600px, calc(100% - 330px)); }
 }
-
-.nebula-views button.is-active {
-  color: #fff;
-}
-
-.nebula-views button.is-active::before {
-  content: "";
-  position: absolute;
-  left: -15.5px;
-  top: 50%;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: #d8e6ff;
-  box-shadow: 0 0 10px #7fb2ff;
-  transform: translateY(-50%);
-}
-
-.nebula-views button.is-reset {
-  margin-top: 6px;
-  color: #9ff4db;
-  font-size: 11.5px;
-}
-
-.nebula-views button.is-demo {
-  margin-top: 8px;
-  padding: 4px 10px;
-  border-radius: 999px;
-  border: 1px solid rgba(179, 150, 255, 0.36);
-  background: rgba(179, 150, 255, 0.12);
-  color: #e6dcff;
-  font-size: 11.5px;
-  letter-spacing: 0.08em;
-}
-
-.nebula-views button.is-demo:hover,
-.nebula-views button.is-demo.is-active {
-  border-color: rgba(179, 150, 255, 0.72);
-  background: rgba(179, 150, 255, 0.24);
-  color: #fff;
+@media (min-width: 1231px) {
+  .nebula-home .nebula-capsule { width: min(656px, calc(100% - 540px)); }
 }
 
 /* Capsule input — the single primary action */
@@ -1002,9 +955,8 @@ html[data-ui-theme="nebula"] .sidebar.nebula-topbar {
   height: 54px;
   padding: 0 7px 0 22px;
   border-radius: 999px;
-  border: 1px solid rgba(206, 222, 255, 0.16);
-  background: var(--nebula-glass);
-  backdrop-filter: blur(20px) saturate(140%);
+  border: 1px solid #b9b5f398;
+  background: rgba(27, 32, 65, .88);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.08),
     0 14px 44px rgba(2, 4, 16, 0.62),
@@ -1040,7 +992,7 @@ html[data-ui-theme="nebula"] .nebula-add-chore input:focus-visible {
 }
 
 .nebula-capsule input::placeholder {
-  color: rgba(206, 196, 240, 0.52);
+  color: #b8bedb;
   letter-spacing: 0.06em;
 }
 
@@ -1073,16 +1025,13 @@ html[data-ui-theme="nebula"] .nebula-add-chore input:focus-visible {
   margin-left: 2px;
   flex-shrink: 0;
   border-radius: 50%;
-  color: #fff;
-  background: linear-gradient(135deg, #7ea8ff 0%, #b396ff 56%, #e8a8d4 100%);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.26),
-    0 0 18px rgba(126, 168, 255, 0.42);
+  color: var(--accent-text);
+  background: var(--accent);
   transition: opacity 200ms ease, box-shadow 200ms ease, transform 140ms ease;
 }
 
 .nebula-send:disabled {
-  opacity: 0.32;
+  opacity: 0.58;
   box-shadow: none;
 }
 
@@ -1707,28 +1656,15 @@ html[data-ui-theme="nebula"] :focus-visible {
 
   .nebula-views {
     left: 50%;
-    top: 62px;
+    top: 10px;
+    width: max-content;
+    max-width: calc(100% - 12px);
     bottom: auto;
-    flex-direction: row;
-    gap: 14px;
-    padding: 0;
-    border: 0;
     transform: translateX(-50%);
-    white-space: nowrap;
+    padding: 3px;
+    gap: 2px;
   }
-
-  .nebula-views button {
-    letter-spacing: 0.06em;
-  }
-
-  .nebula-views button.is-active::before {
-    left: 50%;
-    top: auto;
-    bottom: -3px;
-    width: 4px;
-    height: 4px;
-    transform: translateX(-50%);
-  }
+  .nebula-views button { padding: 4px 6px; font-size: 11px; }
 
   .nebula-belt-dock {
     top: auto;

@@ -25,6 +25,7 @@ import './styles/friends.css'
 import './styles/community.css'
 import './styles/workpages.css'
 import './styles/preferences.css'
+import './styles/classic-home-cover.css'
 
 const savedTheme = localStorage.getItem('pa-theme-v2')
 document.documentElement.dataset.theme = savedTheme === 'dark' ? 'dark' : 'light'
