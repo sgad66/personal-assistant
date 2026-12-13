@@ -60,7 +60,7 @@ const activities: readonly [FocusScene, RegExp][] = [
   ['study', /考研|备考|考试|考证|复习|学习|高数|数学|物理|化学|刷题|做题|习题|作业|自习|笔记|网课|上课|练习|\b(study\w*|exam\w*|math\w*|homework|revision)\b/i]
 ]
 
-export function matchScene(task: string): FocusScene {
+export function matchScene(task: string, fallback: FocusScene = 'library'): FocusScene {
   const input = task.normalize('NFKC')
-  return activities.find(([, pattern]) => pattern.test(input))?.[0] ?? 'library'
+  return activities.find(([, pattern]) => pattern.test(input))?.[0] ?? fallback
 }

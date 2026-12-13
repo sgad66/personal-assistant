@@ -37,11 +37,11 @@ export default function SceneBackdrop({ scene, activity, style, motion, progress
   useEffect(() => {
     if (!needsArt || art) return
     let cancelled = false
-    void loadArt(scene).then(value => {
+    void loadArt(scene, nebula).then(value => {
       if (!cancelled) setArt(value)
     }).catch(() => { /* Keep the scene and timer available if a sheet cannot decode. */ })
     return () => { cancelled = true }
-  }, [needsArt, art, scene])
+  }, [needsArt, art, scene, nebula])
 
   useEffect(() => {
     if (!ready) return

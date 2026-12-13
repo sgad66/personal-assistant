@@ -6,17 +6,20 @@ import tools from '../assets/focus/companion/work.webp'
 import legs from '../assets/focus/companion/legs.webp'
 import grasp from '../assets/focus/companion/grasp.webp'
 import handling from '../assets/focus/companion/handling.webp'
+import gear from '../assets/focus/companion/eva-gear.webp'
 import type { FocusScene } from './scenes'
 
-const sources = { partner, costumes, sleeves, props, tools, legs, grasp, handling }
+const sources = { partner, costumes, sleeves, props, tools, legs, grasp, handling, gear }
 export type Art = Partial<Record<keyof typeof sources, HTMLImageElement>>
 export type Brush = CanvasRenderingContext2D
 export type Point = { x: number; y: number }
 
-export async function loadArt(scene?: FocusScene): Promise<Art> {
+export async function loadArt(scene?: FocusScene, space = false): Promise<Art> {
   const art: Art = {}
   const keys = (Object.keys(sources) as (keyof Art)[]).filter(key => {
     if (!scene) return true
+    if (key === 'gear') return space && scene === 'trail'
+    if (key === 'handling') return scene !== 'trail' || !space
     if (key === 'grasp') return scene === 'code'
     if (key === 'props') return scene === 'code' || scene === 'trail'
     if (key === 'legs' || key === 'costumes') return scene === 'trail' || scene === 'studio'
@@ -53,6 +56,10 @@ const parts = {
   farKeys: ['handling', 21, 798, 589, 243],
   sole: ['handling', 750, 606, 390, 618],
   shoe: ['props', 705, 650, 473, 561],
+  boot: ['gear', 173, 139, 312, 429],
+  tread: ['gear', 802, 68, 261, 522],
+  glove: ['gear', 54, 778, 475, 321],
+  spread: ['gear', 645, 722, 556, 406],
   thigh: ['legs', 158, 15, 365, 593],
   calf: ['legs', 804, 19, 251, 590],
   thighSuit: ['legs', 157, 640, 366, 600],
@@ -103,7 +110,8 @@ export function shade(ctx: Brush, x: number, y: number, width: number, height: n
 
 // Rotate a rigid sleeve about its real shoulder/elbow. The projected length
 // shortens as it points into the desk, while the sleeve keeps its thickness.
-export function sleevesAt(ctx: Brush, art: Art, suit: boolean, shoulder: Point, elbow: Point, wrist: Point, scale = 1): void {
+export function sleevesAt(ctx: Brush, art: Art, suit: boolean, shoulder: Point, elbow: Point, wrist: Point,
+  scale = 1, rearView = false): void {
   const segment = (a: Point, b: Point, upper: boolean): void => {
     const dx = b.x - a.x
     const dy = b.y - a.y
@@ -114,6 +122,8 @@ export function sleevesAt(ctx: Brush, art: Art, suit: boolean, shoulder: Point, 
     part(ctx, art, id, a.x, a.y, width, radius / width, upper ? .48 : .53,
       Math.atan2(dy, dx) - (upper ? .085 : 0), radius * 2.28)
   }
+  // From behind, the upper arm hides the forward swing of the forearm.
+  if (rearView) segment(elbow, wrist, false)
   segment(shoulder, elbow, true)
-  segment(elbow, wrist, false)
+  if (!rearView) segment(elbow, wrist, false)
 }
