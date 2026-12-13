@@ -4,8 +4,9 @@
 
 | 编号 | 状态与依据 | 下次处理入口及验收条件 |
 | --- | --- | --- |
-| N4 | 依赖 N1–3，精修退场光效 | `renderer/nebula/planet-expiry.ts`、`nebula-scene.ts`，聚光蓄力、切线光芒、星环明暗层次和星尘余辉，保持原时序与投影。 |
-| N5 | 依赖 N4 | `nebula-orbit.spec.ts`、隔离 Electron，对照前版关键帧，核对 3 视角、低动态、窄屏及最后一帧，导出实机预览。 |
+| F25 | 独立，重绘星云画室 | `loops/nebula/studio{,-empty}`，多层星云明暗边界形成和溶解，星点、舷窗及前景位置稳定，循环连续。 |
+| F26 | 独立，重做午后画室 | `loops/classic/studio{,-empty}`，窗帘中部能向外鼓起，下摆滞后，有人和无人版均流畅。 |
+| F28 | 依赖 F25–27 | 检查循环接缝、实播帧率、人物和静态切换、桌面与窄窗，运行测试及构建。 |
 | H1 | 独立 HTML，和专注页无依赖 | 根目录 `croc-ride.html`。自行车在游泳的鳄鱼背上行驶，离线打开，验收播放控制和窄屏构图。 |
 | DOC-1 | 已确认文档差异。README 的教程有 11 步和 10 步两种写法，当前 `TOUR_STEPS` 有 9 项。 | 核对 `src/renderer/components/onboarding/onboarding-steps.ts`。若更新说明，按实际入口和交互统一文案。 |
 | DOC-2 | 已确认说明不完整。README 对密钥加密的描述未覆盖回退路径，`docs/social.md` 仍称开发默认目录为 `.app-data`。 | 参照 [D3、D7](DECISIONS.md) 和 `src/main/index.ts`。更新说明时区分默认目录、环境变量覆盖、AI 凭据与好友私钥的处理。 |

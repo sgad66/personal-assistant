@@ -17,6 +17,15 @@ interface BackdropProps {
   companion: boolean
 }
 
+function videoRate(scene: FocusScene, motion: number): number {
+  if (!motion) return 0
+  if (scene !== 'studio') return Math.max(.25, motion / 55)
+  // Both studios have 48 distinct frames per second. Map the slider to
+  // 30–60 fps, keeping the default (55) at the original speed.
+  const fps = motion <= 55 ? 30 + 18 * motion / 55 : 48 + 12 * (motion - 55) / 45
+  return fps / 48
+}
+
 export default function SceneBackdrop(props: BackdropProps): React.ReactElement {
   const { style, scene, companion, phase, motion, progress } = props
   const videos = companion ? sceneVideos : emptySceneVideos
@@ -25,7 +34,7 @@ export default function SceneBackdrop(props: BackdropProps): React.ReactElement 
     <div className="focus-landscape">
       {clip ? (
         <>
-          <Loop key={clip.src} {...clip} phase={phase} motion={motion} />
+          <Loop key={clip.src} {...clip} phase={phase} rate={videoRate(scene, motion)} />
           <span className="focus-loop-light" style={{ opacity: progress }} />
         </>
       ) : <CanvasScene {...props} />}
@@ -33,14 +42,14 @@ export default function SceneBackdrop(props: BackdropProps): React.ReactElement 
   )
 }
 
-function Loop({ src, poster, phase, motion }: SceneVideo & Pick<BackdropProps, 'phase' | 'motion'>): React.ReactElement {
+function Loop({ src, poster, phase, rate }: SceneVideo & { phase: BackdropProps['phase']; rate: number }): React.ReactElement {
   const video = useRef<HTMLVideoElement>(null)
   const [failed, setFailed] = useState(false)
-  const playing = motion > 0 && (phase === 'preview' || phase === 'running')
+  const playing = rate > 0 && (phase === 'preview' || phase === 'running')
 
   useEffect(() => {
-    if (video.current && motion) video.current.playbackRate = Math.max(.25, motion / 55)
-  }, [motion])
+    if (video.current && rate) video.current.playbackRate = rate
+  }, [rate])
 
   useEffect(() => {
     const player = video.current

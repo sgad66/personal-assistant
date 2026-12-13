@@ -393,6 +393,33 @@ it.each([
   expect(currentLoop().paused).toBe(false)
 })
 
+it.each(['classic', 'nebula'] as const)('keeps both %s studio clips smooth at low intensity without restarting', async uiStyle => {
+  usePreferencesStore.setState({ uiStyle })
+  await render()
+  act(() => button('场景设置，' + catalog[uiStyle].library.title).click())
+  act(() => button(catalog[uiStyle].studio.title).click())
+  const setMotion = (value: number) => change('input[aria-label="动态强度"]', String(value))
+  for (const companion of [true, false]) {
+    if (!companion) act(() => button('人物陪伴').click())
+    const video = currentLoop()
+    video.currentTime = 3
+    setMotion(0)
+    expect(video.paused).toBe(true)
+    let previous = 0
+    for (const value of [1, 10, 35, 55, 85, 100]) {
+      setMotion(value)
+      expect(currentLoop()).toBe(video)
+      expect(video.currentTime).toBe(3)
+      expect(video.paused).toBe(false)
+      expect(video.playbackRate).toBeGreaterThan(previous)
+      expect(video.playbackRate * 48).toBeGreaterThanOrEqual(30)
+      if (value === 55) expect(video.playbackRate).toBe(1)
+      previous = video.playbackRate
+    }
+    expect(video.playbackRate * 48).toBe(60)
+  }
+})
+
 it('respects reduced motion, background visibility and motion controls on a single loop', async () => {
   const reduced = Object.assign(new EventTarget(), { matches: true })
   vi.stubGlobal('matchMedia', () => reduced)

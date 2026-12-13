@@ -35,6 +35,7 @@ import {
   type Viewport
 } from './orbit-math'
 import { EXPIRY_MS, expiryFrame, hasExpired, projectedTangent, type ExpiryFrame } from './planet-expiry'
+import { drawChargingRim, drawCoreFlare, drawOrbitGleam, drawTangentDust } from './planet-expiry-light'
 
 export interface SceneSatellite {
   readonly id: string
@@ -1564,7 +1565,7 @@ export class NebulaScene {
           if (!exit || exit.bodyAlpha > 0) {
             this.drawPlanet(planet, projected, r * (exit?.scale ?? 1), originP, fog, faded, t, nowTs, Boolean(dropTargeted), exit)
           }
-          if (exit && exit.absorb === 1) {
+          if (exit && exit.collapse > 0) {
             this.drawExpiry(planet, projected, r, cam, vp, exit, (1 - fog * 0.4) * (faded ? 0.3 : 1))
           }
         }
@@ -2072,11 +2073,11 @@ export class NebulaScene {
     node: number,
     cam: Camera,
     vp: Viewport,
-    centerDepth: number
+    centerDepth: number,
+    steps = 44
   ): { back: [Projected, Projected][]; front: [Projected, Projected][] } {
     const back: [Projected, Projected][] = []
     const front: [Projected, Projected][] = []
-    const steps = 44
     let prev = project(tiltedCirclePoint(center, radius, tilt, node, 0), cam, vp)
     for (let i = 1; i <= steps; i += 1) {
       const p = project(tiltedCirclePoint(center, radius, tilt, node, (i / steps) * TAU), cam, vp)
@@ -2088,7 +2089,7 @@ export class NebulaScene {
     return { back, front }
   }
 
-  private strokeSegments(segments: readonly [Projected, Projected][], style: string, width: number): void {
+  private strokeSegments(segments: readonly [Projected, Projected][], style: string | CanvasGradient, width: number): void {
     if (segments.length === 0) return
     const ctx = this.ctx
     ctx.strokeStyle = style
@@ -2211,7 +2212,7 @@ export class NebulaScene {
     ctx.globalCompositeOperation = 'lighter'
     const haloR = r * (lit ? 3.6 + breathe * 0.25 : 2.3) + (flash + boost * 0.6) * r * 1.8
     const halo = ctx.createRadialGradient(p.x, p.y, r * 0.5, p.x, p.y, haloR)
-    const extraLight = exit ? exit.collapse * alpha * 0.2 : flash * 0.5 + boost * 0.3 + (hovered ? 0.12 : 0)
+    const extraLight = exit ? -exit.collapse * alpha * 0.38 : flash * 0.5 + boost * 0.3 + (hovered ? 0.12 : 0)
     const haloA = (lit ? 0.5 : past ? 0.12 : 0.28) * alpha + extraLight
     halo.addColorStop(0, `rgba(${hue.glow}, ${haloA})`)
     halo.addColorStop(1, `rgba(${hue.glow}, 0)`)
@@ -2294,8 +2295,15 @@ export class NebulaScene {
       ctx.fillRect(p.x - r, p.y - r, r * 2, r * 2)
     }
     if (exit) {
-      ctx.globalCompositeOperation = 'lighter'
-      ctx.fillStyle = `rgba(193, 240, 255, ${exit.collapse * 0.36})`
+      // Preserve a dark band between the blue-white limb and the concentrating core.
+      const rim = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, r)
+      rim.addColorStop(0, '#dafbff')
+      rim.addColorStop(0.38, '#408afa')
+      rim.addColorStop(0.77, '#081445')
+      rim.addColorStop(0.93, '#0c2866')
+      rim.addColorStop(1, '#91f8ff')
+      ctx.globalAlpha *= exit.collapse
+      ctx.fillStyle = rim
       ctx.fillRect(p.x - r, p.y - r, r * 2, r * 2)
     }
     ctx.restore()
@@ -2317,8 +2325,9 @@ export class NebulaScene {
     ctx.arc(p.x, p.y, r - ctx.lineWidth / 2, lightAngle - 1.08, lightAngle + 1.08)
     ctx.stroke()
 
-    const sx = p.x + lx * r * 0.42
-    const sy = p.y + ly * r * 0.42
+    const glintOffset = r * (1 - (exit?.absorb ?? 0))
+    const sx = p.x + lx * glintOffset * 0.42
+    const sy = p.y + ly * glintOffset * 0.42
     const spec = ctx.createRadialGradient(sx, sy, 0, sx, sy, r * 0.34)
     spec.addColorStop(0, `rgba(255, 255, 255, ${past ? 0.32 : 0.78})`)
     spec.addColorStop(1, 'rgba(255, 255, 255, 0)')
@@ -2327,8 +2336,8 @@ export class NebulaScene {
     ctx.arc(sx, sy, r * 0.34, 0, TAU)
     ctx.fill()
 
-    const px = p.x + lx * r * 0.46
-    const py = p.y + ly * r * 0.46
+    const px = p.x + lx * glintOffset * 0.46
+    const py = p.y + ly * glintOffset * 0.46
     ctx.fillStyle = `rgba(255, 255, 255, ${past ? 0.38 : 0.92})`
     ctx.beginPath()
     ctx.arc(px, py, Math.max(0.8, r * 0.08), 0, TAU)
@@ -2387,54 +2396,48 @@ export class NebulaScene {
     alpha: number
   ): void {
     const ctx = this.ctx
-    const { pulse, ringScale } = exit
-    // Zero tilt puts the pulse in the same world plane as the time orbit.
-    const radius = (r / p.scale) * ringScale
-    const ring = this.tiltedSegments(this.planetWorld(planet), radius, 0, 0, cam, vp, p.depth)
     ctx.save()
     ctx.globalCompositeOperation = 'lighter'
-    ctx.globalAlpha = alpha * (1 - pulse)
-    const segments = [...ring.back, ...ring.front]
-    this.strokeSegments(segments, 'rgba(112, 208, 255, 0.19)', 2.4)
-    this.strokeSegments(segments, 'rgba(218, 251, 255, 0.98)', 0.85)
-
-    // Seed the same disk every frame. Only local x advances, along the projected tangent.
+    if (exit.ringAlpha > 0) {
+      const world = this.planetWorld(planet)
+      const radius = (r / p.scale) * exit.ringScale
+      const steps = clamp(Math.ceil(r * exit.ringScale), 44, 112)
+      const ring = this.tiltedSegments(world, radius, 0, 0, cam, vp, p.depth, steps)
+      // Two caustics travel around one coplanar ring. Project them in the same plane
+      // as its vertices, so they stay attached even when the camera turns edge-on.
+      const segments = [...ring.back, ...ring.front]
+      ctx.globalAlpha = alpha * exit.ringAlpha
+      drawOrbitGleam(ctx, planet, cam, vp, exit.pulse)
+      this.strokeSegments(segments, 'rgba(95, 58, 255, 0.07)', clamp(r * 0.48, 5, 15))
+      this.strokeSegments(segments, 'rgba(41, 101, 255, 0.14)', 4.6)
+      this.strokeSegments(segments, 'rgba(60, 166, 255, 0.27)', 2.2)
+      this.strokeSegments(ring.back, 'rgba(162, 166, 255, 0.68)', 0.7)
+      this.strokeSegments(ring.front, '#b8f8ff', 0.9)
+      for (const side of [0, Math.PI]) {
+        const phase = side - cam.yaw + exit.pulse * 4.5
+        const glint = project(tiltedCirclePoint(world, radius, 0, 0, phase), cam, vp)
+        if (!glint.visible) continue
+        const caustic = ctx.createRadialGradient(glint.x, glint.y, 0, glint.x, glint.y, r)
+        caustic.addColorStop(0, '#ffffff')
+        caustic.addColorStop(0.14, '#77f5ffb0')
+        caustic.addColorStop(0.6, '#2385fc40')
+        caustic.addColorStop(1, '#394bfa00')
+        this.strokeSegments(segments, caustic, 1.6)
+        ctx.save()
+        ctx.globalAlpha *= 0.54
+        this.strokeSegments(segments, caustic, 3.8)
+        ctx.restore()
+      }
+    }
     ctx.translate(p.x, p.y)
     ctx.rotate(projectedTangent(planet, cam, vp))
-    const random = mulberry32(hashString(planet.key))
-    const offset = random() * TAU
-    const drift = clamp(r * 2.5, 19, 95)
-    const count = 16
-    for (let i = 0; i < count; i++) {
-      const phase = offset + i * 2.399963 // golden angle
-      const distance = r * exit.scale * Math.sqrt((i + 0.5) / count)
-      const speed = 0.42 + 0.68 * random()
-      const size = 0.65 + random() * 0.78
-      const life = Math.min(1, pulse / (0.72 + random() * 0.28))
-      if (life === 1) continue
-      const x = Math.cos(phase) * distance + drift * speed * pulse * (1.55 - 0.55 * pulse)
-      const y = Math.sin(phase) * distance
-      const tail = Math.min(7, drift * 0.16) * speed * Math.sin(Math.PI * Math.sqrt(pulse))
-      ctx.globalAlpha = alpha * (1 - life * life)
-      if (tail > 0.1) {
-        const streak = ctx.createLinearGradient(x - tail, y, x, y)
-        streak.addColorStop(0, 'rgba(120, 208, 255, 0)')
-        streak.addColorStop(1, 'rgba(176, 237, 255, 0.85)')
-        ctx.strokeStyle = streak
-        ctx.lineWidth = size
-        ctx.beginPath()
-        ctx.moveTo(x - tail, y)
-        ctx.lineTo(x, y)
-        ctx.stroke()
-      }
-      const glow = ctx.createRadialGradient(x, y, 0, x, y, size * 3.4)
-      glow.addColorStop(0, '#ffffff')
-      glow.addColorStop(0.23, i % 3 ? '#bbedff' : planet.hue.light)
-      glow.addColorStop(0.39, 'rgba(132, 210, 255, 0.34)')
-      glow.addColorStop(1, 'rgba(97, 183, 255, 0)')
-      ctx.fillStyle = glow
-      ctx.fillRect(x - size * 3.4, y - size * 3.4, size * 6.8, size * 6.8)
+    if (exit.bodyAlpha > 0) {
+      ctx.globalAlpha = alpha * exit.absorb * exit.bodyAlpha
+      drawChargingRim(ctx, r * exit.scale, exit)
     }
+    ctx.globalAlpha = alpha
+    drawCoreFlare(ctx, r, exit)
+    if (exit.pulse > 0) drawTangentDust(ctx, r, exit, mulberry32(hashString(planet.key)))
     ctx.restore()
   }
 

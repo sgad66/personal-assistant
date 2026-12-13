@@ -1,4 +1,4 @@
-import { clamp, lerp } from './orbit-math'
+import { clamp, easeOutCubic, lerp, orbitPoint, project, type Camera, type PlanetModel, type Viewport } from './orbit-math'
 import { dustLight, type ExpiryFrame } from './planet-expiry'
 
 const TAU = Math.PI * 2
@@ -34,11 +34,12 @@ export function drawChargingRim(ctx: CanvasRenderingContext2D, r: number, exit: 
   ctx.strokeStyle = sweep
   ctx.beginPath()
   ctx.arc(0, 0, r * lerp(1.48, 1, collapse), 0, TAU)
+  ctx.save()
   ctx.lineWidth = clamp(r * 0.22, 2, 7)
   ctx.globalAlpha *= 0.22
   ctx.stroke()
+  ctx.restore()
   ctx.lineWidth = 1.1
-  ctx.globalAlpha /= 0.22
   ctx.stroke()
 }
 
@@ -46,9 +47,11 @@ export function drawChargingRim(ctx: CanvasRenderingContext2D, r: number, exit: 
 export function drawCoreFlare(ctx: CanvasRenderingContext2D, r: number, exit: ExpiryFrame): void {
   const { core, flare, pulse } = exit
   const span = clamp(r, 12, 56)
-  glow(ctx, span * 3.1, span * 2.35, '#4834cd', core * 0.48)
-  glow(ctx, span * 1.38, span * 1.38, '#379cff', core * 0.69)
-  glow(ctx, span * 0.53, span * 0.53, '#e1fdff', core)
+  if (core) {
+    glow(ctx, span * 3.1, span * 2.35, '#5832c5', core * 0.53)
+    glow(ctx, span * 1.25, span * 1.25, '#2a9eff', core * 0.62)
+    glow(ctx, span * 0.42, span * 0.42, '#e1fdff', core)
+  }
   if (!flare) return
 
   const reach = span * (1.1 + 3.9 * Math.sqrt(flare))
@@ -61,6 +64,49 @@ export function drawCoreFlare(ctx: CanvasRenderingContext2D, r: number, exit: Ex
   glow(ctx, span * 1.13, 0.9, '#98b8ff', flare * 0.72)
   glow(ctx, 0.9, span * 1.13, '#98b8ff', flare * 0.72)
   ctx.restore()
+}
+
+/** Light runs along the existing orbit. Dust continues straight along its local tangent. */
+export function drawOrbitGleam(
+  ctx: CanvasRenderingContext2D,
+  planet: PlanetModel,
+  cam: Camera,
+  vp: Viewport,
+  pulse: number
+): void {
+  const sweep = easeOutCubic(pulse)
+  const reach = planet.size * (0.9 + 5.8 * sweep) / planet.orbitRadius
+  const start = project(orbitPoint(planet.angle, planet.orbitRadius), cam, vp)
+  for (const direction of [-0.7, 1]) {
+    const arc = new Path2D()
+    arc.moveTo(start.x, start.y)
+    let end = start
+    for (let i = 1; i <= 20; i++) {
+      const next = project(orbitPoint(planet.angle + direction * reach * i / 20, planet.orbitRadius), cam, vp)
+      if (!next.visible) break
+      arc.lineTo(next.x, next.y)
+      end = next
+    }
+    if (Math.hypot(end.x - start.x, end.y - start.y) < 5) continue
+    const light = ctx.createLinearGradient(start.x, start.y, end.x, end.y)
+    light.addColorStop(0, '#7766fa00')
+    light.addColorStop(0.44, '#657cfc66')
+    light.addColorStop(0.77, '#66deffdf')
+    light.addColorStop(0.87, '#ecfcff')
+    light.addColorStop(1, '#619cff00')
+    ctx.save()
+    ctx.strokeStyle = light
+    ctx.globalAlpha *= (1 - pulse) * (direction > 0 ? 0.96 : 0.66)
+    ctx.lineWidth = 1.05
+    ctx.stroke(arc)
+    ctx.globalAlpha *= 0.27
+    ctx.lineWidth = 3.2
+    ctx.stroke(arc)
+    ctx.globalAlpha *= 0.42
+    ctx.lineWidth = 8
+    ctx.stroke(arc)
+    ctx.restore()
+  }
 }
 
 export function drawTangentDust(

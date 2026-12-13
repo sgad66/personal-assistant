@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { expiryFrame, planetTimeline, projectedTangent } from '@renderer/nebula/planet-expiry'
+import { dustLight, expiryFrame, planetTimeline, projectedTangent } from '@renderer/nebula/planet-expiry'
 import {
   DAY_MS,
   anchorPlanetKey,
@@ -161,6 +161,27 @@ describe('planet expiry', () => {
     expect(expiryFrame(575)).toMatchObject({ pulse: 0.5, bodyAlpha: 0 })
     expect(expiryFrame(575).ringScale).toBeGreaterThan(0.82)
     expect(expiryFrame(850)).toMatchObject({ ringScale: 2.2, pulse: 1, bodyAlpha: 0 })
+  })
+
+  it('separates peak core, flare and ring brightness and leaves no residual light', () => {
+    expect(expiryFrame(0)).toMatchObject({ core: 0, flare: 0, ringAlpha: 0 })
+    expect(expiryFrame(300).core).toBe(1)
+    expect(expiryFrame(300).flare).toBeLessThan(expiryFrame(336).flare)
+    expect(expiryFrame(336).ringAlpha).toBeLessThan(expiryFrame(395).ringAlpha)
+    expect(expiryFrame(560)).toMatchObject({ core: 0, flare: 0 })
+    expect(expiryFrame(560).ringAlpha).toBeGreaterThan(0.5)
+    expect(expiryFrame(850)).toMatchObject({ core: 0, flare: 0, ringAlpha: 0 })
+  })
+
+  it('staggered dust glints appear after release, with a few points lingering to the end', () => {
+    const atPulse = (pulse: number) => Array.from({ length: 16 }, (_, i) => dustLight(pulse, i))
+    expect(atPulse(0).every(dust => dust.opacity === 0)).toBe(true)
+    const early = atPulse(0.05).filter(dust => dust.opacity > 0)
+    expect(early.length).toBeGreaterThan(0)
+    expect(early.length).toBeLessThan(16)
+    expect(atPulse(0.3).every(dust => dust.opacity === 1)).toBe(true)
+    expect(atPulse(0.98).filter(dust => dust.opacity > 0)).toHaveLength(3)
+    expect(atPulse(1).every(dust => dust.opacity === 0)).toBe(true)
   })
 
   it.each(['default', 'top', 'side'] as const)('drifts along increasing time in the %s view', (view) => {

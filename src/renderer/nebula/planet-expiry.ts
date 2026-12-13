@@ -57,7 +57,8 @@ export function expiryFrame(elapsed: number) {
     // The core ignites just before release. The long flare peaks as the surface breaks up.
     core: collapse * collapse * (1 - smoothstep(0, 260, sinceRelease)),
     flare: smoothstep(-45, 36, sinceRelease) * (1 - smoothstep(36, 240, sinceRelease)),
-    ringAlpha: smoothstep(-10, 50, sinceRelease) * (1 - smoothstep(95, EXPIRY_MS - COLLAPSE_MS, sinceRelease)),
+    ringAlpha: sinceRelease < 0 ? 0 :
+      (0.38 + 0.62 * smoothstep(0, 60, sinceRelease)) * (1 - smoothstep(95, EXPIRY_MS - COLLAPSE_MS, sinceRelease)),
     pulse,
     ringScale: lerp(0.82, 2.2, easeOutCubic(pulse))
   }
