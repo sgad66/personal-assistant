@@ -153,6 +153,15 @@ html[data-ui-theme] .focus-scene-menu input {
     background: radial-gradient(ellipse 56% 46% at 50% 40%, #06142299, transparent);
   }
 }
+/* Keep the whole working surface in frame on square windows. Leave the
+   upper part of the scene to fade into the matching sky/cabin colour. */
+@media (4/5 < aspect-ratio < 29/20) {
+  .focus-landscape {
+    width: 100%;
+    height: 69vw;
+    mask-image: linear-gradient(transparent, #000 21%);
+  }
+}
 @media (max-aspect-ratio: 4/5) {
   .focus-landscape {
     height: min(63vh, 143vw);
@@ -160,9 +169,20 @@ html[data-ui-theme] .focus-scene-menu input {
     bottom: calc(var(--tool-height) + 3.6vh);
     mask-image: linear-gradient(transparent, #000 31% 96%, transparent);
   }
-  .focus-backdrop[data-style="classic"]:is([data-scene="code"], [data-scene="studio"]) .focus-landscape {
-    height: min(52vh, 137vw);
-    width: min(92.4vh, 243vw);
+  .focus-backdrop[data-scene="trail"] .focus-landscape {
+    height: 56vh;
+    width: 99.5vh;
+  }
+  .focus-backdrop[data-scene="studio"] .focus-landscape,
+  .focus-backdrop[data-style="classic"][data-scene="code"] .focus-landscape {
+    height: min(50vh, 127vw);
+    width: min(88.9vh, 226vw);
+  }
+  @media (max-height: 750px) {
+    .focus-backdrop[data-style="classic"]:is([data-scene="code"], [data-scene="studio"]) .focus-landscape {
+      height: 46vh;
+      width: 81.7vh;
+    }
   }
   .focus-backdrop:not([data-scene="plain"])::after {
     background: linear-gradient(transparent 30%, #020d194d 42%, transparent 63%);

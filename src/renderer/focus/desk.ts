@@ -66,7 +66,9 @@ function paintCanvas(ctx: Brush, space: boolean, g: Gesture): Contact {
 }
 
 export function cupPosition(g: Gesture, space: boolean, mouth: Point) {
-  const base = space ? 460 : 478
+  // Park the cup a hand's breadth beyond the keyboard, clear of the
+  // controls in the middle of the room even at the start of the lift.
+  const base = space ? 460 : 438
   const diameter = space ? 56 : 62
   const rim = 856 - diameter * 1.16
   // Get the base clear of the keys before drawing the mug in. The same

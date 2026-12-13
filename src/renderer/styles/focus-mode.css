@@ -438,3 +438,30 @@ html[data-ui-theme="nebula"] :is(.focus-workspace, .focus-float) {
   [data-style="nebula"] .focus-timer-digits { font-size: min(11.4vw, 17vh); }
   .focus-timer-controls, [data-style="nebula"] .focus-timer-controls { margin-top: 4px; }
 }
+
+/* Leave room on the working side for a lifted cup, brush or passing
+   runner. Only the lower controls shift in compact windows. The clock
+   stays on the central axis throughout a scene change. */
+@media (aspect-ratio > 4/5) {
+  .focus-workspace:has(.focus-backdrop[data-companion="true"]) .focus-timer-controls .focus-button {
+    padding-inline: .82em;
+    font-size: clamp(13px, 1.6vw, 21px);
+  }
+  .focus-workspace:has(.focus-backdrop[data-companion="true"]:is([data-scene="code"], [data-scene="studio"], [data-scene="trail"])) {
+    --control-width: min(100%, clamp(330px, 36vw, 590px));
+    --offset: clamp(0px, 165px - 18vw, max(0px, 50vw - 182px));
+    &:has(.focus-backdrop[data-side="right"]) { --offset: clamp(min(0px, 182px - 50vw), 18vw - 165px, 0px); }
+    & :is(.focus-task, .focus-durations, .focus-timer-controls, .focus-primary, .focus-schedule) {
+      translate: var(--offset) 0;
+    }
+    & .focus-durations { gap: .6vw; grid-template-columns: repeat(3, 1fr) 1.46fr; }
+    & :is(.focus-durations button, .focus-minutes, .focus-timer-controls .focus-button) {
+      font-size: clamp(13px, 1.44vw, 20px);
+    }
+    & .focus-timer-controls .focus-button { padding-inline: .74em; }
+  }
+}
+@media (aspect-ratio <= 4/5) and (max-height: 750px) {
+  .focus-session-top .focus-timer-card { gap: 1vh; }
+  .focus-custom { gap: 1.7vh; }
+}
