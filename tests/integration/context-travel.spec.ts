@@ -61,3 +61,19 @@ it('books one linked trip, does not silently move the parent, rejects stale requ
   expect(() => invoke(req)).toThrow()
   expect(h.store.snapshot().events).toHaveLength(2)
 })
+
+it('keeps place extraction local and rejects places that do not occur in the source', async () => {
+  const generateReview = vi.fn().mockResolvedValueOnce({ok:true, data:'蓝桥服务台'})
+    .mockResolvedValueOnce({ok:true, data:'不存在的门店'})
+  const cloud = vi.fn()
+  const access = {
+    privateText: { kind:'ready', actualPresetId:'local', provider:{generateReview} },
+    text: {kind:'ready', actualPresetId:'custom', provider:{generateReview:cloud}}
+  }
+  registerTravelHandlers({aiRegistry:{current:() => access}} as unknown as AppContext)
+  const suggest = () => ipc.get(channels.travelPlace)!({},'去蓝桥服务台取件，取件码123456')
+  await expect(suggest()).resolves.toBe('蓝桥服务台')
+  expect(generateReview.mock.calls[0][1]).not.toContain('123456')
+  await expect(suggest()).rejects.toThrow('原文')
+  expect(cloud).not.toHaveBeenCalled()
+})

@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest'
-import { inferPlace, planTrip, delayPlan, type Route, type AgendaItem } from '@shared/context/travel'
+import { inferPlace, planTrip, delayPlan, extractDelay, type Route, type AgendaItem } from '@shared/context/travel'
 import { walkingRoute, projectStop } from '@main/services/walking-route'
 import { MINUTE_MS as m } from '@shared/time-kit'
 
@@ -7,6 +7,13 @@ function event(id: string, from: number, to: number, mobility: AgendaItem['mobil
   return { eventId: id, title: id, startAt: from*m, endAt: to*m, location: '教三楼', mobility }
 }
 const anchor = event('课', 100, 150)
+it('reads only cause and duration from local delay messages', () => {
+  expect(extractDelay('暴雨，我会晚到半小时')).toEqual({cause:'rain', minutes:30})
+  expect(extractDelay('堵车了，迟到二十分钟')).toEqual({cause:'traffic', minutes:20})
+  expect(extractDelay('列车延误 1 小时 20 分钟')).toEqual({cause:'late', minutes:80})
+  expect(extractDelay('晚上学习20分钟')).toBeUndefined()
+  expect(extractDelay('延误三天')).toBeUndefined()
+})
 const route: Route = { origin: '宿舍', destination: '教三楼', minutes: 10, source: 'manual',
   stops: [{ name: '南门驿站', meters: 75, position: 0.6 }, { name: '打印店', meters: 0, position: 0.2 }] }
 const tasks = ['取快递', '去南门驿站取包裹', '打印资料', '还书'].map((title, id) =>

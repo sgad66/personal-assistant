@@ -2,13 +2,17 @@
   container: gather / inline-size;
   min-width: 0;
   color: var(--ink);
+  background: var(--surface);
+  padding: clamp(14px, 3vw, 22px);
+  border-radius: var(--r-lg);
+  border: 1px solid var(--line);
   font-size: 14px;
   overflow-wrap: anywhere;
 }
 .gather-panel h3 { font-size: 18px; }
 .gather-panel h4 { font-size: 15px; }
 .gather-panel summary { cursor: pointer; }
-.gather-panel :is(p,small) { color: var(--muted); font-size: 13px; line-height: 1.65; }
+.gather-panel :is(p,small) { color: var(--ink-2); font-size: 13px; line-height: 1.65; }
 .gather-panel label { display: grid; gap: 5px; font-size: 13px; min-width: 0; }
 .gather-panel :is(input,select) {
   border: 1px solid var(--line-strong);

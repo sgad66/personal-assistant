@@ -1,5 +1,5 @@
 import type { WeekItem } from '../domain/types'
-import { DAY_MS, MINUTE_MS, overlapsWith } from '../time-kit'
+import { DAY_MS, MINUTE_MS, overlapsWith, parseDurationMs } from '../time-kit'
 
 export interface Stop {
   name: string
@@ -48,7 +48,7 @@ export interface Move {
   mobility: 'flexible' | 'low'
 }
 export type Cause = 'traffic' | 'rain' | 'late'
-export interface DraftRequest { cause: Cause; minutes: number }
+export interface DraftRequest { cause: Cause; minutes: number; incoming?: boolean }
 export interface DelayRequest {
   anchorId: string
   minutes: number
@@ -57,6 +57,16 @@ export interface DelayRequest {
 
 export const causeLabels = { traffic: '堵车', rain: '暴雨', late: '临时延误' }
 export const mobilityLabels = { fixed: '固定', flexible: '弹性', low: '低优先级弹性' }
+
+export function extractDelay(message: string): DraftRequest | undefined {
+  const tail = /(?:晚(?!上|餐|饭|安|间)|迟到|延[误迟后]|堵车|推迟|推后)([^。！？\n]{1,32})/.exec(message)?.[1]
+  if (!tail || !/小时|钟头|分钟|刻钟/.test(tail)) return
+  const duration = parseDurationMs(tail)
+  if (!duration) return
+  const minutes = Math.ceil(duration / MINUTE_MS)
+  if (minutes > 360) return
+  return { cause: /暴雨|大雨/.test(message) ? 'rain' : /堵车|拥堵/.test(message) ? 'traffic' : 'late', minutes }
+}
 
 export function inferPlace(title: string): string {
   const explicit = title.match(/(?:^|[\s，,])(?:去|到|在)?([^\s，,。]{0,14}?(?:菜鸟驿站|快递站|快递柜|图书馆|超市|打印店|文印店|便利店|药店|食堂|书店|驿站|快递点|校门|南门|北门|东门|西门))(?=取|寄|买|拿|还|借|打|复|[\s，,。]|$)/u)
@@ -101,6 +111,7 @@ export function planTrip(anchor: AgendaItem, agenda: readonly AgendaItem[], task
   const visits = new Map<Stop, Visit>()
   const skipped: { task: Errand; reason: string }[] = []
   let extra = 0
+  let count = 0
   const due = (task: Errand) => task.due ? Date.parse(task.due) : Infinity
   const ready = !booked && !isFlexible(anchor) && !anchor.isDeadlineOnly && !anchor.tripFor &&
     !!anchor.location && tidy(anchor.location) === tidy(route.destination)
@@ -120,8 +131,7 @@ export function planTrip(anchor: AgendaItem, agenda: readonly AgendaItem[], task
     }
     const prior = visits.get(stop)
     const detour = prior ? 0 : Math.ceil(2 * stop.meters / WALK_METERS_PER_MINUTE)
-    if (extra + stay + detour + route.minutes > available || (extra + stay + detour) > 120 || visits.size >= 20 && !prior ||
-        [...visits.values()].reduce((n, s) => n + s.errands.length, 0) >= 20) {
+    if (extra + stay + detour + route.minutes > available || extra + stay + detour > 120 || count >= 20) {
       skipped.push({ task, reason: '空档不足或超出单趟上限' })
       continue
     }
@@ -129,6 +139,7 @@ export function planTrip(anchor: AgendaItem, agenda: readonly AgendaItem[], task
     visit.errands.push(task)
     visit.stay += stay
     visits.set(stop, visit)
+    count++
     extra += stay + detour
   }
   const ordered = [...visits.values()].sort((a, b) => a.position - b.position)

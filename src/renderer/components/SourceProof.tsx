@@ -23,7 +23,12 @@ function ProofImage({ evidence, mediaId }: { evidence: SourceEvidence; mediaId: 
   return (
     <div className="source-proof-scroll">
       <span className="source-proof-image">
-        <img src={url} alt="来源截图" />
+        <img src={url} alt="来源截图" onLoad={event => {
+          const img = event.currentTarget
+          const viewport = img.closest<HTMLElement>('.source-proof-scroll')
+          if (!box || !viewport) return
+          viewport.scrollTop = Math.max(0, img.clientHeight * (box.top + box.bottom) / 2 - viewport.clientHeight / 2)
+        }} />
         {box && <span className="source-proof-region" aria-label="对应文字区域" style={{
           left: `${box.left * 100}%`, top: `${box.top * 100}%`,
           width: `${(box.right - box.left) * 100}%`, height: `${(box.bottom - box.top) * 100}%`

@@ -2222,7 +2222,7 @@ function bootstrapApp(): void {
       const urgent = message.type === 'chat' && message.payload.urgent === true
       if (shield.collect('friends', urgent)) return
       const body = message.type === 'schedule_invite' ? '有一条日程邀请待确认' : '收到一条好友消息'
-      notifier?.presentConcierge('好友互联', body + '，请前往「好友」查看。', urgent)
+      notifier?.presentFriend(body + '，请前往「好友」查看。', urgent)
     }
   }, () => mainWindow?.webContents)
   const gather = new GatherService(ctx)

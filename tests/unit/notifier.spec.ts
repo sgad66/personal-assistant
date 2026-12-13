@@ -18,6 +18,20 @@ vi.mock('electron', () => ({
 }))
 
 describe('Notifier', () => {
+  it('护盾放行前台紧急好友消息，点击后回到好友页', () => {
+    vi.mocked(Notification.isSupported).mockReturnValue(true)
+    onNotification.mockClear()
+    const send = vi.fn()
+    const win = {
+      isDestroyed: () => false, isVisible: () => true, isFocused: () => true, isMinimized: () => false,
+      show: vi.fn(), focus: vi.fn(), webContents: { send }
+    } as unknown as BrowserWindow
+    const notifier = new Notifier(() => win, silentLogger, { allowUrgentInFocus: () => true })
+    notifier.presentFriend('有紧急消息', true)
+    onNotification.mock.calls.find(([name]) => name === 'click')![1]()
+    expect(send).toHaveBeenCalledWith(IPC_CHANNELS.navigatePage, 'friends')
+  })
+
   it('启用护盾时仅紧急消息可打断专注，结束摘要在后台静音发送', () => {
     vi.mocked(Notification.isSupported).mockReturnValue(true)
     showNotification.mockClear()

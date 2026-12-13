@@ -381,7 +381,7 @@ export const useAiSettingsStore = create<AiSettingsState>((set, get) => ({
           saveError: undefined,
           pendingGap: undefined
         })
-        useAppStore.getState().setAiStatus(view.status, channelStatesOf(nextDraft, nextCatalog))
+        useAppStore.getState().setAiStatus(view.status, channelStatesOf(nextDraft, nextCatalog), view.privacySandbox)
         return true
       }
       set({

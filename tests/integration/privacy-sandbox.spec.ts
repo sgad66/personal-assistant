@@ -1,4 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
+import { createAppContext } from '@main/app-context'
+import { DesktopMonitorService } from '@main/monitor/monitor-service'
 import { MemoryVault } from '@main/ai/credential-vault'
 import { resolveAccess } from '@main/ai/provider-resolver'
 import { protectedCloudText } from '@main/ai/privacy-sandbox'
@@ -36,7 +41,11 @@ function cloudHarness() {
   return { harness, cloud, factory, image }
 }
 
-afterEach(() => vi.restoreAllMocks())
+const dirs: string[] = []
+afterEach(() => {
+  vi.restoreAllMocks()
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true })
+})
 
 describe('隐私沙盒和来源凭证', () => {
   it('原始截图只经本机 OCR 和本机解析，区域随日程保留，后续云请求不含原始媒体文本', async () => {
@@ -63,6 +72,66 @@ describe('隐私沙盒和来源凭证', () => {
     vi.spyOn(localMedia, 'extract').mockResolvedValue(fail('E_OCR_NO_TEXT', 'error.ocrNoText'))
     expect(await image()).toMatchObject({ ok: true, data: { state: 'failed' } })
     expect(factory).toHaveBeenCalledOnce()
+    expect(cloud).not.toHaveBeenCalled()
+  })
+
+  it('桌面监听不把屏幕文本发送给云模型，灵感碎片和旧记录不透传原始截图文本', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'pa-private-'))
+    dirs.push(dir)
+    const ctx = createAppContext({ userDataDir: dir, modelsDir: join(dir, 'models'), clock: () => now })
+    const parse = vi.fn(async (input: ParseRequest) => ok(localParse(input.description, now)))
+    const pack = vi.fn(async () => ok({ solved: ['完成'], stuckAt: [], firstStep: '继续' }))
+    const current = ctx.aiAccess()
+    ctx.aiRegistry.publish({
+      ...current,
+      text: { kind: 'ready', presetId: 'custom', endpoint: 'https://test.invalid', model: 'stub',
+        provider: protectedCloudText({ parse, buildKickoffPack: pack }) }
+    })
+    vi.spyOn(localMedia, 'extract').mockResolvedValueOnce(ok({
+      text: '明天下午三点开会', regions: [{ text: '明天下午三点开会', ...region }]
+    })).mockResolvedValue(ok({ text: '屏幕上的隐藏片段' }))
+    const monitor = new DesktopMonitorService({
+      ctx, userDataDir: dir, captureScreen: async () => ({
+        bytes: Buffer.from('fixture'), mimeType: 'image/jpeg', hash: 'fixture'
+      })
+    })
+    expect(await monitor.scanNow()).toMatchObject({ status: 'scheduled' })
+    expect(ctx.store.snapshot().events[0]?.evidence).toMatchObject({ label: '桌面截图', region })
+    expect(parse).not.toHaveBeenCalled()
+    await ctx.mind.dropFragment({
+      tempFilePath: ctx.tempFiles.stageBytes('test.png', Buffer.from('file'), 'image'), mimeType: 'image/png'
+    })
+    expect(ctx.mind.view().fragments[0]?.content).toContain('屏幕上的隐藏片段')
+    ctx.store.write(draft => {
+      draft.messages.push({
+        messageId: 'old', role: 'assistant', content: '旧识别原文', modality: 'text',
+        sourceLabel: '图片识别：本机', createdAt: now, status: 'parsed'
+      })
+    })
+    await ctx.mind.generateKickoffNow()
+    expect(pack).toHaveBeenCalledOnce()
+    expect(JSON.stringify(pack.mock.calls)).not.toMatch(/屏幕上的隐藏片段|旧识别原文|明天下午三点开会/)
+    const reopened = createAppContext({ userDataDir: dir, modelsDir: join(dir, 'models'), clock: () => now })
+    expect(reopened.store.loadFailed).toBe(false)
+    expect(reopened.store.snapshot().events[0]?.evidence).toMatchObject({ region })
+    expect(reopened.aiAccess().privateText?.kind).toBe('ready')
+  })
+
+  it('引用截图时不把原文转交云端，补充时间后仍能回看凭证', async () => {
+    const { harness, cloud, image } = cloudHarness()
+    vi.spyOn(localMedia, 'extract').mockResolvedValue(ok({ text: '下周一有个会' }))
+    const first = await image()
+    if (!first.ok) throw new Error('未返回识别结果')
+    expect(first.data.state).toBe('clarifying')
+    const next = await harness.conversation.resolve({ kind: 'supplement', text: '下午三点，大概一小时' })
+    expect(next).toMatchObject({ data: { state: 'idle' } })
+    expect(harness.store.snapshot().events[0]?.evidence).toMatchObject({
+      excerpt: '下周一有个会', messageId: first.data.userMessage.messageId
+    })
+    await harness.conversation.submit({
+      ...harness.envelope('再复述一遍'),
+      quotes: [{ messageId: first.data.userMessage.messageId, role: 'user', excerpt: '下周一有个会' }]
+    })
     expect(cloud).not.toHaveBeenCalled()
   })
 

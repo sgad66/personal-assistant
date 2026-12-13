@@ -130,6 +130,7 @@ function isScreenScanIntent(text: string): boolean {
 }
 
 export class ConversationOrchestrator {
+  private privateContext = false
   private activeTrace: readonly ChannelSourceTrace[] | undefined = undefined
   private activeImportLabel: string | undefined = undefined
   private activeSourceMediaId: string | undefined = undefined
@@ -211,11 +212,17 @@ export class ConversationOrchestrator {
     now: number,
     hooks?: SubmitHooks,
     turnImageMediaId?: string,
-    preserveUserText = false
+    preserveUserText = false,
+    inherited?: PendingIntent
   ): Promise<Result<ConversationTurn>> {
     this.activeQuotes = envelope.quotes
     this.activeWebBundle = undefined
     this.activeSourceMediaId = turnImageMediaId
+    const quotedIds = new Set(envelope.quotes?.map(quote => quote.messageId))
+    const quotedPrivate = quotedIds.size > 0 && this.deps.store.snapshot().messages.some(message =>
+      quotedIds.has(message.messageId) && (message.privateContext || message.modality !== 'text' || message.media?.length))
+    const inheritedMedia = !!inherited && inherited.sourceModality !== 'text'
+    this.privateContext = inheritedMedia || quotedPrivate || envelope.parts.some(part => part.kind !== 'text' || containsSensitiveText(part.text))
     try {
       const plainText =
         envelope.modality === 'text' && !envelope.attachment
@@ -252,7 +259,7 @@ export class ConversationOrchestrator {
         }
       }
 
-      const webSafe = plainText && !containsSensitiveText(plainText)
+      const webSafe = plainText && !this.privateContext
       if (webSafe && this.deps.web) {
         const openIntent = detectOpenWebIntent(plainText)
         if (openIntent) {
@@ -349,6 +356,7 @@ export class ConversationOrchestrator {
       const contextHints = [...webHints, ...memoryHints, ...quotedHints, ...historyHints]
       if (this.deps.concierge) contextHints.push(this.deps.concierge.context(now))
       const parsed = await this.deps.parser.parse(envelope, {
+        fromScreen: inheritedMedia || quotedPrivate,
         referenceTime: now,
         timeZone: this.deps.timeZone,
         ...(contextHints.length > 0 ? { contextHints } : {}),
@@ -411,6 +419,11 @@ export class ConversationOrchestrator {
           source?.text ?? outcome.description, label, item, userMessage.messageId,
           index === 0 && mediaId !== turnImageMediaId ? undefined : source?.regions
         )
+        if (inheritedMedia && inherited) {
+          item.sourceModality = inherited.sourceModality
+          item.sourceMediaId = inherited.sourceMediaId
+          if (inherited.evidence) item.evidence = inherited.evidence
+        }
       }
       const outcomeQuotes: MessageQuote[] = [
         ...(envelope.quotes ?? []),
@@ -492,6 +505,7 @@ export class ConversationOrchestrator {
       const goalNote = await this.createGoalsOf(outcome, now)
       return this.handleOutcome(outcome, userMessage, modality, now, goalNote)
     } finally {
+      this.privateContext = false
       this.activeImportLabel = undefined
       this.activeTrace = undefined
       this.activeQuotes = undefined
@@ -584,7 +598,7 @@ export class ConversationOrchestrator {
       }
       const base = session.pendingIntent?.originalText ?? session.pendingInput ?? ''
       const merged = `${base}${base.length > 0 ? '，' : ''}${command.text}`.trim()
-      const resumed = await this.resumeText(merged, userMessage, now)
+      const resumed = await this.resumeText(merged, userMessage, now, session.pendingIntent)
       if (!resumed.ok) {
         this.activeTrace = this.deps.parser.lastSourceTrace()
         const failureInfo = this.deps.parser.lastFailure()
@@ -741,7 +755,7 @@ export class ConversationOrchestrator {
         const assistant = this.appendAssistant('请重新描述要安排的事情。', 'parsed', now)
         return ok(this.turn('idle', userMessage, assistant))
       }
-      const resumed = await this.resumeText(text, userMessage, now)
+      const resumed = await this.resumeText(text, userMessage, now, session.pendingIntent)
       if (!resumed.ok) {
         const assistant = this.appendAssistant(errorText(resumed.error.code), 'failed', now)
         this.setSession({ state: 'failed', pendingInput: text }, now)
@@ -846,13 +860,13 @@ export class ConversationOrchestrator {
     return run
   }
 
-  private async resumeText(text: string, userMessage: ConversationMessage, now: number): Promise<Result<ConversationTurn>> {
+  private async resumeText(text: string, userMessage: ConversationMessage, now: number, inherited?: PendingIntent): Promise<Result<ConversationTurn>> {
     const envelope: SubmitEnvelope = {
       clientMessageId: crypto.randomUUID(),
       modality: 'text',
       parts: [{ kind: 'text', text }]
     }
-    return this.runSubmit(envelope, userMessage, now, undefined, undefined, true)
+    return this.runSubmit(envelope, userMessage, now, undefined, inherited?.sourceMediaId, true, inherited)
   }
 
   private contextHintsOf(excludeMessageId: string): string[] {
@@ -1524,6 +1538,7 @@ export class ConversationOrchestrator {
     const message: ConversationMessage = {
       messageId: `msg_${now.toString(36)}_${Math.random().toString(36).slice(2, 8)}`,
       role: 'assistant',
+      ...(this.privateContext ? { privateContext: true } : {}),
       content: this.activeWebBundle ? content : content.slice(0, 1000),
       modality: media && media.length > 0 ? 'image' : 'text',
       createdAt: now,

@@ -64,11 +64,26 @@ export default function AssignmentTodos({ now, embedded = false }: { readonly no
   const [title, setTitle] = useState('')
   const [due, setDue] = useState('')
   const [place, setPlace] = useState<string>()
+  const [extracting, setExtracting] = useState(false)
   const [minutes, setMinutes] = useState('5')
   const location = place ?? inferPlace(title)
   const [editing, setEditing] = useState<string>()
   const [error, setError] = useState('')
   const sorted = sortAssignments(items, sort)
+
+  async function suggestPlace(): Promise<void> {
+    setError('')
+    setExtracting(true)
+    try {
+      const value = await window.pa.schedule.suggestPlace(title)
+      if (titleInput.current?.value === title) setPlace(value)
+    } catch (err) {
+      if (titleInput.current?.value === title) setError(err instanceof Error
+        ? err.message.replace(/^Error invoking remote method '[^']+':\s*(Error:\s*)?/, '') : '请手动填写地点。')
+    } finally {
+      setExtracting(false)
+    }
+  }
 
   function changeSort(value: AssignmentSort): void {
     setSort(value)
@@ -134,8 +149,12 @@ export default function AssignmentTodos({ now, embedded = false }: { readonly no
         </label>
         <label>
           地点或场景{place === undefined && location ? ' · 自动识别' : ''}
-          <input value={location} maxLength={100} placeholder="如南门驿站" onChange={e => setPlace(e.target.value)} />
+          <input value={location} maxLength={100} disabled={extracting} placeholder="如南门驿站" onChange={e => setPlace(e.target.value)} />
         </label>
+        {title.trim() && !location && <button className="btn btn-quiet btn-sm" type="button" disabled={extracting}
+          title="只使用本机轻量模型，从待办原文提取地点" onClick={() => void suggestPlace()}>
+          {extracting ? '识别中…' : '本机 AI 提取地点'}
+        </button>}
         {location.trim() && <label className="assignment-stay">办理分钟
           <input type="number" value={minutes} min={1} max={120} required onChange={e => setMinutes(e.target.value)} />
         </label>}

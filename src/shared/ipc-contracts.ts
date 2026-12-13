@@ -207,6 +207,7 @@ export const IPC_CHANNELS = {
   agentStream: 'event:agent-stream',
   scheduleWeek: 'schedule:week',
   travelRoute: 'context:route',
+  travelPlace: 'context:place',
   travelCreate: 'context:trip',
   travelDelay: 'context:delay',
   travelDraft: 'context:draft',
@@ -346,6 +347,7 @@ export interface BootstrapRequest {
 }
 
 export interface HomeState {
+  readonly privacySandbox?: boolean
   readonly contractVersion: number
   readonly currentWeekStart: number
   readonly timeZone: string
@@ -842,6 +844,7 @@ export interface AiConnectionTestResult {
 }
 
 export interface AiConfigChangedNotice {
+  readonly privacySandbox?: boolean
   readonly revision: number
   readonly status: AccessStatus
   readonly channelStates?: Readonly<Record<AiChannelKind, ChannelAvailability>>
@@ -903,6 +906,7 @@ export interface PaBridge {
   }
   schedule: {
     route(input: import('./context/travel').MapQuery): Promise<import('./context/travel').Route>
+    suggestPlace(title: string): Promise<string>
     bookTrip(input: import('./context/travel').Booking): Promise<CreateOutcome>
     delay(input: import('./context/travel').DelayRequest): Promise<void>
     draft(input: import('./context/travel').DraftRequest): Promise<string>
@@ -962,7 +966,7 @@ export interface PaBridge {
     readClipboard(): Promise<ClipboardSnapshotDto>
     onClipboardUfo(callback: (payload: ClipboardSnapshotDto) => void): () => void
     openAgent(): Promise<void>
-    onNavigate(callback: (page: 'home' | 'agent' | 'darkroom' | 'week' | 'board' | 'goals' | 'settings') => void): () => void
+    onNavigate(callback: (page: 'home' | 'agent' | 'darkroom' | 'week' | 'board' | 'goals' | 'settings' | 'friends') => void): () => void
   }
   web: {
     getSettings(): Promise<WebSettings>

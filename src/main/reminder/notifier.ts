@@ -112,6 +112,10 @@ export class Notifier {
     this.presentSystem(title, body, 'agent', urgent)
   }
 
+  presentFriend(body: string, urgent: boolean): void {
+    this.presentSystem('好友互联', body, 'friends', urgent)
+  }
+
   presentMind(title: string, body: string, targetPage: 'home' | 'agent' = 'home'): void {
     this.presentSystem(title, body, targetPage)
   }
@@ -123,12 +127,14 @@ export class Notifier {
   private presentSystem(
     title: string,
     body: string,
-    targetPage?: 'agent' | 'week' | 'home',
+    targetPage?: 'agent' | 'week' | 'home' | 'friends',
     urgent = false,
     digest = false
   ): void {
-    const interrupt = urgent && this.options?.allowUrgentInFocus?.() && this.options?.isFocusMode?.()
-    if (!interrupt && !digest && this.options?.isFocusMode?.()) return
+    const focus = this.options?.isFocusMode?.()
+    // Friend messages have no equivalent foreground toast.
+    const interrupt = urgent && this.options?.allowUrgentInFocus?.() && (focus || targetPage === 'friends')
+    if (!interrupt && !digest && focus) return
     const window = this.getWindow()
     if (!interrupt && window && !window.isDestroyed() && window.isVisible() && window.isFocused()) return
     if (!Notification.isSupported()) return

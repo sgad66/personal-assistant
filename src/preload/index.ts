@@ -165,6 +165,7 @@ const api: PaBridge = {
   },
   schedule: {
     route: input => ipcRenderer.invoke(IPC_CHANNELS.travelRoute, input),
+    suggestPlace: title => ipcRenderer.invoke(IPC_CHANNELS.travelPlace, title),
     bookTrip: input => ipcRenderer.invoke(IPC_CHANNELS.travelCreate, input),
     delay: input => ipcRenderer.invoke(IPC_CHANNELS.travelDelay, input),
     draft: input => ipcRenderer.invoke(IPC_CHANNELS.travelDraft, input),
@@ -264,11 +265,7 @@ const api: PaBridge = {
     onClipboardUfo: (callback: (payload: ClipboardSnapshotDto) => void) =>
       subscribe<ClipboardSnapshotDto>(IPC_CHANNELS.desktopClipboardUfo, callback),
     openAgent: () => ipcRenderer.invoke(IPC_CHANNELS.desktopOpenAgent) as Promise<void>,
-    onNavigate: (callback: (page: 'home' | 'agent' | 'darkroom' | 'week' | 'board' | 'goals' | 'settings') => void) =>
-      subscribe<'home' | 'agent' | 'darkroom' | 'week' | 'board' | 'goals' | 'settings'>(
-        IPC_CHANNELS.navigatePage,
-        callback
-      )
+    onNavigate: (callback) => subscribe(IPC_CHANNELS.navigatePage, callback)
   },
   monitor: {
     getState: () => ipcRenderer.invoke(IPC_CHANNELS.monitorGetState) as Promise<MonitorViewDto>,

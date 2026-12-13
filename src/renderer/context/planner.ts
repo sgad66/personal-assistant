@@ -100,6 +100,7 @@ export function nextTrip(agenda: AgendaItem[], now: number, tasks: Errand[], rou
     const plan = planTrip(anchor, agenda, tasks, route, now)
     if (plan.visits.length) return { anchor, plan }
   }
+  return undefined
 }
 
 export function sampleDay(now: number) {

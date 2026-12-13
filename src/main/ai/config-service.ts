@@ -216,6 +216,7 @@ export class AiConfigService {
     this.deps.registry.publish(access)
     this.deps.emit({
       revision: this.deps.registry.current().revision,
+      privacySandbox: next.privacySandbox !== false,
       status,
       channelStates: this.channelStatesOf(this.project(next))
     })

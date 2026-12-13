@@ -509,6 +509,7 @@ function normalizeConversationMessageItem(raw: unknown): ConversationMessage | u
     role: raw.role,
     content: raw.content,
     modality: oneOf(raw.modality, MESSAGE_MODALITY_VALUES, 'text'),
+    ...(raw.privateContext === true ? { privateContext: true } : {}),
     createdAt: raw.createdAt,
     status: oneOf(raw.status, MESSAGE_STATUS_VALUES, 'parsed'),
     ...(typeof raw.relatedEventId === 'string' && raw.relatedEventId.length > 0

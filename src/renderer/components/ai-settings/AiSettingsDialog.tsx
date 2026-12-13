@@ -275,14 +275,14 @@ export default function AiSettingsDialog({
                 )}
               </fieldset>
               <div className="settings-service-preset">
-                <span>文字、图片和语音可以共用火山方舟的 <strong>Doubao-Seed-2.1-lite</strong>。</span>
+                <span>可为三个通道预设火山方舟的 <strong>Doubao-Seed-2.1-lite</strong>。开启沙盒时图片和语音仍留在本机。</span>
                 <button
                   type="button"
                   className="btn btn-quiet btn-sm"
                   disabled={saving}
                   onClick={applyDoubaoAllChannels}
                 >
-                  全部使用豆包
+                  预设豆包
                 </button>
               </div>
 

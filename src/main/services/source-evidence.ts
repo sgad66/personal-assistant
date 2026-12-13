@@ -16,8 +16,9 @@ export function sourceEvidence(
     item.title.split(/[\s，。、,：:（）()]+/).filter(term => term.length >= 2 && text.includes(term))
       .sort((a, b) => b.length - a.length)[0]
   const at = highlight ? text.indexOf(highlight) : 0
-  const start = Math.max(0, at - 56)
-  const excerpt = text.slice(start, start + 220)
+  const start = Math.max(0, at - 56, text.lastIndexOf('\n', at) + 1)
+  const lineEnd = text.indexOf('\n', at + (highlight?.length ?? 0))
+  const excerpt = text.slice(start, lineEnd === -1 ? start + 220 : Math.min(lineEnd, start + 220))
   const matched = highlight && regions?.find(region =>
     region.text.includes(highlight) || (region.text.length > 1 && highlight.includes(region.text)))
   return {

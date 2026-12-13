@@ -35,3 +35,4 @@
 ## 情境助手
 
 - `renderer/context/` 由更多、周日程进入。顺路、连锁推演在 `shared/context/travel.ts`，`main/ipc/travel.ts` 校验确认，`ScheduleService.rescheduleBatch` 原子保存时间并重排提醒。护盾和节奏规则见 `main/reminder/shield.ts`、`rhythm.ts`，共享契约在 `shared/shield.ts`。
+- 地图请求和折线投影见 `main/services/walking-route.ts`，路线保存在 pa-routes-v1。沙盒见 `main/ai/provider-resolver.ts`、`privacy-sandbox.ts`、`shared/privacy.ts`，溯源在 `main/services/source-evidence.ts`、`renderer/components/SourceProof.tsx`。邀约在 `main/gather/` 与 `shared/gather.ts`，桥接从 `main/index.ts` 进入。联调见 `tests/e2e/context-assistant.spec.ts`。

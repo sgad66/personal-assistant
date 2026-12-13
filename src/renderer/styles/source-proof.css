@@ -1,3 +1,15 @@
+.agent-rail .privacy-status {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  cursor: pointer;
+  gap: 6px;
+}
+
+.agent-rail .privacy-status:hover {
+  text-decoration: underline;
+}
+
 .source-proof {
   min-width: 0;
   margin: 10px 0;
@@ -47,4 +59,8 @@
   position: absolute;
   outline: 2px solid #ff9a13;
   background: #ffd21538;
+}
+
+.source-proof[open] + .drawer-shot-card :is(.drawer-shot-thumb-btn, .drawer-shot-expired) {
+  display: none;
 }

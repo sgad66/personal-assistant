@@ -92,6 +92,7 @@ export interface MessageMediaAttachment {
 }
 
 export interface ConversationMessage {
+  privateContext?: boolean
   messageId: string
   role: MessageRole
   content: string

@@ -178,7 +178,7 @@ export default function App(): React.ReactElement {
       setSummary(payload.startedEventCount)
     })
     const offAi = window.pa.app.onAiConfigChanged((notice) => {
-      setAiStatus(notice.status, notice.channelStates)
+      setAiStatus(notice.status, notice.channelStates, notice.privacySandbox)
     })
     const showProactiveToast = (toast: ProactiveToast): void => {
       if (!bodyRef.current) return

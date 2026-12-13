@@ -5,6 +5,7 @@ export type MindFragmentPolarity = 'neutral' | 'win' | 'struggle' | 'idea'
 export type MindOrbHue = 'amber' | 'coral' | 'sage' | 'violet' | 'sky'
 
 export interface MindFragment {
+  readonly localOnly?: boolean
   readonly fragmentId: string
   readonly kind: MindFragmentKind
   readonly content: string
