@@ -5,8 +5,9 @@
 | 编号 | 状态与依据 | 下次处理入口及验收条件 |
 | --- | --- | --- |
 | H1 | 独立 HTML，和专注页无依赖 | 根目录 `croc-ride.html`。自行车在游泳的鳄鱼背上行驶，离线打开，验收播放控制和窄屏构图。 |
-| F16 | 经典与星云室内人物 | 从 reader、desk、companion-art 和 hand 入手，复核双手分区、耳机、手臂与布料、十景光色及原有动作。 |
-| F18 | F16、F17 后 | 更新 renderer-focus 测试，运行检查和隔离 Electron 实景验收，核对桌面与窄屏、暂停及减弱动态。 |
+| F19 | 取代 F16 分件方案 | 经典与星云各六个本地 WebM 和对应海报。按场景复核手臂、手指、耳机、书桌与光影，确保 12 景视频可循环。 |
+| F20 | 依赖 F19 清单 | SceneBackdrop 接入播放器，清理分件渲染，保留人物开关、无人物环境、像素和设置。 |
+| F18 | F19、F20 后 | 更新 renderer-focus 测试，运行检查和隔离 Electron 实景验收，核对桌面与窄屏、视频循环、暂停及减弱动态。 |
 | DOC-1 | 已确认文档差异。README 的教程有 11 步和 10 步两种写法，当前 `TOUR_STEPS` 有 9 项。 | 核对 `src/renderer/components/onboarding/onboarding-steps.ts`。若更新说明，按实际入口和交互统一文案。 |
 | DOC-2 | 已确认说明不完整。README 对密钥加密的描述未覆盖回退路径，`docs/social.md` 仍称开发默认目录为 `.app-data`。 | 参照 [D3、D7](DECISIONS.md) 和 `src/main/index.ts`。更新说明时区分默认目录、环境变量覆盖、AI 凭据与好友私钥的处理。 |
 

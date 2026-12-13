@@ -4,7 +4,8 @@
 
 - 2026-12-13 北京时间 · main 从 a2092f6 干净工作树开始，已查 76e53bd 到 HEAD，起初只有交接文档变化。核对自动同步 ce0fec3 收录第一阶段记录和像素坐姿。本轮未手动提交或推送。
 - F17 完成，三景由跑步改成树下坐憩，沿用 trail 标识，移除 gait、runner 与轨迹，星云新增树景。像素五个室内场景 1505 帧与之前逐点一致。实绘三景，手势、像素伙伴及页面 3 文件 54 项测试通过。
-- 22:01 · F16 在做，内置图像工具输出已转为本地 WebP，握笔细节经用户指出已重绘、替换图集中旧格。新袖管与手型尚待接入 reader、companion-art、hand 和 desk，手腕与手指、双手顺序、室内光影待验。F18 需构建并运行仓库外 %TEMP%/pa-focus-review-13/focus.cjs review 和全量检查。Browser plugin not available，采用现有 Playwright。仓库外同目录 render.cjs 可快速检查室内姿势。无在途命令。
+- 最新需求改为直接循环播放视频，放弃 F16 试验。已核对 ce0fec3 到 8c6e81c 自动同步收录中间态，含新旧分件、F17 与测试调整。分件试验 1 项图层旧断言失败，后续随整个骨骼模块移除。Browser plugin not available，沿用仓库 Playwright。
+- 22:08 · F19–20 进行中。内置原画生成中，准备在仓库外 %TEMP%/pa-focus-review-13 用 Node Canvas 和独立 FFmpeg 合成 12 景，产物放 src/renderer/assets/focus/loops/{classic,nebula}/同场景名.webm 与 .webp。播放器及单测、隔离 Electron 脚本并行修改。待素材到位后做 F18，尚未运行构建和全量测试。
 
 ## 近期里程碑
 

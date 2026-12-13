@@ -25,6 +25,16 @@
   width: 100%;
   height: 100%;
 }
+.focus-loop, .focus-loop-poster {
+  object-fit: cover;
+  object-position: left bottom;
+}
+[data-side="right"] :is(.focus-loop, .focus-loop-poster) { object-position: right bottom; }
+.focus-loop-light { background: radial-gradient(ellipse at 18% 40%, #ffbe5b3b, transparent 55%); }
+[data-scene="cafe"] .focus-loop-light,
+[data-scene="code"] .focus-loop-light { background: radial-gradient(ellipse at 80% 54%, #ffab4436, transparent 54%); }
+[data-style="nebula"] .focus-loop-light { background: radial-gradient(ellipse at 82% 34%, #6dbbff42, transparent 54%); }
+[data-style="nebula"][data-scene="trail"] .focus-loop-light { background: radial-gradient(ellipse at 16% 20%, #6ae1ff45, transparent 55%); }
 .focus-backdrop[data-style="pixel16"] .focus-landscape > * { image-rendering: pixelated; }
 .focus-backdrop:not([data-scene="plain"])::after {
   content: "";
