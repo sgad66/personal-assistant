@@ -121,6 +121,12 @@ test('写代码自动匹配场景，暂停冻结动画，浮窗与主窗口共�
     await expect(button('专注')).toBeVisible()
     const video = page.locator('video.focus-loop')
     const position = () => video.evaluate(el => (el as unknown as SceneVideo).currentTime)
+    const resizeFilm = async (width: number, height: number) => {
+      await page.setViewportSize({ width, height })
+      // Electron can still report the preceding portrait layout for one frame.
+      await expect.poll(async () => (await video.boundingBox())?.width).toBeCloseTo(width, 0)
+      return (await video.boundingBox())!
+    }
     for (const [theme, library] of [['classic', '日光图书馆'], ['nebula', '轨道书舱']]) {
       await page.emulateMedia({ reducedMotion: 'reduce' })
       await page.setViewportSize({ width: 390, height: 844 })
@@ -147,11 +153,26 @@ test('写代码自动匹配场景，暂停冻结动画，浮窗与主窗口共�
       expect(panel.x + panel.width).toBeLessThanOrEqual(390)
       expect(panel.y + panel.height).toBeLessThanOrEqual(844)
       await page.keyboard.press('Escape')
+      await page.getByLabel('专注事项', { exact: true }).fill('画画')
+      await expect(page.locator('.focus-backdrop[data-scene="studio"]')).toBeVisible()
+      for (const [width, height] of [[650, 660], [850, 710], [1140, 785], [1366, 768]]) {
+        const film = await resizeFilm(width, height)
+        // A cover crop can bring the near edge of the easel under the controls.
+        // Measure that edge using the actual 16:9 frame, including cropped pixels.
+        const frameWidth = Math.max(film.width, film.height * 16 / 9)
+        for (const selector of ['.focus-task', '.focus-durations', '.focus-custom .focus-primary']) {
+          const box = (await page.locator(selector).boundingBox())!
+          if (theme === 'classic') {
+            expect(box.x + box.width).toBeLessThan(film.x + film.width - frameWidth * .29)
+          } else {
+            expect(box.x).toBeGreaterThan(film.x + frameWidth * .31)
+          }
+        }
+      }
       await page.getByLabel('专注事项', { exact: true }).fill('写代码')
       await expect(scene).toBeVisible()
       for (const [width, height] of [[650, 660], [941, 557], [1366, 768]]) {
-        await page.setViewportSize({ width, height })
-        const plate = (await video.boundingBox())!
+        const plate = await resizeFilm(width, height)
         // Keep the workspace controls clear of the animated desk.
         for (const selector of ['.focus-task', '.focus-durations']) {
           const controls = (await page.locator(selector).boundingBox())!

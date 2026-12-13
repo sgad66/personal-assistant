@@ -172,6 +172,22 @@ html[data-ui-theme] .focus-scene-menu input {
     mask-image: linear-gradient(transparent, #000 21%);
   }
 }
+/* Both sides of the 16:9 film are composed around the desk and easel.
+   Preserve its full width so the controls never shift over the painter. */
+@media (4/5 < aspect-ratio < 16/9) {
+  .focus-landscape:has(.focus-loop, .focus-loop-poster) {
+    width: 100%;
+    height: 56.25vw;
+    mask-image: linear-gradient(transparent, #000 min(21%, 100vh - 56.25vw));
+  }
+}
+@media (aspect-ratio > 16/9) {
+  .focus-backdrop:is([data-scene="studio"], [data-style="classic"][data-scene="code"]) .focus-landscape:has(.focus-loop, .focus-loop-poster) {
+    height: 100%;
+  }
+  [data-scene="studio"] :is(.focus-loop, .focus-loop-poster) { object-position: center 40%; }
+  [data-style="classic"][data-scene="code"] :is(.focus-loop, .focus-loop-poster) { object-position: center 68%; }
+}
 @media (max-aspect-ratio: 4/5) {
   .focus-landscape {
     height: min(63vh, 143vw);

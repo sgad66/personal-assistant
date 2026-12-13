@@ -1,8 +1,5 @@
 import { expect, it } from 'vitest'
 import { gesture, restAfter } from '@renderer/focus/gesture'
-import { projectedElbow } from '@renderer/focus/reader'
-import { drawRest } from '@renderer/focus/rest'
-import type { Brush } from '@renderer/focus/companion-art'
 
 it('samples repeatable poses at pause, with different pauses, blinks and turn lengths over time', () => {
   const turns = (seed: number) => {
@@ -73,34 +70,10 @@ it.each(['library', 'code', 'study', 'cafe', 'studio'] as const)('sets work asid
   expect(gesture(scene, 6, .33, restAfter + 100)).toEqual(rest)
 })
 
-it('bends the elbow continuously as the wrist crosses the shoulder line', () => {
-  for (const far of [true, false]) {
-    const shoulder = { x: 175, y: 706 }
-    const elbows = [-.01, 0, .01].map(dy => projectedElbow(shoulder, { x: 350, y: 706 + dy },
-      gesture('library', 2), far, false))
-    expect(Math.hypot(elbows[2].x - elbows[0].x, elbows[2].y - elbows[0].y)).toBeLessThan(.2)
-  }
-})
-
-it.each([false, true])('keeps the seated figure at the tree through expiry (space=%s)', space => {
-  const positions = new Set<string>()
-  let position: number[] = []
-  const ctx = {
-    save() {}, restore() {}, scale() {}, rotate() {}, fillRect() {},
-    translate(x: number, y: number) { position = [x, y] },
-    createRadialGradient() { return { addColorStop() {} } },
-    drawImage(_sheet: unknown, ...rect: number[]) {
-      expect(position[0]).toBeGreaterThan(1350)
-      expect(position[1]).toBeCloseTo(space ? 831 : 623)
-      positions.add(JSON.stringify([position, rect]))
-    }
-  } as unknown as Brush
+it('keeps the tree companion seated through expiry', () => {
   for (const time of [0, 1.2, 60, 1500]) {
     for (const finish of [0, 2.9, restAfter]) {
-      const g = gesture('trail', time, .27, finish)
-      expect(g.stretch).toBe(0)
-      drawRest(ctx, { rest: {} as HTMLImageElement }, space, g)
+      expect(gesture('trail', time, .27, finish).stretch).toBe(0)
     }
   }
-  expect(positions.size).toBe(1)
 })

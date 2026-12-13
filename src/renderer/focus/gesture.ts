@@ -54,11 +54,9 @@ export function gesture(scene: FocusScene, t: number, seed = 0, finish = 0) {
   const line = t % 3.6
   const scribble = (ease(0, 2.93, line) - ease(3, 3.6, line)) * 17
     + Math.sin(t * 13.2) * 2 + .76 * Math.cos(t * 16.1)
-  const typing = ease(-.94, -.32, Math.sin(1.8 * t + seed)) * (1 - reach) * (1 - settle)
-  const tap = (.5 + .5 * Math.sin(13 * t + Math.sin(t * 1.8))) * typing
-  const farTap = (.5 + .5 * Math.cos(16.1 * t + seed + Math.sin(2.4 * t))) * typing
+  const tap = Math.sin(13 * t + Math.sin(t * 1.8)) * ease(-.94, -.32, Math.sin(1.8 * t + seed)) * (1 - reach) * (1 - settle)
   return {
-    blink: mix(blink, 1, stretch), breath, flutter, stroke, scribble, tap, farTap,
+    blink: mix(blink, 1, stretch), breath, flutter, stroke, scribble, tap,
     look, write, grip, leaf, cup, sip, reach, settle, releaseBrush, stretch,
     nod: .019 * breath + .009 * flutter + .075 * write + .046 * grip - .31 * look
       - .16 * cup - .13 * settle - .24 * stretch
