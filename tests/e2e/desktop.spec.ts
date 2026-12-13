@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { _electron as electron, type Page } from 'playwright'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -13,6 +13,8 @@ function nextWeekDate(offset: number): string {
 
 async function withDesktop(run: (page: Page) => Promise<void>): Promise<void> {
   const dir = mkdtempSync(join(tmpdir(), 'pa-desktop-flow-'))
+  // Scheduled check-ins run at startup and would replace the empty conversation.
+  writeFileSync(join(dir, 'monitor-state.json'), JSON.stringify({ settings: { checkinEnabled: false } }))
   const app = await electron.launch({
     args: ['.'],
     env: { ...process.env, PA_USER_DATA: dir, PA_SHARED_DIR: join(dir, 'shared'), PA_SPLASH_MS: '100' }
@@ -22,9 +24,6 @@ async function withDesktop(run: (page: Page) => Promise<void>): Promise<void> {
       await app.waitForEvent('window', { predicate: w => w.url().startsWith('file:') })
     const errors: string[] = []
     page.on('pageerror', error => errors.push(error.message))
-    // A scheduled check-in can cover the test controls or replace the empty chat.
-    await page.waitForSelector('.app-shell')
-    await page.evaluate(() => window.pa.monitor.updateSettings({ checkinEnabled: false }))
     await page.getByText('跳过教程', { exact: true }).click()
     await run(page)
     expect(errors).toEqual([])

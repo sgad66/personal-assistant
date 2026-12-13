@@ -1881,8 +1881,8 @@ html[data-ui-theme="pixel16"] ::-webkit-scrollbar-thumb {
     padding: 5px 8px 4px;
   }
 
-  html[data-ui-theme="pixel16"] .pixel-tab {
-    padding: 4px clamp(4px, calc(5vw - 13px), 8px);
+  html[data-ui-theme="pixel16"] #top-nav-bar .pixel-tab {
+    padding: 4px clamp(4px, calc(5vw - 14px), 7px);
     font-size: 12px;
   }
 
