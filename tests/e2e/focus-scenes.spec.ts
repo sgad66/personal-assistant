@@ -153,7 +153,15 @@ test('写代码自动匹配场景，暂停冻结动画，浮窗与主窗口共�
       expect(panel.x + panel.width).toBeLessThanOrEqual(390)
       expect(panel.y + panel.height).toBeLessThanOrEqual(844)
       await page.keyboard.press('Escape')
-      await page.getByLabel('专注事项', { exact: true }).fill('画画')
+      // In portrait the window and the companion must both remain in frame.
+      const tasks = theme === 'classic' ? ['画画'] : ['做题', '写小说', '画画']
+      for (const task of tasks) {
+        await page.getByLabel('专注事项', { exact: true }).fill(task)
+        const film = await resizeFilm(390, 844)
+        expect(film.x).toBeCloseTo(0, 0)
+        expect(film.height).toBeCloseTo(390 * 9 / 16, 0)
+        expect(film.y + film.height).toBeLessThan((await page.locator('.focus-tools').boundingBox())!.y)
+      }
       await expect(page.locator('.focus-backdrop[data-scene="studio"]')).toBeVisible()
       for (const [width, height] of [[650, 660], [850, 710], [1140, 785], [1366, 768]]) {
         const film = await resizeFilm(width, height)
