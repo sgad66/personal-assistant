@@ -44,6 +44,17 @@ describe('本地截图解析', () => {
       expect(parse(instruction), instruction).toMatchObject({ intentKind: 'chitchat', candidates: [] })
     }
   })
+
+  it('按图片序号和点名的课程作答，保留原始序号用于来源定位', () => {
+    const timetable = '11月16日\n08:30-09:30 高等数学 教三201\n10:00-11:30 大学英语 主楼302'
+    const ask = (question: string) => parseImageInput({ texts: [card, timetable], question }, REF)
+    expect(ask('第2张图的大学英语在哪个教室？').replyText).toContain('主楼302')
+    expect(ask('大学英语星期几上课？').replyText).not.toMatch(/高等数学|开题答辩/)
+    expect(ask('提取最后一张图的文字').replyText).toBe(timetable)
+    expect(ask('把第二张图的大学英语加到日历').candidates).toMatchObject([{ title: '大学英语', sourceImageIndex: 1 }])
+    expect(ask('只录入第一张图的安排').candidates).toMatchObject([{ title: '开题答辩', sourceImageIndex: 0 }])
+    expect(ask('把第三张图的安排加入日历')).toMatchObject({ intentKind: 'chitchat', candidates: [] })
+  })
 })
 
 describe('本地规则解析器', () => {
@@ -195,6 +206,7 @@ describe('本地解析回归', () => {
     ['周五16点开会', { title: '开会' }],
     ['星期二十点上课', { title: '上课' }],
     ['明天上午9点提醒我查看课程安排', { title: '查看课程安排' }],
+    ['明天下午三点不要忘了提醒我喝水', { title: '喝水' }],
     ['今天下午2点提醒我看看明天的日程', { title: '看看明天的日程' }],
     ['明天9点查看课程安排', { title: '查看课程安排' }],
     ['明天19:00-21:00 自习 图书馆三楼', { title: '自习', location: '图书馆三楼' }],
@@ -217,7 +229,8 @@ describe('本地解析回归', () => {
 
   it('可用时间和变更询问只回复，明确改期仅提取目标时刻', () => {
     for (const input of ['明天上午三点有空吗', '明天下午三点的组会取消了吗？', '明天9点开会，不要添加日程',
-      '明天下午3点项目会，不需要给我加到日历', '请不要把明天上午十点的会取消', '明天八点的会不要自动创建日程']) {
+      '明天下午3点项目会，不需要给我加到日历', '请不要把明天上午十点的会取消', '明天八点的会不要自动创建日程',
+      '明天9点开会，先别帮我记']) {
       expect(localParse(input, REF), input).toMatchObject({ intentKind: 'chitchat', candidates: [] })
     }
     for (const [input, day, hour] of [

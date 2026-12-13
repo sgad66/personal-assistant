@@ -57,15 +57,22 @@ const SCHEDULE_QUERY_PATTERN =
 const AVAILABILITY_QUERY_PATTERN = /(?:有空吗|有没有空|有空没|空闲吗|有时间吗|有冲突吗|有没有冲突)/
 const REMINDER_ACTION = /提醒我\s*(?=查看|查一下|看看|核对|确认|问问|询问)/
 
+const RECORD_ACTION = /添加|新增|新建|创建|加[入进到]|写[入进到]|记[入进到录]|导入|录入/
+const DECLINED_CHANGE = new RegExp(
+  /(?:不要|不用|不必|无需|不需要|不想|请勿|禁止|(?<![特分识区])别(?!忘)|不)\s*/.source +
+  /(?:(?:再|自动|帮我|给我|直接|主动)\s*)*(?:(?:把|将)[^，,。；;！!？?\n]{0,40}?)?/.source +
+  '(?:' + RECORD_ACTION.source + /|[加记](?=一下|日程|提醒|日历|[，,。]|$)|提醒|安排|保存|更改|修改|改期|取消|删除/.source + ')'
+)
+
 export function declinesScheduleChange(text: string): boolean {
-  return /(?:不要|不用|不必|无需|不需要|不想|请勿|禁止|(?<![特分识区])别(?!忘)|不(?=添加|写入|加入|保存|创建|导入|记录))\s*(?:(?:再|自动|帮我|给我|直接|主动)\s*)*(?:(?:把|将)[^，,。；;！!？?\n]{0,40}?)?(?:添加|新增|新建|创建|加[入进到]|加(?=日程|提醒|日历|[，,。]|$)|写[入进到]|记[入进到录]|导入|录入|提醒|安排|保存|更改|修改|改期|取消|删除)/.test(text)
+  return DECLINED_CHANGE.test(text)
 }
 
-/** Only the user's instruction can authorize extracting appointments from a file. */
+/** A bare upload may suggest appointments. A question or a refusal keeps it read-only. */
 export function requestsSourceSchedule(question: string): boolean {
   if (!question) return true
   if (declinesScheduleChange(question) || /怎么|怎样|如何|为什么|是否|能否|能不能|吗[？?。]?$/.test(question)) return false
-  return /添加|新增|新建|创建|加[入进到]|写[入进到]|记[入进到录]|导入|录入|帮我安排|安排[到进]|提醒我|帮我记|提取.{0,4}(?:日程|行程|安排|待办)/.test(question)
+  return RECORD_ACTION.test(question) || /帮我安排|安排[到进]|提醒我|帮我记|提取.{0,4}(?:日程|行程|安排|待办)/.test(question)
 }
 
 export function isLocalCalendarQuestion(text: string): boolean {
@@ -253,7 +260,7 @@ export function stripSchedulePhrases(input: string): string {
   text = text.replace(/记一下|记录一下|记个|安排一下|提醒我|提醒|添加|新增|设置/g, ' ')
   text = text.replace(/^(?:我)?(?:要|想|需要)/, ' ')
   text = text.replace(/有个|有一场|有一项|一场|一项/g, ' ')
-  text = text.replace(/(?:记得|别忘了|别忘|不要忘|顺便)/g, ' ')
+  text = text.replace(/(?:记得|(?:别|不要)忘了?|顺便)/g, ' ')
   text = text.replace(new RegExp(RELATIVE_TIME_PATTERN.source, 'g'), ' ')
   text = stripClockRange(text)
   text = text.replace(new RegExp(DOT_DATE_PATTERN.source, 'gi'), ' ')

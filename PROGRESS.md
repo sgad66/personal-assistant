@@ -2,17 +2,15 @@
 
 ## 最新检查点
 
-- 2026-12-14 北京时间 · 产品方向梳理，main / 5510620。已核对交付自查、待办显示专注进度、专注接续和来源凭证入口。建议以校园实验串联原通知、执行和交付，后续可探索新版通知差异与基于实耗的空档推演。当前为建议，待用户选定方向后从 `DeliveryCheck.tsx` 和 `focus-progress.ts` 评估关联方式。仅更新此记录，未运行应用验证。
-
-- 2026-12-14 02:09 北京时间 · F37–38 专注 UI 完成，personal-assistant-main / main，基准 241d24e。定时同步 5510620、ce2027f 已覆盖 D18 三主题预览、计时、工具栏、复盘及测试，main 与 origin/main 均为 ce2027f。去除续做重复标题、窄窗复盘间距和对应测试仍在工作树（FocusPage.tsx、focus-mode.css、renderer-focus-page.spec.ts、TODO 和本记录）。保留并行录入改动，未手动提交推送。
-- `npm test -- renderer-focus` 87 项、`npm test -- --maxWorkers=4 --minWorkers=1` 143 文件 1088 项、`npm run typecheck`、`npm run build`、`npm run e2e -- tests/e2e/focus-scenes.spec.ts` 和专注 diff 空白检查通过。隔离 Electron 实测三主题 54 个状态无整页溢出，含自定义、待办、估时、切景、键盘、方窗、浮窗、长标题接续，390×720 确认完成按钮全显。%TEMP%/pa-focus-ui-a688a0/compare.html 可切换 24 组新旧截图，复测用该目录 shots.cjs polish。未测真实麦克风或安装包。专注无阻塞、在途操作或待办，后续入口见 D18。
-
-- 2026-12-14 02:55 北京时间 · 录入排障，personal-assistant-main / main / 6702641。基准 0199ae5，定时同步至 6702641。保留专注改动，A6 的解析和测试及记录在工作树。类型、构建、143 文件 1123 项、3 个 Python 测试、14+15 条本地输入、9 图自动和 3 图强制视觉已验。A7 首轮 npm run e2e 在途，进度 13/17，见 %TEMP%/pa-input-0199ae5/final-e2e-run.log。readonly.cjs 新复现 5 种图片只读问题生成候选和 3 种明确写入未识别。下一步 A8 统一意图并补测试后复查类型、构建、测试和界面，保留现有测试模型到验收完成。未手动提交推送。
+- 2026-12-14 03:06 北京时间 · 录入排障，personal-assistant-main / main / 52ae4be，基准 0199ae5。A1–A8 完成，验收为窄窗确认和来源可用、截止及跨日准确、文字与截图区分查询和录入。技术入口见 ARCHITECTURE 对话行及 DECISIONS A1–A5。保留专注改动。仓库定时同步至 52ae4be，最后的图片筛选、否定语义、相应测试及开发记录以 git status 为准，未手动提交推送。
+- `npm run typecheck`、`npm run build`、`npm test -- --maxWorkers=4 --minWorkers=1`（143 文件 1126 项）、`npm run e2e`（17 项）、`python -I -B -X utf8 tests/python/test_media_ocr.py`（3 项）及本轮路径空白检查通过。已修正测试替身缺失错误码，并在整段回复显示后检查教室。
+- %TEMP%/pa-input-0199ae5/compare.html 可离线核对 8 组截图。隔离 Electron 三主题 14 个状态无整页横溢，重启后 3 项日程与 5 次查询一致。实测两批 29 条文字、9 图自动和 3 图强制视觉，能指定第二张、缩放并高亮来源，4 选 3 后仅保存勾选项且均有原图和坐标。日志见同目录 verified-*.log、auto-improved.log、vl-improved.log。
+- 临时模型、运行时和联接已清除，原有 OCR 运行时复验通过。无在途操作、阻塞或本轮待办。未测真实私人素材、云端服务或安装包。后续启动应用需完全退出旧主进程再打开，重跑视觉实测需重新准备隔离模型。
 
 ## 近期里程碑
 
+- 3ccddb7 · F37–38 专注 UI 和收尾测试已同步，三主题 54 状态及 24 组对照见该提交检查点、D18 和 %TEMP%/pa-focus-ui-a688a0/compare.html。
+- ce2027f · 产品方向梳理。校园实验可串联原通知、执行和交付，可探索新版通知差异与基于实耗的空档推演。仅为建议，待选定方向后从 `DeliveryCheck.tsx` 和 `focus-progress.ts` 评估。
 - 241d24e · F36 经典和星云恢复人物静止、环境动态，像素继续动。12 对影片与海报同 7240aa9，解码与 1054 项测试见 5510620 检查点。
 - 0199ae5 · 合并 35a906c 的周日程反馈、监控站、交付检查、专注接续和复盘。类型、构建与 1054 项测试通过。
 - ea6a6a0 · 字体预设 T1–3，入口见 D17。三主题、窄屏、浮窗及重启验证见 c157862 的检查点。
-- c39f420 · 星云专注页根据人物场景调整工具位置，F35 生成参数和恢复入口见该提交检查点。
-- 01d4a36 · 关闭主窗口且已关闭托盘常驻时退出应用。

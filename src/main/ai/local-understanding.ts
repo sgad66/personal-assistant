@@ -1,5 +1,5 @@
 import { localParse, parseLocalAttachment } from '@shared/parse/local-parser'
-import { cleanImageText, parseImageInput } from '@shared/parse/image'
+import { cleanImageText, parseImageInput, selectImageSources } from '@shared/parse/image'
 import type { ParseRequest, ParseResult, ParsedCandidate } from '@shared/parse/types'
 import { clockMatches, hasInvalidTime, normalizeTimeText } from '@shared/time-kit'
 import { buildParseInput } from '../providers/llm-provider'
@@ -15,8 +15,10 @@ export function localRules(request: ParseRequest): ParseResult {
 // Keep room for the current message and the reply in llama.cpp's 4096-token context.
 export function localInput(request: ParseRequest): string {
   if (request.imageInput) {
-    const { texts, question } = request.imageInput
-    const excerpts = texts.map((text, i) => '图' + (i + 1) + '：' + cleanImageText(text).slice(0, Math.floor(1900 / texts.length)))
+    const { question } = request.imageInput
+    const sources = selectImageSources(request.imageInput)
+    const excerpts = sources.map(({ text, sourceImageIndex }) =>
+      '图' + (sourceImageIndex + 1) + '：' + cleanImageText(text).slice(0, Math.floor(1900 / sources.length)))
     return [excerpts.join('\n'), '用户问题：' + (question || '简要概括图片内容，保留关键信息。')].join('\n')
   }
   const web = request.contextHints?.filter(s => s.startsWith('【实时'))

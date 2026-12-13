@@ -1,4 +1,4 @@
-import { formatScheduleTime, normalizeExpression, normalizeTimeText } from '@shared/time-kit'
+import { formatScheduleTime, normalizeExpression, normalizeTimeText, parseChineseNumber } from '@shared/time-kit'
 import { declinesScheduleChange, localParse, requestsSourceSchedule, stripSchedulePhrases } from './local-parser'
 import type { ParsedCandidate, ParseRequest, ParseResult } from './types'
 
@@ -51,24 +51,43 @@ function describe(candidate: ParsedCandidate, referenceTime: number) {
   return [candidate.title, when, candidate.location, candidate.note].filter(Boolean).join(' · ')
 }
 
-export function parseImageInput(input: NonNullable<ParseRequest['imageInput']>, referenceTime: number): ParseResult {
+type ImageInput = NonNullable<ParseRequest['imageInput']>
+
+/** Keep the original attachment index when only a subset of screenshots is requested. */
+export function selectImageSources({ texts, question }: ImageInput) {
+  const selected = new Set<number>()
+  for (const match of question.matchAll(/第\s*([一二三四五六七八九十\d]+)\s*张/g)) {
+    const index = (parseChineseNumber(match[1]) ?? 0) - 1
+    if (index < 0 || index >= texts.length) return []
+    selected.add(index)
+  }
+  if (/最后一张/.test(question)) selected.add(texts.length - 1)
+  return texts.map((text, sourceImageIndex) => ({ text, sourceImageIndex }))
+    .filter(item => !selected.size || selected.has(item.sourceImageIndex))
+}
+
+export function parseImageInput(input: ImageInput, referenceTime: number): ParseResult {
   const question = input.question.trim()
-  const original = input.texts.join('\n\n').trim()
+  const selected = selectImageSources(input)
+  if (!selected.length) return reply('这条消息中没有指定的图片，请核对图片序号。')
   if (COPY_TEXT.test(question)) {
+    const original = selected.map(item => item.text).join('\n\n').trim()
     return reply(original.length > 2000 ? original.slice(0, 1980) + '\n（仅显示前 1980 字）' : original || '没有识别到清晰的文字。')
   }
-  const sources = input.texts.map(cleanImageText)
-  const candidates: ParsedCandidate[] = []
-  for (const [sourceImageIndex, text] of sources.entries()) {
+  const sources = selected.map(item => ({ ...item, text: cleanImageText(item.text) }))
+  const items: ParsedCandidate[] = []
+  for (const { sourceImageIndex, text } of sources) {
     if (!text) continue
     const parsed = localParse(text, referenceTime)
     if (parsed.intentKind !== 'schedule') continue
     for (const item of parsed.candidates) {
       if (!item.startExpression || !item.title || !stripSchedulePhrases(item.title)) continue
       if (/^(?:时间|地点|日期|标题|课程|活动|日程安排|班级通知群)$/.test(item.title)) continue
-      candidates.push({ ...item, sourceImageIndex })
+      items.push({ ...item, sourceImageIndex })
     }
   }
+  const named = items.filter(item => item.title && item.title.length >= 2 && question.includes(item.title))
+  const candidates = named.length ? named : items
   if (candidates.length && requestsSourceSchedule(question)) {
     const complete = candidates.every(item => normalizeExpression(item.startExpression!, referenceTime).startAt !== undefined)
     return {
@@ -76,10 +95,10 @@ export function parseImageInput(input: NonNullable<ParseRequest['imageInput']>, 
       replyText: candidates.length === 1 ? describe(candidates[0], referenceTime) : '识别到 ' + candidates.length + ' 项安排。'
     }
   }
-  if (candidates.length && /几点|什么时候|时间|在哪|哪里|哪儿|地点|教室|要带|带什么|有哪些(?:日程|安排)|日程有哪些/.test(question)) {
+  if (candidates.length && /几点|什么时候|哪天|几号|星期几|周几|时间|在哪|哪里|哪儿|地点|教室|要带|带什么|有哪些(?:日程|安排)|日程有哪些/.test(question)) {
     return reply(candidates.map(item => describe(item, referenceTime)).join('\n').slice(0, 2000))
   }
-  const excerpt = sources.filter(Boolean).join('\n\n').trim()
+  const excerpt = sources.map(item => item.text).filter(Boolean).join('\n\n').trim()
   if (asksAboutAppearance(question)) {
     return reply('本次只识别到文字，无法可靠判断画面细节。' + (excerpt ? '\n' + excerpt.slice(0, 1600) : ''))
   }

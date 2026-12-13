@@ -469,6 +469,11 @@ describe('LocalTextProvider 本地大模型调用与安全降级', () => {
     expect(localInput({ ...input, conversationContext: {
       summary: '旧信息'.repeat(8000), recent: [], goals: [], schedule: [], memories: []
     } })).toContain(input.description)
+    const selected = localInput({ ...input, imageInput: {
+      texts: ['课程表', '图书馆借阅规则'], question: '概括第二张图'
+    } })
+    expect(selected).toContain('图2：图书馆借阅规则')
+    expect(selected).not.toContain('课程表')
   })
 
   it('本地模型返回合法 JSON 时优先采用，失败或畸形输出时无缝回退 localParse', async () => {
