@@ -34,6 +34,7 @@ const GREETING_PATTERN = /^(你好|您好|hi|hello|哈喽|嗨|在吗|谢谢|多�
 const CANCEL_PATTERN = /^(?:(?:请|麻烦|帮我|把|将)\s*)*(?:取消|删掉|删除)(?=.{0,50}(?:日程|会|安排|预约|那条|最近|事项|提醒)|\s*$)|^(?:不用了|不去了)[。！!]?$|^(?:明天|今天|后天|最近|刚才|那条).{0,24}(?:会议|日程|安排|预约)(?:取消|删掉|删除)(?:了|吧)?[。！!]?$/
 const MODIFY_PATTERN = /^(?:(?:请|麻烦|帮我|把|将)\s*)*(?:改到|改成|改一下|换个时间|换到|(?:修改|调整|推迟|提前)(?=.{0,40}(?:日程|会|安排|预约|那条|最近|事项|提醒|到|至)))|^(?:把|将|刚才|那条|最近).{0,35}(?:改到|改成|推迟到|提前到|换到)/
 const GOAL_FREQUENCY_PATTERN = /每天|每日|每周|每个工作日|工作日|每隔/
+const EXPLICIT_GOAL_PATTERN = /^(?:(?:请|帮我|麻烦)\s*)*(?:(?:拆解|分解|新建|创建|设定)(?:一下|一个)?(?:我的|这个)?目标|我的目标是|目标(?=[:：]))\s*[:：]?\s*(.+)$/
 const CONTINUING_GOAL_PATTERN = /^(?:(?:请|帮我|长期|持续|定期)\s*)+(?:跟踪|跟进|盯着|盯一下|监督)|^(?:跟踪|跟进|盯着|盯一下|监督).*(?:进度|进展|目标|坚持)/
 const GOAL_INTERVAL_PATTERN = /每隔\s*([\d一二两三四五六七八九十]+)\s*(小时|钟头|分钟)/
 const GOAL_WEEKDAY_PATTERN = /每?(?:周|星期|礼拜)([一二三四五六日天])/
@@ -62,7 +63,8 @@ const CAPABILITY_REPLY =
   '我可以帮你记录和查询日程（文字、语音、图片截图都可以）、检测时间冲突并提前提醒，还能持续跟进每日目标或打卡习惯。直接说“明天下午三点开会”就行！'
 
 function localGoal(text: string, referenceTime: number): ParseResult | undefined {
-  if (!GOAL_FREQUENCY_PATTERN.test(text) && !CONTINUING_GOAL_PATTERN.test(text)) return undefined
+  const explicitTitle = /[？?]$|^我的目标是什么/.test(text) ? undefined : EXPLICIT_GOAL_PATTERN.exec(text)?.[1]?.trim()
+  if (!explicitTitle && !GOAL_FREQUENCY_PATTERN.test(text) && !CONTINUING_GOAL_PATTERN.test(text)) return undefined
 
   const intervalMatch = GOAL_INTERVAL_PATTERN.exec(text)
   const weekdayMatch = GOAL_WEEKDAY_PATTERN.exec(text)
@@ -88,7 +90,7 @@ function localGoal(text: string, referenceTime: number): ParseResult | undefined
     cadence = 'weekdays'
   }
 
-  const title = extractGoalTitle(text)
+  const title = explicitTitle ? explicitTitle.slice(0, 50) : extractGoalTitle(text)
   const goal: ParsedGoal = {
     title,
     instruction: text.slice(0, 300),

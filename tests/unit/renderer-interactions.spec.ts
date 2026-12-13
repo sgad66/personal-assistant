@@ -124,19 +124,25 @@ it('uses the selected date for a new deadline and blocks submits while busy', as
 
 it('supports a one-hour interval and applies the bounds of the selected unit', async () => {
   const create = vi.fn().mockResolvedValue(true)
+  const steps = ['整理数据', '写报告']
+  const plan = vi.fn().mockResolvedValue({ source: 'ai', steps })
+  vi.stubGlobal('pa', { goal: { plan } })
   useGoalStore.setState({ init: async () => {}, create })
   render(createElement(GoalsPage))
   act(() => button('新建目标').click())
+  change(container.querySelector('.goal-composer input')!, '每小时检查')
+  await submit(container.querySelector('form')!)
+  expect(plan).toHaveBeenCalledWith({ title: '每小时检查', instruction: '每小时检查' })
+  expect(create).not.toHaveBeenCalled()
   act(() => button('间隔').click())
   const interval = container.querySelector<HTMLInputElement>('input[type=number]')!
   expect([interval.min, interval.max]).toEqual(['15', '1440'])
   change(container.querySelector('select')!, '小时')
   expect([interval.min, interval.max]).toEqual(['1', '24'])
   change(interval, '1')
-  change(container.querySelector('input[placeholder="例如：论文初稿"]')!, '每小时检查')
   expect(interval.checkValidity()).toBe(true)
   await submit(container.querySelector('form')!)
-  expect(create).toHaveBeenCalledWith(expect.objectContaining({ cadence: 'interval', intervalMinutes: 60 }))
+  expect(create).toHaveBeenCalledWith(expect.objectContaining({ cadence: 'interval', intervalMinutes: 60, steps }))
 })
 
 it('leaves the OpenSpeech backend when the other ASR option is picked', () => {

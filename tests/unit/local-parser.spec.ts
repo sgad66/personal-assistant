@@ -6,6 +6,15 @@ import { normalizeExpression } from '@shared/time-kit'
 const REF = new Date(2026, 10, 9, 10, 0, 0, 0).getTime()
 
 describe('本地规则解析器', () => {
+  it('明确要求拆解目标时无需先给跟进时间，询问使用方法不创建目标', () => {
+    const goal = localParse('帮我拆解目标：两周内写完论文初稿', REF)
+    expect(goal.intentKind).toBe('goal')
+    expect(goal.goals?.[0]).toMatchObject({ title: '两周内写完论文初稿', cadence: 'daily' })
+    expect(localParse('我的目标是读完一本书', REF).goals?.[0]?.title).toBe('读完一本书')
+    expect(localParse('如何拆解目标？', REF).goals).toBeUndefined()
+    expect(localParse('我的目标是什么', REF).goals).toBeUndefined()
+  })
+
   it('提取标题与时间表达', () => {
     const result = localParse('明天下午三点开项目周会', REF)
     expect(result.intentKind).toBe('schedule')

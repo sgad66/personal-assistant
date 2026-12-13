@@ -208,7 +208,7 @@ export default function GoalsPage(): React.ReactElement {
                         上次 {formatDateLabel(goal.lastRunAt)} {formatTime(goal.lastRunAt)}
                       </span>
                     )}
-                    {goal.status === 'paused' && expired && <span>跟进时间已过，仍可勾选步骤。</span>}
+                    {goal.status === 'paused' && expired && goal.steps && <span>跟进时间已过，仍可勾选步骤。</span>}
                     {goal.createdBy === 'ai' && <span className="goal-origin">来自对话</span>}
                   </div>
 

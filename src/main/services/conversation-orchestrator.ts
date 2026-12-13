@@ -1041,9 +1041,10 @@ export class ConversationOrchestrator {
     const { goalId, title, status, steps } = view
     if (status === 'draft') {
       const heading = created ? `「${title}」的计划待确认` : `「${title}」仍在等待确认`
-      const list = steps?.map((step, i) => `${i + 1}. ${step.title}`).join('\n')
-      const tip = `请在「目标跟进」中修改并确认步骤，确认后我会按${goalCadenceLabel(view)}的节奏跟进。`
-      return { goalId, text: [heading, list, tip].filter(Boolean).join('\n') }
+      const list = steps?.slice(0, 6).map((step, i) => `${i + 1}. ${step.title}`).join('\n')
+      const more = steps && steps.length > 6 ? `另有 ${steps.length - 6} 步。` : ''
+      const tip = `请在「目标跟进」中修改并确认计划。确认后开始跟进（${goalCadenceLabel(view)}）。`
+      return { goalId, text: [heading, list, more, tip].filter(Boolean).join('\n') }
     }
     return { goalId, text: status === 'paused'
       ? `「${title}」已暂停，可以在「目标跟进」中查看。`

@@ -54,7 +54,7 @@ export function GoalComposer({ example, draft, onCreate, onCancel }: GoalCompose
   const details = { title: trimmedTitle, instruction: instruction.trim() || trimmedTitle }
 
   useEffect(() => {
-    form.current?.scrollIntoView({ block: 'nearest' })
+    form.current?.scrollIntoView?.({ block: 'nearest' })
   }, [reviewing])
 
   const generate = async (): Promise<void> => {
@@ -151,7 +151,10 @@ export function GoalComposer({ example, draft, onCreate, onCancel }: GoalCompose
         <button type="button" className="btn btn-quiet" onClick={onCancel}>取消</button>
         {plan && (
           <button type="button" className="btn btn-quiet" disabled={!trimmedTitle || submitting}
-            onClick={() => { setFormError(undefined); setReviewing(true) }}>
+            onClick={() => {
+              setFormError(undefined)
+              setReviewing(true)
+            }}>
             保留原步骤
           </button>
         )}
@@ -171,7 +174,10 @@ export function GoalComposer({ example, draft, onCreate, onCancel }: GoalCompose
           {details.instruction !== trimmedTitle && <p>{details.instruction}</p>}
         </div>
         <button type="button" className="btn btn-quiet btn-sm" disabled={submitting}
-          onClick={() => { setFormError(undefined); setReviewing(false) }}>
+          onClick={() => {
+            setFormError(undefined)
+            setReviewing(false)
+          }}>
           <Icon name="pencil" size={14} />修改目标
         </button>
       </header>
@@ -271,7 +277,7 @@ export function GoalComposer({ example, draft, onCreate, onCancel }: GoalCompose
 
       <div className="goal-composer-actions">
         <button type="button" className="btn btn-quiet" disabled={submitting} onClick={onCancel}>
-          {draft ? '稍后确认' : '取消'}
+          {draft ? '取消修改' : '取消'}
         </button>
         <button type="submit" className="btn btn-primary" disabled={submitting || title.trim().length === 0}>
           {submitting ? '正在保存…' : '确认并开始跟进'}
