@@ -349,16 +349,19 @@ export default function FocusPage({ onExit }: { readonly onExit: () => void }): 
           </form>
           <div className="focus-options">
             {assignments.length > 0 && <FocusList label={assignmentId ? '已关联待办' : '选待办'} title="关联待办" icon="checkCircle">
-              {close => assignments.map(item => <li key={item.id}>
-                <button className="focus-pick" type="button" aria-pressed={item.id === assignmentId} onClick={() => {
-                  setAssignmentId(item.id)
-                  setTask(item.title)
-                  close()
-                  taskField.current?.focus()
-                }}>
-                  {item.title}<Icon name={item.id === assignmentId ? 'check' : 'chevronRight'} size={16} />
-                </button>
-              </li>)}
+              {close => assignments.map(item => {
+                const linked = item.id === assignmentId
+                return <li key={item.id}>
+                  <button className="focus-pick" type="button" aria-pressed={linked} onClick={() => {
+                    setAssignmentId(linked ? '' : item.id)
+                    if (!linked) setTask(item.title)
+                    close()
+                    taskField.current?.focus()
+                  }}>
+                    {item.title}{linked ? <span>取消关联</span> : <Icon name="chevronRight" size={16} />}
+                  </button>
+                </li>
+              })}
             </FocusList>}
             {unfinished.length > 0 && <FocusList label="继续上次" title="继续上次任务" icon="history">
               {close => unfinished.map(row => <li key={row.id}>

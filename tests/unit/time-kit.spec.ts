@@ -180,6 +180,37 @@ describe('TimeKit 区间判定', () => {
 })
 describe('本地时间表达回归', () => {
   const ref = new Date(2026, 11, 11, 10).getTime()
+  it.each([
+    ['明天９：３０－１１：００', 9, 30, 11, 0],
+    ['2026 年 12 月 12 日下午 2-4 点', 14, 0, 16, 0],
+    ['明天 3:30 PM 到 5:00 PM', 15, 30, 17, 0],
+    ['明天 12:05 am', 0, 5, 1, 5],
+    ['明天 12:30 PM', 12, 30, 13, 30],
+    ['明天早八去上课', 8, 0, 9, 0],
+    ['明天晚7点到9点', 19, 0, 21, 0],
+    ['明天上午三点到五点', 3, 0, 5, 0],
+    ['明天下午三点零五开会，持续一小时半', 15, 5, 16, 35],
+    ['明天上午9点开会，提前10分钟提醒我', 9, 0, 10, 0],
+    ['明天上午9点开会，提前半小时签到，持续45分钟', 9, 0, 9, 45]
+  ] as const)('解析 %s', (text, sh, sm, eh, em) => {
+    const value = normalizeExpression(text, ref)
+    expect(value.startAt).toBe(at(2026, 12, 12, sh, sm))
+    expect(value.endAt).toBe(at(2026, 12, 12, eh, em))
+  })
+
+  it('非法日期和时间不进位，也不套用上午或下午的默认时刻', () => {
+    for (const input of ['2027年2月29日上午九点', '2026-02-30 10:30', '4月31日前交稿', '明天25:10',
+      '明天下午3点65分开会', '明天上午25:70开会', '明天上午9:00-11:75', '明天24:15', '明天26点']) {
+      expect(normalizeExpression(input, ref).startAt, input).toBeUndefined()
+    }
+    expect(normalizeExpression('2028年2月29日9:00', ref).startAt).toBe(at(2028, 2, 29, 9))
+  })
+
+  it('夜间至凌晨跨日，普通逆序不擅自跨日', () => {
+    expect(normalizeExpression('明晚11点至凌晨1点', ref).endAt).toBe(at(2026, 12, 13, 1))
+    expect(normalizeExpression('明天15:00-14:00', ref).endAt).toBe(at(2026, 12, 12, 14))
+  })
+
   it('识别今明早晚、午夜和 24:00', () => {
     const cases: [string, number, number, number][] = [
       ['今晚8点开会', 11, 20, 0], ['明晚7点半和朋友吃饭', 12, 19, 30],

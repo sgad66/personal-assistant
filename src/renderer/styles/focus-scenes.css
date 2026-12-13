@@ -54,9 +54,7 @@
   padding-inline: 4px;
   align-items: center;
   border-radius: var(--round);
-  background: rgb(var(--shade) / 66%);
-  backdrop-filter: blur(14px);
-  align-items: center;
+  background: rgb(var(--shade) / 78%);
   z-index: 1;
 }
 .focus-tools[data-side="left"] { left: var(--inset); right: auto; }
@@ -90,7 +88,6 @@
   border: 1px solid var(--edge);
   box-shadow: 0 12px 48px #0004;
   border-radius: min(21px, var(--round));
-  box-shadow: 0 12px 64px #01091859;
   font-size: 14px;
   text-align: left;
 }
@@ -250,6 +247,16 @@ html[data-ui-theme] .focus-scene-menu input {
 @media (max-width: 375px) {
   .focus-tools .focus-button { font-size: 13px; gap: 4px; }
   .focus-scene-menu { padding: 11px; }
+}
+@media (max-height: 480px) {
+  .focus-workspace .focus-tools {
+    position: relative;
+    inset: auto;
+    flex: none;
+    align-self: end;
+    margin-top: 10px;
+  }
+  .focus-workspace .focus-tools[data-side="left"] { align-self: start; }
 }
 @media (prefers-reduced-motion: reduce) {
   .focus-workspace .focus-button, .focus-presence span::before { transition: none; }

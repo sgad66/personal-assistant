@@ -4,6 +4,7 @@ import type { FocusTimer } from '@shared/focus-timer'
 import { checkpoint, nextAction, saveProgress, type Progress } from '../focus-progress'
 import { useMicrophoneRecording } from '../use-microphone-recording'
 import { transcodeAudioBlobToWav } from '../audio-wav'
+import Icon from '../components/Icon'
 
 export default function FocusReview({ timer, previous, onSave, cancel, exit }: {
   exit: () => void
@@ -54,23 +55,34 @@ export default function FocusReview({ timer, previous, onSave, cancel, exit }: {
 
   return <section className="focus-review">
     <label>步骤<input value={draft.step} maxLength={160} onChange={e => setDraft({ ...draft, step: e.target.value })} /></label>
-    <label>做到哪里了？<textarea rows={3} value={draft.note} placeholder="第二组数据跑完了，第三组参数还没核对"
-      onChange={e => setDraft({ ...draft, note: e.target.value })} /></label>
-    <button className="focus-button" disabled={busy} onClick={() => mic.recording ? mic.stop() : void mic.start()}>
-      {busy ? '处理中…' : mic.recording ? '停止并转写' : '语音记进度'}</button>
-    <label>资料与位置<input value={draft.resource} placeholder="实验指导书，第 4 页"
-      onChange={e => setDraft({ ...draft, resource: e.target.value })} /></label>
-    <button className="focus-button" disabled={busy || mic.recording} onClick={async () => {
-      setBusy(true)
-      try {
-        const path = await window.pa.agent.pickResource()
-        if (path) setDraft(row => ({ ...row, resource: [row.resource, path].filter(Boolean).join(' · ') }))
-      } catch {
-        setError('未能关联资料。')
-      } finally {
-        setBusy(false)
-      }
-    }}>关联本地资料</button>
+    <div>
+      <div className="focus-review-line">
+        <label htmlFor="focus-note">做到哪里了？</label>
+        <button className="focus-button" disabled={busy} onClick={() => mic.recording ? mic.stop() : void mic.start()}>
+          <Icon name="mic" size={15} />{busy ? '处理中…' : mic.recording ? '停止并转写' : '语音记进度'}
+        </button>
+      </div>
+      <textarea id="focus-note" rows={3} value={draft.note} placeholder="第二组数据跑完了，第三组参数还没核对"
+        onChange={e => setDraft({ ...draft, note: e.target.value })} />
+    </div>
+    <div>
+      <div className="focus-review-line">
+        <label htmlFor="focus-resource">资料与位置</label>
+        <button className="focus-button" disabled={busy || mic.recording} onClick={async () => {
+          setBusy(true)
+          try {
+            const path = await window.pa.agent.pickResource()
+            if (path) setDraft(row => ({ ...row, resource: [row.resource, path].filter(Boolean).join(' · ') }))
+          } catch {
+            setError('未能关联资料。')
+          } finally {
+            setBusy(false)
+          }
+        }}><Icon name="attach" size={15} />关联本地资料</button>
+      </div>
+      <input id="focus-resource" value={draft.resource} placeholder="实验指导书，第 4 页"
+        onChange={e => setDraft({ ...draft, resource: e.target.value })} />
+    </div>
     <label>下一步<input value={next} placeholder="核对第三组参数"
       onChange={e => {
         setEditedNext(true)

@@ -67,6 +67,13 @@ test('写代码自动匹配场景，暂停冻结动画，浮窗与主窗口共�
     await expect.poll(() => difference(withoutReader)).toBeGreaterThan(2000)
     await menu.getByRole('slider', { name: '动态强度' }).press('End')
     await page.keyboard.press('Escape')
+    await button('自定义').click()
+    const minutes = page.getByLabel('时长（分钟）')
+    await expect(minutes).toBeFocused()
+    await minutes.fill('90')
+    await expect(page.locator('.focus-timer-digits')).toHaveText('01:30:00')
+    await button('25 分钟').click()
+    await expect(minutes).toHaveCount(0)
     await page.getByLabel('专注事项', { exact: true }).fill('写代码')
     const scene = page.locator('.focus-backdrop[data-scene="code"][data-activity="code"]')
     await expect(scene).toBeVisible()
@@ -163,12 +170,14 @@ test('写代码自动匹配场景，暂停冻结动画，浮窗与主窗口共�
         expect(film.y + film.height).toBeLessThan((await page.locator('.focus-tools').boundingBox())!.y)
       }
       await expect(page.locator('.focus-backdrop[data-scene="studio"]')).toBeVisible()
+      await button('添加步骤').click()
+      await expect(page.getByLabel('估时步骤')).toBeFocused()
       for (const [width, height] of [[650, 660], [850, 710], [1140, 785], [1366, 768]]) {
         const film = await resizeFilm(width, height)
         // Account for any cover crop. Electron can briefly report the portrait
         // button position even after the video has reached the requested width.
         const frameWidth = Math.max(film.width, film.height * 16 / 9)
-        for (const selector of ['.focus-task:first-of-type', '.focus-task:nth-of-type(2)', '.focus-durations', '.focus-custom .focus-primary']) {
+        for (const selector of ['.focus-task:first-child', '.focus-step', '.focus-durations', '.focus-custom .focus-primary']) {
           const control = page.locator(selector)
           await expect.poll(async () => {
             const box = (await control.boundingBox())!
@@ -212,6 +221,9 @@ test('写代码自动匹配场景，暂停冻结动画，浮窗与主窗口共�
       await expect.poll(position).toBeLessThan(duration / 2)
       await button('暂停计时').click()
       await expect(video).toHaveJSProperty('paused', true)
+      await page.setViewportSize({ width: 650, height: 560 })
+      const resume = await button('继续计时').boundingBox()
+      expect(resume!.x + resume!.width / 2).toBeCloseTo(325, 0)
       const pausedAt = await position()
       await button('继续计时').click()
       await expect.poll(position).not.toBe(pausedAt)

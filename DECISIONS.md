@@ -26,5 +26,6 @@
 | D15 | pa-focus-progress-v1 按会话保存剩余毫秒和累计专注。复用 D5 的 durationMs。同名步骤至少两条确认记录，最多取最近五条的中位数。 | focus-progress、ReviewBook |
 | D16 | 监控站默认手动、仅站内更新。页面按来源分区，普通 RSS 和仓库共用动态筛选，公众号 RSS 和全称账号共用推文展示，沿用 wechat 标识，无需迁移。connectors.json 保留频率、通知、最近整站检查时间、未读标识和公众号最新文章。定时或整站检查只用已登录账号，首次建立基线，每批合并提醒，站内模式不转收件箱。进入可见页面按标识清红点，独立于 PR 已读。GitHub 分页取开放 PR，按链接与更新时间记录本站已读，默认分支仅查最新提交。微信读书用全称匹配公众号，目录及原文身份检查通过后才保存账号到 connectors.json，每次查询刷新目录和详情。同篇已核实时间按账号复用，无法核实时标注目录时间。共享登录仅用系统加密写入 weread-session.enc，无法加密时只保留在内存。取消扫码与退出不删除登录，主动断开或授权失效时清除。不操作桌面微信或读取第三方看板。 | monitor-source、connector-service、weread、weread-session |
 | D17 | 字体偏好独立于主题，默认继承每个主题原有字族。四种可选方案组合本机中西文字体，样本和实际界面复用相同字族。代码与配置编辑保留等宽。 | `shared/ui/font-presets.css`、`renderer/font-presets.ts` |
+| D18 | 专注预览以时间与事项为主，自定义分钟和步骤按需显示。待办、续做和日程用原生对话框，避免列表把计时挤出画面。计时中以暂停和继续为主，浮窗入口移到左上，星云以轨道表达进度，保留无障碍进度值。 | `renderer/pages/FocusPage.tsx`、`renderer/styles/focus-*.css` |
 | W1 | 桌面周视图按 eventId 记录反馈。完成沿用管家 completedEvents，部分完成、未完成和说明存本机 concierge.eventFeedback。清除恢复为未反馈。与原备注、提醒和改期独立，说明不发给复盘模型。 | schedule-service、concierge/inbox、WeekFeedback |
 | A1 | 对话确认、改期和回执统一显示实际截止点或跨天两端日期。单独改截止时间时以新时刻为截止点，保留展示区间长度。确认请求处理完才允许再次确认或切换会话，失败保留原勾选。 | `formatScheduleTime`、conversation-orchestrator、agent-store |

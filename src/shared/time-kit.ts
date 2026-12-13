@@ -211,16 +211,15 @@ export function normalizeTimeText(text: string): string {
       (_, h: string, m: string | undefined, part: string) =>
         String(Number(h) % 12 + (part.toLowerCase() === 'p' ? 12 : 0)) + ':' + (m ?? '00'))
     .replace(/(?<![今明])[早晚](?=[ \t]*(?:[\d一二两三四五六七八九十]{1,3}[点时]|[0-2]?\d[:：]))/g, part => part + '上')
-    .replace(/早八(?![点时\d])/g, '早上八点')
+    .replace(/(?<![今明])早八(?![点时\d])/g, '早上八点')
     .replace(/(上午|中午|下午|晚上|早上|傍晚|凌晨)\s*([一二两三四五六七八九十\d]{1,2})\s*([-~～—–至到])\s*(?=[一二两三四五六七八九十\d]{1,2}\s*[点时])/g, '$1$2点$3')
 }
 
 /** Date#setHours and new Date(y,m,d) otherwise silently carry invalid values forward. */
 export function hasInvalidTime(text: string, referenceTime: number): boolean {
-  const date = /(?<!\d)(?:(\d{4})[-/.年])?(\d{1,2})[-/月](\d{1,2})(?![\d:：])/.exec(text)
-    ?? /(?<!\d)(\d{4})\.(\d{1,2})\.(\d{1,2})(?!\d)/.exec(text)
-  if (date && (date[1] || date[0].includes('月') || date[0].includes('/') ||
-    (Number(date[2]) <= 12 && !/[:：.\d-]$/.test(text.slice(0, date.index)) && !/^[-.]/.test(text.slice(date.index + date[0].length))))) {
+  const date = /(?<!\d)(?:(\d{4})[年/])?(\d{1,2})[月/](\d{1,2})(?!\d)/.exec(text)
+    ?? /(?<!\d)(\d{4})[-.](\d{1,2})[-.](\d{1,2})(?!\d)/.exec(text)
+  if (date) {
     const year = date[1] ? Number(date[1]) : new Date(referenceTime).getFullYear()
     const month = Number(date[2])
     const day = Number(date[3])
@@ -230,19 +229,19 @@ export function hasInvalidTime(text: string, referenceTime: number): boolean {
   for (const match of text.matchAll(/(?<!\d)(\d{1,2})\s*[:：]\s*(\d{2})(?!\d)/g)) {
     if (Number(match[1]) > 24 || Number(match[2]) > 59 || (Number(match[1]) === 24 && Number(match[2]) !== 0)) return true
   }
-  for (const match of text.matchAll(/(?<![\d周拜期])([零一二两三四五六七八九十\d]{1,3})[点時时](?!间|钟)\s*([零一二两三四五六七八九十\d]{1,2}(?=分(?!钟)))?/g)) {
+  for (const match of text.matchAll(/(?<![\d周拜期])([零一二两三四五六七八九十\d]{1,3})[点時时](?!间|钟)\s*([零一二两三四五六七八九十\d]{1,2}(?![\d一二两三四五六七八九十]|分钟|小时|元|块))?/g)) {
     const hour = parseChineseNumber(match[1])
     const minute = parseChineseNumber(match[2] ?? '0')
-    if (hour !== undefined && (hour > 24 || (hour === 24 && minute))) return true
+    if (hour !== undefined && (hour > 24 || (hour === 24 && (minute ?? 0) > 0))) return true
     if (minute !== undefined && minute > 59) return true
   }
   return false
 }
 
 const DEADLINE_CUE_RE =
-  /(?:之前|前完成|前提交|前填写|前交|前报名|前打卡|前确认|前回复|截止|截稿|截至|ddl|deadline)/i
+  /(?:之前(?!的)|(?<!提)前(?:完成|提交|填写|交|报名|打卡|确认|回复)|截止|截稿|截至|\bddl\b|deadline)/i
 const DATE_BEFORE_RE =
-  /(?:\d{1,2}\s*月\s*\d{1,2}\s*[日号]?|\d{1,2}\s*[日号]|(?:本|这|下)?(?:个)?(?:周|星期|礼拜)[一二三四五六日天]|明天|明日|后天|大后天)\s*前/
+  /(?:\d{1,2}\s*月\s*\d{1,2}\s*[日号]?|\d{1,2}\s*[日号]|(?:本|这|下)?(?:个)?(?:周|星期|礼拜)[一二三四五六日天]|明天|明日|后天|大后天)\s*前(?!往|进|台|后|面|线|景|端)/
 
 export function isDeadlineExpression(text: string): boolean {
   return DEADLINE_CUE_RE.test(text) || DATE_BEFORE_RE.test(text) ||
@@ -389,6 +388,7 @@ export const DOT_DATE_PATTERN = /(?<![\d.¥￥$vV])(?<![上下中]午\s*)(?<![�
 const CN_CLOCK_SOURCE = String.raw`[零一二两三四五六七八九十\d]{1,3}\s*(?:点|時|时(?!间|钟))\s*(?:半|一刻|三刻|整|零?[零一二两三四五六七八九十\d]{1,2}(?![零一二两三四五六七八九十\d]|\s*(?:分钟|小时|钟头|元|块))\s*分?)?`
 export const CLOCK_SOURCE = String.raw`(?:(?:${PERIOD_SOURCE})\s*)?(?:(?<!\d)(?:[01]?\d|2[0-3])\s*[:：]\s*[0-5]\d(?!\d)|24\s*[:：]\s*00(?!\d)|${DOT_NUMBER_SOURCE}|${CN_CLOCK_SOURCE})`
 const RANGE_END_DATE = String.raw`(?:次日|第二天|明天|明日|后天|今天|今日|(?:本|这|下)?(?:个)?(?:周|星期|礼拜)[一二三四五六日天]|\d{4}[-/.年]\d{1,2}[-/.月]\d{1,2}[日号]?|\d{1,2}月\d{1,2}[日号]?|\d{1,2}[日号])`
+const RANGE_DATE_PATTERN = new RegExp(RANGE_END_DATE)
 const CLOCK_RANGE_PATTERN = new RegExp(String.raw`(${CLOCK_SOURCE})\s*(到|至|~|～|—|–|-)\s*((?:${RANGE_END_DATE}\s*)?${CLOCK_SOURCE})`, 'i')
 
 export function clockRange(text: string): { start: string; end: string; index: number; endIndex: number } | undefined {
@@ -630,9 +630,12 @@ export function resolveDeadlineAt(text: string, referenceTime: number): number |
   return undefined
 }
 
+export const RELATIVE_TIME_PATTERN =
+  /(?:(?:\d+|[一二两三四五六七八九十]{1,2})\s*个?\s*(?:小时|钟头)\s*(?:\d+|[一二两三四五六七八九十]{1,2})\s*分钟?后|(?:\d+|[一二两三四五六七八九十]{1,2})\s*个?\s*(?:半\s*(?:小时|钟头)|(?:小时|钟头)半)后|(?:\d+(?:\.\d+)?|半|[一二两三四五六七八九十]{1,3})\s*个?\s*(?:小时|钟头|分钟)后|过\s*(?:\d+(?:\.\d+)?|半|[一二两三四五六七八九十]{1,3})\s*个?\s*(?:小时|钟头|分钟))/
+
 export function resolveRelativeOffsetMs(text: string): number | undefined {
   const afterCompound =
-    /(\d+|[一二两三四五六七八九十]{1,2})\s*(?:个)?(?:小时|钟头)\s*(\d+|[一二两三四五六七八九十]{1,2})\s*分钟?后/.exec(
+    /(\d+|[一二两三四五六七八九十]{1,2})\s*个?\s*(?:小时|钟头)\s*(\d+|[一二两三四五六七八九十]{1,2})\s*分钟?后/.exec(
       text
     )
   if (afterCompound) {
@@ -643,7 +646,7 @@ export function resolveRelativeOffsetMs(text: string): number | undefined {
     }
   }
 
-  const afterHalfHour = /(\d+|[一二两三四五六七八九十]{1,2})\s*个?半\s*(?:小时|钟头)后/.exec(text)
+  const afterHalfHour = /(\d+|[一二两三四五六七八九十]{1,2})\s*个?\s*(?:半\s*(?:小时|钟头)|(?:小时|钟头)半)后/.exec(text)
   if (afterHalfHour) {
     const hours = parseChineseNumber(afterHalfHour[1] ?? '')
     if (hours !== undefined) return Math.round((hours + 0.5) * HOUR_MS)
@@ -672,12 +675,7 @@ export function normalizeExpression(text: string, referenceTime: number): Parsed
   const relativeOffset = resolveRelativeOffsetMs(text)
   if (relativeOffset !== undefined) {
     const startAt = truncateToMinute(referenceTime + relativeOffset)
-    const duration = resolveDurationMs(
-      text.replace(
-        /(?:(\d+(?:\.\d+)?|半|[一二两三四五六七八九十]{1,3})\s*(?:个)?\s*(?:小时|钟头|分钟)后|过\s*(\d+(?:\.\d+)?|半|[一二两三四五六七八九十]{1,3})\s*(?:个)?\s*(?:小时|钟头|分钟))/g,
-        ' '
-      )
-    )
+    const duration = resolveDurationMs(text.replace(RELATIVE_TIME_PATTERN, ' '))
     const endAt = truncateToMinute(startAt + (duration ?? DEFAULT_DURATION_MS))
     return {
       dateFound: true,
@@ -733,12 +731,14 @@ export function normalizeExpression(text: string, referenceTime: number): Parsed
   }
 
   const endFragment = extractEndFragment(text)
-  const endTimeHint = endFragment ? resolveTimeHint(endFragment) : undefined
+  const startPeriod = normalizedPeriod(startFragment)
+  const morningRange = startPeriod && /^(上午|早上|早晨|凌晨)$/.test(startPeriod) &&
+    endFragment && !normalizedPeriod(endFragment) && !RANGE_DATE_PATTERN.test(endFragment)
+  const endTimeHint = endFragment ? resolveTimeHint(morningRange ? startPeriod + endFragment : endFragment) : undefined
   let explicitEndHint = endTimeHint?.found
     ? { hour: endTimeHint.hour, minute: endTimeHint.minute }
     : undefined
   if (explicitEndHint && endFragment && !normalizedPeriod(endFragment)) {
-    const startPeriod = normalizedPeriod(startFragment)
     if (startPeriod && explicitEndHint.hour < 12) {
       const shifted = applyPeriod(explicitEndHint.hour, startPeriod)
       if (shifted > timeHint.hour || (shifted === timeHint.hour && explicitEndHint.minute > timeHint.minute)) {

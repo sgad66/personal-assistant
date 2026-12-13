@@ -22,7 +22,6 @@ import type { AiChannelKind, PresetId } from '@shared/ai/preset-catalog'
 import {
   isDeadlineExpression,
   normalizeExpression,
-  parseDurationMs,
   resolveDateOnlyFallback,
   resolveDeadlineAt,
   truncateToMinute
@@ -988,7 +987,7 @@ function buildCandidates(
     const hasEndClue = attachment || hasExplicitEndClue(localText)
     const descNormalized = (!attachment || candidate.sourceText) && localText ? normalizeExpression(localText, context.referenceTime) : undefined
     const startExpression = candidate.startExpression ??
-      (!attachment && single ? extractTimeFromDescription(description) : undefined)
+      (!attachment && single && !candidate.sourceText ? extractTimeFromDescription(description) : undefined)
     const trustedEndExpression =
       candidate.endExpression && (hasEndClue || !single) ? candidate.endExpression : undefined
     const normalized = startExpression
@@ -1009,9 +1008,9 @@ function buildCandidates(
       if (descNormalized.explicitEnd && descNormalized.endAt !== undefined && descNormalized.endAt > startAt) {
         endAt = descNormalized.endAt
         explicitEnd = true
-      } else if (descNormalized.durationFound) {
-        const parsedDuration = parseDurationMs(localText)
-        if (parsedDuration !== undefined && parsedDuration > 0) {
+      } else if (descNormalized.durationFound && descNormalized.startAt !== undefined && descNormalized.endAt !== undefined) {
+        const parsedDuration = descNormalized.endAt - descNormalized.startAt
+        if (parsedDuration > 0) {
           endAt = startAt + parsedDuration
           durationFound = true
         }

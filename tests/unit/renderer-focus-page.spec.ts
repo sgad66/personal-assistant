@@ -133,11 +133,31 @@ it('offers a running event and still accepts a custom task and duration', async 
 
   expect(button('开始专注').disabled).toBe(true)
   change('input[maxlength]', ' 整理资料 ')
+  act(() => button('自定义').click())
   change('input[type=number]', '0')
   expect(button('开始专注').disabled).toBe(true)
   change('input[type=number]', '12')
   await act(async () => button('开始专注').click())
   expect(start).toHaveBeenCalledWith({ task: '整理资料', minutes: 12 })
+})
+
+it('opens the task picker, returns to the input and can unlink without losing the task', async () => {
+  localStorage.setItem('pa-home-assignments-v1', JSON.stringify([{ id: 'a', title: '读书', due: '', done: false }]))
+  await render()
+  const dialog = host.querySelector<HTMLDialogElement>('dialog[aria-label="关联待办"]')!
+  dialog.showModal = () => { dialog.open = true }
+  dialog.close = () => { dialog.open = false }
+  act(() => button('选待办').click())
+  expect(dialog.open).toBe(true)
+  act(() => button('读书').click())
+  expect(dialog.open).toBe(false)
+  expect(document.activeElement).toBe(host.querySelector('input[aria-label="专注事项"]'))
+  await act(async () => button('开始专注').click())
+  expect(start).toHaveBeenCalledWith({ task: '读书', minutes: 25, assignmentId: 'a' })
+  act(() => button('已关联待办').click())
+  act(() => button('读书取消关联').click())
+  await act(async () => button('开始专注').click())
+  expect(start).toHaveBeenLastCalledWith({ task: '读书', minutes: 25 })
 })
 
 it('updates the preview and validates preset and custom durations', async () => {
@@ -148,6 +168,9 @@ it('updates the preview and validates preset and custom durations', async () => 
   expect(preview.textContent).toBe('45:00')
   expect(button('45 分钟').getAttribute('aria-pressed')).toBe('true')
   change('input[maxlength]', '读书')
+  expect(host.querySelector('input[type=number]')).toBeNull()
+  act(() => button('自定义').click())
+  expect(document.activeElement).toBe(host.querySelector('input[type=number]'))
   change('input[type=number]', '1441')
   expect(button('开始专注').disabled).toBe(true)
   expect(host.querySelector('#focus-duration-error')).not.toBeNull()
@@ -164,6 +187,24 @@ it('updates the preview and validates preset and custom durations', async () => 
   expect(preview.textContent).toBe('01:30:00')
   await act(async () => button('开始专注').click())
   expect(start).toHaveBeenCalledWith({ task: '读书', minutes: 90 })
+})
+
+it('adds a step on demand and keeps the task when switching back to a preset', async () => {
+  await render()
+  change('input[aria-label="专注事项"]', '复习')
+  expect(host.querySelector('input[aria-label="估时步骤"]')).toBeNull()
+  act(() => button('添加步骤').click())
+  change('input[aria-label="估时步骤"]', '整理笔记')
+  act(() => button('自定义').click())
+  change('input[type=number]', '32')
+  act(() => button('15 分钟').click())
+  expect(host.querySelector('input[type=number]')).toBeNull()
+  await act(async () => button('开始专注').click())
+  expect(start).toHaveBeenCalledWith({ task: '复习', step: '整理笔记', minutes: 15 })
+  act(() => button('移除步骤').click())
+  expect(document.activeElement).toBe(host.querySelector('input[aria-label="专注事项"]'))
+  await act(async () => button('开始专注').click())
+  expect(start).toHaveBeenLastCalledWith({ task: '复习', minutes: 15 })
 })
 
 it('tracks server timer updates and exits after confirmation', async () => {
