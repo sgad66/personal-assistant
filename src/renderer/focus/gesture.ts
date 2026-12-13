@@ -36,7 +36,9 @@ export function gesture(scene: FocusScene, t: number, seed = 0, finish = 0) {
   const look = scene === 'cafe' ? (ease(0, 1.15, action) - ease(3.64, 4.8, action)) * (1 - settle) : 0
   const write = (scene === 'study' ? 1 - ease(-1.95, -1.1, action) + ease(duration + 1, duration + 2, action)
     : scene === 'library' ? note : scene === 'cafe' ? 1 - look : 0) * (1 - settle)
-  const cup = scene === 'code' ? (ease(0, 1.6, action) - ease(3.1, 4.8, action)) * (1 - settle) : 0
+  // Right the mug before moving away from the face, including at expiry.
+  const cup = scene === 'code' ? (ease(0, 1.6, action) - ease(3.1, 4.8, action)) * (1 - ease(.18, .84, finish)) : 0
+  const sip = scene === 'code' ? (ease(1.6, 2.03, action) - ease(2.66, 3.1, action)) * (1 - ease(0, .18, finish)) : 0
   const reach = scene === 'code' ? (ease(-.9, 0, action) - ease(4.8, 5.7, action))
     * (1 - ease(.84, 1.13, finish)) : 0
   const pulse = t * 1.48 + seed * 10 + .3 * Math.sin(t * .81)
@@ -50,7 +52,7 @@ export function gesture(scene: FocusScene, t: number, seed = 0, finish = 0) {
   const stride = (t * 7.35 + .36 * Math.sin(t * 1.3)) % (2 * Math.PI)
   return {
     blink: mix(blink, 1, stretch), breath, flutter, stroke, scribble, tap, stride,
-    look, write, grip, leaf, cup, reach, settle, stretch,
+    look, write, grip, leaf, cup, sip, reach, settle, stretch,
     nod: .019 * breath + .009 * flutter + .075 * write + .046 * grip - .31 * look
       - .16 * cup - .13 * settle - .24 * stretch
   }

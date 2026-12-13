@@ -4,16 +4,25 @@ import sleeves from '../assets/focus/companion/arms.webp'
 import props from '../assets/focus/companion/props.webp'
 import tools from '../assets/focus/companion/work.webp'
 import legs from '../assets/focus/companion/legs.webp'
+import grasp from '../assets/focus/companion/grasp.webp'
+import handling from '../assets/focus/companion/handling.webp'
+import type { FocusScene } from './scenes'
 
-const sources = { partner, costumes, sleeves, props, tools, legs }
+const sources = { partner, costumes, sleeves, props, tools, legs, grasp, handling }
 export type Art = Partial<Record<keyof typeof sources, HTMLImageElement>>
 export type Brush = CanvasRenderingContext2D
 export type Point = { x: number; y: number }
 
-export async function loadArt(trail?: boolean): Promise<Art> {
+export async function loadArt(scene?: FocusScene): Promise<Art> {
   const art: Art = {}
-  const keys = (Object.keys(sources) as (keyof Art)[]).filter(key =>
-    trail === undefined || (trail ? key !== 'partner' && key !== 'tools' : key !== 'legs'))
+  const keys = (Object.keys(sources) as (keyof Art)[]).filter(key => {
+    if (!scene) return true
+    if (key === 'grasp') return scene === 'code'
+    if (key === 'props') return scene === 'code' || scene === 'trail'
+    if (key === 'legs' || key === 'costumes') return scene === 'trail' || scene === 'studio'
+    if (key === 'partner' || key === 'tools') return scene !== 'trail'
+    return true
+  })
   await Promise.all(keys.map(async key => {
     const sheet = new Image()
     sheet.src = sources[key]
@@ -35,7 +44,14 @@ const parts = {
   helmet: ['costumes', 669, 780, 440, 415],
   eva: ['props', 60, 38, 583, 591],
   headphones: ['props', 720, 34, 466, 580],
-  mug: ['props', 70, 720, 490, 477],
+  mug: ['grasp', 88, 106, 425, 396],
+  grasp: ['grasp', 620, 106, 598, 396],
+  sip: ['grasp', 18, 682, 535, 547],
+  keys: ['grasp', 634, 773, 574, 302],
+  pencil: ['handling', 20, 99, 558, 464],
+  brush: ['handling', 687, 48, 546, 546],
+  farKeys: ['handling', 21, 798, 589, 243],
+  sole: ['handling', 750, 606, 390, 618],
   shoe: ['props', 705, 650, 473, 561],
   thigh: ['legs', 158, 15, 365, 593],
   calf: ['legs', 804, 19, 251, 590],
@@ -54,6 +70,11 @@ const parts = {
   open: ['sleeves', 1003, 760, 511, 264]
 } as const
 export type Part = keyof typeof parts
+
+export function partSize(id: Part) {
+  const [, , , w, h] = parts[id]
+  return { w, h }
+}
 
 export function part(ctx: Brush, art: Art, id: Part, x: number, y: number, width: number,
   pivotX = .5, pivotY = .5, angle = 0, height?: number): void {

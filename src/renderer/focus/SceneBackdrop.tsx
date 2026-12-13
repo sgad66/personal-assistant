@@ -37,7 +37,7 @@ export default function SceneBackdrop({ scene, activity, style, motion, progress
   useEffect(() => {
     if (!needsArt || art) return
     let cancelled = false
-    void loadArt(scene === 'trail').then(value => {
+    void loadArt(scene).then(value => {
       if (!cancelled) setArt(value)
     }).catch(() => { /* Keep the scene and timer available if a sheet cannot decode. */ })
     return () => { cancelled = true }

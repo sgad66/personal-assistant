@@ -1,6 +1,7 @@
 import { part, shade, sleevesAt, type Art, type Brush, type Point } from './companion-art'
-import { deskOffset, workAtDesk, type Contact, type DeskScene } from './desk'
-import { mix, type Gesture } from './gesture'
+import { deskOffset, turnPage, workAtDesk, type DeskScene } from './desk'
+import { changeGrip, contact, drawPalm, type Contact } from './hand'
+import { ease, mix, type Gesture } from './gesture'
 
 // Project two linked bones onto the shoulder-to-wrist line. The elbow bends
 // outwards, with some foreshortening when the arm reaches across the table.
@@ -18,32 +19,46 @@ export function elbowAt(shoulder: Point, wrist: Point, far: boolean): Point {
   }
 }
 
-function hand(ctx: Brush, art: Art, space: boolean, g: Gesture, target: Contact, shoulder: Point, far: boolean, painting = false): void {
-  const { stretch } = g
-  const lift = Math.sin(Math.PI * stretch)
-  const angle = mix(target.angle, far ? -1.97 : -1.21, stretch)
-  const x = mix(target.x, far ? 42 : 284, stretch) + lift * (far ? -144 : 87)
-  const y = mix(target.y, shoulder.y - 337, stretch)
-  const size = (far ? 76 : 85) + 14 * stretch
-  const wrist = { x: x - .86 * size * Math.cos(angle), y: y - .86 * size * Math.sin(angle) }
+function stretching(target: Contact, shoulder: Point, amount: number, far: boolean): Contact {
+  if (!amount) return target
+  const lift = Math.sin(Math.PI * amount)
+  const angle = mix(target.angle, far ? -1.97 : -1.21, amount)
+  const x = mix(target.at.x, far ? 56 : 284, amount) + lift * (far ? -98 : 78)
+  const y = mix(target.at.y, shoulder.y - 337, amount)
+  const width = (far ? 76 : 85) + 14 * amount
+  return changeGrip(contact('hand', x, y, width, angle),
+    contact('open', x, y, width, angle, far), ease(.2, .48, amount))
+}
+
+export function projectedElbow(shoulder: Point, wrist: Point, g: Gesture, far: boolean, painting: boolean): Point {
   const elbow = elbowAt(shoulder, wrist, far)
+  if (far) return elbow
+  if (g.grip > 0) {
+    // Let the elbow swing back past the chair post as the page approaches.
+    // The forearm must still have visible length on the near stack.
+    elbow.x = mix(elbow.x, Math.max(elbow.x, shoulder.x - 76), g.grip)
+    elbow.y = mix(elbow.y, Math.max(elbow.y, shoulder.y + 132), g.grip)
+  }
+  if (g.cup > 0) {
+    // With the cup at the lips the forearm points up and towards the
+    // viewer. A purely planar IK solution would flip at the shoulder.
+    const lift = ease(.28, .79, g.cup)
+    elbow.x = mix(elbow.x, shoulder.x + 30 + .36 * (wrist.x - shoulder.x), lift)
+    elbow.y = mix(elbow.y, shoulder.y + 110, lift)
+  }
   if (painting) {
-    // In front of the easel the forearm points almost directly into the
-    // picture. Support the elbow at the waist through the short brush strokes.
-    elbow.x = mix(shoulder.x + 63 + g.stroke * 9, elbow.x, g.settle)
-    elbow.y = mix(shoulder.y + 113 + g.flutter * 5, elbow.y, g.settle)
+    const support = (1 - g.stretch) * (1 - ease(.76, 1, g.settle))
+    elbow.x = mix(elbow.x, shoulder.x + 84 + 8 * g.stroke, support)
+    elbow.y = mix(elbow.y, shoulder.y + 100 + 5 * g.flutter, support)
   }
-  if (!far && g.grip) {
-    // As the book foreshortens the reach, the upper arm stays alongside
-    // the torso instead of disappearing behind the back of the chair.
-    elbow.x = mix(elbow.x, Math.max(elbow.x, shoulder.x - 16), g.grip)
-    elbow.y = mix(elbow.y, Math.max(elbow.y, shoulder.y + 126), g.grip)
-  }
-  const spread = stretch > .34
-  const holding = target.hold && !spread
-  const id = spread ? 'open' : holding ? 'hold' : 'hand'
-  part(ctx, art, id, x, y, size, .93, holding ? .64 : .57, angle)
-  sleevesAt(ctx, art, space, shoulder, elbow, wrist, far ? .86 : 1)
+  return elbow
+}
+
+function hand(ctx: Brush, art: Art, space: boolean, g: Gesture, target: Contact, shoulder: Point, far: boolean, painting = false): void {
+  const pose = stretching(target, shoulder, g.stretch, far)
+  const elbow = projectedElbow(shoulder, pose.wrist, g, far, painting)
+  drawPalm(ctx, art, pose)
+  sleevesAt(ctx, art, space, shoulder, elbow, pose.wrist, far ? .86 : 1)
 }
 
 function face(ctx: Brush, art: Art, g: Gesture, headphones: boolean): void {
@@ -80,7 +95,7 @@ function face(ctx: Brush, art: Art, g: Gesture, headphones: boolean): void {
 function chair(ctx: Brush, image: HTMLImageElement, scene: DeskScene): void {
   // The chair back must occlude the sweatshirt. Clip the actual foreground
   // from the illustration instead of drawing another chair on top of it.
-  const edge = scene === 'library' ? 'M0 759Q109 756 194 779L143 941H0Z'
+  const edge = scene === 'library' ? 'M0 760Q67 753 155 771L191 777Q196 778 193 789L156 941H112L144 815Q72 803 0 809Z M51 806L84 808L55 941H25Z'
     : scene === 'study' ? 'M0 800Q165 782 171 868L182 941H0Z'
     : scene === 'code' ? 'M1271 941Q1283 742 1444 734L1477 721Q1574 695 1672 688V941Z' : ''
   if (!edge) return
@@ -115,14 +130,15 @@ export function drawReader(ctx: Brush, art: Art, image: HTMLImageElement, scene:
   ctx.translate(0, height)
   shade(ctx, 217, 865, 233, 41, .64)
   shade(ctx, 192, 824, 156, 76, .42)
-  const target = workAtDesk(ctx, art, scene, space, g, t, progress, mouth)
-  const left = {
-    x: typing ? 392 - g.tap * 5 : 278 - 49 * g.grip,
-    y: typing ? 817 - g.tap * 4 : artist ? 819 : 793 - 9 * g.grip,
-    angle: .13,
-    hold: false
-  }
+  let target = workAtDesk(ctx, art, scene, space, g, t, progress, mouth)
+  const left = typing ? contact('farKeys', 393 - g.tap * 4, 816 - 3 * g.tap, 86, -.018 * g.tap)
+    : artist && !space ? contact('hand', 145, 772, 72, 1.27)
+    : artist ? contact('hand', 290, 836, 74, .13)
+    : contact('hand', 278 - 91 * g.grip, 793 - 35 * g.grip, 76, .13)
   hand(ctx, art, space, g, left, { x: neckX - 42, y: neckY + 68 }, true)
+  if (g.grip && (scene === 'library' || scene === 'study')) {
+    target = turnPage(ctx, scene, space, g, target)
+  }
 
   // Sitting and standing poses share one pivot; the palette, hood and life
   // support pack stay attached to the torso through a breath or a stretch.
@@ -131,15 +147,11 @@ export function drawReader(ctx: Brush, art: Art, image: HTMLImageElement, scene:
   ctx.rotate(.018 * g.breath + .026 * g.write - .045 * g.stretch)
   const coat = space ? 'suit' : artist ? 'apron' : 'hoodie'
   const length = artist ? 533 : 424
-  const hem = ctx.createLinearGradient(-171, 0, 75, 0)
-  hem.addColorStop(0, space ? '#52587d' : '#302637')
-  hem.addColorStop(.42, space ? '#282c4f' : '#1f1929')
-  hem.addColorStop(.61, space ? '#444a78' : '#413a47')
-  hem.addColorStop(1, space ? '#898cb5' : '#605252')
-  ctx.fillStyle = hem
-  ctx.beginPath()
-  ctx.roundRect(-171, length - 99, 240, 216, 62)
-  ctx.fill()
+  if (artist) {
+    const leg = space ? 'thighSuit' : 'thigh'
+    part(ctx, art, leg, -91, length - 128, 151, .5, 0, -.04, 272)
+    part(ctx, art, leg, 24, length - 134, 130, .5, 0, .05, 272)
+  }
   ctx.save()
   // Leave the armhole free for the moving upper arm.
   ctx.clip(new Path2D('M-240 -70H70L79 55Q59 102 57 203L55 260L67 335V600H-240Z'))

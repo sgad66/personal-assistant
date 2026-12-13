@@ -1,11 +1,11 @@
 import type { FocusScene } from './scenes'
 import { part, shade, type Art, type Brush, type Point } from './companion-art'
 import { ease, mix, type Gesture } from './gesture'
+import { changeGrip, contact, type Contact } from './hand'
 import { drawPageTurn } from './page-turn'
 import { scrollCode } from './scene-effects'
 
 export type DeskScene = Exclude<FocusScene, 'trail'>
-export type Contact = Point & { angle: number; hold: boolean }
 
 // Local work surface is y=835. The painting and the hands are registered to
 // the very same point, including the two right-hand classic workstations.
@@ -41,13 +41,44 @@ function pen(ctx: Brush, x: number, y: number, angle: number, paint: boolean, sp
 }
 
 function paintCanvas(ctx: Brush, space: boolean, g: Gesture): Contact {
-  const x = space ? 366 : 349
-  const y = space ? 652 : 535
-  const angle = mix(-.55 + .17 * g.stroke, -.04, g.settle)
-  const gripX = mix(x + 25 * g.stroke - 93 * Math.cos(angle), 387, g.settle)
-  const gripY = mix(y + 16 * g.flutter - 93 * Math.sin(angle), 830, g.settle)
-  pen(ctx, gripX, gripY, angle, true, space)
-  return { x: gripX, y: gripY, angle: -.32 + .16 * g.stroke, hold: true }
+  // Lay the brush on the wooden ledge of the easel before opening the hand.
+  // The centre of the palette is wet paint, not a place to rest the fingers.
+  const down = ease(0, .78, g.settle)
+  const release = ease(.78, 1, g.settle)
+  const angle = mix(-.68 + .12 * g.stroke, space ? .012 : -.05, down)
+  const x = mix((space ? 384 : 402) + 24 * g.stroke, 428, down)
+  const y = mix((space ? 615 : 477) + 19 * g.flutter, space ? 752 : 638, down)
+  const holdX = x - 93 * Math.cos(angle)
+  const holdY = y - 93 * Math.sin(angle)
+  const resting = space ? contact('hand', 331, 850, 85, .06) : contact('hand', 180, 872, 84, 1.33)
+  const painted = 1 - ease(.19, .54, down)
+  if (painted < 1) {
+    ctx.save()
+    ctx.globalAlpha = 1 - painted
+    if (down === 1) shade(ctx, holdX, holdY + 6, 102, 6)
+    pen(ctx, holdX, holdY, angle, true, space)
+    ctx.restore()
+  }
+  const moving = contact('brush', x, y, 122, angle + .73)
+  const laying = contact('hold', holdX, holdY, 88, -.28)
+  const hand = changeGrip(laying, moving, painted)
+  if (!release) return hand
+  return contact('hand', mix(holdX, resting.at.x, release), mix(holdY, resting.at.y, release),
+    85, mix(-.28, resting.angle, release))
+}
+
+export function cupPosition(g: Gesture, space: boolean, mouth: Point) {
+  const base = space ? 460 : 478
+  const diameter = space ? 56 : 62
+  const rim = 856 - diameter * 1.16
+  // Get the base clear of the keys before drawing the mug in. The same
+  // path in reverse places it down vertically, without sliding it sideways.
+  const travel = ease(.08, 1, g.cup)
+  return {
+    x: mix(base, mouth.x, travel),
+    y: mix(rim, mouth.y, g.cup) - Math.sin(Math.PI * g.cup) * 22,
+    angle: -.27 * g.sip, base, diameter
+  }
 }
 
 function keyboard(ctx: Brush, art: Art, space: boolean, g: Gesture, t: number, mouth: Point): Contact {
@@ -57,23 +88,16 @@ function keyboard(ctx: Brush, art: Art, space: boolean, g: Gesture, t: number, m
     scrollCode(ctx, t, 242, 632, 210, 96)
     part(ctx, art, 'keyboard', 323, 829, 193, .5, .5, 0, 42)
   }
-  const base = space ? 452 : 478
-  const size = space ? 69 : 82
-  const angle = -.42 * g.cup
-  const x = mix(base, mouth.x, g.cup)
-  const y = mix(856 - size * .16, mouth.y, g.cup)
-  // Keep the drinking rim at the mouth; rotate the handle and fingers with it.
-  const handle = size * .23
-  const below = size * .35
-  const rimY = y - size * .68 * (1 - g.cup)
-  shade(ctx, base + size * .3, 853, 84, 14, .7 * (1 - g.cup))
-  part(ctx, art, 'mug', x, rimY, size, .32, .15, angle)
-  return {
-    x: mix(321 + 6 * g.stroke, x - handle * Math.cos(angle) - below * Math.sin(angle), g.reach),
-    y: mix(832 + 4 * g.tap, rimY - handle * Math.sin(angle) + below * Math.cos(angle), g.reach),
-    angle: .1 - 2.39 * g.cup,
-    hold: g.reach > .65
-  }
+  const { base, x, y, diameter, angle } = cupPosition(g, space, mouth)
+  shade(ctx, base + diameter * .45, 854, 69, 11, .73 * (1 - ease(0, .24, g.cup)))
+  const close = ease(.88, 1, g.reach)
+  if (close < 1) part(ctx, art, 'mug', x, y, diameter * 425 / 290, .295, .124)
+  const reach = contact('keys', mix(318 + 6 * g.stroke, base - 2, g.reach),
+    mix(833 + 3 * g.tap, y + 48, g.reach) - 26 * Math.sin(Math.PI * g.reach),
+    88, g.tap * .029 - g.reach * .24)
+  const grip = contact('grasp', x, y, diameter * 598 / 283, angle)
+  const lift = contact('sip', x, y, diameter * 535 / 272, angle)
+  return changeGrip(reach, changeGrip(grip, lift, ease(.31, .59, g.cup)), close)
 }
 
 function notes(ctx: Brush, scene: DeskScene, space: boolean, g: Gesture, progress: number): Contact {
@@ -86,18 +110,29 @@ function notes(ctx: Brush, scene: DeskScene, space: boolean, g: Gesture, progres
   for (let i = 0; i < Math.floor(progress * 70); i++) {
     ctx.fillRect(x - 14 + i % 18 * 2.9, y - 8 + Math.floor(i / 18) * 3 + Math.sin(i * 5), 2, 1.3)
   }
-  // Approach a stationary pen first. Once the fingers close, the wrist and
-  // the pen share a pivot until the barrel is lying on the desk again.
+  // Move an empty hand first. Pick the pencil up from the table just in
+  // front of the book, outside the sweep of the turning page.
   const grasp = ease(0, .26, g.write)
   const writing = ease(.26, 1, g.write)
-  const angle = mix(-.08, 1.17 + g.stroke * .07, writing)
-  const holdX = mix(x + 35, nibX - 24 * Math.cos(angle), writing)
-  const holdY = mix(y + 9, nibY - 24 * Math.sin(angle), writing)
-  pen(ctx, holdX, holdY, angle, false, space)
-  return {
-    x: mix(323, holdX, grasp), y: mix(y + 3 - 7 * g.look, holdY, grasp),
-    hold: grasp > .94, angle: -.1 - .24 * writing
+  const drawn = ease(.58, .97, writing)
+  const angle = mix(-.08, .95 + g.stroke * .065, writing)
+  const tipX = mix(x + 57, nibX, writing)
+  const tipY = mix(space && !cafe ? 851 : y + 7, nibY, writing)
+  const holdX = tipX - 24 * Math.cos(angle)
+  const holdY = tipY - 24 * Math.sin(angle)
+  if (drawn < 1) {
+    ctx.save()
+    ctx.globalAlpha = 1 - drawn
+    shade(ctx, holdX - 18, holdY + 4, 56, 5)
+    pen(ctx, holdX, holdY, angle, false, space)
+    ctx.restore()
   }
+  const reachX = mix(316, holdX, grasp)
+  const reachY = mix(y + 3, holdY, grasp) - Math.sin(Math.PI * grasp) * 14
+  const approach = changeGrip(contact('hand', reachX, reachY, 85, -.06),
+    contact('hold', reachX, reachY, 85, -.18 - .12 * writing), ease(.49, .98, grasp))
+  shade(ctx, nibX - 54, nibY - 2, 59, 9, .28 * drawn)
+  return changeGrip(approach, contact('pencil', tipX, tipY, 96, angle - .9), drawn)
 }
 
 export function workAtDesk(ctx: Brush, art: Art, scene: DeskScene, space: boolean, g: Gesture,
@@ -114,13 +149,15 @@ export function workAtDesk(ctx: Brush, art: Art, scene: DeskScene, space: boolea
   } else {
     part(ctx, art, 'notebook', 360, 870, 151, .5, .5, 0, 43)
   }
-  const note = notes(ctx, scene, space, g, progress)
-  if (!g.grip) return note
+  return notes(ctx, scene, space, g, progress)
+}
+
+export function turnPage(ctx: Brush, scene: 'library' | 'study', space: boolean, g: Gesture, note: Contact): Contact {
   const edge = drawPageTurn(ctx, g, space ? 'atlas' : scene)
-  return {
-    x: mix(note.x, edge.x, g.grip),
-    y: mix(note.y, edge.y, g.grip) - 36 * Math.sin(Math.PI * g.grip),
-    angle: mix(note.angle, -.27 - 1.17 * Math.sin(Math.PI * .74 * g.leaf), g.grip),
-    hold: g.grip > .22
-  }
+  const x = mix(note.at.x, edge.x, g.grip)
+  const y = mix(note.at.y, edge.y, g.grip) - 36 * Math.sin(Math.PI * g.grip)
+  // The wrist rotates back down as the leaf comes to rest on the left.
+  const angle = mix(note.angle, -.12 - 1.02 * Math.sin(Math.PI * g.leaf), g.grip)
+  const width = mix(85, 62, ease(.5, 1, g.leaf) * g.grip)
+  return changeGrip(contact('hand', x, y, width, angle), contact('hold', x, y, width, angle), ease(.08, .58, g.grip))
 }
