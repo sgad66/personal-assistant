@@ -1,10 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react'
+import type { FocusTimer } from '@shared/focus-timer'
 import type { UiStyle } from '../stores/preferences-store'
-import { scenes, type FocusScene } from './scenes'
-import { drawCompanion } from './companion'
-import { pageTurnPhase } from './page-turn'
-import { drawPlanet } from './planet'
+import { catalog, type FocusScene } from './scenes'
+import { loadArt, type Art } from './companion-art'
+import { gesture, restAfter } from './gesture'
+import { drawReader } from './reader'
+import { drawRunner } from './runner'
 import { drawScene } from './scene-effects'
+import { drawPixelScene } from './pixel-scene'
 
 interface BackdropProps {
   scene: FocusScene
@@ -12,48 +15,58 @@ interface BackdropProps {
   style: UiStyle
   motion: number
   progress: number
-  playing: boolean
+  phase: FocusTimer['phase'] | 'preview'
+  companion: boolean
 }
 
-export default function SceneBackdrop({ scene, activity, style, motion, progress, playing }: BackdropProps): React.ReactElement {
+export default function SceneBackdrop({ scene, activity, style, motion, progress, phase, companion }: BackdropProps): React.ReactElement {
+  const plate = useRef<HTMLImageElement>(null)
   const effects = useRef<HTMLCanvasElement>(null)
-  const background = useRef<HTMLCanvasElement>(null)
-  const character = useRef<HTMLCanvasElement>(null)
   const time = useRef(0)
+  const finish = useRef(0)
   const fraction = useRef(progress)
-  const [loaded, setLoaded] = useState<FocusScene>()
+  const [seed] = useState(Math.random)
+  const [ready, setReady] = useState(false)
+  const [art, setArt] = useState<Art>()
   const pixel = style === 'pixel16'
   const nebula = style === 'nebula'
-  const ready = loaded === scene
+  const needsArt = !pixel && companion
 
   useEffect(() => { fraction.current = progress }, [progress])
 
   useEffect(() => {
-    if (!ready) return
+    if (!needsArt || art) return
+    let cancelled = false
+    void loadArt(scene === 'trail').then(value => {
+      if (!cancelled) setArt(value)
+    }).catch(() => { /* Keep the scene and timer available if a sheet cannot decode. */ })
+    return () => { cancelled = true }
+  }, [needsArt, art, scene])
+
+  useEffect(() => {
+    const image = plate.current
     const ctx = effects.current?.getContext('2d')
-    if (!ctx) return
-    const actor = character.current?.getContext('2d')
+    if (!ready || !ctx || !image) return
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)')
-    const interval = 1000 / (pixel ? 12 : 20)
+    const complete = phase === 'complete'
+    const show = companion && (pixel || !!art)
     let frame = 0
     let timeout = 0
+    let fast = false
 
-    function paint(): void {
-      if (!ctx) return
-      drawScene(ctx, scene, time.current, fraction.current, nebula)
-      if (!actor) return
-      actor.clearRect(0, 0, actor.canvas.width, actor.canvas.height)
-      actor.save()
+    const paint = (): void => {
+      const t = time.current
+      const p = fraction.current
+      const pose = show ? gesture(activity, t, seed, finish.current) : undefined
+      fast = !!pose && (pose.grip > 0 || pose.cup > 0 || complete || activity === 'trail')
       if (pixel) {
-        actor.translate(44, 64)
-        actor.scale(-1, 1)
-        drawCompanion(actor, activity, time.current, fraction.current)
-      } else {
-        actor.translate(300, 230)
-        actor.scale(2, 2)
-        drawPlanet(actor, scene, time.current, fraction.current)
+        drawPixelScene(ctx, image, scene, activity, t, p, pose)
+        return
       }
-      actor.restore()
+      drawScene(ctx, scene, t, p, nebula)
+      if (!art || !pose) return
+      if (scene === 'trail') drawRunner(ctx, art, nebula, pose, t, p)
+      else drawReader(ctx, art, image, scene, nebula, pose, t, p)
     }
 
     function stop(): void {
@@ -64,26 +77,26 @@ export default function SceneBackdrop({ scene, activity, style, motion, progress
     function sync(): void {
       stop()
       if (document.hidden) return
+      if (complete && (reduced.matches || !motion || !companion)) finish.current = restAfter
       paint()
-      if (!playing || reduced.matches || !motion) return
+      if (phase === 'paused' || reduced.matches || !motion || (complete && !show)) return
       let previous = performance.now()
       const tick = (): void => {
         const now = performance.now()
         // Avoid redrawing the whole layer at 120+ Hz on high-refresh displays.
-        if (now - previous >= 15) {
-          time.current += Math.min(now - previous, 200) * (motion / 55) / 1000
+        if (now - previous >= (activity === 'trail' ? 30 : 15)) {
+          const delta = Math.min(now - previous, 200) / 1000
+          if (complete) finish.current = Math.min(restAfter, finish.current + delta)
+          else time.current += delta * (motion / 55)
           previous = now
           paint()
         }
         schedule()
       }
       function schedule(): void {
-        // Synchronise with the display only while the paper is moving.
-        if (!pixel && scene === 'library' && pageTurnPhase(time.current)) {
-          frame = window.requestAnimationFrame(tick)
-        } else {
-          timeout = window.setTimeout(tick, interval)
-        }
+        if (complete && finish.current >= restAfter) return
+        if (!pixel && fast) frame = window.requestAnimationFrame(tick)
+        else timeout = window.setTimeout(tick, pixel ? 1000 / 12 : 50)
       }
       schedule()
     }
@@ -95,33 +108,12 @@ export default function SceneBackdrop({ scene, activity, style, motion, progress
       document.removeEventListener('visibilitychange', sync)
       reduced.removeEventListener('change', sync)
     }
-  }, [ready, scene, activity, pixel, nebula, playing, motion])
+  }, [ready, scene, activity, pixel, nebula, phase, motion, art, companion, seed])
 
   return (
-    <>
-      <div className="focus-landscape">
-        <img className="focus-art" alt="" src={scenes[scene].image} onLoad={event => {
-          const canvas = background.current
-          if (canvas) {
-            // Quantise the painting once per load, never in the animation loop.
-            const ctx = canvas.getContext('2d', { willReadFrequently: true })
-            if (ctx) {
-              ctx.drawImage(event.currentTarget, 0, 0, canvas.width, canvas.height)
-              const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height)
-              for (let i = 0; i < pixels.data.length; i += 4) {
-                for (let c = 0; c < 3; c++) pixels.data[i + c] = Math.round(pixels.data[i + c] / 17) * 17
-              }
-              ctx.putImageData(pixels, 0, 0)
-            }
-          }
-          setLoaded(scene)
-        }} />
-        {pixel && <canvas className="focus-pixel-art" ref={background} width={418} height={235} />}
-        {nebula && <div className="focus-cosmos" />}
-        <canvas ref={effects} className="focus-effects" width={pixel ? 418 : 1254} height={pixel ? 235 : 706} />
-      </div>
-      {pixel && <canvas ref={character} className="focus-companion" width={88} height={64} />}
-      {nebula && <canvas ref={character} className="focus-planet" width={600} height={460} />}
-    </>
+    <div className="focus-landscape">
+      <img className="focus-art" alt="" ref={plate} src={catalog[style][scene].image} onLoad={() => setReady(true)} />
+      <canvas ref={effects} className="focus-effects" width={pixel ? 418 : 1254} height={pixel ? 235 : 706} />
+    </div>
   )
 }

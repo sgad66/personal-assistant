@@ -16,11 +16,6 @@ function profile(x: number, y: number, x1: number, y1: number, x2: number, y2: n
   })
 }
 
-const nearRight = profile(308, 835, 325, 804, 378, 825, 433, 837)
-const nearLeft = profile(308, 835, 299, 804, 252, 819, 185, 821)
-const farRight = profile(367, 804, 398, 786, 435, 800, 482, 811)
-const farLeft = profile(367, 804, 359, 777, 298, 792, 252, 797)
-
 function hinge(right: Point[], left: Point[]) {
   const segments = right.slice(1).map((p, i) => {
     const dx = p.x - right[i].x
@@ -51,8 +46,30 @@ function hinge(right: Point[], left: Point[]) {
   }
 }
 
-const nearEdge = hinge(nearRight, nearLeft)
-const farEdge = hinge(farRight, farLeft)
+function binding(nearRight: Point[], nearLeft: Point[], farRight: Point[], farLeft: Point[]) {
+  return { nearRight, nearLeft, farRight, farLeft, nearEdge: hinge(nearRight, nearLeft), farEdge: hinge(farRight, farLeft) }
+}
+
+const books = {
+  library: binding(
+    profile(308, 835, 325, 804, 378, 825, 433, 837),
+    profile(308, 835, 299, 804, 252, 819, 185, 821),
+    profile(367, 804, 398, 786, 435, 800, 482, 811),
+    profile(367, 804, 359, 777, 298, 792, 252, 797)
+  ),
+  study: binding(
+    profile(322, 836, 344, 813, 420, 831, 486, 831),
+    profile(322, 836, 294, 807, 211, 831, 160, 829),
+    profile(346, 754, 365, 733, 418, 750, 468, 752),
+    profile(346, 754, 322, 729, 245, 745, 211, 749)
+  ),
+  atlas: binding(
+    profile(335, 835, 350, 811, 410, 829, 451, 829),
+    profile(335, 835, 318, 812, 263, 829, 221, 829),
+    profile(335, 761, 353, 742, 392, 758, 423, 758),
+    profile(335, 761, 317, 742, 276, 758, 247, 758)
+  )
+}
 
 function pageEdge(ctx: Brush, near: Point[], far: Point[], lift: number): void {
   ctx.beginPath()
@@ -68,7 +85,8 @@ function outline(ctx: Brush, near: Point[], far: Point[], lift: number): void {
   ctx.closePath()
 }
 
-function shadow(ctx: Brush, lift: number, phase: number): void {
+function shadow(ctx: Brush, lift: number, phase: number, book: typeof books.library): void {
+  const { nearRight, nearLeft, farRight, farLeft } = book
   ctx.save()
   outline(ctx, nearRight, farRight, 0)
   ctx.clip()
@@ -78,7 +96,7 @@ function shadow(ctx: Brush, lift: number, phase: number): void {
   ink.addColorStop(.55, 'rgba(108,52,13,' + .46 * lift + ')')
   ink.addColorStop(1, 'rgba(120,64,20,0)')
   ctx.fillStyle = ink
-  ctx.fillRect(302, 780, 190, 70)
+  ctx.fillRect(302, 725, 196, 130)
   ctx.restore()
 
   // Contact shadow narrows as the paper settles onto the left stack.
@@ -122,12 +140,14 @@ export function pageTurnPhase(time: number): number {
 
 // The hand grasps the quadratic free edge a little way in from the near
 // corner. Return that exact point, including at rest on either stack.
-export function drawPageTurn(ctx: Brush, at: number | { leaf: number }): Point {
+export function drawPageTurn(ctx: Brush, at: number | { leaf: number }, id: keyof typeof books = 'library'): Point {
+  const { nearRight, nearLeft, farRight, farLeft, nearEdge, farEdge } = books[id]
   const phase = typeof at === 'number' ? pageTurnPhase(at) : at.leaf
   const lift = Math.sin(pi * phase)
   const near = phase === 0 ? nearRight : phase === 1 ? nearLeft : nearEdge(phase + .018 * lift)
   const far = phase === 0 ? farRight : phase === 1 ? farLeft : farEdge(phase - .021 * lift)
-  const v = .18
+  // The fingers slide towards the far corner as the hand crosses the spine.
+  const v = .18 + .59 * phase * phase * (3 - 2 * phase)
   const grip = {
     x: near[strips].x * (1 - v) + far[strips].x * v,
     y: near[strips].y * (1 - v) + far[strips].y * v + 16 * lift * v * (1 - v)
@@ -135,12 +155,12 @@ export function drawPageTurn(ctx: Brush, at: number | { leaf: number }): Point {
   if (phase === 0 || phase === 1) return grip
 
   ctx.save()
-  shadow(ctx, lift, phase)
+  shadow(ctx, lift, phase, books[id])
   // Ease between the painted paper and moving ink only while they coincide.
   ctx.globalAlpha *= Math.min(1, lift * 3.6)
   const x = (near[strips].x + far[strips].x) / 2
   const y = (near[strips].y + far[strips].y) / 2
-  const shade = ctx.createLinearGradient(337, 820, x, y)
+  const shade = ctx.createLinearGradient((near[0].x + far[0].x) / 2, (near[0].y + far[0].y) / 2, x, y)
   shade.addColorStop(0, '#ddad70')
   shade.addColorStop(.23, '#f8d89d')
   shade.addColorStop(.5, '#fff1ca')

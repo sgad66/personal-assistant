@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { FocusScene } from './scenes'
+import type { UiStyle } from '../stores/preferences-store'
 
 // Cutoff and its slow variation (Hz), output gain, and raindrops per second.
 const sounds = {
@@ -11,8 +12,12 @@ const sounds = {
   studio: { cutoff: 1350, swell: 530, level: .07, drops: 0 }
 } satisfies Record<FocusScene, { cutoff: number; swell: number; level: number; drops: number }>
 
-function playScene(context: AudioContext, scene: FocusScene): GainNode {
-  const { cutoff, swell, level, drops } = sounds[scene]
+function playScene(context: AudioContext, scene: FocusScene, space: boolean): GainNode {
+  const sound = sounds[scene]
+  // A slow, low cabin hum in orbit. Leave the rain in the two terrestrial rooms.
+  const { cutoff, swell, level, drops } = space
+    ? { cutoff: 165 + sound.cutoff * .11, swell: 34, level: .075, drops: 0 }
+    : sound
   const rate = 24_000
   const buffer = context.createBuffer(1, 12 * rate, rate)
   const samples = buffer.getChannelData(0)
@@ -49,7 +54,7 @@ function playScene(context: AudioContext, scene: FocusScene): GainNode {
   return output
 }
 
-export function useFocusAmbience(scene: FocusScene, playing: boolean): boolean {
+export function useFocusAmbience(scene: FocusScene, playing: boolean, style: UiStyle = 'classic'): boolean {
   const [failed, setFailed] = useState(false)
   useEffect(() => {
     setFailed(false)
@@ -63,7 +68,7 @@ export function useFocusAmbience(scene: FocusScene, playing: boolean): boolean {
       try {
         context = new AudioContext()
         await context.resume()
-        if (!disposed) output = playScene(context, scene)
+        if (!disposed) output = playScene(context, scene, style === 'nebula')
       } catch {
         if (disposed) return
         disposed = true
@@ -80,6 +85,6 @@ export function useFocusAmbience(scene: FocusScene, playing: boolean): boolean {
         window.setTimeout(close, 100)
       } else close()
     }
-  }, [scene, playing])
+  }, [scene, playing, style])
   return playing && failed
 }

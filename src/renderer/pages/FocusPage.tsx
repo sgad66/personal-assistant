@@ -4,6 +4,8 @@ import { FOCUS_MAX_MINUTES, FOCUS_TASK_LIMIT, focusProgress, focusTimeLeft, ongo
 import { formatDateLabel, formatTime, getWeekStart, MINUTE_MS, startOfDay } from '@shared/time-kit'
 import Icon from '../components/Icon'
 import FocusScenes from '../focus/FocusScenes'
+import { FocusDigits, FocusIcon } from '../focus/FocusDial'
+import { usePreferencesStore } from '../stores/preferences-store'
 
 function focusError(error: unknown, fallback: string): string {
   return error instanceof Error ? error.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '') : fallback
@@ -56,17 +58,17 @@ function TimerDisplay({ timer, now, compact, onAction, onEnd }: {
   readonly onEnd: () => void
 }): React.ReactElement {
   const remaining = focusTimeLeft(timer, now)
+  const style = usePreferencesStore(state => state.uiStyle)
+  const progress = focusProgress(timer, now)
   const paused = timer.phase === 'paused'
   const complete = timer.phase === 'complete'
   const toggleLabel = paused ? '继续计时' : '暂停计时'
   const windowLabel = compact ? '恢复专注界面' : '切换到置顶浮窗'
   return (
     <section className="focus-timer-card" aria-label="专注计时">
-      <div className="focus-timer-title" title={timer.task}>{timer.task}</div>
-      <div role="timer" aria-label="剩余时间" className="focus-timer-digits" data-hours={!remaining.startsWith('00:')}>
-        <span className={remaining.startsWith('00:') && !compact ? 'sr-only' : undefined}>{remaining.slice(0, 3)}</span>{remaining.slice(3)}
-      </div>
-      {!compact && <progress className="focus-progress" value={focusProgress(timer, now)} max={1} aria-label="专注进度" />}
+      <div className="focus-timer-title" title={timer.task}><span>{timer.task}</span></div>
+      <FocusDigits style={style} value={remaining} compact={compact} progress={progress} />
+      {!compact && <progress className="focus-progress" value={progress} max={1} aria-label="专注进度" />}
       <p className="focus-timer-status" role="status">
         {complete ? (compact ? '计时结束' : '辛苦了，休息一下吧') : paused ? '已暂停' : '专注中'}
       </p>
@@ -74,15 +76,15 @@ function TimerDisplay({ timer, now, compact, onAction, onEnd }: {
         {!complete && (
           <button className="focus-button" type="button" aria-label={toggleLabel} title={toggleLabel}
             onClick={() => onAction(paused ? 'resume' : 'pause')}>
-            <Icon name={paused ? 'play' : 'pause'} size={16} />{compact ? undefined : toggleLabel}
+            <FocusIcon style={style} name={paused ? 'play' : 'pause'} size={16} />{compact ? undefined : toggleLabel}
           </button>
         )}
         <button className="focus-button" type="button" aria-label={windowLabel} title={windowLabel}
           onClick={() => onAction(compact ? 'restore' : 'float')}>
-          <Icon name={compact ? 'focus' : 'panel'} size={16} />{compact ? undefined : '置顶浮窗'}
+          <FocusIcon style={style} name={compact ? 'focus' : 'panel'} size={16} />{compact ? undefined : '置顶浮窗'}
         </button>
         <button className="focus-button" type="button" aria-label="结束专注" title="结束专注" onClick={onEnd}>
-          <Icon name="close" size={16} />{compact ? undefined : '结束专注'}
+          <FocusIcon style={style} name="close" size={16} />{compact ? undefined : '结束专注'}
         </button>
       </div>
     </section>
@@ -90,6 +92,7 @@ function TimerDisplay({ timer, now, compact, onAction, onEnd }: {
 }
 
 export default function FocusPage({ onExit }: { readonly onExit: () => void }): React.ReactElement {
+  const style = usePreferencesStore(state => state.uiStyle)
   const { timer, now, error, setError } = useFocusTimer()
   const currentWeek = getWeekStart(now)
   const [week, setWeek] = useState<WeekView>()
@@ -168,7 +171,8 @@ export default function FocusPage({ onExit }: { readonly onExit: () => void }): 
   }
 
   return (
-    <main ref={workspace} tabIndex={-1} className="focus-workspace" onKeyDown={(event) => {
+    <main ref={workspace} tabIndex={-1} className="focus-workspace" data-style={style}
+      data-phase={timer?.phase ?? 'preview'} onKeyDown={(event) => {
       if (event.key !== 'Escape' || event.nativeEvent.isComposing || confirm.current?.open) return
       event.preventDefault()
       if (timer) end()
@@ -185,8 +189,8 @@ export default function FocusPage({ onExit }: { readonly onExit: () => void }): 
       ) : (
         <>
           <header className="focus-top">
-            <h1><Icon name="focus" size={22} />专注模式</h1>
-            <button type="button" className="focus-button" onClick={onExit}><Icon name="arrowLeft" size={17} />返回</button>
+            <h1><FocusIcon style={style} name={style === 'nebula' ? 'orbit' : 'book'} size={25} />专注模式</h1>
+            <button type="button" className="focus-button" onClick={onExit}><FocusIcon style={style} name="chevronLeft" size={17} />返回</button>
           </header>
           <div className="focus-setup">
             {ongoing.length > 0 && (
@@ -211,9 +215,9 @@ export default function FocusPage({ onExit }: { readonly onExit: () => void }): 
               event.preventDefault()
               if (validDuration && task.trim()) void start({ task: task.trim(), minutes: duration })
             }}>
-              <div className="focus-timer-digits" data-hours={preview.length > 5} aria-hidden="true">{preview}</div>
+              <FocusDigits style={style} value={preview} />
               <label className="focus-task">
-                <Icon name="pencil" size={18} />
+                <FocusIcon style={style} name="pencil" size={18} />
                 <span className="sr-only">专注事项</span>
                 <input autoFocus autoComplete="off" maxLength={FOCUS_TASK_LIMIT} required
                   placeholder="这段时间想做什么？" value={task} onChange={(event) => setTask(event.target.value)} />
@@ -223,12 +227,21 @@ export default function FocusPage({ onExit }: { readonly onExit: () => void }): 
                   <button key={value} type="button" className="focus-button" aria-pressed={value === duration}
                     onClick={() => setMinutes(String(value))}>{value} 分钟</button>
                 ))}
-                <label className="focus-minutes">
+                <div className="focus-minutes">
                   <input type="number" min={1} max={FOCUS_MAX_MINUTES} step={1} required aria-label="时长（分钟）"
                     aria-invalid={!validDuration} aria-describedby={validDuration ? undefined : 'focus-duration-error'}
                     value={minutes} onChange={(event) => setMinutes(event.target.value)} />
                   分钟
-                </label>
+                  <div className="focus-steppers">
+                    {[1, -1].map(step => (
+                      <button type="button" key={step} aria-label={step > 0 ? '增加一分钟' : '减少一分钟'}
+                        disabled={validDuration && duration === (step > 0 ? FOCUS_MAX_MINUTES : 1)}
+                        onClick={() => setMinutes(String(Math.max(1, Math.min(FOCUS_MAX_MINUTES, Math.trunc(duration) + step))))}>
+                        <Icon name="chevronRight" size={15} />
+                      </button>
+                    ))}
+                  </div>
+                </div>
               </div>
               {!validDuration && (
                 <p id="focus-duration-error" className="focus-timer-error" role="status">
@@ -236,7 +249,7 @@ export default function FocusPage({ onExit }: { readonly onExit: () => void }): 
                 </p>
               )}
               <button className="focus-button focus-primary" disabled={starting || !task.trim() || !validDuration} type="submit">
-                <Icon name="play" size={17} />开始专注
+                <FocusIcon style={style} name="play" size={17} />开始专注
               </button>
             </form>
           </div>

@@ -1,5 +1,5 @@
 import type { FocusScene } from './scenes'
-import { drawPageTurn } from './page-turn'
+import { drawPlanet } from './planet'
 import { drawTrailGrass } from './trail-grass'
 
 // All coordinates in this layer are anchored to the original 1672 × 941 paintings.
@@ -46,8 +46,11 @@ function rain(ctx: Brush, t: number, maxY: number): void {
   ctx.globalAlpha = 1
 }
 
-function scrollCode(ctx: Brush, t: number): void {
+export function scrollCode(ctx: Brush, t: number, x = 1399, y = 378, width = 213, height = 183): void {
   ctx.save()
+  ctx.translate(x, y)
+  ctx.scale(width / 213, height / 183)
+  ctx.translate(-1399, -378)
   ctx.beginPath()
   ctx.rect(1399, 378, 213, 183)
   ctx.clip()
@@ -67,7 +70,13 @@ function scrollCode(ctx: Brush, t: number): void {
   ctx.restore()
 }
 
-function steam(ctx: Brush, t: number): void {
+function steam(ctx: Brush, t: number, space = false): void {
+  ctx.save()
+  if (space) {
+    ctx.translate(644, 753)
+    ctx.scale(.48, .64)
+    ctx.translate(-1312, -596)
+  }
   const haze = ctx.createLinearGradient(0, 600, 0, 437)
   haze.addColorStop(0, '#fff0cb42')
   haze.addColorStop(1, '#ffe3ca00')
@@ -80,10 +89,11 @@ function steam(ctx: Brush, t: number): void {
     ctx.lineWidth = 2 + (i % 3)
     ctx.stroke()
   }
+  ctx.restore()
 }
 
 function study(ctx: Brush, t: number, progress: number): void {
-  // The shadow moves across the desk while notes travel from the left page to the right.
+  // Light shifts independently of whether a student is at the desk.
   ctx.fillStyle = '#30262524'
   for (let i = 0; i < 19; i++) {
     const sway = Math.sin(t * .92 + i * 1.7)
@@ -96,22 +106,6 @@ function study(ctx: Brush, t: number, progress: number): void {
     ctx.ellipse(110 + i * 29 % 258 + sway * 5, 40 + i * 97 % 240, 11, 5, i + sway * .4, 0, tau)
     ctx.fill()
     ctx.fillStyle = '#30262524'
-  }
-  ctx.strokeStyle = '#62402e9c'
-  ctx.lineWidth = 1.7
-  for (let row = 0; row < Math.floor(20 * progress); row++) {
-    const n = row % 10
-    const left = row < 10
-    const x = left ? 886 + n * 2 : 1178 + n * 9
-    const y = (left ? 740 : 717) + n * 12
-    ctx.beginPath()
-    for (let j = 0; j < 90 + (row * 27 % 57); j++) {
-      const u = j / 146
-      const line = (left ? -28 : 6) * u + 3 * Math.sin(u * tau)
-      const stroke = Math.sin(j * 1.2 + row) * Math.cos(j * .2) * 2.8
-      ctx.lineTo(x + j * (left ? 1.63 : 1.23), y + line + stroke)
-    }
-    ctx.stroke()
   }
 }
 
@@ -145,9 +139,41 @@ function curtain(ctx: Brush, t: number): void {
   ctx.fill()
 }
 
+// Position of the physical light source in each cabin's window.
+const glints: Record<FocusScene, [number, number, string]> = {
+  library: [1320, 362, '128,199,255'],
+  code: [1415, 420, '86,197,255'],
+  study: [1280, 389, '193,164,255'],
+  trail: [299, 195, '73,220,246'],
+  cafe: [1420, 287, '255,166,88'],
+  studio: [1279, 455, '222,131,244']
+}
+
+function spaceScene(ctx: Brush, scene: FocusScene, t: number, progress: number): void {
+  ctx.save()
+  ctx.beginPath()
+  if (scene === 'trail') ctx.rect(0, 0, 1672, 442)
+  else ctx.roundRect(215, 0, 1250, 715, 209)
+  ctx.clip()
+  motes(ctx, t, true)
+  ctx.restore()
+  const [x, y, color] = glints[scene]
+  glow(ctx, x, y, 106 + 147 * progress + Math.sin(t * .52) * 13,
+    'rgba(' + color + ',' + (.16 + progress * .23 + .055 * Math.sin(t * .77)) + ')')
+  if (scene === 'study') {
+    ctx.save()
+    ctx.translate(1310, 397 - progress * 49)
+    ctx.scale(1.31, 1.31)
+    drawPlanet(ctx, scene, t, progress)
+    ctx.restore()
+  }
+  if (scene === 'cafe') steam(ctx, t, true)
+}
+
 export function drawScene(ctx: Brush, scene: FocusScene, t: number, progress: number, nebula: boolean): void {
   ctx.setTransform(ctx.canvas.width / 1672, 0, 0, ctx.canvas.height / 941, 0, 0)
   ctx.clearRect(0, 0, 1672, 941)
+  if (nebula) return spaceScene(ctx, scene, t, progress)
   const night = scene === 'code' || scene === 'cafe'
   if (night) {
     rain(ctx, t, scene === 'code' ? 705 : 560)
@@ -156,7 +182,6 @@ export function drawScene(ctx: Brush, scene: FocusScene, t: number, progress: nu
     glow(ctx, scene === 'code' ? 1200 : 1385, scene === 'code' ? 415 : 160,
       125 + progress * 200, 'rgba(255,184,84,' + (.13 + progress * .28) + ')')
   } else {
-    if (scene === 'library') drawPageTurn(ctx, t)
     if (scene === 'study') study(ctx, t, progress)
     if (scene === 'trail') {
       sunrise(ctx, progress)
@@ -165,7 +190,6 @@ export function drawScene(ctx: Brush, scene: FocusScene, t: number, progress: nu
     if (scene === 'studio') curtain(ctx, t)
     glow(ctx, 160 + 475 * progress, 440 + progress * 325,
       460 + progress * 300, 'rgba(255,192,96,' + (.09 + .38 * progress) + ')')
-    if (!nebula) motes(ctx, t, false)
+    motes(ctx, t, false)
   }
-  if (nebula) motes(ctx, t, true)
 }

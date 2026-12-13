@@ -4,7 +4,6 @@
 
 | 编号 | 状态与依据 | 下次处理入口及验收条件 |
 | --- | --- | --- |
-| F10 | 依赖 F9 | `focus/SceneBackdrop.tsx`、`companion.ts`。统一人物和环境坐标，六种动作、翻页接触、暂停与结束、减少动态效果可验证。 |
 | F11 | 依赖 F9、F10 | `pages/FocusPage.tsx`、`focus/FocusScenes.tsx` 和样式。三套准备及计时页、对应缩略图、持久化人物开关，保留日程与浮窗流程。 |
 | F12 | 依赖 F10、F11 | `tests/unit/renderer-focus-*`、`tests/e2e/focus-scenes.spec.ts`。检查 18 景效果和交互、窄屏、类型、构建及回归。 |
 | DOC-1 | 已确认文档差异。README 的教程有 11 步和 10 步两种写法，当前 `TOUR_STEPS` 有 9 项。 | 核对 `src/renderer/components/onboarding/onboarding-steps.ts`。若更新说明，按实际入口和交互统一文案。 |

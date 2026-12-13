@@ -2,15 +2,15 @@ import React, { useEffect, useRef, useState } from 'react'
 import { focusProgress, type FocusTimer } from '@shared/focus-timer'
 import Icon from '../components/Icon'
 import { usePreferencesStore } from '../stores/preferences-store'
-import { matchScene, scenes, type FocusScene, type SceneChoice } from './scenes'
+import { catalog, matchScene, type FocusScene, type SceneChoice } from './scenes'
 import { useFocusAmbience } from './useFocusAmbience'
 import SceneBackdrop from './SceneBackdrop'
 
 const settingsKey = 'pa-focus-scenes-v1'
-const choices = Object.keys(scenes) as FocusScene[]
+const choices = Object.keys(catalog.classic) as FocusScene[]
 
 function loadSettings() {
-  const defaults = { brightness: 95, motion: 55, plain: false }
+  const defaults = { brightness: 95, motion: 55, plain: false, companion: true }
   try {
     const saved = JSON.parse(localStorage.getItem(settingsKey) ?? '{}')
     const percent = (value: unknown, fallback: number) =>
@@ -18,7 +18,8 @@ function loadSettings() {
     return {
       brightness: percent(saved.brightness, defaults.brightness),
       motion: percent(saved.motion, defaults.motion),
-      plain: saved.plain === true
+      plain: saved.plain === true,
+      companion: saved.companion !== false
     }
   } catch {
     return defaults
@@ -43,17 +44,23 @@ interface FocusScenesProps {
 
 export default function FocusScenes({ task, timer, now }: FocusScenesProps): React.ReactElement {
   const style = usePreferencesStore(state => state.uiStyle)
+  const scenes = catalog[style]
   const [settings, setSettings] = useState(loadSettings)
   const [manual, setManual] = useState<FocusScene>()
   const [sound, setSound] = useState(false)
-  const [open, setOpen] = useState(false)
+  const [menuSide, setMenuSide] = useState<'left' | 'right'>()
+  const open = menuSide !== undefined
   const tools = useRef<HTMLDivElement>(null)
   const toggle = useRef<HTMLButtonElement>(null)
-  const activity = matchScene(timer?.task ?? task)
+  const title = timer?.task ?? task
+  const matched = matchScene(title)
   const choice = settings.plain ? 'plain' : manual ?? 'auto'
-  const scene = manual ?? activity
+  const scene = manual ?? matched
+  const activity = style === 'pixel16' && title.trim() ? matched : scene
+  const right = scene === 'trail' || (style === 'classic' && (scene === 'code' || scene === 'studio'))
+  const toolsSide = right && !settings.plain ? 'left' : 'right'
   const playing = !timer || timer.phase === 'running'
-  const failed = useFocusAmbience(scene, sound && playing)
+  const failed = useFocusAmbience(scene, sound && playing, style)
   const name = choice === 'plain' ? '极简纯色' : scenes[scene].title
   const soundLabel = sound ? '关闭环境音' : '开启环境音'
 
@@ -68,13 +75,13 @@ export default function FocusScenes({ task, timer, now }: FocusScenesProps): Rea
   useEffect(() => {
     if (!open) return
     const dismiss = (event: Event): void => {
-      if (!tools.current?.contains(event.target as Node)) setOpen(false)
+      if (!tools.current?.contains(event.target as Node)) setMenuSide(undefined)
     }
     const onEscape = (event: KeyboardEvent): void => {
       if (event.key !== 'Escape' || event.isComposing) return
       event.preventDefault()
       event.stopPropagation()
-      setOpen(false)
+      setMenuSide(undefined)
       toggle.current?.focus()
     }
     document.addEventListener('pointerdown', dismiss)
@@ -95,17 +102,19 @@ export default function FocusScenes({ task, timer, now }: FocusScenesProps): Rea
   return (
     <>
       <div className="focus-backdrop" aria-hidden="true" data-scene={settings.plain ? 'plain' : scene}
-        data-activity={activity} data-style={style} style={{ opacity: settings.brightness / 100 }}>
+        data-activity={activity} data-style={style} data-side={right ? 'right' : 'left'}
+        data-companion={!settings.plain && settings.companion} style={{ opacity: settings.brightness / 100 }}>
         {!settings.plain && (
-          <SceneBackdrop scene={scene} activity={activity} style={style} playing={playing && settings.brightness > 0}
-            motion={settings.motion} progress={timer ? focusProgress(timer, now) : 0} />
+          <SceneBackdrop key={style + scene + activity} scene={scene} activity={activity} style={style}
+            companion={settings.companion} phase={timer?.phase ?? 'preview'}
+            motion={settings.brightness > 0 ? settings.motion : 0} progress={timer ? focusProgress(timer, now) : 0} />
         )}
       </div>
-      <div className="focus-tools">
+      <div className="focus-tools" data-side={menuSide ?? toolsSide}>
         <div ref={tools} className="focus-picker">
           <button type="button" ref={toggle} className="focus-button" aria-expanded={open}
             aria-controls={open ? 'focus-scenes' : undefined} title="切换场景与调节背景"
-            aria-label={'场景设置，' + name} onClick={() => setOpen(value => !value)}>
+            aria-label={'场景设置，' + name} onClick={() => setMenuSide(open ? undefined : toolsSide)}>
             <Icon name="image" size={23} />{name}<Icon name="chevronRight" size={16} className="focus-chevron" />
           </button>
           {open && (
@@ -126,6 +135,10 @@ export default function FocusScenes({ task, timer, now }: FocusScenesProps): Rea
                   </button>
                 ))}
               </div>
+              <button className="focus-presence" type="button" role="switch" aria-checked={settings.companion}
+                disabled={settings.plain} onClick={() => setSettings({ ...settings, companion: !settings.companion })}>
+                人物陪伴<span aria-hidden="true" />
+              </button>
               {(['brightness', 'motion'] as const).map(key => (
                 <label key={key}>
                   {key === 'brightness' ? '背景亮度' : '动态强度'}

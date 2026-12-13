@@ -3,15 +3,18 @@ import costumes from '../assets/focus/companion/costumes.webp'
 import sleeves from '../assets/focus/companion/arms.webp'
 import props from '../assets/focus/companion/props.webp'
 import tools from '../assets/focus/companion/work.webp'
+import legs from '../assets/focus/companion/legs.webp'
 
-const sources = { partner, costumes, sleeves, props, tools }
-export type Art = Record<keyof typeof sources, HTMLImageElement>
+const sources = { partner, costumes, sleeves, props, tools, legs }
+export type Art = Partial<Record<keyof typeof sources, HTMLImageElement>>
 export type Brush = CanvasRenderingContext2D
 export type Point = { x: number; y: number }
 
-export async function loadArt(): Promise<Art> {
-  const art = {} as Art
-  await Promise.all((Object.keys(sources) as (keyof Art)[]).map(async key => {
+export async function loadArt(trail?: boolean): Promise<Art> {
+  const art: Art = {}
+  const keys = (Object.keys(sources) as (keyof Art)[]).filter(key =>
+    trail === undefined || (trail ? key !== 'partner' && key !== 'tools' : key !== 'legs'))
+  await Promise.all(keys.map(async key => {
     const sheet = new Image()
     sheet.src = sources[key]
     await sheet.decode()
@@ -34,6 +37,10 @@ const parts = {
   headphones: ['props', 720, 34, 466, 580],
   mug: ['props', 70, 720, 490, 477],
   shoe: ['props', 705, 650, 473, 561],
+  thigh: ['legs', 158, 15, 365, 593],
+  calf: ['legs', 804, 19, 251, 590],
+  thighSuit: ['legs', 157, 640, 366, 600],
+  calfSuit: ['legs', 793, 642, 262, 595],
   book: ['tools', 15, 192, 601, 295],
   screen: ['tools', 679, 138, 538, 387],
   keyboard: ['tools', 11, 864, 603, 189],
@@ -51,11 +58,13 @@ export type Part = keyof typeof parts
 export function part(ctx: Brush, art: Art, id: Part, x: number, y: number, width: number,
   pivotX = .5, pivotY = .5, angle = 0, height?: number): void {
   const [sheet, u, v, w, h] = parts[id]
+  const image = art[sheet]
+  if (!image) return
   const size = height ?? width * h / w
   ctx.save()
   ctx.translate(x, y)
   ctx.rotate(angle)
-  ctx.drawImage(art[sheet], u, v, w, h, -pivotX * width, -pivotY * size, width, size)
+  ctx.drawImage(image, u, v, w, h, -pivotX * width, -pivotY * size, width, size)
   ctx.restore()
 }
 

@@ -26,4 +26,5 @@
 
 - `renderer/components/home/home-layout.ts` 定义首页板块顺序与停靠，`renderer/home-layout.ts` 定义看板组件和预设。手动回顾本在 `renderer/components/home/review-book-storage.ts`，定时回顾由 `main/services/care-service.ts` 处理。
 - 专注页的事项匹配和三套场景目录在 `renderer/focus/scenes.ts`。原画与动效以 1672×941 对齐，像素场景按 418×235 网格绘制。本地图在 `renderer/assets/focus/`，`companion/` 是透明分件，裁切坐标在 `companion-art.ts`。换图时复核书脊、桌面、草根与山路落点。
+- `SceneBackdrop.tsx` 管可见性、限帧、暂停和收尾，`gesture.ts` 采样姿态。像素环境与角色在 `pixel-scene.ts`、`companion.ts` 共画。经典与星云由 `scene-effects.ts` 绘制光影、雨、草叶及星球，`reader.ts` / `desk.ts` / `page-turn.ts` 对齐关节、道具和指尖，`runner.ts` 保存三条路径。
 - 启动与打包路径相对仓库根目录。批处理入口 → `scripts/launcher/launch.cjs`，媒体处理见 `scripts/media.py`。构建配置在 `electron.vite.config.ts` 与 `package.json`，编译到 `out/`，安装包到 `release/`。启动器测试搜 `launcher-`，桌面端到端测试见 `tests/e2e/`。
