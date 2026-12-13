@@ -878,7 +878,7 @@
 .focus-time {
   position: relative;
   z-index: 1;
-  font-family: Georgia, "Times New Roman", serif;
+  font-family: var(--interface-font, Georgia, "Times New Roman", serif);
   font-size: 20px;
   font-variant-numeric: tabular-nums;
   color: var(--ink);

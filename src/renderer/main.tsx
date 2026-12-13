@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import App from './App'
 import { FOCUS_TIMER_HASH } from '@shared/focus-timer'
 import { FloatingFocusTimer } from './pages/FocusPage'
+import { bindFontPreset } from './stores/preferences-store'
 import './styles/theme.css'
 import './styles/base.css'
 import './styles/app.css'
@@ -27,6 +28,7 @@ import './styles/community.css'
 import './styles/workpages.css'
 import './styles/preferences.css'
 import './styles/classic-home-cover.css'
+import '@shared/ui/font-presets.css'
 
 const savedTheme = localStorage.getItem('pa-theme-v2')
 document.documentElement.dataset.theme = savedTheme === 'dark' ? 'dark' : 'light'
@@ -34,6 +36,9 @@ const savedUiStyle = localStorage.getItem('pa-ui-style-v1')
 document.documentElement.dataset.uiTheme =
   savedUiStyle === 'classic' || savedUiStyle === 'nebula' ? savedUiStyle : 'pixel16'
 if (savedUiStyle === 'nebula') document.documentElement.dataset.theme = 'dark'
+
+const unbindFontPreset = bindFontPreset()
+if (import.meta.hot) import.meta.hot.dispose(unbindFontPreset)
 
 const container = document.getElementById('root')
 if (container) {

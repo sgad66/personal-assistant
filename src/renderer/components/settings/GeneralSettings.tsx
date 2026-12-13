@@ -4,6 +4,7 @@ import { usePreferencesStore, type UiStyle } from '../../stores/preferences-stor
 import { usePixelStore } from '../../pixel/pixel-store'
 import { skyModeOfHour } from '../../pixel/sky-math'
 import Icon from '../Icon'
+import FontSettings from './FontSettings'
 import Toggle from './Toggle'
 import type { OrbSkin } from '@shared/forum'
 
@@ -92,6 +93,7 @@ export default function GeneralSettings(): React.ReactElement {
             })}
           </div>
         </div>
+        <FontSettings />
         <div className="settings-row">
           <div className="settings-row-copy">
             <strong>导航栏位置</strong>

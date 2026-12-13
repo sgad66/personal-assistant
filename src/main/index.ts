@@ -30,6 +30,8 @@ import {
 import { summarizeUfoReply } from '@shared/capture/ufo-scene'
 import { computeImageResizeTarget } from '@shared/ai/local-ai'
 import { buildSplashHtml, splashBackgroundColor } from '@shared/ui/splash-html'
+import { normalizeFontPreset, type FontPreset } from '@shared/ui/font-presets'
+import fontPresetCss from '@shared/ui/font-presets.css?raw'
 import { destroyUfoOverlays, showDesktopUfoOverlay, showUfoCompletePopup } from './ufo-overlay'
 import { PlainFileVault, type ICredentialVault } from './ai/credential-vault'
 import { SafeStorageVault } from './ai/safe-storage-vault'
@@ -82,6 +84,7 @@ const miniTimers: {
   clip?: NodeJS.Timeout
 } = {}
 let currentUiStyle: 'pixel16' | 'classic' | 'nebula' = 'pixel16'
+let currentFontPreset: FontPreset = 'theme'
 let orbSkin: OrbSkin = 'follow'
 let currentTheme: 'light' | 'dark' = 'light'
 let tray: Tray | null = null
@@ -121,16 +124,18 @@ function buildAppSplashHtml(): string {
   })
 }
 
-function buildMiniHtml(initialStyle: 'pixel16' | 'classic' | 'nebula'): string {
+function buildMiniHtml(initialStyle: 'pixel16' | 'classic' | 'nebula', fontPreset: FontPreset): string {
   return `<!doctype html>
-<html lang="zh-CN" data-ui-theme="${initialStyle}">
+<html lang="zh-CN" data-ui-theme="${initialStyle}" data-font-preset="${fontPreset}">
 <head>
 <meta charset="utf-8" />
 <style>
+  ${fontPresetCss}
   * { box-sizing: border-box; }
+  button { font-family: var(--interface-font, revert); }
   body {
     margin: 0; height: 100vh; background: transparent; overflow: hidden;
-    font-family: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+    font-family: var(--interface-font, "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif);
     color: #f4efe4; -webkit-user-select: none;
   }
   .card {
@@ -148,7 +153,7 @@ function buildMiniHtml(initialStyle: 'pixel16' | 'classic' | 'nebula'): string {
   .px-deco { display: none; }
   .px-cat { display: none; }
   .top { position: relative; display: flex; align-items: center; gap: 8px; }
-  .mark { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 9px; background: #b64a2a; color: #fffaf3; font-family: Georgia, "Songti SC", serif; font-size: 15px; font-weight: 600; flex-shrink: 0; }
+  .mark { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 9px; background: #b64a2a; color: #fffaf3; font-family: var(--interface-font, Georgia, "Songti SC", serif); font-size: 15px; font-weight: 600; flex-shrink: 0; }
   .mark-px { display: none; }
   .brand-row { display: flex; align-items: center; gap: 5px; }
   .brand { font-size: 12px; font-weight: 600; letter-spacing: -0.01em; }
@@ -156,7 +161,7 @@ function buildMiniHtml(initialStyle: 'pixel16' | 'classic' | 'nebula'): string {
   .meta { font-size: 9px; color: #a89f8f; }
   .status { display: flex; align-items: center; gap: 5px; margin-left: auto; font-size: 9px; color: #c8bfae; }
   .dot { width: 5px; height: 5px; border-radius: 50%; background: #8fd3b4; box-shadow: 0 0 0 2px rgba(143, 211, 180, 0.2); }
-  .clock { position: relative; margin-top: 3px; font-family: Georgia, "Times New Roman", serif; font-size: 31px; line-height: 1; letter-spacing: -0.04em; }
+  .clock { position: relative; margin-top: 3px; font-family: var(--interface-font, Georgia, "Times New Roman", serif); font-size: 31px; line-height: 1; letter-spacing: -0.04em; }
   .next { position: relative; max-width: 192px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10.5px; color: #d9d2c2; margin-top: auto; }
   .open {
     position: absolute; right: 14px; bottom: 13px;
@@ -236,7 +241,7 @@ function buildMiniHtml(initialStyle: 'pixel16' | 'classic' | 'nebula'): string {
   .orb-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
   .orb-title { font-size: 11px; font-weight: 700; }
   .orb-live { color: #8fd3b4; font-size: 8px; white-space: nowrap; }
-  .orb-clock { font-family: Georgia, "Times New Roman", serif; font-size: 23px; line-height: 1; }
+  .orb-clock { font-family: var(--interface-font, Georgia, "Times New Roman", serif); font-size: 23px; line-height: 1; }
   .orb-row { display: grid; grid-template-columns: 34px minmax(0, 1fr); align-items: center; gap: 6px; font-size: 10px; }
   .orb-row > span { color: #a89f8f; }
   .orb-row > strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
@@ -297,7 +302,7 @@ function buildMiniHtml(initialStyle: 'pixel16' | 'classic' | 'nebula'): string {
   }
   html[data-ui-theme="pixel16"] body {
     padding: 3px;
-    font-family: "DotGothic16", "Silkscreen", "Cascadia Mono", "Consolas", "Microsoft YaHei", monospace;
+    font-family: var(--interface-font, "DotGothic16", "Silkscreen", "Cascadia Mono", "Consolas", "Microsoft YaHei", monospace);
     color: var(--px-text);
     image-rendering: pixelated;
   }
@@ -403,7 +408,7 @@ function buildMiniHtml(initialStyle: 'pixel16' | 'classic' | 'nebula'): string {
   }
   html[data-ui-theme="pixel16"] .clock {
     margin-top: 2px;
-    font-family: "Press Start 2P", "Silkscreen", "Cascadia Mono", "Consolas", monospace;
+    font-family: var(--interface-font, "Press Start 2P", "Silkscreen", "Cascadia Mono", "Consolas", monospace);
     font-size: 28px;
     font-weight: 800;
     line-height: 1.08;
@@ -468,7 +473,7 @@ function buildMiniHtml(initialStyle: 'pixel16' | 'classic' | 'nebula'): string {
   }
   html[data-ui-theme="pixel16"] .orb-live { color: var(--px-dot); }
   html[data-ui-theme="pixel16"] .orb-clock {
-    font-family: "Press Start 2P", "Silkscreen", "Cascadia Mono", "Consolas", monospace;
+    font-family: var(--interface-font, "Press Start 2P", "Silkscreen", "Cascadia Mono", "Consolas", monospace);
     font-size: 20px; font-weight: 800; letter-spacing: 0.05em; text-shadow: 2px 2px 0 var(--px-sh);
   }
   html[data-ui-theme="pixel16"] .orb-row > span { color: var(--px-sub); }
@@ -606,7 +611,7 @@ function buildMiniHtml(initialStyle: 'pixel16' | 'classic' | 'nebula'): string {
   html[data-ui-theme="nebula"] .clock {
     position: relative;
     margin-top: 4px;
-    font-family: "Segoe UI Variable Display", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+    font-family: var(--interface-font, "Segoe UI Variable Display", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif);
     font-size: 44px;
     font-weight: 700;
     letter-spacing: -0.03em;
@@ -732,7 +737,7 @@ function buildMiniHtml(initialStyle: 'pixel16' | 'classic' | 'nebula'): string {
   html[data-ui-theme="nebula"] .orb-title { color: #eef4ff; }
   html[data-ui-theme="nebula"] .orb-live { color: #5ce0b0; }
   html[data-ui-theme="nebula"] .orb-clock {
-    font-family: "Segoe UI Variable Display", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+    font-family: var(--interface-font, "Segoe UI Variable Display", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif);
     font-size: 26px;
     font-weight: 700;
     letter-spacing: -0.02em;
@@ -864,9 +869,10 @@ function buildMiniHtml(initialStyle: 'pixel16' | 'classic' | 'nebula'): string {
         var hour = now.getHours() + now.getMinutes() / 60;
         document.documentElement.dataset.skyMode = skyModeOfHour(hour);
       }
-      window.__applyMiniTheme = function (style) {
+      window.__applyMiniTheme = function (style, fontPreset) {
         document.documentElement.dataset.uiTheme =
           style === 'classic' ? 'classic' : style === 'nebula' ? 'nebula' : 'pixel16';
+        document.documentElement.dataset.fontPreset = fontPreset;
         applySky();
       };
       window.__setMiniMode = function (mode, hovered, side, up, tucked) {
@@ -1070,11 +1076,13 @@ function loadInitialUiPrefs(): void {
       if (!existsSync(file)) continue
       const parsed = JSON.parse(readFileSync(file, 'utf-8').replace(/^\uFEFF/, '')) as {
         uiStyle?: unknown
+        fontPreset?: unknown
         theme?: unknown
         orbSkin?: unknown
         closeToTray?: unknown
       }
       currentUiStyle = parsed.uiStyle === 'classic' ? 'classic' : parsed.uiStyle === 'nebula' ? 'nebula' : 'pixel16'
+      currentFontPreset = normalizeFontPreset(parsed.fontPreset)
       currentTheme = parsed.theme === 'dark' ? 'dark' : 'light'
       orbSkin = skinSchema.catch('follow').parse(parsed.orbSkin)
       if (typeof parsed.closeToTray === 'boolean') closeToTray = parsed.closeToTray
@@ -1103,7 +1111,7 @@ function writeJsonAtomic(filePath: string, payload: unknown): boolean {
 
 function persistUiPrefs(): boolean {
   const payload = { uiStyle: currentUiStyle, theme: currentTheme, updatedAt: Date.now() }
-  const saved = writeJsonAtomic(join(dataDir, 'ui-prefs.json'), { ...payload, orbSkin, closeToTray })
+  const saved = writeJsonAtomic(join(dataDir, 'ui-prefs.json'), { ...payload, orbSkin, closeToTray, fontPreset: currentFontPreset })
   if (!app.isPackaged && !customUserData) {
     writeJsonAtomic(join(projectRoot, '.launcher', 'ui-theme.json'), payload)
   }
@@ -1775,7 +1783,7 @@ function createMiniWindow(): BrowserWindow {
   protectWindowNavigation(win.webContents)
   void win.loadURL(
     'data:text/html;charset=utf-8,' +
-      encodeURIComponent(buildMiniHtml(currentUiStyle))
+      encodeURIComponent(buildMiniHtml(currentUiStyle, currentFontPreset))
   )
   return win
 }
@@ -1882,7 +1890,7 @@ function syncMiniTheme(): void {
   if (!miniWindow || miniWindow.isDestroyed()) return
   const style = miniMode === 'orb' && orbSkin !== 'follow' ? orbSkin : currentUiStyle
   void miniWindow.webContents
-    .executeJavaScript(`window.__applyMiniTheme && window.__applyMiniTheme(${JSON.stringify(style)})`)
+    .executeJavaScript(`window.__applyMiniTheme && window.__applyMiniTheme(${JSON.stringify(style)}, ${JSON.stringify(currentFontPreset)})`)
     .catch(() => undefined)
 }
 
@@ -2296,8 +2304,9 @@ function bootstrapApp(): void {
     return orbSkin
   })
 
-  ipcMain.handle(IPC_CHANNELS.desktopSetUiStyle, (_event, style: unknown) => {
+  ipcMain.handle(IPC_CHANNELS.desktopSetUiStyle, (_event, style: unknown, fontPreset?: unknown) => {
     currentUiStyle = style === 'classic' ? 'classic' : style === 'nebula' ? 'nebula' : 'pixel16'
+    if (fontPreset !== undefined) currentFontPreset = normalizeFontPreset(fontPreset)
     persistUiPrefs()
     syncMiniTheme()
     refreshTrayMenu()

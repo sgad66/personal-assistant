@@ -7,6 +7,7 @@
 - `main/index.ts` 管理进程、窗口、托盘和全局快捷键。`main/app-context.ts` 的 `createAppContext` 装配数据仓库、服务、模型和调度器。
 - `renderer/main.tsx` 加载样式并启动 React，`renderer/App.tsx`、`renderer/stores/navigation-store.ts` 负责界面与导航。页面在 `renderer/pages/`，状态在 `renderer/stores/`。
 - 工作区按钮在 `renderer/App.tsx` 捕获点击，通过 `renderer/components/Icon.tsx` 的 `data-icon` 和同目录 `button-motion.ts` 播放图标动作。回归见 `tests/e2e/desktop.spec.ts`。
+- 桌面字体从 `renderer/components/settings/FontSettings.tsx` 选择，`renderer/stores/preferences-store.ts` 恢复并同步。字族和预设标识在 `shared/ui/font-presets.css` 与同名 TS 模块，主进程小窗复用同一份样式。回归见 `tests/e2e/font-presets.spec.ts`。
 - 页面或 store → `window.pa` → `preload/index.ts` → `main/ipc/handlers.ts` 或专用注册点 → 服务与存储。先查 `shared/ipc-contracts.ts` 的通道和类型，再查对应两端。共享数据校验见 `shared/schemas.ts` 与各领域的 Zod 定义。
 
 ## 按任务定位

@@ -1,0 +1,12 @@
+/* Only explicit selections set --interface-font. Each theme supplies its own fallback. */
+:root {
+  --font-sans: "DengXian", "等线", "PingFang SC", "Microsoft YaHei UI", "Noto Sans CJK SC", sans-serif;
+  --font-serif: Georgia, "Songti SC", "SimSun", "Noto Serif CJK SC", serif;
+  --font-kai: "KaiTi", "Kaiti SC", "STKaiti", "LXGW WenKai", "FangSong", cursive;
+  --font-mono: "Cascadia Mono", Consolas, Menlo, "Noto Sans Mono CJK SC", "FangSong", "STFangsong", monospace;
+}
+
+[data-font-preset="sans"]  { --interface-font: var(--font-sans); }
+[data-font-preset="serif"] { --interface-font: var(--font-serif); }
+[data-font-preset="kai"]   { --interface-font: var(--font-kai); }
+[data-font-preset="mono"]  { --interface-font: var(--font-mono); }

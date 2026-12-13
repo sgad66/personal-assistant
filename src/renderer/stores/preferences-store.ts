@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { FONT_PRESET_KEY, readFontPreset, type FontPreset } from '../font-presets'
 
 export type Theme = 'light' | 'dark'
 export type UiStyle = 'pixel16' | 'classic' | 'nebula'
@@ -24,6 +25,7 @@ const MEMORY_CHARS = 200
 interface PreferencesState {
   theme: Theme
   uiStyle: UiStyle
+  fontPreset: FontPreset
   sendKeyMode: SendKeyMode
   closeToTray: boolean
   navPosition: NavPosition
@@ -31,6 +33,7 @@ interface PreferencesState {
   setTheme: (theme: Theme) => void
   toggleTheme: () => void
   setUiStyle: (style: UiStyle) => void
+  setFontPreset: (preset: FontPreset) => void
   setSendKeyMode: (mode: SendKeyMode) => void
   setCloseToTray: (enabled: boolean) => void
   setNavPosition: (position: NavPosition) => void
@@ -87,6 +90,7 @@ function readSendKeyMode(): SendKeyMode {
 export const usePreferencesStore = create<PreferencesState>((set, get) => ({
   theme: localStorage.getItem(THEME_KEY) === 'dark' ? 'dark' : 'light',
   uiStyle: readUiStyle(),
+  fontPreset: readFontPreset(),
   sendKeyMode: readSendKeyMode(),
   closeToTray: localStorage.getItem(CLOSE_TO_TRAY_KEY) !== 'false',
   navPosition: readNavPosition(),
@@ -102,6 +106,11 @@ export const usePreferencesStore = create<PreferencesState>((set, get) => ({
   setUiStyle: (uiStyle) => {
     localStorage.setItem(UI_STYLE_KEY, uiStyle)
     set({ uiStyle })
+  },
+
+  setFontPreset: (fontPreset) => {
+    localStorage.setItem(FONT_PRESET_KEY, fontPreset)
+    set({ fontPreset })
   },
 
   setSendKeyMode: (sendKeyMode) => {
@@ -141,3 +150,22 @@ export const usePreferencesStore = create<PreferencesState>((set, get) => ({
     set({ memories: [] })
   }
 }))
+
+/** Apply the saved font before React mounts and keep open renderer windows in sync. */
+export function bindFontPreset(): () => void {
+  const root = document.documentElement
+  root.dataset.fontPreset = usePreferencesStore.getState().fontPreset
+  const unsubscribe = usePreferencesStore.subscribe((state, previous) => {
+    if (state.fontPreset !== previous.fontPreset) root.dataset.fontPreset = state.fontPreset
+  })
+  const onStorage = (event: StorageEvent): void => {
+    if (event.storageArea === localStorage && (event.key === FONT_PRESET_KEY || event.key === null)) {
+      usePreferencesStore.setState({ fontPreset: readFontPreset() })
+    }
+  }
+  window.addEventListener('storage', onStorage)
+  return () => {
+    window.removeEventListener('storage', onStorage)
+    unsubscribe()
+  }
+}

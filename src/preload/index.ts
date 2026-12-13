@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
+import type { FontPreset } from '@shared/ui/font-presets'
 import {
   CONTRACT_VERSION,
   IPC_CHANNELS,
@@ -246,8 +247,8 @@ const api: PaBridge = {
     miniDrag: (phase: 'start' | 'end' | 'cancel') =>
       ipcRenderer.invoke(IPC_CHANNELS.desktopMiniDrag, phase) as Promise<void>,
     showMain: () => ipcRenderer.invoke(IPC_CHANNELS.desktopShowMain) as Promise<void>,
-    setUiStyle: (style: 'pixel16' | 'classic' | 'nebula') =>
-      ipcRenderer.invoke(IPC_CHANNELS.desktopSetUiStyle, style) as Promise<void>,
+    setUiStyle: (style: 'pixel16' | 'classic' | 'nebula', fontPreset?: FontPreset) =>
+      ipcRenderer.invoke(IPC_CHANNELS.desktopSetUiStyle, style, fontPreset) as Promise<void>,
     setTheme: (theme: 'light' | 'dark') =>
       ipcRenderer.invoke(IPC_CHANNELS.desktopSetTheme, theme) as Promise<void>,
     getAutoLaunch: () =>

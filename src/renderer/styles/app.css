@@ -354,7 +354,7 @@
   border-radius: 11px;
   background: var(--accent);
   color: var(--accent-text);
-  font-family: Georgia, "Songti SC", serif;
+  font-family: var(--interface-font, Georgia, "Songti SC", serif);
   font-size: 18px;
   font-weight: 600;
   box-shadow: 0 8px 18px var(--accent-soft);
@@ -591,7 +591,7 @@
 }
 
 .hero-day {
-  font-family: Georgia, "Times New Roman", "Songti SC", serif;
+  font-family: var(--interface-font, Georgia, "Times New Roman", "Songti SC", serif);
   font-size: clamp(64px, 7vw, 88px);
   font-weight: 400;
   line-height: 0.86;
@@ -1165,7 +1165,7 @@
   border-radius: 9px;
   background: var(--accent-soft);
   color: var(--accent);
-  font-family: Georgia, "Songti SC", serif;
+  font-family: var(--interface-font, Georgia, "Songti SC", serif);
   font-size: 14px;
   font-weight: 600;
   margin-top: 2px;
@@ -2601,7 +2601,7 @@
 }
 
 .drawer-range {
-  font-family: Georgia, "Times New Roman", serif;
+  font-family: var(--interface-font, Georgia, "Times New Roman", serif);
   font-size: 24px;
   letter-spacing: -0.02em;
   color: var(--ink);
@@ -5778,7 +5778,7 @@ dialog.drawer-layer:has(> .confirm-card) {
 }
 
 .goals-summary-item strong {
-  font-family: Georgia, "Songti SC", serif;
+  font-family: var(--interface-font, Georgia, "Songti SC", serif);
   font-size: 30px;
   font-weight: 600;
   line-height: 1.12;
@@ -6026,7 +6026,7 @@ dialog.drawer-layer:has(> .confirm-card) {
 .goal-progress-row strong {
   min-width: 40px;
   text-align: right;
-  font-family: Georgia, "Songti SC", serif;
+  font-family: var(--interface-font, Georgia, "Songti SC", serif);
   font-size: 15px;
   font-weight: 600;
 }

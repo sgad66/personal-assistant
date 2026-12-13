@@ -1,5 +1,5 @@
 import React from 'react'
-import type { UiStyle } from '../stores/preferences-store'
+import { usePreferencesStore, type UiStyle } from '../stores/preferences-store'
 import Icon, { type IconName } from '../components/Icon'
 
 // Seven strokes are not enough for the curved corners of a bitmap typeface.
@@ -70,7 +70,8 @@ interface DigitsProps {
 export function FocusDigits({ style, value, compact, progress }: DigitsProps): React.ReactElement {
   const preview = progress === undefined
   const display = compact ? value : value.replace(/^00:(?=\d\d:)/, '')
-  const bitmap = style === 'pixel16'
+  const fontPreset = usePreferencesStore(state => state.fontPreset)
+  const bitmap = style === 'pixel16' && fontPreset === 'theme'
   return (
     <div className="focus-timer-digits" data-hours={display.length > 5}
       aria-hidden={preview || undefined} role={preview ? undefined : 'timer'} aria-label={preview ? undefined : '剩余时间'}>

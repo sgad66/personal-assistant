@@ -1,3 +1,4 @@
+import { canvasFontFamily } from '../font-presets'
 import {
   CATEGORY_HUES,
   DAY_MS,
@@ -314,9 +315,11 @@ export class NebulaScene {
   private resizeObserver: ResizeObserver
   private resizeTimer: number | null = null
   private readonly cleanups: (() => void)[] = []
+  private readonly clockFontFamily: string
 
   constructor(canvas: HTMLCanvasElement, callbacks: SceneCallbacks, options: { reducedMotion: boolean }) {
     this.canvas = canvas
+    this.clockFontFamily = canvasFontFamily(canvas, '"Cormorant Garamond", "Noto Serif SC", Georgia, serif')
     const ctx = canvas.getContext('2d', { alpha: true })
     if (!ctx) throw new Error('Canvas 2D unavailable')
     this.ctx = ctx
@@ -2041,7 +2044,7 @@ export class NebulaScene {
       const box = { x: lp.x - 16, y: lp.y - 8, w: 32, h: 16 }
       if (box.x < 4 || box.y < 4 || box.x + box.w > vp.width - 4 || box.y + box.h > vp.height - 4) continue
       if (reserved.some((area) => rectsOverlap(box, area.rect, 2))) continue
-      ctx.font = `500 ${Math.round(lerp(11, 9, fog))}px "Cormorant Garamond", "Noto Serif SC", Georgia, serif`
+      ctx.font = `500 ${Math.round(lerp(11, 9, fog))}px ${this.clockFontFamily}`
       ctx.fillStyle = `rgba(218, 228, 255, ${lerp(0.74, 0.22, fog)})`
       ctx.fillText(`${String(h).padStart(2, '0')}:00`, lp.x, lp.y)
     }

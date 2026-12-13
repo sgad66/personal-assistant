@@ -1,4 +1,5 @@
 import type { FocusStart, FocusTimer, FocusTimerAction } from './focus-timer'
+import type { FontPreset } from './ui/font-presets'
 import type { DailyReviewRequest } from './daily-review'
 import type {
   CareKind,
@@ -957,7 +958,7 @@ export interface PaBridge {
     setMiniOrbHover(hovered: boolean): Promise<void>
     miniDrag(phase: 'start' | 'end' | 'cancel'): Promise<void>
     showMain(): Promise<void>
-    setUiStyle(style: 'pixel16' | 'classic' | 'nebula'): Promise<void>
+    setUiStyle(style: 'pixel16' | 'classic' | 'nebula', fontPreset?: FontPreset): Promise<void>
     setTheme(theme: 'light' | 'dark'): Promise<void>
     setFocusMode(enabled: boolean): Promise<void>
     getAutoLaunch(): Promise<AutoLaunchSettings>

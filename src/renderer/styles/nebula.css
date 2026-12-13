@@ -39,8 +39,8 @@ html[data-ui-theme="nebula"] {
   --sky: #162952;
   --peach: #382236;
   --pink: #351E3D;
-  --nebula-serif: "Noto Serif SC", "Source Han Serif SC", "Songti SC", "STSong", Georgia, serif;
-  --nebula-display: "Segoe UI Variable Display", "SF Pro Display", "HarmonyOS Sans SC", "MiSans", "Microsoft YaHei UI", sans-serif;
+  --nebula-serif: var(--interface-font, "Noto Serif SC", "Source Han Serif SC", "Songti SC", "STSong", Georgia, serif);
+  --nebula-display: var(--interface-font, "Segoe UI Variable Display", "SF Pro Display", "HarmonyOS Sans SC", "MiSans", "Microsoft YaHei UI", sans-serif);
   --nebula-glass: rgba(10, 15, 36, 0.66);
   --nebula-glass-strong: rgba(10, 14, 34, 0.86);
   --nebula-edge: rgba(206, 222, 255, 0.14);
@@ -647,7 +647,7 @@ html[data-ui-theme="nebula"] .sidebar.nebula-topbar {
 
 .nebula-clock {
   position: relative;
-  font-family: Georgia, serif;
+  font-family: var(--interface-font, Georgia, serif);
   font-size: clamp(44px, 6.4vw, 88px);
   font-weight: 200;
   line-height: 1;

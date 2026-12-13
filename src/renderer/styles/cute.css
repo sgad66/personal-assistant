@@ -2,11 +2,13 @@
    素瓷浮岛 · Editorial Minimal 主题覆盖层
    ========================================================= */
 
-body {
-  font-family:
+:root {
+  --font-theme-preview:
     "HarmonyOS Sans SC", "MiSans", "PingFang SC", "Microsoft YaHei UI", "Segoe UI",
     system-ui, sans-serif;
 }
+
+body { font-family: var(--interface-font, var(--font-theme-preview)); }
 
 /* =========================================================
    Shell · Top Floating Island Dock

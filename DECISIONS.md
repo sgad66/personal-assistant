@@ -22,3 +22,4 @@
 | D11 | 旧日程缺省固定，显式标记弹性或低优先级弹性才允许自动推演顺延。日程调整、好友发送分别确认。顺路仅在明确查询后调用高德，离线可用自填路线，估值需注明依据。 | `shared/context/`、`renderer/context/`、`main/services/schedule-service.ts` |
 | D12 | 沙盒默认开启，原始媒体本机识别，失败不自动上云，其他云文字请求按规则遮盖。来源只标注实际命中，变更卡重验令牌和原记录。邀约使用限时临时 HTTP，仅本机或可信局域网，偏好在内存处理，定稿导入或订阅。护盾与缓冲分别选开，只统计来源数，不额外复制通知正文。 | `main/ai/privacy-sandbox.ts`、`main/gather/`、`main/reminder/shield.ts` |
 | D13 | 桌面按钮沿用主题色与图标，经典用纸色和墨绿，像素用硬边和逐格反馈，星云用浅蓝。图标局部响应点击，连点重播，保留键盘操作和减弱动态偏好。专注页保留独立设计。 | `renderer/components/button-motion.ts`、`renderer/styles/` |
+| D14 | 字体偏好独立于主题，默认继承每个主题原有字族。四种可选方案组合本机中西文字体，样本和实际界面复用相同字族。代码与配置编辑保留等宽。 | `shared/ui/font-presets.css`、`renderer/font-presets.ts` |

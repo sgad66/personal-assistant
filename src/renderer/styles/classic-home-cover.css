@@ -31,7 +31,7 @@ html[data-theme="dark"] .classic-home-clock {
   text-shadow: 0 1px 6px #153742;
 }
 .classic-home-clock time {
-  font: 500 clamp(58px, min(7.4vw, 11vh), 110px)/1 Georgia, serif;
+  font: 500 clamp(58px, min(7.4vw, 11vh), 110px)/1 var(--interface-font, Georgia, serif);
   font-variant-numeric: lining-nums tabular-nums;
   letter-spacing: -.045em;
 }

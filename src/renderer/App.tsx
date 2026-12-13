@@ -92,6 +92,7 @@ export default function App(): React.ReactElement {
   const theme = usePreferencesStore((state) => state.theme)
   const toggleTheme = usePreferencesStore((state) => state.toggleTheme)
   const uiStyle = usePreferencesStore((state) => state.uiStyle)
+  const fontPreset = usePreferencesStore((state) => state.fontPreset)
   const closeToTray = usePreferencesStore((state) => state.closeToTray)
   const navPosition = usePreferencesStore((state) => state.navPosition)
 
@@ -132,8 +133,11 @@ export default function App(): React.ReactElement {
       delete document.documentElement.dataset.skyMode
       document.body.classList.remove('crt-on', 'hover-animal', 'mouse-down')
     }
-    void window.pa.desktop?.setUiStyle?.(uiStyle)
   }, [uiStyle])
+
+  useEffect(() => {
+    void window.pa.desktop?.setUiStyle?.(uiStyle, fontPreset)
+  }, [uiStyle, fontPreset])
 
   useEffect(() => {
     document.documentElement.dataset.navPos = navPosition

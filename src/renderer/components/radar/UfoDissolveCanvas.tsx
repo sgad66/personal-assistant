@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react'
 import { wrapPreviewLines } from '@shared/capture/ufo-scene'
+import { canvasFontFamily } from '../../font-presets'
 
 interface UfoDissolveCanvasProps {
   readonly rawText: string
@@ -156,7 +157,7 @@ export default function UfoDissolveCanvas({
         cleanCanvas.getContext('2d')?.drawImage(loadedImg, 0, 0, boxW, boxH)
         maskCanvas = cleanCanvas
       } else {
-        const fontSpec = '600 21px "Microsoft YaHei UI", "PingFang SC", "Segoe UI", sans-serif'
+        const fontSpec = '600 21px ' + canvasFontFamily(canvas, '"Microsoft YaHei UI", "PingFang SC", "Segoe UI", sans-serif')
         const probe = document.createElement('canvas').getContext('2d')
         let maxW = 0
         if (probe) {

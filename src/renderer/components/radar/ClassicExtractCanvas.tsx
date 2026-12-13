@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react'
 import { wrapPreviewLines } from '@shared/capture/ufo-scene'
+import { canvasFontFamily } from '../../font-presets'
 
 interface ClassicExtractCanvasProps {
   readonly rawText: string
@@ -180,9 +181,10 @@ export default function ClassicExtractCanvas({
       const isImage = Boolean(loadedImg)
       const lines = isImage ? [] : wrapPreviewLines(rawText || '剪贴板内容', 22, 3)
 
-      const fontSpec = '500 16.5px "HarmonyOS Sans SC", "PingFang SC", "Microsoft YaHei UI", "Segoe UI", sans-serif'
-      const headerFont = '600 10.5px "HarmonyOS Sans SC", "PingFang SC", "Microsoft YaHei UI", "Segoe UI", sans-serif'
-      const statusFont = '500 10.5px "HarmonyOS Sans SC", "PingFang SC", "Microsoft YaHei UI", "Segoe UI", sans-serif'
+      const family = canvasFontFamily(canvas, '"HarmonyOS Sans SC", "PingFang SC", "Microsoft YaHei UI", "Segoe UI", sans-serif')
+      const fontSpec = '500 16.5px ' + family
+      const headerFont = '600 10.5px ' + family
+      const statusFont = '500 10.5px ' + family
 
       ctx.font = fontSpec
       const lineWidths = lines.map((line) => ctx.measureText(line).width)

@@ -811,7 +811,7 @@
 
 .rescue-handwriting {
   margin: 0;
-  font-family: "LXGW WenKai", "STKaiti", "KaiTi", "Songti SC", Georgia, serif;
+  font-family: var(--interface-font, "LXGW WenKai", "STKaiti", "KaiTi", "Songti SC", Georgia, serif);
   font-size: 1.02rem;
   line-height: 1.72;
   color: inherit;
