@@ -15,9 +15,13 @@ function variation(seed: number, beat: number): number {
 }
 
 export function gesture(scene: FocusScene, t: number, seed = 0, finish = 0) {
-  const cycle = Math.floor(t / 27)
-  const beat = t - cycle * 27
-  const offset = cycle === 0 ? 4 : 2 + variation(seed, cycle) * 9
+  // Give a new scene an early action, then allow longer uninterrupted
+  // stretches of typing between sips and writing between glances outside.
+  const period = scene === 'code' ? 96 : scene === 'cafe' ? 48 : 27
+  const cycle = Math.floor(t / period)
+  const beat = t - cycle * period
+  const jitter = scene === 'code' ? 45 : scene === 'cafe' ? 18 : 9
+  const offset = cycle === 0 ? 4 : 2 + variation(seed, cycle) * jitter
   const action = beat - offset
   const duration = cycle === 0 ? 4.2 : 3.6 + variation(seed, cycle + 42) * 1.2
   const blinkBeat = t % 5.3 - (1 + 3.8 * variation(seed, Math.floor(t / 5.3) + 13))

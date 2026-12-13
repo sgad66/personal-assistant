@@ -107,6 +107,8 @@ test('写代码自动匹配场景，暂停冻结动画，浮窗与主窗口共�
     await expect(floating).toHaveURL(/#focus-timer$/)
     await button('暂停计时', floating).click()
     await expect(button('继续计时', floating)).toBeVisible()
+    const resumeBox = (await button('继续计时', floating).boundingBox())!
+    expect(resumeBox.width).toBeCloseTo(resumeBox.height, 0)
     await expect(floating.locator('.focus-float-art')).toHaveAttribute('src', selectedImage!)
     const remaining = await floating.getByRole('timer').textContent()
     await Promise.all([floating.waitForEvent('close'), button('恢复专注界面', floating).click()])
@@ -116,9 +118,9 @@ test('写代码自动匹配场景，暂停冻结动画，浮窗与主窗口共�
     await button('结束专注').click()
     await button('结束并退出').click()
     await expect(button('专注')).toBeVisible()
-    await page.setViewportSize({ width: 390, height: 844 })
     await page.emulateMedia({ reducedMotion: 'reduce' })
     for (const [theme, library] of [['classic', '日光图书馆'], ['nebula', '轨道书舱']]) {
+      await page.setViewportSize({ width: 390, height: 844 })
       await page.evaluate(theme => {
         const store = (globalThis as unknown as { localStorage: { setItem(key: string, value: string): void } }).localStorage
         store.setItem('pa-ui-style-v1', theme)
@@ -143,6 +145,23 @@ test('写代码自动匹配场景，暂停冻结动画，浮窗与主窗口共�
       expect(panel.x).toBeGreaterThanOrEqual(0)
       expect(panel.x + panel.width).toBeLessThanOrEqual(390)
       expect(panel.y + panel.height).toBeLessThanOrEqual(844)
+      await page.keyboard.press('Escape')
+      await page.getByLabel('专注事项', { exact: true }).fill('写代码')
+      await expect(scene).toBeVisible()
+      for (const [width, height] of [[650, 660], [941, 557], [1366, 768]]) {
+        await page.setViewportSize({ width, height })
+        const plate = (await canvas.boundingBox())!
+        // The outside edge of the cup is furthest from the companion
+        // just after pickup. Clear the whole movement, in both directions.
+        for (const selector of ['.focus-task', '.focus-durations']) {
+          const controls = (await page.locator(selector).boundingBox())!
+          if (theme === 'classic') {
+            expect(controls.x + controls.width).toBeLessThan(plate.x + plate.width * .7)
+          } else {
+            expect(controls.x).toBeGreaterThan(plate.x + plate.width * .31)
+          }
+        }
+      }
     }
     expect(errors).toEqual([])
   } finally {

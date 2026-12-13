@@ -51,6 +51,20 @@ it('reaches before lifting a cup, sets it down before letting go, and pauses wri
   expect(gesture('cafe', 9).write).toBe(1)
 })
 
+it('leaves unbroken, varied stretches of typing between sips in a full session', () => {
+  const starts: number[] = []
+  let holding = false
+  for (let t = 0; t < 25 * 60; t += .25) {
+    const { cup, sip } = gesture('code', t, .27)
+    if (!holding && cup > 0) starts.push(t)
+    if (sip > 0) expect(cup).toBe(1)
+    holding = cup > 0
+  }
+  const gaps = starts.slice(1).map((start, i) => start - starts[i])
+  expect(Math.min(...gaps)).toBeGreaterThan(50)
+  expect(new Set(gaps).size).toBeGreaterThan(5)
+})
+
 it.each(['library', 'code', 'study', 'trail', 'cafe', 'studio'] as const)('sets work aside, stretches and comes to rest in %s', scene => {
   const stretch = gesture(scene, 6, .33, 2.9)
   expect(stretch).toMatchObject({ stretch: 1, settle: 1, write: 0, cup: 0, grip: 0, reach: 0 })
