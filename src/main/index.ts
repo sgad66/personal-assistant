@@ -1072,10 +1072,12 @@ function loadInitialUiPrefs(): void {
         uiStyle?: unknown
         theme?: unknown
         orbSkin?: unknown
+        closeToTray?: unknown
       }
       currentUiStyle = parsed.uiStyle === 'classic' ? 'classic' : parsed.uiStyle === 'nebula' ? 'nebula' : 'pixel16'
       currentTheme = parsed.theme === 'dark' ? 'dark' : 'light'
       orbSkin = skinSchema.catch('follow').parse(parsed.orbSkin)
+      if (typeof parsed.closeToTray === 'boolean') closeToTray = parsed.closeToTray
       return
     } catch {
       // 忽略损坏的偏好文件
@@ -1101,7 +1103,7 @@ function writeJsonAtomic(filePath: string, payload: unknown): boolean {
 
 function persistUiPrefs(): boolean {
   const payload = { uiStyle: currentUiStyle, theme: currentTheme, updatedAt: Date.now() }
-  const saved = writeJsonAtomic(join(dataDir, 'ui-prefs.json'), { ...payload, orbSkin })
+  const saved = writeJsonAtomic(join(dataDir, 'ui-prefs.json'), { ...payload, orbSkin, closeToTray })
   if (!app.isPackaged && !customUserData) {
     writeJsonAtomic(join(projectRoot, '.launcher', 'ui-theme.json'), payload)
   }
@@ -2241,7 +2243,11 @@ function bootstrapApp(): void {
   })
 
   ipcMain.handle(IPC_CHANNELS.desktopSetCloseToTray, (_event, enabled: unknown) => {
-    closeToTray = enabled !== false
+    const next = enabled !== false
+    if (closeToTray !== next) {
+      closeToTray = next
+      persistUiPrefs()
+    }
     return undefined
   })
 
@@ -2489,6 +2495,9 @@ function attachMainWindowListeners(win: BrowserWindow, silent: boolean): void {
       focusTimer?.reset()
       context?.monitor?.setBackground(true)
       setFocusMode(false)
+      if (!isQuitting && !closeToTray && process.platform !== 'darwin') {
+        app.quit()
+      }
     }
   })
   win.on('close', (event) => {
@@ -2537,7 +2546,9 @@ if (gotLock) {
 
   app.on('activate', () => showMainWindow())
   app.on('window-all-closed', () => {
-    if (process.platform !== 'darwin' && (!tray || tray.isDestroyed())) app.quit()
+    if (!isQuitting && process.platform !== 'darwin' && (!closeToTray || !tray || tray.isDestroyed())) {
+      app.quit()
+    }
   })
 }
 

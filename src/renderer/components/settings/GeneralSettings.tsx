@@ -189,7 +189,11 @@ export default function GeneralSettings(): React.ReactElement {
         <div className="settings-row">
           <div className="settings-row-copy">
             <strong>关闭窗口时最小化到托盘</strong>
-            <p>关闭后仍可按时收到提醒，从托盘随时唤回。</p>
+            <p>
+              {closeToTray
+                ? '关闭后仍可按时收到提醒，从托盘随时唤回。'
+                : '关闭主窗口时将直接退出应用。'}
+            </p>
           </div>
           <Toggle on={closeToTray} label="切换关闭到托盘" onClick={() => setCloseToTray(!closeToTray)} />
         </div>
