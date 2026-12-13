@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react'
 import type { FocusTimer } from '@shared/focus-timer'
 import type { UiStyle } from '../stores/preferences-store'
 import { catalog, type FocusScene } from './scenes'
-import { sceneVideos, type SceneVideo } from './scene-videos'
+import { emptySceneVideos, sceneVideos, type SceneVideo } from './scene-videos'
 import { gesture, restAfter } from './gesture'
 import { drawScene } from './scene-effects'
 import { drawPixelScene } from './pixel-scene'
@@ -19,7 +19,8 @@ interface BackdropProps {
 
 export default function SceneBackdrop(props: BackdropProps): React.ReactElement {
   const { style, scene, companion, phase, motion, progress } = props
-  const clip = companion && style !== 'pixel16' ? sceneVideos[style][scene] : undefined
+  const videos = companion ? sceneVideos : emptySceneVideos
+  const clip = style === 'pixel16' ? undefined : videos[style][scene]
   return (
     <div className="focus-landscape">
       {clip ? (

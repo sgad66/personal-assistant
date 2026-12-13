@@ -1,5 +1,4 @@
 import type { FocusScene } from './scenes'
-import { drawPlanet } from './planet'
 import { drawTrailGrass } from './trail-grass'
 
 // All coordinates in this layer are anchored to the original 1672 × 941 paintings.
@@ -70,13 +69,8 @@ export function scrollCode(ctx: Brush, t: number, x = 1399, y = 378, width = 213
   ctx.restore()
 }
 
-function steam(ctx: Brush, t: number, space = false): void {
+function steam(ctx: Brush, t: number): void {
   ctx.save()
-  if (space) {
-    ctx.translate(644, 753)
-    ctx.scale(.48, .64)
-    ctx.translate(-1312, -596)
-  }
   const haze = ctx.createLinearGradient(0, 600, 0, 437)
   haze.addColorStop(0, '#fff0cb42')
   haze.addColorStop(1, '#ffe3ca00')
@@ -120,25 +114,6 @@ function sunrise(ctx: Brush, progress: number): void {
   ctx.fill()
 }
 
-function curtain(ctx: Brush, t: number): void {
-  // A translucent second fold next to the painted curtain.
-  const sway = 27 * Math.sin(t * .69)
-  const fold = ctx.createLinearGradient(16, 0, 226, 0)
-  fold.addColorStop(0, '#fff6e3aa')
-  fold.addColorStop(.55, '#ffecca36')
-  fold.addColorStop(.85, '#fffae9a1')
-  fold.addColorStop(1, '#fff6e338')
-  ctx.fillStyle = fold
-  ctx.beginPath()
-  ctx.moveTo(180, 0)
-  ctx.bezierCurveTo(158, 238, 10 + sway, 347, 95, 471)
-  ctx.bezierCurveTo(133, 527, 245 + sway, 626, 290 + sway, 711)
-  ctx.quadraticCurveTo(223 + sway, 764, 130, 760)
-  ctx.bezierCurveTo(236 + sway, 626, -25, 468, 45, 292)
-  ctx.lineTo(123, 0)
-  ctx.fill()
-}
-
 // Position of the physical light source in each cabin's window.
 const glints: Record<FocusScene, [number, number, string]> = {
   library: [1320, 362, '128,199,255'],
@@ -160,14 +135,6 @@ function spaceScene(ctx: Brush, scene: FocusScene, t: number, progress: number):
   const [x, y, color] = glints[scene]
   glow(ctx, x, y, 106 + 147 * progress + Math.sin(t * .52) * 13,
     'rgba(' + color + ',' + (.16 + progress * .23 + .055 * Math.sin(t * .77)) + ')')
-  if (scene === 'study') {
-    ctx.save()
-    ctx.translate(1310, 397 - progress * 49)
-    ctx.scale(1.31, 1.31)
-    drawPlanet(ctx, scene, t, progress)
-    ctx.restore()
-  }
-  if (scene === 'cafe') steam(ctx, t, true)
 }
 
 export function drawScene(ctx: Brush, scene: FocusScene, t: number, progress: number, nebula: boolean): void {
@@ -187,7 +154,6 @@ export function drawScene(ctx: Brush, scene: FocusScene, t: number, progress: nu
       sunrise(ctx, progress)
       drawTrailGrass(ctx, t)
     }
-    if (scene === 'studio') curtain(ctx, t)
     glow(ctx, 160 + 475 * progress, 440 + progress * 325,
       460 + progress * 300, 'rgba(255,192,96,' + (.09 + .38 * progress) + ')')
     motes(ctx, t, false)

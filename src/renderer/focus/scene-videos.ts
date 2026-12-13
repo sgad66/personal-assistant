@@ -11,10 +11,10 @@ const files = import.meta.glob<string>('../assets/focus/loops/*/*.{webm,webp}', 
   eager: true, import: 'default'
 })
 
-function videos(style: 'classic' | 'nebula') {
+function videos(style: 'classic' | 'nebula', suffix = '') {
   const entries: Partial<Record<FocusScene, SceneVideo>> = {}
   for (const scene of Object.keys(catalog[style]) as FocusScene[]) {
-    const path = `../assets/focus/loops/${style}/${scene}`
+    const path = `../assets/focus/loops/${style}/${scene}${suffix}`
     const src = files[path + '.webm']
     const poster = files[path + '.webp']
     if (src && poster) entries[scene] = { src, poster }
@@ -23,3 +23,5 @@ function videos(style: 'classic' | 'nebula') {
 }
 
 export const sceneVideos = { classic: videos('classic'), nebula: videos('nebula') }
+// Scenes without an empty film keep their original painted backdrop and effects.
+export const emptySceneVideos = { classic: videos('classic', '-empty'), nebula: videos('nebula', '-empty') }

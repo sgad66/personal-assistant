@@ -371,6 +371,28 @@ it('has different art and names for all 18 environments', () => {
   expect(new Set(items.map(item => item.title)).size).toBe(18)
 })
 
+it.each([
+  ['classic', 'studio'], ['nebula', 'study'], ['nebula', 'studio'], ['nebula', 'cafe']
+] as const)('keeps the %s %s film moving without its companion and uses the matching fallback', async (uiStyle, scene) => {
+  usePreferencesStore.setState({ uiStyle })
+  await render()
+  act(() => button('场景设置，' + catalog[uiStyle].library.title).click())
+  act(() => button(catalog[uiStyle][scene].title).click())
+  const original = currentLoop()
+  act(() => button('人物陪伴').click())
+  expect(original.paused).toBe(true)
+  const empty = currentLoop()
+  expect(empty.src).toContain(`/loops/${uiStyle}/${scene}-empty.webm`)
+  expect(empty.poster).toContain(`/loops/${uiStyle}/${scene}-empty.webp`)
+  expect(empty).toMatchObject({ muted: true, loop: true, paused: false })
+  expect(host.querySelector('.focus-landscape canvas')).toBeNull()
+  act(() => empty.dispatchEvent(new Event('error')))
+  expect(host.querySelector<HTMLImageElement>('.focus-loop-poster')?.src).toBe(empty.poster)
+  act(() => button('人物陪伴').click())
+  expect(currentLoop().src).toBe(original.src)
+  expect(currentLoop().paused).toBe(false)
+})
+
 it('respects reduced motion, background visibility and motion controls on a single loop', async () => {
   const reduced = Object.assign(new EventTarget(), { matches: true })
   vi.stubGlobal('matchMedia', () => reduced)

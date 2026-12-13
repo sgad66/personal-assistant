@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { expiryFrame, planetTimeline, projectedTangent } from '@renderer/nebula/planet-expiry'
 import {
   DAY_MS,
   anchorPlanetKey,
@@ -122,6 +123,55 @@ describe('orbit geometry & semantics', () => {
       expect(pt!.x).toBeLessThanOrEqual(1140)
       expect(pt!.y).toBeGreaterThanOrEqual(60)
       expect(pt!.y).toBeLessThanOrEqual(740)
+    }
+  })
+})
+
+describe('planet expiry', () => {
+  const end = at(10, 5) + 1234
+  const sources = [{ ...SOURCES[0]!, endAt: end }, ...SOURCES.slice(1)]
+  const timeline = (now: number, reduced = false) => planetTimeline(buildPlanets(sources, DAY, now), now, true, reduced)
+
+  it('schedules the exact end, keeps only a visual for 850ms and advances the satellite anchor', () => {
+    expect(timeline(end - 1).refreshAt).toBe(end)
+    expect(anchorPlanetKey(timeline(end - 1).active)).toBe('a')
+    const exit = timeline(end)
+    expect(anchorPlanetKey(exit.active)).toBe('b')
+    expect(exit.visible[0]?.key).toBe('a')
+    expect(exit.refreshAt).toBe(end + 850)
+    expect(timeline(end + 849).visible).toHaveLength(4)
+    expect(timeline(end + 850).visible).toEqual(exit.active)
+    expect(timeline(end, true).visible).toEqual(exit.active)
+    expect(timeline(at(23)).visible).toEqual([])
+  })
+
+  it('preserves past dates, sample planets and the lanes of overlapping events', () => {
+    const history = buildPlanets(SOURCES, DAY, DAY + DAY_MS, false)
+    expect(planetTimeline(history, DAY + DAY_MS, false, false).active).toEqual(history)
+    const pair = buildPlanets([sources[0]!, { ...sources[0]!, sample: true, key: 'sample' }], DAY, at(11))
+    expect(planetTimeline(pair, at(11), true, false).visible).toEqual([pair[1]])
+    expect(pair[1]?.orbitRadius).not.toBe(pair[0]?.orbitRadius)
+  })
+
+  it('eases in for 300ms, then expands the pulse to 2.2 diameters by 850ms', () => {
+    expect(expiryFrame(0)).toMatchObject({ scale: 1, absorb: 0, collapse: 0, pulse: 0 })
+    expect(expiryFrame(150).collapse).toBeCloseTo(0.31536, 4)
+    expect(expiryFrame(299).absorb).toBeLessThan(1)
+    expect(expiryFrame(300)).toMatchObject({ scale: 0.82, absorb: 1, ringScale: 0.82, pulse: 0 })
+    expect(expiryFrame(575)).toMatchObject({ pulse: 0.5, bodyAlpha: 0 })
+    expect(expiryFrame(575).ringScale).toBeGreaterThan(0.82)
+    expect(expiryFrame(850)).toMatchObject({ ringScale: 2.2, pulse: 1, bodyAlpha: 0 })
+  })
+
+  it.each(['default', 'top', 'side'] as const)('drifts along increasing time in the %s view', (view) => {
+    const vp = makeViewport(1147, 738)
+    const camera = presetCamera(view, 1.5)
+    for (const planet of buildPlanets(sources, DAY, end)) {
+      const tangent = projectedTangent(planet, camera, vp)
+      const p = project(orbitPoint(planet.angle, planet.orbitRadius), camera, vp)
+      const q = project(orbitPoint(planet.angle + 0.00001, planet.orbitRadius), camera, vp)
+      const forward = Math.atan2(q.y - p.y, q.x - p.x)
+      expect(Math.cos(tangent - forward)).toBeCloseTo(1, 7)
     }
   })
 })

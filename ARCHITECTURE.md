@@ -25,7 +25,8 @@
 ## 容易混淆的入口
 
 - `renderer/components/home/home-layout.ts` 定义首页板块顺序与停靠，`renderer/home-layout.ts` 定义看板组件和预设。手动回顾本在 `renderer/components/home/review-book-storage.ts`，定时回顾由 `main/services/care-service.ts` 处理。
+- 星云首页 `renderer/nebula/NebulaHome.tsx` 组装日程和卫星，用 `orbit-math.ts` 分轨、投影，`planet-expiry.ts` 计算退场时间及可见范围，`nebula-scene.ts` 同步画布与 DOM 标签。
 - 专注页的事项匹配和三套场景目录在 `renderer/focus/scenes.ts`。经典和星云整景视频在 `renderer/assets/focus/loops/{classic,nebula}/`，同名 WebM 与 WebP 海报由 `scene-videos.ts` 配对。原始空景按 1672×941 对齐，像素场景按 418×235 网格绘制。
 - `FocusPage.tsx` 复用主进程计时，`focus/FocusDial.tsx` 绘制主题数字和进度环，`focus/FocusScenes.tsx` 管场景菜单、人物偏好和环境音。页面、浮窗及场景样式在 `styles/focus-mode.css` 与 `styles/focus-scenes.css`。
-- `SceneBackdrop.tsx` 管视频、暂停、减弱动态和回退。无人物空景用 `scene-effects.ts`，像素由 `pixel-scene.ts`、`companion.ts` 与 `gesture.ts` 共绘。切景、播放及动作验证见 `renderer-focus-page`、`-gesture`、`-companion`、`-motion` 和 `tests/e2e/focus-scenes.spec.ts`。
+- `SceneBackdrop.tsx` 管视频、暂停、减弱动态和回退。关闭人物时，经典 studio、星云 study/studio/cafe 读取同目录 `-empty` 片源与海报。其他非像素空景用 `scene-effects.ts`，像素由 `pixel-scene.ts`、`companion.ts` 与 `gesture.ts` 共绘。切景、播放及动作验证见 `renderer-focus-page`、`-gesture`、`-companion`、`-motion` 和 `tests/e2e/focus-scenes.spec.ts`。
 - 启动与打包路径相对仓库根目录。批处理入口 → `scripts/launcher/launch.cjs`，媒体处理见 `scripts/media.py`。构建配置在 `electron.vite.config.ts` 与 `package.json`，编译到 `out/`，安装包到 `release/`。启动器测试搜 `launcher-`，桌面端到端测试见 `tests/e2e/`。

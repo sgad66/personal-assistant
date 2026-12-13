@@ -15,6 +15,7 @@
 | D4 | 应用对话组合滚动摘要、近期消息、相关记忆、目标及后续日程，按预算裁剪。删除消息等操作需检查旧摘要是否失效。 | `main/services/context-assembler.ts`、`conversation-summary-service.ts`，回归见 `tests/integration/context.spec.ts` |
 | D5 | 主进程向主窗口和浮窗广播同一计时，时长上限由共享常量控制。用起始时长和剩余时间计算进度，日程从点击时起算，暂停不消耗进度。像素主题在室内切景时保留已匹配的事项动作。树下与室内切换或事项未匹配时采用所选场景动作，避免桌椅出现在树下。 | `main/focus-timer.ts`、`shared/focus-timer.ts`、`renderer/focus/` |
 | D6 | 经典与星云复用部分组件，像素风格有独立分支。通用组件用 `usesClassicComponents` 判断，星云场景仍有独立渲染。引导定位使用可见性检查，避免固定定位元素被 `offsetParent` 误判。 | `renderer/stores/preferences-store.ts`、`renderer/components/onboarding/OnboardingTour.tsx` |
+| D10 | 今日真实行星从日程结束起退出交互，短暂保留绘制，减弱动态时立即隐藏。先用全天日程分轨再筛选以避免邻星跳位，保留历史日期、示例和演示供回看。未完成卫星沿用现有挂靠逻辑，退场不写日程或待办。 | `renderer/nebula/planet-expiry.ts`、`NebulaHome.tsx` |
 | D7 | AI 凭据优先使用 Electron safeStorage，不可用时可能回退到仅作 Base64 包装的 PlainFileVault。好友私钥在系统加密不可用时会报错。两条路径的保密保证不同。 | `main/index.ts`、`main/ai/credential-vault.ts`、`main/social/runtime.ts` |
 | D8 | 目标页先预览计划，确认才保存。对话建议存为待确认草稿，避免切换页面后丢失。确认后步骤固定顺序，以勾选数占比四舍五入，全部完成才停止。未配置模型或生成失败时明确提示模板来源。旧无步骤目标按原逻辑处理，避免重算历史记录。 | `main/services/goal-service.ts`、`shared/goals/plan.ts` |
-| D9 | 三套专注页共用计时与操作，经典用暖金衬线、大圆角和细线，像素用点阵数字、阶梯边与分段进度，星云用细字、渐变和轨道刻度。经典与星云采用本地无声循环视频。人物、衣袖、手和工具在同一幅画中保持接触，由环境光影、雨水等提供动态，避免部件错位。暂停、完成、后台、静态偏好停播，失败时保留同景海报。像素动作共用时钟，结束伸展按窗口可见时间推进，树下保持坐姿。人物开关沿用本地场景偏好，纯色时不加载人物。 | `renderer/focus/`、`renderer/styles/focus-*.css` |
+| D9 | 三套专注页共用计时与操作，经典用暖金衬线、大圆角和细线，像素用点阵数字、阶梯边与分段进度，星云用细字、渐变和轨道刻度。经典与星云用本地无声循环视频，保持手、工具与人物的接触关系。布料模拟、行星与星云延时效果离线渲染，另配独立空景视频，关闭人物仍保留同样的环境动态。暂停、完成、后台、静态偏好停播，失败保留对应海报。像素动作共用时钟，结束伸展按窗口可见时间推进，树下保持坐姿。人物开关沿用本地场景偏好，纯色时不加载人物。 | `renderer/focus/`、`renderer/styles/focus-*.css` |
