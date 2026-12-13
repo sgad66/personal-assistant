@@ -8,6 +8,7 @@ import type { FocusTimer } from '@shared/focus-timer'
 import { getWeekStart, MINUTE_MS, startOfDay } from '@shared/time-kit'
 import Sidebar from '@renderer/components/Sidebar'
 import FocusPage, { FloatingFocusTimer } from '@renderer/pages/FocusPage'
+import { catalog } from '@renderer/focus/scenes'
 import { usePreferencesStore } from '@renderer/stores/preferences-store'
 
 let host: HTMLDivElement
@@ -59,7 +60,7 @@ function setSchedule(items: WeekItem[]): void {
 
 function button(label: string): HTMLButtonElement {
   const found = [...host.querySelectorAll('button')].find((item) =>
-    item.getAttribute('aria-label') === label || item.textContent?.trim() === label
+    (item.getAttribute('aria-label') ?? item.textContent?.trim()) === label
   )
   if (!found) throw new Error('Missing button: ' + label)
   return found
@@ -126,6 +127,13 @@ it('updates the preview and validates preset and custom durations', async () => 
   change('input[type=number]', '1441')
   expect(button('开始专注').disabled).toBe(true)
   expect(host.querySelector('#focus-duration-error')).not.toBeNull()
+  act(() => button('减少一分钟').click())
+  expect(preview.textContent).toBe('24:00:00')
+  expect(button('增加一分钟').disabled).toBe(true)
+  change('input[type=number]', '1')
+  expect(button('减少一分钟').disabled).toBe(true)
+  act(() => button('增加一分钟').click())
+  expect(preview.textContent).toBe('02:00')
   change('input[type=number]', '90')
   expect(host.querySelector('#focus-duration-error')).toBeNull()
   expect(button('45 分钟').getAttribute('aria-pressed')).toBe('false')
@@ -179,9 +187,14 @@ it('keeps the pixel companion on task through scene changes and handles Escape l
   await render()
   change('input[maxlength]', '写代码')
   const backdrop = host.querySelector<HTMLElement>('.focus-backdrop')!
-  expect(host.querySelector('.focus-companion')).not.toBeNull()
-  act(() => button('场景设置，雨夜工作台').click())
-  act(() => button('雨夜咖啡馆').click())
+  expect(backdrop.dataset.companion).toBe('true')
+  expect(backdrop.querySelectorAll('canvas')).toHaveLength(1)
+  const layer = backdrop.querySelector<HTMLCanvasElement>('.focus-landscape canvas.focus-effects')!
+  expect([layer.width, layer.height]).toEqual([418, 235])
+  expect(backdrop.querySelector('img')?.src).toContain('/pixel/code.webp')
+  expect(host.querySelector('.focus-bitmap')).not.toBeNull()
+  act(() => button('场景设置，霓虹阁楼').click())
+  act(() => button('港湾咖啡馆').click())
   expect(backdrop.dataset.scene).toBe('cafe')
   expect(backdrop.dataset.activity).toBe('code')
   change('input[aria-label="动态强度"]', '0')
@@ -189,7 +202,8 @@ it('keeps the pixel companion on task through scene changes and handles Escape l
   expect(backdrop.style.opacity).toBe('0.66')
   act(() => button('极简纯色').click())
   expect(host.querySelector('canvas')).toBeNull()
-  expect(JSON.parse(localStorage.getItem('pa-focus-scenes-v1')!)).toEqual({ brightness: 66, motion: 0, plain: true })
+  expect(button('人物陪伴').disabled).toBe(true)
+  expect(JSON.parse(localStorage.getItem('pa-focus-scenes-v1')!)).toEqual({ brightness: 66, motion: 0, plain: true, companion: true })
   act(() => button('自动匹配').click())
   expect(backdrop.dataset.scene).toBe('code')
   act(() => button('自动匹配').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
@@ -201,7 +215,8 @@ it('recovers from invalid preferences and uses the active event, not an unsent d
   localStorage.setItem('pa-focus-scenes-v1', 'invalid')
   usePreferencesStore.setState({ uiStyle: 'nebula' })
   await render()
-  expect(host.querySelector('.focus-planet')).not.toBeNull()
+  expect(host.querySelector('.focus-orbit')).not.toBeNull()
+  expect(host.querySelector<HTMLImageElement>('.focus-art')?.src).toContain('/nebula/library.webp')
   change('input[maxlength]', '画画')
   act(() => vi.advanceTimersByTime(150))
   const task = '学习高等数学'
@@ -213,9 +228,60 @@ it('recovers from invalid preferences and uses the active event, not an unsent d
   act(() => updateTimer({ task, phase: 'paused', remainingMs: 40 * MINUTE_MS, durationMs }))
   act(() => vi.advanceTimersByTime(5000))
   expect(progress.value).toBeCloseTo(1 / 3)
+  const arc = host.querySelector('.focus-orbit [stroke-dasharray][pathLength]')!
+  expect(parseFloat(arc.getAttribute('stroke-dasharray')!)).toBeCloseTo(1 / 3)
   act(() => updateTimer({ task, phase: 'complete', durationMs }))
   expect(progress.value).toBe(1)
   expect(host.querySelector('[role=status]')?.textContent).toBe('辛苦了，休息一下吧')
   await act(async () => button('结束专注').click())
   expect(action).toHaveBeenCalledWith('end')
+})
+
+it.each(['classic', 'pixel16', 'nebula'] as const)('uses six local %s thumbnails, activities and a stable open menu', async uiStyle => {
+  usePreferencesStore.setState({ uiStyle })
+  await render()
+  const scenes = catalog[uiStyle]
+  const backdrop = host.querySelector<HTMLElement>('.focus-backdrop')!
+  const tools = host.querySelector<HTMLElement>('.focus-tools')!
+  act(() => button('场景设置，' + scenes.library.title).click())
+  expect(host.querySelectorAll('.focus-scene-grid img')).toHaveLength(6)
+  for (const [id, scene] of Object.entries(scenes)) {
+    const option = button(scene.title)
+    act(() => option.click())
+    expect(option.getAttribute('aria-pressed')).toBe('true')
+    expect(option.querySelector('img')?.getAttribute('src')).toBe(scene.image)
+    expect(backdrop.querySelector('img')?.getAttribute('src')).toBe(scene.image)
+    expect(backdrop.dataset.scene).toBe(id)
+    expect(backdrop.dataset.activity).toBe(id)
+    expect(tools.dataset.side).toBe('right')
+  }
+  act(() => button(scenes.trail.title).click())
+  act(() => button('场景设置，' + scenes.trail.title).click())
+  expect(tools.dataset.side).toBe('left')
+})
+
+it('has different art and names for all 18 environments', () => {
+  const items = Object.values(catalog).flatMap(scenes => Object.values(scenes))
+  expect(new Set(items.map(item => item.image)).size).toBe(18)
+  expect(new Set(items.map(item => item.title)).size).toBe(18)
+})
+
+it('upgrades old scene settings, persists a companion opt-out and leaves scenery enabled', async () => {
+  const saved = { brightness: 72, motion: 31, plain: false }
+  localStorage.setItem('pa-focus-scenes-v1', JSON.stringify(saved))
+  usePreferencesStore.setState({ uiStyle: 'classic' })
+  await render()
+  act(() => button('场景设置，日光图书馆').click())
+  expect(button('人物陪伴').getAttribute('aria-checked')).toBe('true')
+  act(() => button('人物陪伴').click())
+  expect(JSON.parse(localStorage.getItem('pa-focus-scenes-v1')!)).toEqual({ ...saved, companion: false })
+  expect(host.querySelector('.focus-backdrop[data-companion=false] canvas')).not.toBeNull()
+  act(() => root.render(null))
+  usePreferencesStore.setState({ uiStyle: 'nebula' })
+  await render()
+  act(() => button('场景设置，轨道书舱').click())
+  expect(button('人物陪伴').getAttribute('aria-checked')).toBe('false')
+  expect(host.querySelector('.focus-backdrop[data-companion=false] img')).not.toBeNull()
+  act(() => button('人物陪伴').click())
+  expect(host.querySelector('.focus-backdrop')?.getAttribute('data-companion')).toBe('true')
 })

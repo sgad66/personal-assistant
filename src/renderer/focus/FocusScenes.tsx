@@ -9,8 +9,8 @@ import SceneBackdrop from './SceneBackdrop'
 const settingsKey = 'pa-focus-scenes-v1'
 const choices = Object.keys(catalog.classic) as FocusScene[]
 
-function loadSettings() {
-  const defaults = { brightness: 95, motion: 55, plain: false, companion: true }
+export function loadSceneSettings() {
+  const defaults = { brightness: 95, motion: 55, plain: false, companion: true, activeScene: undefined }
   try {
     const saved = JSON.parse(localStorage.getItem(settingsKey) ?? '{}')
     const percent = (value: unknown, fallback: number) =>
@@ -19,7 +19,8 @@ function loadSettings() {
       brightness: percent(saved.brightness, defaults.brightness),
       motion: percent(saved.motion, defaults.motion),
       plain: saved.plain === true,
-      companion: saved.companion !== false
+      companion: saved.companion !== false,
+      activeScene: choices.find(id => id === saved.activeScene)
     }
   } catch {
     return defaults
@@ -45,7 +46,7 @@ interface FocusScenesProps {
 export default function FocusScenes({ task, timer, now }: FocusScenesProps): React.ReactElement {
   const style = usePreferencesStore(state => state.uiStyle)
   const scenes = catalog[style]
-  const [settings, setSettings] = useState(loadSettings)
+  const [settings, setSettings] = useState(loadSceneSettings)
   const [manual, setManual] = useState<FocusScene>()
   const [sound, setSound] = useState(false)
   const [menuSide, setMenuSide] = useState<'left' | 'right'>()
@@ -56,6 +57,9 @@ export default function FocusScenes({ task, timer, now }: FocusScenesProps): Rea
   const matched = matchScene(title)
   const choice = settings.plain ? 'plain' : manual ?? 'auto'
   const scene = manual ?? matched
+  // Only the floating window consumes this hint. A new session always
+  // matches its own task, regardless of the previous manual selection.
+  const activeScene = timer ? scene : undefined
   const activity = style === 'pixel16' && title.trim() ? matched : scene
   const right = scene === 'trail' || (style === 'classic' && (scene === 'code' || scene === 'studio'))
   const toolsSide = right && !settings.plain ? 'left' : 'right'
@@ -66,11 +70,11 @@ export default function FocusScenes({ task, timer, now }: FocusScenesProps): Rea
 
   useEffect(() => {
     try {
-      localStorage.setItem(settingsKey, JSON.stringify(settings))
+      localStorage.setItem(settingsKey, JSON.stringify({ ...settings, activeScene }))
     } catch {
       // Settings still work for this session when storage is unavailable.
     }
-  }, [settings])
+  }, [settings, activeScene])
 
   useEffect(() => {
     if (!open) return

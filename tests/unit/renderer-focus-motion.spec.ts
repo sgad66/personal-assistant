@@ -54,3 +54,16 @@ it('anchors the grass outside the footpath and rocks while wind moves the tips',
     expect(x > 1430 && x < 1550 && y > 710 && y < 820).toBe(false)
   }
 })
+
+it.each(['library', 'study', 'atlas'] as const)('puts the fingers on the actual curved %s page edge', id => {
+  for (const leaf of [.05, .28, .5, .8, .97]) {
+    const finger = { x: 0, y: 0 }
+    const { sheet } = trace(ctx => { Object.assign(finger, drawPageTurn(ctx, { leaf }, id)) }, 0)
+    const [ax, ay] = sheet[sheet.length / 2 - 1]
+    const [bx, by] = sheet[sheet.length / 2]
+    const v = .18 + .59 * leaf * leaf * (3 - 2 * leaf)
+    const controlY = (ay + by) / 2 + Math.sin(Math.PI * leaf) * 8
+    expect(finger.x).toBeCloseTo(ax + (bx - ax) * v)
+    expect(finger.y).toBeCloseTo(ay * (1 - v) ** 2 + 2 * controlY * (1 - v) * v + by * v ** 2)
+  }
+})

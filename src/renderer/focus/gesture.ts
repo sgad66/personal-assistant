@@ -23,7 +23,7 @@ export function gesture(scene: FocusScene, t: number, seed = 0, finish = 0) {
   const blinkBeat = t % 5.3 - (1 + 3.8 * variation(seed, Math.floor(t / 5.3) + 13))
   const blink = ease(0, .085, blinkBeat) - ease(.11, .24, blinkBeat)
   const settle = ease(0, .84, finish)
-  const stretch = ease(.9, 2.2, finish) - ease(3.28, restAfter, finish)
+  const stretch = ease(scene === 'code' ? 1.14 : .9, 2.2, finish) - ease(3.28, restAfter, finish)
   const reading = scene === 'library' || scene === 'study'
   const turn = Math.max(0, Math.min(1, action / duration))
   // If the bell sounds halfway through a page, put it on the nearer stack
@@ -38,7 +38,7 @@ export function gesture(scene: FocusScene, t: number, seed = 0, finish = 0) {
     : scene === 'library' ? note : scene === 'cafe' ? 1 - look : 0) * (1 - settle)
   const cup = scene === 'code' ? (ease(0, 1.6, action) - ease(3.1, 4.8, action)) * (1 - settle) : 0
   const reach = scene === 'code' ? (ease(-.9, 0, action) - ease(4.8, 5.7, action))
-    * (1 - ease(.7, 1, finish)) : 0
+    * (1 - ease(.84, 1.13, finish)) : 0
   const pulse = t * 1.48 + seed * 10 + .3 * Math.sin(t * .81)
   const breath = Math.sin(pulse)
   const flutter = Math.sin(.78 * pulse) + .35 * Math.cos(2.12 * pulse)
@@ -46,7 +46,7 @@ export function gesture(scene: FocusScene, t: number, seed = 0, finish = 0) {
   const line = t % 3.6
   const scribble = (ease(0, 2.93, line) - ease(3, 3.6, line)) * 17
     + Math.sin(t * 13.2) * 2 + .76 * Math.cos(t * 16.1)
-  const tap = Math.sin(13 * t + Math.sin(t * 1.8)) * ease(-.94, -.32, Math.sin(1.8 * t + seed)) * (1 - reach)
+  const tap = Math.sin(13 * t + Math.sin(t * 1.8)) * ease(-.94, -.32, Math.sin(1.8 * t + seed)) * (1 - reach) * (1 - settle)
   const stride = (t * 7.35 + .36 * Math.sin(t * 1.3)) % (2 * Math.PI)
   return {
     blink: mix(blink, 1, stretch), breath, flutter, stroke, scribble, tap, stride,

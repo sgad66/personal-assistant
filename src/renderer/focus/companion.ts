@@ -1,20 +1,20 @@
 import type { FocusScene } from './scenes'
-import { gesture, mix } from './gesture'
+import { ease, gesture, mix } from './gesture'
 
 // Palette-indexed sprites use one canvas pixel per character. Batch adjacent
 // pixels of the same colour once, outside the animation loop.
 const palette: Record<string, string> = {
-  '#': '#292339', h: '#542f42', r: '#88423b', c: '#b65a3f', t: '#ef8952',
+  '#': '#392035', h: '#642d3a', r: '#8b4035', c: '#b0583f', t: '#ef8952',
   a: '#ea986e', f: '#ffd6a1', p: '#f58473', w: '#fff4cf',
-  o: '#cd592c', y: '#ffad32', l: '#ffe075', d: '#275564', m: '#40ad91', g: '#b4f28a',
-  b: '#444275', v: '#6d7bb1', e: '#abacbc'
+  o: '#c95829', y: '#f99937', l: '#ffe088', d: '#2d495a', m: '#4f9c86', g: '#c7e671',
+  b: '#4b3555', v: '#75506a', e: '#b49491'
 }
 
 // Bounce light from the window, including the cool reflections in the loft.
-const twilight = { ...palette, '#': '#1d102a', y: '#ed8940', o: '#a73f31', v: '#53609a',
-  m: '#34a990', w: '#ffeab5', c: '#954035', r: '#642a3b', f: '#ffc387', t: '#f7804c' }
-const neon = { ...palette, '#': '#160e25', h: '#33203f', c: '#823654', r: '#502646', t: '#e57ab0',
-  y: '#d57a47', o: '#813248', f: '#fac492', m: '#43b5c2', g: '#97e2cc', w: '#caeaff', l: '#ffbe73' }
+const twilight = { ...palette, '#': '#301328', h: '#4a1d2d', y: '#e8822f', o: '#a53d2a', v: '#603755',
+  m: '#337e75', w: '#ffe6aa', c: '#974138', r: '#632636', f: '#ffbc7f', t: '#f67a40' }
+const neon = { ...palette, '#': '#170f2d', h: '#33203f', c: '#823654', r: '#502646', t: '#e57ab0',
+  y: '#b86549', o: '#813248', f: '#efad91', m: '#43b5c2', g: '#97e2cc', w: '#caeaff', l: '#f5a574' }
 
 function sprite(rows: string[]) {
   return rows.flatMap((row, y) => Array.from(row.matchAll(/([^ .])\1*/g), match => ({
@@ -66,6 +66,30 @@ const hoodie = sprite([
   '  #ooooooooyyyyoo#',
   '   ##############'
 ])
+// Broad locks fall over the ear and curl back at the nape. Keep a stepped
+// rim on the window side and break up large flat areas with reflected light.
+const locks = sprite([
+  '          llllltttt',
+  '        lltttccccctt',
+  '      ltcccrrrccccrctt',
+  '     ltccrrcrcccrrcrrct',
+  '    tcctrccrcrcccrrcrrct',
+  '   lctrccrcrrcrrcrrrcrrct',
+  '   tccrcrcrrccrrrcrrcrrrc',
+  '  tcctcrcrcrcrrrrcrrrcrrrc',
+  '  tccrcrrrcrrrrcrrrcrcrrrrc',
+  '  ctrcrrrcrrrcrcrrrhrcrrrrh',
+  '  tcrrcrrrrcrrcrrrhrhrrcrrh',
+  '  crhrcrrcrrrcrrrhrhrrhrrh',
+  '  crrrhrcrrrcrrhhrhrhhrrh',
+  '  crhrrhrrrcrrhrhrrhrh',
+  '   crhhrhrcrrhrhrhrhh',
+  '   rhhrhrrrhhrhrhrrh',
+  '    rhhhrrhrhrhhhrh',
+  '     hhhrhhrhhhhhh',
+  '      hrhhhrhhhhh',
+  '       hhhrhhhh'
+])
 const shoe = sprite([
   ' ######',
   '#dmmmww##',
@@ -100,6 +124,12 @@ export function drawCompanion(ctx: CanvasRenderingContext2D, activity: FocusScen
     for (const r of [3, 2]) {
       line(r === 3 ? '#' : color, x - r, y - r, jointX - r, jointY - r, r)
       line(r === 3 ? '#' : color, jointX - r, jointY - r, toX - r, toY - r, r)
+    }
+    if (color === 'y') {
+      line('o', x - 2, y + 1, jointX - 1, jointY + 2)
+      line('o', jointX - 1, jointY + 2, toX + 1, toY + 2)
+      line('l', x, y - 2, jointX, jointY - 2)
+      box('t', jointX, jointY - 1, 2)
     }
   }
   const hand = (x: number, y: number): void => {
@@ -141,7 +171,11 @@ export function drawCompanion(ctx: CanvasRenderingContext2D, activity: FocusScen
     frame('c', 9, 49, 5, 15)
     frame('c', 28, 49, 5, 15)
     frame('d', 6, 46, 29, 6)
-    box('m', 8, 47, 25, 2)
+    box('r', 8, 47, 25, 3)
+    box('t', 7, 47, 10)
+    box('t', 9, 30, 1, 14)
+    box('t', 10, 52, 1, 7)
+    box('h', 16, 49, 17, 2)
     frame('b', 25, 43, 18, 8)
     frame('b', 36, 45, 7, 14)
     stamp(shoe, 36, 57)
@@ -150,6 +184,10 @@ export function drawCompanion(ctx: CanvasRenderingContext2D, activity: FocusScen
   }
 
   stamp(hoodie, x, y)
+  line('t', x + 1, y + 2, x + 7, y + 3)
+  line('l', x + 1, y + 1, x + 6, y + 2)
+  line('o', x + 6, y + 8, x + 10, y + 6)
+  line('r', x + 5, y + 5, x + 8, y + 6)
   box('t', x + 4, y + 6, 2, 6)
   box('o', x + 7, y + 11, 3)
   box('t', x + 11, y + 7, 4)
@@ -160,24 +198,20 @@ export function drawCompanion(ctx: CanvasRenderingContext2D, activity: FocusScen
   // The same leaf and hoodie, seen from behind on the trail and in
   // three-quarter view when seated. Keep every mark on the room's pixel grid.
   const lock = Math.round(g.flutter)
-  box('r', hx + 5, hy + 14, 14, 7)
-  box('h', hx + 5, hy + 20, 12, 2)
-  box('c', hx + 14 + lock, hy + 13, 6, 5)
-  box('r', hx + 17 + lock, hy + 18, 2, 3)
-  box('c', hx + 3, hy + 15, 3, 2)
-  box('t', hx + 2, hy + 11, 1, 3)
-  box('t', hx + 4, hy + 9, 2)
-  box('o', hx + 18, hy + 8, 3)
-  box('h', hx + 9, hy + 15, 1, 4)
-  box('c', hx + 11, hy + 14, 2, 4)
+  stamp(locks, hx, hy + 5)
+  line('h', hx + 18, hy + 16, hx + 20 + lock, hy + 21)
+  box('r', hx + 18 + lock, hy + 18, 1, 3)
   if (running) {
-    box('r', hx + 12, hy + 14, 14, 7)
+    box('r', hx + 19, hy + 14, 7, 7)
+    for (let j = 0; j < 4; j++) line('h', hx + 20 + 2 * j, hy + 16, hx + 17 + 2 * j, hy + 21)
     box('h', hx + 13, hy + 21, 11, 2)
     box('h', hx + 12, hy + 23, 9)
-    box('c', hx + 19, hy + 13, 4, 6)
     jog(1)
     frame('d', 32, y + 3, 15, 14)
     frame('m', 33, y + 9, 13, 7)
+    box('d', 34, y + 12, 11, 3)
+    box('v', 34, y + 4, 10)
+    box('m', 33, y + 4, 1, 4)
     box('g', 35, y + 6, 4, 2)
     box('g', 40, y + 5, 3, 2)
     return
@@ -189,6 +223,7 @@ export function drawCompanion(ctx: CanvasRenderingContext2D, activity: FocusScen
     box('w', eye, hy + 16 - Math.round(g.look * 2))
   }
   box('h', hx + 23, hy + 21, 2)
+  box('p', hx + 21, hy + 19, 2)
   if (activity === 'code') {
     line('#', hx + 10, hy + 6, hx + 14, hy + 16, 1)
     line('v', hx + 11, hy + 6, hx + 15, hy + 16)
@@ -244,6 +279,9 @@ export function drawCompanion(ctx: CanvasRenderingContext2D, activity: FocusScen
   frame('c', 33, 41, 53, 7)
   box('t', 34, 42, 51, 2)
   box('w', 35, 42, 25)
+  box('l', 67, 42, 13)
+  box('r', 34, 46, 51)
+  box('h', 39, 46, 9)
   box('o', 59, 45, 16)
   box('r', 46, 45, 11)
   box('r', 75, 44, 8)
@@ -269,7 +307,7 @@ export function drawCompanion(ctx: CanvasRenderingContext2D, activity: FocusScen
       limb('o', 31, 35, 38, 36, 47, 37 + tap)
       hand(50, 37 + tap)
     }
-    const mugX = Math.round(mix(68, 43, g.cup))
+    const mugX = Math.round(mix(68, hx + 27, g.cup))
     const mugY = Math.round(mix(32, hy + 21, g.cup))
     frame('d', mugX - 3, mugY + 2, 6, 5)
     frame('b', mugX, mugY, 10, 9)
@@ -298,7 +336,11 @@ export function drawCompanion(ctx: CanvasRenderingContext2D, activity: FocusScen
     if (g.grip > 0) {
       const tipX = 55 + Math.round(Math.cos(turn) * 12)
       const tipY = 35 - Math.round(Math.sin(turn) * 13)
-      line('h', 54, 34, tipX - 1, tipY - 1, 1)
+      // The thumb holds the front corner. Let the back corner follow
+      // slightly later, so the page has a visible fold even at the top.
+      const curl = Math.round(Math.sin(turn) * 4)
+      line('h', 54, 34, tipX - 1 + curl, tipY - 1, 1)
+      for (let j = 0; j <= curl; j++) line(j ? 'a' : 'w', 55, 35, tipX + j, tipY)
       line('w', 55, 35, tipX, tipY)
       reach = Math.round(mix(43, tipX, g.grip))
       height = Math.round(mix(37, tipY, g.grip))
@@ -320,9 +362,13 @@ export function drawCompanion(ctx: CanvasRenderingContext2D, activity: FocusScen
     height = 36 + Math.round(g.write * Math.sin(time * 12)) - Math.round(g.look * 2)
   }
   if (activity !== 'code') {
-    const start = Math.round(mix(55, reach - 2, g.write))
-    const top = Math.round(mix(40, height - 8, g.write))
-    const end = Math.round(mix(66, reach + 3, g.write))
+    const held = ease(.26, 1, g.write)
+    const grab = ease(0, .26, g.write) - held
+    reach = Math.round(mix(reach, 57, grab))
+    height = Math.round(mix(height, 39, grab))
+    const start = Math.round(mix(55, reach - 2, held))
+    const top = Math.round(mix(40, height - 8, held))
+    const end = Math.round(mix(66, reach + 3, held))
     line('#', start - 1, top - 1, end - 1, 38, 1)
     line(activity === 'study' ? 'l' : 'm', start, top, end, 39)
     box('p', start, top, 2, 2)

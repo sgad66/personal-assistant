@@ -86,14 +86,17 @@ function notes(ctx: Brush, scene: DeskScene, space: boolean, g: Gesture, progres
   for (let i = 0; i < Math.floor(progress * 70); i++) {
     ctx.fillRect(x - 14 + i % 18 * 2.9, y - 8 + Math.floor(i / 18) * 3 + Math.sin(i * 5), 2, 1.3)
   }
-  const writing = g.write
+  // Approach a stationary pen first. Once the fingers close, the wrist and
+  // the pen share a pivot until the barrel is lying on the desk again.
+  const grasp = ease(0, .26, g.write)
+  const writing = ease(.26, 1, g.write)
   const angle = mix(-.08, 1.17 + g.stroke * .07, writing)
   const holdX = mix(x + 35, nibX - 24 * Math.cos(angle), writing)
   const holdY = mix(y + 9, nibY - 24 * Math.sin(angle), writing)
   pen(ctx, holdX, holdY, angle, false, space)
   return {
-    x: mix(323, holdX, ease(0, .15, writing)), y: mix(y + 3, holdY, writing) - 7 * g.look,
-    hold: writing > .13, angle: -.1 - .24 * writing
+    x: mix(323, holdX, grasp), y: mix(y + 3 - 7 * g.look, holdY, grasp),
+    hold: grasp > .94, angle: -.1 - .24 * writing
   }
 }
 

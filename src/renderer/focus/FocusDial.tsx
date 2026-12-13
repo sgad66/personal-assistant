@@ -70,7 +70,7 @@ interface DigitsProps {
 export function FocusDigits({ style, value, compact, progress }: DigitsProps): React.ReactElement {
   const preview = progress === undefined
   const display = compact ? value : value.replace(/^00:(?=\d\d:)/, '')
-  const bitmap = style === 'pixel16' && !compact
+  const bitmap = style === 'pixel16'
   return (
     <div className="focus-timer-digits" data-hours={display.length > 5}
       aria-hidden={preview || undefined} role={preview ? undefined : 'timer'} aria-label={preview ? undefined : '剩余时间'}>

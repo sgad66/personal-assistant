@@ -3,8 +3,9 @@ import type { WeekView } from '@shared/domain/types'
 import { FOCUS_MAX_MINUTES, FOCUS_TASK_LIMIT, focusProgress, focusTimeLeft, ongoingFocusItems, type FocusStart, type FocusTimer, type FocusTimerAction } from '@shared/focus-timer'
 import { formatDateLabel, formatTime, getWeekStart, MINUTE_MS, startOfDay } from '@shared/time-kit'
 import Icon from '../components/Icon'
-import FocusScenes from '../focus/FocusScenes'
+import FocusScenes, { loadSceneSettings } from '../focus/FocusScenes'
 import { FocusDigits, FocusIcon } from '../focus/FocusDial'
+import { catalog, matchScene } from '../focus/scenes'
 import { usePreferencesStore } from '../stores/preferences-store'
 
 function focusError(error: unknown, fallback: string): string {
@@ -272,6 +273,8 @@ export default function FocusPage({ onExit }: { readonly onExit: () => void }): 
 
 export function FloatingFocusTimer(): React.ReactElement {
   const { timer, now, error, setError } = useFocusTimer()
+  const style = usePreferencesStore(state => state.uiStyle)
+  const [scene] = useState(loadSceneSettings)
   async function action(value: FocusTimerAction): Promise<void> {
     setError('')
     try {
@@ -282,6 +285,8 @@ export function FloatingFocusTimer(): React.ReactElement {
   }
   return (
     <main className="focus-float">
+      {timer && !scene.plain && <img className="focus-float-art" alt="" style={{ opacity: scene.brightness / 100 }}
+        src={catalog[style][scene.activeScene ?? matchScene(timer.task)].image} />}
       {timer && <TimerDisplay compact timer={timer} now={now} onAction={(value) => void action(value)} onEnd={() => void action('end')} />}
       {error && <p className="focus-timer-error" role="alert">{error}</p>}
     </main>

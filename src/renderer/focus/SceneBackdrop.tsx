@@ -44,9 +44,10 @@ export default function SceneBackdrop({ scene, activity, style, motion, progress
   }, [needsArt, art, scene])
 
   useEffect(() => {
+    if (!ready) return
     const image = plate.current
     const ctx = effects.current?.getContext('2d')
-    if (!ready || !ctx || !image) return
+    if (!ctx || !image) return
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)')
     const complete = phase === 'complete'
     const show = companion && (pixel || !!art)
