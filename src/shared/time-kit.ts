@@ -212,19 +212,33 @@ export function normalizeTimeText(text: string): string {
         String(Number(h) % 12 + (part.toLowerCase() === 'p' ? 12 : 0)) + ':' + (m ?? '00'))
     .replace(/(?<![今明])[早晚](?=[ \t]*(?:[\d一二两三四五六七八九十]{1,3}[点时]|[0-2]?\d[:：]))/g, part => part + '上')
     .replace(/(?<![今明])早八(?![点时\d])/g, '早上八点')
-    .replace(/(上午|中午|下午|晚上|早上|傍晚|凌晨)\s*([一二两三四五六七八九十\d]{1,2})\s*([-~～—–至到])\s*(?=[一二两三四五六七八九十\d]{1,2}\s*[点时])/g, '$1$2点$3')
+    .replace(/(?<![\d/.:：-])(?<![周拜期])([一二两三四五六七八九十\d]{1,2})\s*([-~～—–至到])\s*(?=[一二两三四五六七八九十\d]{1,2}\s*[点时])/g, '$1点$2')
+}
+
+export const SHORT_NUMERIC_DATE = /(?<![\da-zA-Z./-])(?<!\d[:：])(\d{1,2})[/-](\d{1,2})(?![\d.:：/-]|[点时页面室元米]|分钟|小时|号楼)/
+
+// Choose the year before building the Date. February 29 would otherwise roll to March 1.
+function monthDayDate(month: number, day: number, referenceTime: number, year?: number): Date {
+  const ref = new Date(referenceTime)
+  const past = month - 1 < ref.getMonth() || (month - 1 === ref.getMonth() && day < ref.getDate())
+  return new Date(year ?? ref.getFullYear() + Number(past), month - 1, day)
 }
 
 /** Date#setHours and new Date(y,m,d) otherwise silently carry invalid values forward. */
 export function hasInvalidTime(text: string, referenceTime: number): boolean {
-  const date = /(?<!\d)(?:(\d{4})[年/])?(\d{1,2})[月/](\d{1,2})(?!\d)/.exec(text)
-    ?? /(?<!\d)(\d{4})[-.](\d{1,2})[-.](\d{1,2})(?!\d)/.exec(text)
-  if (date) {
-    const year = date[1] ? Number(date[1]) : new Date(referenceTime).getFullYear()
-    const month = Number(date[2])
-    const day = Number(date[3])
-    const targetYear = !date[1] && new Date(year, month - 1, day).getTime() < startOfDay(referenceTime) ? year + 1 : year
-    if (month < 1 || month > 12 || day < 1 || day > new Date(targetYear, month, 0).getDate()) return true
+  for (const date of text.matchAll(/(?<!\d)(?:(\d{4})[-/.年](\d{1,2})[-/.月](\d{1,2})|(\d{1,2})月(\d{1,2}))(?!\d)/g)) {
+    const month = Number(date[2] ?? date[4])
+    const day = Number(date[3] ?? date[5])
+    const target = monthDayDate(month, day, referenceTime, date[1] ? Number(date[1]) : undefined)
+    if (target.getMonth() !== month - 1 || target.getDate() !== day) return true
+  }
+  for (const pattern of [SHORT_NUMERIC_DATE, DOT_DATE_PATTERN]) {
+    const date = pattern.exec(text)
+    if (!date) continue
+    const month = Number(date[1])
+    const day = Number(date[2])
+    const target = monthDayDate(month, day, referenceTime)
+    if (target.getMonth() !== month - 1 || target.getDate() !== day) return true
   }
   for (const match of text.matchAll(/(?<!\d)(\d{1,2})\s*[:：]\s*(\d{2})(?!\d)/g)) {
     if (Number(match[1]) > 24 || Number(match[2]) > 59 || (Number(match[1]) === 24 && Number(match[2]) !== 0)) return true
@@ -269,11 +283,7 @@ function resolveDateHint(text: string, referenceTime: number): DateHint {
 
   const monthDay = /(\d{1,2})月(\d{1,2})[日号]?/.exec(text)
   if (monthDay) {
-    const d = new Date(ref.getFullYear(), Number(monthDay[1]) - 1, Number(monthDay[2]))
-    d.setHours(0, 0, 0, 0)
-    if (d.getTime() < todayStart) {
-      d.setFullYear(d.getFullYear() + 1)
-    }
+    const d = monthDayDate(Number(monthDay[1]), Number(monthDay[2]), referenceTime)
     return { dayStart: d.getTime(), found: true }
   }
 
@@ -283,14 +293,8 @@ function resolveDateHint(text: string, referenceTime: number): DateHint {
 
   const dotted = DOT_DATE_PATTERN.exec(text)
   if (dotted) {
-    const year = ref.getFullYear()
-    const month = Number(dotted[1]) - 1
-    const day = Number(dotted[2])
-    const date = new Date(year, month, day)
-    if (date.getMonth() === month) {
-      if (date.getTime() < todayStart) date.setFullYear(year + 1)
-      return { dayStart: date.getTime(), found: true }
-    }
+    const date = monthDayDate(Number(dotted[1]), Number(dotted[2]), referenceTime)
+    return { dayStart: date.getTime(), found: true }
   }
 
   const bareDay = /(?<!\d)(下(?:个)?月\s*)?(\d{1,2})\s*[日号](?![\d楼线座桌位窗口病房])/.exec(text)
@@ -317,26 +321,10 @@ function resolveDateHint(text: string, referenceTime: number): DateHint {
     return { dayStart: endOfMonth.getTime(), found: true }
   }
 
-  const slashDate = /(?<!\d)(\d{1,2})\/(\d{1,2})(?!\d)/.exec(text)
-  if (slashDate) {
-    const m = Number(slashDate[1])
-    const day = Number(slashDate[2])
-    if (m >= 1 && m <= 12 && day >= 1 && day <= 31) {
-      const d = new Date(ref.getFullYear(), m - 1, day, 0, 0, 0, 0)
-      if (d.getTime() < todayStart) d.setFullYear(d.getFullYear() + 1)
-      return { dayStart: d.getTime(), found: true }
-    }
-  }
-
-  const dashDate = /(?<![\d:.：])(\d{1,2})-(\d{1,2})(?![\d:.：])/.exec(text)
-  if (dashDate) {
-    const m = Number(dashDate[1])
-    const day = Number(dashDate[2])
-    if (m >= 1 && m <= 12 && day >= 1 && day <= 31) {
-      const d = new Date(ref.getFullYear(), m - 1, day, 0, 0, 0, 0)
-      if (d.getTime() < todayStart) d.setFullYear(d.getFullYear() + 1)
-      return { dayStart: d.getTime(), found: true }
-    }
+  const numeric = SHORT_NUMERIC_DATE.exec(text)
+  if (numeric) {
+    const date = monthDayDate(Number(numeric[1]), Number(numeric[2]), referenceTime)
+    return { dayStart: date.getTime(), found: true }
   }
 
   const nextWeek = /下(?:个)?(?:周|星期|礼拜)([一二三四五六日天])/.exec(text)
@@ -393,7 +381,7 @@ const PERIOD_PATTERN = new RegExp(PERIOD_SOURCE)
 const DOT_NUMBER_SOURCE = String.raw`(?<![\d.¥￥$vV])\d{1,2}\s*[.．。]\s*[0-5]\d(?![\d.]|\s*(?:个)?(?:小时|钟头|分钟|年|月|日|号|元|块|版本?|kg|斤|米|km|[%％]))`
 const DOT_CLOCK_PATTERN = new RegExp(DOT_NUMBER_SOURCE, 'i')
 export const DOT_DATE_PATTERN = /(?<![\d.¥￥$vV])(?<![上下中]午\s*)(?<![早晚]上\s*)(?<![今明][早晚]\s*)(?<!凌晨\s*)(1[0-2]|0?[1-9])[.．](3[01]|[12]\d|0?[1-9])(?!\d)(?=\s*(?:前(?:提交|完成|交)|截止|截至)|\s+(?:(?:凌晨|早上|早晨|上午|中午|下午|傍晚|晚上|夜里|晚间)\s*)?(?:\d{1,2}[:：]|[一二两三四五六七八九十\d]{1,3}[点时時]))/i
-const CN_CLOCK_SOURCE = String.raw`[零一二两三四五六七八九十\d]{1,3}\s*(?:点|時|时(?!间|钟))\s*(?:半|一刻|三刻|整|零?[零一二两三四五六七八九十\d]{1,2}(?![零一二两三四五六七八九十\d]|\s*(?:分钟|小时|钟头|元|块))\s*分?)?`
+const CN_CLOCK_SOURCE = String.raw`(?<![周拜期])[零一二两三四五六七八九十\d]{1,3}\s*(?:点|時|时(?!间|钟))\s*(?:半|一刻|三刻|整|零?[零一二两三四五六七八九十\d]{1,2}(?![零一二两三四五六七八九十\d]|\s*(?:分钟|小时|钟头|元|块))\s*分?)?`
 export const CLOCK_SOURCE = String.raw`(?:(?:${PERIOD_SOURCE})\s*)?(?:(?<!\d)(?:[01]?\d|2[0-3])\s*[:：]\s*[0-5]\d(?!\d)|24\s*[:：]\s*00(?!\d)|${DOT_NUMBER_SOURCE}|${CN_CLOCK_SOURCE})`
 const RANGE_END_DATE = String.raw`(?:次日|第二天|明天|明日|后天|今天|今日|(?:本|这|下)?(?:个)?(?:周|星期|礼拜)[一二三四五六日天]|\d{4}[-/.年]\d{1,2}[-/.月]\d{1,2}[日号]?|\d{1,2}月\d{1,2}[日号]?|\d{1,2}[日号])`
 const RANGE_DATE_PATTERN = new RegExp(RANGE_END_DATE)
@@ -466,7 +454,7 @@ function resolveTimeHint(text: string): TimeHint {
   }
 
   const cnTime =
-    /(凌晨|早上|早晨|上午|中午|下午|傍晚|晚上|夜里|晚间|今早|明早|今晚|明晚)?\s*([零一二两三四五六七八九十\d]{1,3})\s*[点時时]\s*(?:(半)|(一刻)|(三刻)|(整)|零?([零一二两三四五六七八九十\d]{1,2})(?![零一二两三四五六七八九十\d]|\s*(?:分钟|小时|钟头|元|块))\s*分?)?/.exec(
+    /(凌晨|早上|早晨|上午|中午|下午|傍晚|晚上|夜里|晚间|今早|明早|今晚|明晚)?\s*(?<![周拜期])([零一二两三四五六七八九十\d]{1,3})\s*[点時时]\s*(?:(半)|(一刻)|(三刻)|(整)|零?([零一二两三四五六七八九十\d]{1,2})(?![零一二两三四五六七八九十\d]|\s*(?:分钟|小时|钟头|元|块))\s*分?)?/.exec(
       text
     )
   if (cnTime) {
@@ -793,7 +781,7 @@ export function normalizeExpression(text: string, referenceTime: number): Parsed
 }
 
 const TRAILING_END_CLOCK_RE =
-  /[，,、;；\s]+((?:(?:次日|第二天|明天|明日|后天)\s*)?(?:(?:凌晨|早上|早晨|上午|中午|下午|傍晚|晚上|夜里|晚间)\s*)?(?:\d{1,2}\s*[:：.．。]\s*[0-5]\d|[零一二两三四五六七八九十\d]{1,3}\s*[点時时]\s*(?:半|一刻|三刻|[零一二两三四五六七八九十\d]{1,2}\s*分?)?)\s*(?:下课|结束|下班|散场|放学|完毕))/
+  /[，,、;；\s]+(?:到|至)?\s*((?:(?:次日|第二天|明天|明日|后天)\s*)?(?:(?:凌晨|早上|早晨|上午|中午|下午|傍晚|晚上|夜里|晚间)\s*)?(?:\d{1,2}\s*[:：.．。]\s*[0-5]\d|[零一二两三四五六七八九十\d]{1,3}\s*[点時时]\s*(?:半|一刻|三刻|[零一二两三四五六七八九十\d]{1,2}\s*分?)?)\s*(?:下课|结束|下班|散场|放学|完毕))/
 
 function findTrailingEndMarker(text: string): { index: number; fragment: string } | undefined {
   const match = TRAILING_END_CLOCK_RE.exec(text)

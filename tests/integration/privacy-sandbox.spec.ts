@@ -76,13 +76,13 @@ describe('隐私沙盒和来源凭证', () => {
     expect(cloud).not.toHaveBeenCalled()
   })
 
-  it('文字加图片明确询问地点时不提交安排', async () => {
+  it.each(['什么时候，地点在哪儿？', '不要把图片里的会议添加到日程，告诉我地点'])('图片提问不提交安排 · %s', async question => {
     const { harness, cloud } = cloudHarness()
     vi.spyOn(localMedia, 'extract').mockResolvedValue(ok({
       text: '主题：小组讨论\n时间：明天10:00-11:00\n地点：主楼301'
     }))
     const result = await harness.submitParts([
-      { kind: 'text', text: '什么时候，地点在哪儿？' },
+      { kind: 'text', text: question },
       { kind: 'image', tempFilePath: harness.tempFiles.stageBytes('notice.png', Buffer.from('fixture'), 'image'),
         byteSize: 7, mimeType: 'image/png' }
     ], 'composite')

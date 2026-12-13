@@ -1,5 +1,5 @@
 import { formatScheduleTime, normalizeExpression, normalizeTimeText } from '@shared/time-kit'
-import { localParse, stripSchedulePhrases } from './local-parser'
+import { declinesScheduleChange, localParse, requestsSourceSchedule, stripSchedulePhrases } from './local-parser'
 import type { ParsedCandidate, ParseRequest, ParseResult } from './types'
 
 export const DEFAULT_IMAGE_PROMPT = '请识别这张图片并总结内容，或提取其中的日程安排与待办。'
@@ -8,8 +8,6 @@ const STAMP = /^(?:今天|昨天|前天|星期[一二三四五六日天]|周[一
 const CHAT_UI = /^(?:阅读\s*\d+|已读|未读|撤回了一条消息|(?:好的[，,]?\s*)?收到[！!。]?|发送|返回)$/
 const HEADER = /^(?:(?:会议|活动|课程|学术活动|考试|讲座|班级|培训|答辩|教务)?通知|教学日程|课程安排|课程表|课表)$/
 const COPY_TEXT = /(?:提取|识别|抄下|抄录|复制|读出|转成|转为|显示|列出).{0,10}(?:文字|原文|文本)|转文字|OCR/i
-const NO_ACTION = /(?:不要|不用|别|无需|不必)(?:再|帮我|给我)?(?:添加|新建|创建|加|写入|记|导入|安排|保存|提醒|修改|取消|删除)/
-const WRITE_SCHEDULE = /(?:加入|添加|导入|记入|记录|写入|创建|新增|帮我安排|安排到|提醒我|帮我记|提取.{0,4}(?:日程|行程|安排|待办))/
 
 export function asksAboutAppearance(question: string): boolean {
   return /(?:图(?:片)?里有什么|画面|照片里|长什么样|什么东西|识别物体|看图|图表|折线|饼图|柱状|趋势|颜色|色块|图标|图案|形状|左[上下边侧]|右[上下边侧]|布局|几个人|有几[只个张辆])/i.test(question)
@@ -71,8 +69,7 @@ export function parseImageInput(input: NonNullable<ParseRequest['imageInput']>, 
       candidates.push({ ...item, sourceImageIndex })
     }
   }
-  const readOnly = question && (NO_ACTION.test(question) || !WRITE_SCHEDULE.test(question))
-  if (!readOnly && candidates.length) {
+  if (candidates.length && requestsSourceSchedule(question)) {
     const complete = candidates.every(item => normalizeExpression(item.startExpression!, referenceTime).startAt !== undefined)
     return {
       intentKind: 'schedule', candidates, confidence: complete ? 0.92 : 0.7,
@@ -87,6 +84,6 @@ export function parseImageInput(input: NonNullable<ParseRequest['imageInput']>, 
     return reply('本次只识别到文字，无法可靠判断画面细节。' + (excerpt ? '\n' + excerpt.slice(0, 1600) : ''))
   }
   return excerpt
-    ? reply('图片中的文字：\n' + excerpt.slice(0, 1800), NO_ACTION.test(question) ? 1 : 0.6)
+    ? reply('图片中的文字：\n' + excerpt.slice(0, 1800), declinesScheduleChange(question) ? 1 : 0.6)
     : reply('没有识别到清晰的文字。可以试试裁剪到正文区域后重新发送。')
 }

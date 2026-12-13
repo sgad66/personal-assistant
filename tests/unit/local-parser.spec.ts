@@ -33,10 +33,13 @@ describe('本地截图解析', () => {
     expect(result).toMatchObject({ intentKind: 'chitchat', candidates: [] })
     expect(result.replyText).toContain('14:00-15:30')
     expect(result.replyText).toContain('主楼 A302')
-    for (const question of ['帮我总结这张图', '请不要加入日程', '识别文字']) {
-      expect(parse(card, question).candidates).toEqual([])
+    for (const question of ['帮我总结这张图', '请不要加入日程', '识别文字', '不要把图里的会议添加到我的日程',
+      '帮忙总结一下，不需要加入日程', '不要自动添加，告诉我在哪儿', '这张图要怎么添加到日程？', '图片能加入日历吗？']) {
+      expect(parse(card, question).candidates, question).toEqual([])
     }
-    expect(parse(card, '帮我添加到日程').candidates).toHaveLength(1)
+    for (const question of ['帮我添加到日程', '帮我把这张图片里的安排加到日历里', '把这个记到我的日程', '写进日历']) {
+      expect(parse(card, question).candidates, question).toHaveLength(1)
+    }
     for (const instruction of ['取消最近的日程', '把明天的会议改到后天上午9点', '每天9点提醒我开会']) {
       expect(parse(instruction), instruction).toMatchObject({ intentKind: 'chitchat', candidates: [] })
     }
@@ -193,8 +196,11 @@ describe('本地解析回归', () => {
     ['星期二十点上课', { title: '上课' }],
     ['明天上午9点提醒我查看课程安排', { title: '查看课程安排' }],
     ['今天下午2点提醒我看看明天的日程', { title: '看看明天的日程' }],
+    ['明天9点查看课程安排', { title: '查看课程安排' }],
     ['明天19:00-21:00 自习 图书馆三楼', { title: '自习', location: '图书馆三楼' }],
     ['明天9点在3-201开会', { title: '开会', location: '3-201' }],
+    ['明天19:00看第30-45页', { title: '看第30-45页', startExpression: '明天19:00' }],
+    ['周三13点在会议室A2-32开会', { title: '开会', location: '会议室A2-32', startExpression: '周三13点' }],
     ['明天15:00项目会（会议号 215-620-888）', { title: '项目会', note: '会议号 215-620-888' }]
   ] as const)('标题、地点和备注分离 %s', (input, fields) => {
     expect(localParse(input, REF).candidates).toMatchObject([fields])
@@ -210,7 +216,8 @@ describe('本地解析回归', () => {
   })
 
   it('可用时间和变更询问只回复，明确改期仅提取目标时刻', () => {
-    for (const input of ['明天上午三点有空吗', '明天下午三点的组会取消了吗？', '明天9点开会，不要添加日程']) {
+    for (const input of ['明天上午三点有空吗', '明天下午三点的组会取消了吗？', '明天9点开会，不要添加日程',
+      '明天下午3点项目会，不需要给我加到日历', '请不要把明天上午十点的会取消', '明天八点的会不要自动创建日程']) {
       expect(localParse(input, REF), input).toMatchObject({ intentKind: 'chitchat', candidates: [] })
     }
     for (const [input, day, hour] of [
@@ -281,6 +288,19 @@ describe('本地解析回归', () => {
     }
   })
 
+  it('分别对应两项活动，或让两个时段共用同一标题', () => {
+    for (const [input, titles] of [
+      ['明天上午9点和下午2点分别开会和答辩', ['开会', '答辩']],
+      ['明天上午9:00-12:00和14:00-16:00面试', ['面试', '面试']]
+    ] as const) {
+      const items = localParse(input, REF).candidates
+      expect(items.map(item => item.title)).toEqual(titles)
+      expect(items.map(item => normalizeExpression(item.startExpression!, REF).startAt)).toEqual(
+        [9, 14].map(hour => new Date(2026, 10, 10, hour).getTime()))
+    }
+    expect(localParse('明天上午9点和小王开会讨论财务和运营', REF).candidates).toHaveLength(1)
+  })
+
   it('信息问句和长闲聊只回复，并保留金额、版本、时长和真实范围', () => {
     for (const text of ['明天会下雨吗？', '今天是什么节日？', '周五电影院有什么新片上映？',
       '很久没有这样宁静的感觉了，外面的微风轻轻吹过窗台，树影落在墙上，整个房间都十分安静']) {
@@ -302,5 +322,8 @@ describe('本地解析回归', () => {
     expect(grouped.candidates[0]).toMatchObject({ title: '例行评审', location: 'A302' })
     expect(grouped.candidates[0]?.note).toContain('纸质材料')
     expect(parse('例行评审\n明天 09:00', '讲了什么？').replyText).toContain('本地 AI 或云端 AI 模式')
+    expect(parse('例行评审\n明天 09:00', '请勿将会议加入日历').candidates).toEqual([])
+    expect(parse('例行评审\n明天 09:00', '这段话如何导入日程？').candidates).toEqual([])
+    expect(parse('例行评审\n明天 09:00', '帮我写进日历').candidates).toHaveLength(1)
   })
 })

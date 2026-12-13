@@ -7,7 +7,7 @@
 - 2026-12-14 02:09 北京时间 · F37–38 专注 UI 完成，personal-assistant-main / main，基准 241d24e。定时同步 5510620、ce2027f 已覆盖 D18 三主题预览、计时、工具栏、复盘及测试，main 与 origin/main 均为 ce2027f。去除续做重复标题、窄窗复盘间距和对应测试仍在工作树（FocusPage.tsx、focus-mode.css、renderer-focus-page.spec.ts、TODO 和本记录）。保留并行录入改动，未手动提交推送。
 - `npm test -- renderer-focus` 87 项、`npm test -- --maxWorkers=4 --minWorkers=1` 143 文件 1088 项、`npm run typecheck`、`npm run build`、`npm run e2e -- tests/e2e/focus-scenes.spec.ts` 和专注 diff 空白检查通过。隔离 Electron 实测三主题 54 个状态无整页溢出，含自定义、待办、估时、切景、键盘、方窗、浮窗、长标题接续，390×720 确认完成按钮全显。%TEMP%/pa-focus-ui-a688a0/compare.html 可切换 24 组新旧截图，复测用该目录 shots.cjs polish。未测真实麦克风或安装包。专注无阻塞、在途操作或待办，后续入口见 D18。
 
-- 2026-12-14 02:45 北京时间 · 录入排障，personal-assistant-main / main / dcbe3c6。基准 0199ae5，A1–A4 已由仓库自动同步，专注改动保留。A5 日历问答见决策，解析、会话、共享类型和 context.spec.ts 在工作树，npm test -- tests/integration/context.spec.ts local-parser local-ai conversation --maxWorkers=4 --minWorkers=1 共 136 项通过。此前全量 1107 项及 %TEMP%/pa-input-0199ae5 中 9 图自动、3 图强制视觉、4 选 3 和缩放通过。新发现口语和无效日期边界，下一步 A6 补回归再走完整检查，最后清理隔离测试模型。无在途操作或手动推送。
+- 2026-12-14 02:55 北京时间 · 录入排障，personal-assistant-main / main / 6702641。基准 0199ae5，定时同步至 6702641。保留专注改动，A6 的解析和测试及记录在工作树。类型、构建、143 文件 1123 项、3 个 Python 测试、14+15 条本地输入、9 图自动和 3 图强制视觉已验。A7 首轮 npm run e2e 在途，进度 13/17，见 %TEMP%/pa-input-0199ae5/final-e2e-run.log。readonly.cjs 新复现 5 种图片只读问题生成候选和 3 种明确写入未识别。下一步 A8 统一意图并补测试后复查类型、构建、测试和界面，保留现有测试模型到验收完成。未手动提交推送。
 
 ## 近期里程碑
 

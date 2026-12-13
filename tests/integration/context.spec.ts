@@ -13,7 +13,8 @@ describe('本地日历问答', () => {
     revision: 1, status: 'custom',
     text: { kind: 'ready', presetId: 'custom', actualPresetId: 'local', endpoint: 'local',
       model: 'rules', provider: new LocalTextProvider() },
-    vision: { kind: 'not_configured' }, asr: { kind: 'not_configured' }
+    vision: { kind: 'not_configured', code: 'E_AI_PROVIDER_NOT_CONFIGURED' },
+    asr: { kind: 'not_configured', code: 'E_AI_PROVIDER_NOT_CONFIGURED' }
   }
 
   it('查询会检查第七条和下周的日程，跨日、截止和空闲时间按实际情况回复', async () => {
@@ -45,6 +46,11 @@ describe('本地日历问答', () => {
     expect(wednesday).not.toContain('实验课')
     expect(await ask('下周三下午三点有空吗')).toContain('研讨会')
     expect(await ask('下周三下午四点有空吗')).toContain('没有找到冲突')
+    expect(await ask('下周四有空吗')).toContain('实验课')
+    expect(await ask('下周四上午有空吗')).toContain('实验课')
+    expect(await ask('明天下午有没有空')).toContain('没有找到冲突')
+    expect(await ask('明天凌晨有空吗')).toContain('夜间值班')
+    expect(await ask('帮我看看下周三的日程')).toContain('研讨会')
     expect(h.store.snapshot().events).toHaveLength(10)
   })
 
