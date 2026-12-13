@@ -19,9 +19,11 @@ const graph = { nodes: [{ id: 1, title: '论文', detail: '整理实验' }], lin
 let generate: ReturnType<typeof vi.fn>
 let invoke: (request: unknown) => Promise<unknown>
 afterEach(() => vi.restoreAllMocks())
+let records: ReturnType<typeof createHarness>['store']
 beforeEach(() => {
   ipc.handlers.clear()
   const harness = createHarness(now)
+  records = harness.store
   generate = vi.fn().mockResolvedValue(ok(graph))
   const access = { ...harness.access, text: { ...harness.access.text, kind: 'ready', provider: { generateFocusGraph: generate } } }
   registerIpcHandlers({ clock: () => now, store: harness.store, aiRegistry: { current: () => access } } as unknown as AppContext)
@@ -108,6 +110,17 @@ it('routes only recent thoughts through the AI provider and returns the graph', 
 it('returns an empty graph without calling AI when there are no recent records', async () => {
   await expect(invoke([])).resolves.toEqual({ nodes: [], links: [] })
   expect(generate).not.toHaveBeenCalled()
+})
+
+it('omits image transcripts and masks historical sensitive content before preparing graph input', async () => {
+  records.write(draft => {
+    draft.messages.push(
+      { messageId: 'image', role: 'user', content: '截图原文', modality: 'image', createdAt: now, status: 'parsed' },
+      { messageId: 'sms', role: 'user', content: '电话 13812345678', modality: 'text', createdAt: now, status: 'parsed' }
+    )
+  })
+  await invoke([])
+  expect(generate.mock.calls[0]![0]).not.toMatch(/截图原文|13812345678/)
 })
 
 it('rejects invalid or oversized IPC input before calling AI', async () => {

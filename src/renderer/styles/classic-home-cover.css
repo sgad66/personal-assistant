@@ -43,14 +43,25 @@ html[data-theme="dark"] .classic-home-clock {
   flex-wrap: wrap;
   font-size: clamp(14px, 1.3vw, 21px);
 }
-.classic-home-clock button {
-  border: 1px solid currentColor;
-  border-radius: 8px;
-  padding: 4px 12px;
-  font-size: 13px;
-  background: light-dark(#fffaf46b, #163d42bc);
+.classic-clock-actions {
+  display: inline-flex;
+  gap: 8px;
 }
-.classic-home-clock button:hover {
+.classic-clock-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  border: 1px solid color-mix(in srgb, currentColor 24%, transparent);
+  border-radius: var(--r-sm);
+  padding: 5px 11px;
+  font-size: 13px;
+  font-weight: 550;
+  background: light-dark(#fffcf1ab, #102e36b8);
+  text-shadow: none;
+  transition: background-color 150ms, color 150ms, border-color 150ms;
+}
+.classic-clock-actions button:is(:hover, :focus-visible) {
   background: var(--accent);
   color: var(--accent-text);
   border-color: var(--accent);
@@ -66,20 +77,28 @@ html[data-theme="dark"] .classic-home-clock {
   color: var(--accent);
   border: none;
   padding: 0 9px;
-  border-radius: 8px;
+  height: 36px;
+  border-radius: var(--r-sm);
 }
-.classic-home-content .quick-mark:hover, .classic-home-content .tool-button:hover { background: var(--accent-soft); color: var(--accent); }
+.classic-home-content .quick-mark { padding: 0; }
+.classic-home-content .quick-mark:is(:enabled:hover, [aria-expanded="true"]),
+.classic-home-content .tool-button:enabled:hover { background: var(--accent-soft); color: var(--accent); }
 .classic-home-content .capture-menu { top: calc(100% + 15px); bottom: auto; }
 .classic-home-expanded + .home-capture .capture-menu { top: auto; bottom: calc(100% + 10px); }
 .classic-home-content .capture-add { padding-right: 10px; border-right: 1px solid var(--line-strong); }
 .classic-home-content .zen-capture .quick-capture-field .send-button {
-  width: 56px;
+  width: 40px;
   border-radius: 9px;
   background: var(--accent);
   color: var(--accent-text);
-  margin-left: 12px;
+  margin-left: 6px;
+  box-shadow: none;
 }
-.classic-home-content .zen-capture .send-button:disabled { opacity: .75; }
+.classic-home-content .zen-capture .quick-capture-field .send-button:disabled {
+  background: var(--surface-2);
+  color: var(--muted);
+  opacity: 1;
+}
 .classic-home-grid {
   display: grid;
   flex: 1;
@@ -255,7 +274,7 @@ html[data-theme="dark"] .classic-home-clock {
   .classic-home-journal-label, .classic-home-content .zen-capture .quick-capture-field input { font-size: 17px; }
   .classic-home-preview-empty svg { width: 46px; height: 46px; }
   .classic-home-content .zen-capture .quick-capture-field { padding: 13px 16px; }
-  .classic-home-content .zen-capture .quick-capture-field .send-button { width: 68px; height: 40px; }
+  .classic-home-content .zen-capture .quick-capture-field .send-button { width: 44px; height: 40px; }
 }
 
 @media (max-width: 820px) {
@@ -269,8 +288,9 @@ html[data-theme="dark"] .classic-home-clock {
 @container cover (max-width: 530px) {
   .classic-home-clock { padding: 14px; gap: 6px; background-position-x: 38%; }
   .classic-home-clock time { font-size: 47px; }
-  .classic-home-clock > div { max-width: 156px; gap: 8px; }
-  .classic-home-clock button { font-size: 12px; padding: 3px 6px; }
+  .classic-home-clock > div { gap: 8px; }
+  .classic-clock-actions { flex-basis: 100%; }
+  .classic-clock-actions button { font-size: 12px; padding: 3px 8px; gap: 4px; }
   .classic-home-content .zen-capture .quick-capture-field { padding: 4px; gap: 3px; }
   .classic-home-content .zen-capture .quick-capture-field input { font-size: 13px; }
   .classic-home-content .zen-capture .quick-capture-field .send-button { width: 34px; margin-left: 0; }

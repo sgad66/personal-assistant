@@ -49,6 +49,7 @@ interface IconProps {
 
 export default function Icon({ name, size = 20, strokeWidth = 1.7, className }: IconProps): React.ReactElement | null {
   const common = {
+    'data-icon': name,
     viewBox: '0 0 24 24',
     width: size,
     height: size,
@@ -292,8 +293,8 @@ export default function Icon({ name, size = 20, strokeWidth = 1.7, className }: 
     case 'trash':
       return (
         <svg {...common}>
-          <path d="M4 7h16M9.5 7V4.5h5V7M6.5 7l.8 13h9.4l.8-13" />
-          <path d="M10 11v6M14 11v6" />
+          <path d="M4 7h16M9.5 7V4.5h5V7" />
+          <path d="M6.5 7l.8 13h9.4l.8-13M10 11v6M14 11v6" />
         </svg>
       )
     case 'calendar':

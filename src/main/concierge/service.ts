@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { sourceEvidence } from '../services/source-evidence'
 import type { ConversationMessage, ScheduleEvent } from '@shared/domain/types'
 import { errorText } from '@shared/message-catalog'
 import {
@@ -540,6 +541,7 @@ export class ConciergeService {
           endAt: time.endAt,
           location: item.location,
           note: item.body,
+          evidence: sourceEvidence(item.body, item.source || '收集箱', item),
           sourceModality: 'text',
           importSourceLabel: item.source,
           isDeadlineOnly: item.deadline !== undefined && !/开会|会议|参会|出发/.test(item.body),

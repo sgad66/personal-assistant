@@ -1,4 +1,5 @@
 import os
+import json
 import sys
 import re
 import subprocess
@@ -140,12 +141,15 @@ def _prepare_ocr_variants(img):
     return variants
 
 
-def recognize_image(path):
+def recognize_image(path, with_layout=False):
     from rapidocr_onnxruntime import RapidOCR
 
     ocr = RapidOCR(intra_op_num_threads=2, inter_op_num_threads=2)
     merged = []
+    width, height = 1, 1
     for tile, offset_x, offset_y in _ocr_tiles(path):
+        width = max(width, tile.width + offset_x)
+        height = max(height, tile.height + offset_y)
         results = [ocr(img)[0] or [] for img in _prepare_ocr_variants(tile)]
         previous = len(merged)
         for box, text, confidence in max(results, key=_ocr_score):
@@ -157,7 +161,18 @@ def recognize_image(path):
                 merged.append(candidate)
             elif _ocr_score([candidate]) > _ocr_score([merged[duplicate]]):
                 merged[duplicate] = candidate
-    return _reconstruct_ocr_lines(merged)
+    text = _reconstruct_ocr_lines(merged)
+    if not with_layout:
+        return text
+    regions = []
+    for box, word, score in merged[:500]:
+        word = _clean_ocr_line(word)
+        if not word or word not in text:
+            continue
+        xs = [max(0, min(1, float(x) / width)) for x, _ in box]
+        ys = [max(0, min(1, float(y) / height)) for _, y in box]
+        regions.append(dict(text=word, left=min(xs), top=min(ys), right=max(xs), bottom=max(ys)))
+    return json.dumps(dict(text=text, regions=regions), ensure_ascii=False)
 
 
 def _overlapping_box(a, b):
@@ -343,6 +358,7 @@ if __name__ == "__main__" and sys.argv[1] == "lens":
     patch.save(sys.stdout.buffer, format="PNG", compress_level=1)
 elif __name__ == "__main__" and sys.argv[1] in ("pdf", "docx"):
     print(document_text(sys.argv[1]))
+elif __name__ == "__main__" and sys.argv[1] == "vision":
+    print(recognize_image(sys.argv[2], "--layout" in sys.argv[3:]))
 elif __name__ == "__main__":
-    recognize = recognize_image if sys.argv[1] == "vision" else recognize_voice
-    print(recognize(sys.argv[2]))
+    print(recognize_voice(sys.argv[2]))

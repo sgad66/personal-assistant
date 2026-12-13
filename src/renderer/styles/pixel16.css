@@ -253,18 +253,12 @@ html[data-ui-theme="pixel16"] .pixel-btn {
   transition: transform 0.08s steps(2), box-shadow 0.08s steps(2), background-color 0.2s steps(3);
 }
 
-html[data-ui-theme="pixel16"] .pixel-btn:hover {
+html[data-ui-theme="pixel16"] .pixel-btn:enabled:hover {
   filter: brightness(1.06);
-  color: var(--px-text);
 }
 
-html[data-ui-theme="pixel16"] .pixel-btn:active,
-html[data-ui-theme="pixel16"] .pixel-btn:focus-visible {
-  color: var(--px-text);
-}
-
-html[data-ui-theme="pixel16"] .pixel-btn:active {
-  transform: translateY(3px);
+html[data-ui-theme="pixel16"] .pixel-btn:enabled:active {
+  transform: translateY(2px);
   box-shadow:
     inset 2px 2px 0 0 var(--px-shadow),
     0 1px 0 0 var(--px-border);
@@ -665,6 +659,7 @@ html[data-ui-theme="pixel16"] .px-status-row {
 html[data-ui-theme="pixel16"] .px-status-pill {
   display: inline-flex;
   align-items: center;
+  min-height: 32px;
   gap: 8px;
   padding: 4px 12px;
   font-size: 14px;
@@ -701,10 +696,14 @@ html[data-ui-theme="pixel16"] .px-arrow-tiny {
 }
 
 html[data-ui-theme="pixel16"] .px-kickoff-chip {
-  padding: 4px 10px;
-  font-size: 12px;
-  background-color: var(--px-gold);
-  color: #170D21;
+  min-height: 32px;
+  padding: 4px 9px;
+  font-size: 13px;
+  background-color: var(--px-btn-bg);
+  color: var(--px-text);
+}
+html[data-ui-theme="pixel16"] .px-kickoff-chip svg {
+  color: light-dark(var(--px-text), var(--px-gold));
 }
 
 /* Inline Error Banner on Home */
@@ -748,10 +747,12 @@ html[data-ui-theme="pixel16"] .px-quick-popover {
   max-width: 100%;
 }
 
-html[data-ui-theme="pixel16"] .px-pop-btn {
-  padding: 5px 10px;
-  font-size: 12px;
+html[data-ui-theme="pixel16"] .px-quick-popover .px-pop-btn {
+  flex-grow: 1;
+  padding: 7px 10px;
+  font-size: 13px;
 }
+html[data-ui-theme="pixel16"] .px-inline-error .px-pop-btn { padding: 5px 10px; font-size: 12px; }
 
 html[data-ui-theme="pixel16"] .px-input-bar {
   display: flex;
@@ -1385,6 +1386,11 @@ html[data-ui-theme="pixel16"] .btn-primary:focus-visible {
   color: var(--accent-text) !important;
 }
 
+html[data-ui-theme="pixel16"] .btn-primary:disabled {
+  color: var(--px-text-sub) !important;
+  background-color: var(--px-bg-alt) !important;
+}
+
 html[data-ui-theme="pixel16"] .btn-secondary,
 html[data-ui-theme="pixel16"] .btn-secondary:hover,
 html[data-ui-theme="pixel16"] .btn-secondary:active,
@@ -1410,7 +1416,7 @@ html[data-ui-theme="pixel16"] .week-nav,
 html[data-ui-theme="pixel16"] .week-nav:hover,
 html[data-ui-theme="pixel16"] .week-nav:active {
   background-color: var(--px-btn-bg) !important;
-  color: var(--px-text) !important;
+  color: var(--danger-ink, var(--px-text)) !important;
   border: 2px solid var(--px-border) !important;
 }
 
@@ -1419,14 +1425,14 @@ html[data-ui-theme="pixel16"] .btn-quiet:hover,
 html[data-ui-theme="pixel16"] .btn-quiet:active,
 html[data-ui-theme="pixel16"] .btn-quiet:focus-visible {
   background-color: var(--px-bg-alt) !important;
-  color: var(--px-text) !important;
+  color: var(--danger-ink, var(--px-text)) !important;
   border: 2px solid var(--px-border) !important;
 }
 
 html[data-ui-theme="pixel16"] .btn-danger,
 html[data-ui-theme="pixel16"] .btn-danger:hover,
 html[data-ui-theme="pixel16"] .btn-danger:active {
-  background-color: var(--danger) !important;
+  background-color: #b72c46 !important;
   color: #FFFFFF !important;
 }
 
@@ -1491,14 +1497,11 @@ html[data-ui-theme="pixel16"] .week-pager {
   background-color: var(--px-bg-alt) !important;
   border: 2px solid var(--px-border) !important;
   padding: 2px !important;
-  gap: 4px !important;
+  gap: 2px !important;
   align-items: center;
 }
 
-html[data-ui-theme="pixel16"] .week-controls .icon-button,
-html[data-ui-theme="pixel16"] .week-pager .icon-button {
-  width: 28px !important;
-  height: 28px !important;
+html[data-ui-theme="pixel16"] .week-controls .icon-button {
   border-radius: 0 !important;
   border: 2px solid var(--px-border) !important;
   background-color: var(--px-bg) !important;
@@ -1510,11 +1513,16 @@ html[data-ui-theme="pixel16"] .week-pager .icon-button:hover {
   background-color: var(--px-btn-bg) !important;
 }
 
-html[data-ui-theme="pixel16"] .week-pager .week-nav {
-  height: 28px !important;
-  min-height: 28px !important;
-  padding: 0 10px !important;
-  line-height: 24px !important;
+html[data-ui-theme="pixel16"] .week-controls .view-switch { padding: 2px; }
+html[data-ui-theme="pixel16"] .week-pager :is(.week-nav, .icon-button) {
+  border: 0 !important;
+  background: transparent !important;
+}
+html[data-ui-theme="pixel16"] .week-pager button:not([aria-disabled="true"]):hover {
+  background-color: var(--px-btn-bg) !important;
+}
+html[data-ui-theme="pixel16"] .week-pager .week-nav.is-current {
+  color: var(--px-text-sub) !important;
 }
 
 html[data-ui-theme="pixel16"] .send-button:disabled {

@@ -60,6 +60,7 @@ export default function AgentPage({ onOpenSettings }: AgentPageProps): React.Rea
   const retryStartedAt = useAgentStore((state) => state.retryStartedAt)
   const mediaPickerRequest = useAgentStore((state) => state.mediaPickerRequest)
   const aiStatus = useAppStore((state) => state.home?.aiStatus ?? 'local')
+  const sandbox = useAppStore((state) => state.home?.privacySandbox)
   const channelStates = useAppStore((state) => state.home?.aiChannelStates)
   const bindings = useAppStore((state) => state.home?.aiBindings)
   const batch = useImportStore((state) => state.batch)
@@ -333,7 +334,7 @@ export default function AgentPage({ onOpenSettings }: AgentPageProps): React.Rea
             {(['text', 'vision', 'asr'] as const).map((channel, index) => {
               const ready = resolvedStates[channel] === 'available'
               const label = ['文字', '图片', '语音'][index]
-              const hint = label + (ready ? '可用' : '当前不可用')
+              const hint = label + (ready ? sandbox && channel !== 'text' ? '在本机识别' : '可用' : '当前不可用')
               return (
                 <span key={channel} title={hint} aria-label={hint} className={ready ? '' : 'is-unavailable'}>
                   <Icon name={(['note', 'image', 'mic'] as const)[index]} size={13} />
@@ -342,6 +343,13 @@ export default function AgentPage({ onOpenSettings }: AgentPageProps): React.Rea
               )
             })}
           </div>
+          {sandbox !== undefined && (
+            <button type="button" className="chat-capabilities privacy-status" onClick={onOpenSettings}
+              title={sandbox ? '在本机处理图片、录音和敏感消息。点击查看连接设置。' : '当前允许按云端配置发送原件。点击查看连接设置。'}>
+              <Icon name={sandbox ? 'check' : 'alert'} size={13} />
+              隐私沙盒 · {sandbox ? '已开启' : '已关闭'}
+            </button>
+          )}
         </div>
         <div className="page-top-actions agent-rail-actions">
           <button
@@ -475,7 +483,7 @@ export default function AgentPage({ onOpenSettings }: AgentPageProps): React.Rea
         onBlockedByCapability={handleBlockedByCapability}
         onOpenSettings={onOpenSettings}
         aiStatus={aiStatus}
-        bindings={bindings}
+        bindings={sandbox ? undefined : bindings}
         requestMediaPicker={mediaPickerRequest}
         onPickerConsumed={consumeMediaPicker}
         quoted={quoted}

@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { nextMenuIndex, type MenuNavKey } from '@shared/menu-nav'
 import { translate } from '@shared/message-catalog'
+import Icon from './Icon'
 
 export interface WeekCreateMenuProps {
   readonly open: boolean
@@ -68,11 +69,11 @@ export default function WeekCreateMenu({
         }
       }}
     >
-      {[
-        { labelKey: 'import.menuManual', hintKey: undefined },
-        { labelKey: 'import.menuFile', hintKey: fileHintKey },
-        { labelKey: 'import.menuVideo', hintKey: videoHintKey }
-      ].map((item, index) => (
+      {([
+        { labelKey: 'import.menuManual', icon: 'calendar', hintKey: undefined },
+        { labelKey: 'import.menuFile', icon: 'note', hintKey: fileHintKey },
+        { labelKey: 'import.menuVideo', icon: 'play', hintKey: videoHintKey }
+      ] as const).map((item, index) => (
         <button
           key={item.labelKey}
           ref={(node) => {
@@ -85,6 +86,7 @@ export default function WeekCreateMenu({
           onClick={() => runAction(index)}
           onFocus={() => setActiveIndex(index)}
         >
+          <Icon name={item.icon} size={16} />
           <span>{translate(item.labelKey)}</span>
           {item.hintKey && <span className="week-menu-hint">{translate(item.hintKey)}</span>}
         </button>

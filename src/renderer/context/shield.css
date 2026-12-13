@@ -1,0 +1,62 @@
+.shield-panel {
+  display: grid;
+  gap: 16px;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.shield-panel > section {
+  display: grid;
+  gap: 12px;
+  padding: clamp(14px, 3vw, 22px);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+}
+.shield-panel header, .shield-panel h3, .shield-actions, .shield-link, .shield-load > div {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+.shield-panel header, .shield-link { justify-content: space-between; }
+.shield-panel h3 { font-size: 16px; }
+.shield-panel h3 svg, .shield-panel summary { color: var(--accent); }
+.shield-panel p { color: var(--ink-2); font-size: 13px; line-height: 1.7; }
+.shield-panel p[role="alert"] { color: var(--danger); }
+.shield-panel summary { cursor: pointer; font-size: 13px; width: fit-content; }
+.shield-panel details p { padding-top: 6px; }
+.shield-toggle {
+  flex: 0 0 42px;
+  height: 24px;
+  padding: 3px;
+  border-radius: 20px;
+  background: color-mix(in srgb, var(--ink) 32%, var(--surface));
+}
+.shield-toggle > span {
+  display: block;
+  width: 18px;
+  height: 18px;
+  border-radius: inherit;
+  background: var(--surface);
+}
+.shield-toggle[aria-checked="true"] { background: var(--accent); }
+.shield-toggle[aria-checked="true"] > span { transform: translateX(18px); background: var(--accent-text); }
+.shield-status, .shield-plan {
+  display: grid;
+  gap: 6px;
+  padding: 14px;
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+}
+.shield-status[data-active="true"], .shield-plan { background: var(--sage-soft); }
+.shield-actions { flex-wrap: wrap; gap: 6px; margin-top: 3px; }
+.shield-link { text-align: left; border-top: 1px solid var(--line); color: var(--accent); padding-top: 10px; }
+.shield-link:hover { text-decoration: underline; }
+.shield-move { display: flex; flex-wrap: wrap; gap: 4px 10px; margin: 5px 0; font-size: 13px; }
+.shield-move strong { width: 100%; }
+.shield-move span:last-child { color: var(--accent); font-weight: 600; }
+.shield-load { display: grid; gap: 8px; font-size: 13px; }
+.shield-load strong { min-width: 8em; text-align: right; }
+.shield-load progress { min-width: 0; flex: 1; height: 8px; accent-color: var(--accent); }
+html[data-ui-theme="pixel16"] :is(.shield-panel > section, .shield-toggle, .shield-status, .shield-plan) {
+  border-radius: 3px;
+}

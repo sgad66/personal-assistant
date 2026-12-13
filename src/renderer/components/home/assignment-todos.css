@@ -1,6 +1,8 @@
 .assignment-panel {
   min-width: 0;
 }
+.assignment-panel .assignment-heading { flex-wrap: wrap; }
+.assignment-form label.assignment-stay { flex: 0 1 84px; }
 
 .cloud-stage .assignment-panel {
   padding: 10px 14px;

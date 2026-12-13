@@ -68,13 +68,13 @@ export default function ReviewBook({ now, thoughts }: Props): React.ReactElement
     const inReview = (time: number): boolean => time >= from && time < nextDay
     const assignments = readAssignments().map(({ title, due, done, completedAt }) => ({
       title: title.trim().slice(0, 120),
-      dueAt: Date.parse(due),
+      dueAt: due ? Date.parse(due) : undefined,
       done,
       completedAt: typeof completedAt === 'number' && Number.isFinite(completedAt) ? completedAt : undefined
     })).filter(({ title, dueAt, completedAt }) =>
-      title && (inReview(dueAt) || (dueAt >= nextDay && dueAt < upcomingEnd) ||
+      title && ((dueAt !== undefined && (inReview(dueAt) || (dueAt >= nextDay && dueAt < upcomingEnd))) ||
         (completedAt !== undefined && inReview(completedAt)))
-    ).sort((a, b) => a.dueAt - b.dueAt).slice(0, 48)
+    ).sort((a, b) => (a.dueAt ?? Infinity) - (b.dueAt ?? Infinity)).slice(0, 48)
     const recentThoughts = thoughts.filter(({ updatedAt }) => inReview(updatedAt))
       .sort((a, b) => b.updatedAt - a.updatedAt)
       .slice(0, 16)
@@ -134,7 +134,7 @@ export default function ReviewBook({ now, thoughts }: Props): React.ReactElement
           <header>
             <h3 id="review-ai-title">AI 复盘</h3>
             <button type="button" className="btn btn-outline btn-sm" onClick={generate} disabled={pending}>
-              <Icon name="spark" size={15} />
+              <Icon name={page?.review ? 'refresh' : 'book'} size={15} />
               {pending ? '生成中…' : page?.review ? '重新生成' : 'AI 复盘'}
             </button>
           </header>

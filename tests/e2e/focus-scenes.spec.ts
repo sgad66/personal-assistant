@@ -10,6 +10,7 @@ type SceneCanvas = {
   getContext(id: '2d'): { getImageData(x: number, y: number, w: number, h: number): { data: Uint8ClampedArray } }
   toDataURL(): string
 }
+type SceneVideo = { currentTime: number; duration: number; readyState: number; videoWidth: number }
 
 test('写代码自动匹配场景，暂停冻结动画，浮窗与主窗口共享计时', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'pa-focus-scenes-'))
@@ -35,7 +36,7 @@ test('写代码自动匹配场景，暂停冻结动画，浮窗与主窗口共�
     await expect(companion).toBeChecked()
     const bounds = await menu.boundingBox()
     expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(941)
-    await button('霞光山道').click()
+    await button('霞光树荫').click()
     expect((await menu.boundingBox())!.x).toBeCloseTo(bounds!.x)
     await button('自动匹配').click()
     await menu.getByRole('slider', { name: '动态强度' }).press('Home')
@@ -118,8 +119,16 @@ test('写代码自动匹配场景，暂停冻结动画，浮窗与主窗口共�
     await button('结束专注').click()
     await button('结束并退出').click()
     await expect(button('专注')).toBeVisible()
-    await page.emulateMedia({ reducedMotion: 'reduce' })
+    const video = page.locator('video.focus-loop')
+    const position = () => video.evaluate(el => (el as unknown as SceneVideo).currentTime)
+    const resizeFilm = async (width: number, height: number) => {
+      await page.setViewportSize({ width, height })
+      // Electron can still report the preceding portrait layout for one frame.
+      await expect.poll(async () => (await video.boundingBox())?.width).toBeCloseTo(width, 0)
+      return (await video.boundingBox())!
+    }
     for (const [theme, library] of [['classic', '日光图书馆'], ['nebula', '轨道书舱']]) {
+      await page.emulateMedia({ reducedMotion: 'reduce' })
       await page.setViewportSize({ width: 390, height: 844 })
       await page.evaluate(theme => {
         const store = (globalThis as unknown as { localStorage: { setItem(key: string, value: string): void } }).localStorage
@@ -128,44 +137,83 @@ test('写代码自动匹配场景，暂停冻结动画，浮窗与主窗口共�
       await page.reload()
       await button('专注').click()
       await button('场景设置，' + library).click()
-      // At the reader's head and shoulders only the actor is opaque.
-      const opacity = () => preview.evaluate(el => {
-        const { data } = (el as unknown as SceneCanvas).getContext('2d').getImageData(6, 350, 160, 208)
-        let opaque = 0
-        for (let i = 3; i < data.length; i += 4) if (data[i] > 220) opaque++
-        return opaque
-      })
-      await expect.poll(opacity).toBeGreaterThan(4000)
+      // A still poster is sufficient until motion is enabled.
+      await expect(video).toBeVisible()
+      await expect(video).toHaveAttribute('poster', /\.webp$/)
+      await expect(video).toHaveJSProperty('paused', true)
+      await companion.click()
+      await expect(video).toHaveCount(0)
+      await expect(preview).toBeVisible()
       expect(await framesDiffer(350, preview)).toBe(false)
       await companion.click()
-      await expect.poll(opacity).toBeLessThan(100)
-      await companion.click()
-      await expect.poll(opacity).toBeGreaterThan(4000)
+      await expect(video).toBeVisible()
+      await expect(preview).toHaveCount(0)
       const panel = (await menu.boundingBox())!
       expect(panel.x).toBeGreaterThanOrEqual(0)
       expect(panel.x + panel.width).toBeLessThanOrEqual(390)
       expect(panel.y + panel.height).toBeLessThanOrEqual(844)
       await page.keyboard.press('Escape')
+      // In portrait the window and the companion must both remain in frame.
+      const tasks = theme === 'classic' ? ['画画'] : ['做题', '喝茶', '打字', '画画']
+      for (const task of tasks) {
+        await page.getByLabel('专注事项', { exact: true }).fill(task)
+        const film = await resizeFilm(390, 844)
+        expect(film.x).toBeCloseTo(0, 0)
+        expect(film.height).toBeCloseTo(390 * 9 / 16, 0)
+        expect(film.y + film.height).toBeLessThan((await page.locator('.focus-tools').boundingBox())!.y)
+      }
+      await expect(page.locator('.focus-backdrop[data-scene="studio"]')).toBeVisible()
+      for (const [width, height] of [[650, 660], [850, 710], [1140, 785], [1366, 768]]) {
+        const film = await resizeFilm(width, height)
+        // Account for any cover crop. Electron can briefly report the portrait
+        // button position even after the video has reached the requested width.
+        const frameWidth = Math.max(film.width, film.height * 16 / 9)
+        for (const selector of ['.focus-task:first-of-type', '.focus-task:nth-of-type(2)', '.focus-durations', '.focus-custom .focus-primary']) {
+          const control = page.locator(selector)
+          await expect.poll(async () => {
+            const box = (await control.boundingBox())!
+            return theme === 'classic'
+              ? film.x + film.width - frameWidth * .29 - (box.x + box.width)
+              : box.x - (film.x + frameWidth * .31)
+          }, { message: `${theme} ${width}×${height} ${selector} must clear the easel` }).toBeGreaterThan(0)
+        }
+      }
       await page.getByLabel('专注事项', { exact: true }).fill('写代码')
       await expect(scene).toBeVisible()
+      await expect(scene).toHaveAttribute('data-side', 'right')
       for (const [width, height] of [[650, 660], [941, 557], [1366, 768]]) {
-        await page.setViewportSize({ width, height })
-        // All three landscape sizes render the plate at viewport width.
-        await expect.poll(async () => (await canvas.boundingBox())?.width).toBeCloseTo(width, 0)
-        const plate = (await canvas.boundingBox())!
-        // The outside edge of the cup is furthest from the companion
-        // just after pickup. Clear the whole movement, in both directions.
+        const plate = await resizeFilm(width, height)
+        // Keep the workspace controls clear of the animated desk.
         const fields = page.locator('.focus-task, .focus-durations')
         await expect(fields).toHaveCount(3)
         for (const field of await fields.all()) {
           const controls = (await field.boundingBox())!
-          if (theme === 'classic') {
-            expect(controls.x + controls.width).toBeLessThan(plate.x + plate.width * .7)
-          } else {
-            expect(controls.x).toBeGreaterThan(plate.x + plate.width * .31)
-          }
+          expect(controls.x + controls.width).toBeLessThan(plate.x + plate.width * .7)
         }
       }
+      await page.emulateMedia({ reducedMotion: 'no-preference' })
+      await button('开始专注').click()
+      await expect(video).toHaveJSProperty('muted', true)
+      await expect(video).toHaveJSProperty('loop', true)
+      await expect.poll(() => video.evaluate(el => {
+        const clip = el as unknown as SceneVideo
+        return clip.readyState >= 2 && clip.videoWidth > 0 && Number.isFinite(clip.duration) && clip.duration > 0
+      })).toBe(true)
+      // Seek near the end to exercise the native loop without waiting a full cycle.
+      const duration = await video.evaluate(el => {
+        const clip = el as unknown as SceneVideo
+        clip.currentTime = clip.duration - .3
+        return clip.duration
+      })
+      await expect.poll(position).toBeLessThan(duration / 2)
+      await button('暂停计时').click()
+      await expect(video).toHaveJSProperty('paused', true)
+      const pausedAt = await position()
+      await button('继续计时').click()
+      await expect.poll(position).not.toBe(pausedAt)
+      await button('结束专注').click()
+      await button('结束并退出').click()
+      await expect(button('专注')).toBeVisible()
     }
     expect(errors).toEqual([])
   } finally {

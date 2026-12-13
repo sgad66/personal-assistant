@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs'
+import { containsSensitiveText } from '@shared/privacy'
 import type { InputModality, PendingIntent } from '@shared/domain/types'
 import type { ChannelSourceTrace, SubmitEnvelope } from '@shared/ipc-contracts'
 import { messageKeyOf } from '@shared/error-catalog'
@@ -52,6 +53,7 @@ export interface ParsedCandidateResolved {
 }
 
 export interface ParseOutcome {
+  readonly images?: readonly OcrResult[]
   readonly extractedText?: string
   readonly usedLocalRules?: boolean
   readonly description: string
@@ -73,6 +75,7 @@ export interface ParseOutcome {
 }
 
 export interface ParseContext {
+  readonly fromScreen?: boolean
   readonly referenceTime: number
   readonly timeZone: string
   readonly contextHints?: readonly string[]
@@ -194,7 +197,11 @@ export class ParseOrchestrator {
       return failed
     }
 
-    const outcome = await this.execute(envelope, context, access, startedAt)
+    const privateInput = context.fromScreen || mediaParts.length > 0 ||
+      envelope.parts.some(part => part.kind === 'text' && containsSensitiveText(part.text)) ||
+      containsSensitiveText(envelope.attachment?.question ?? '')
+    const effective = privateInput && access.privateText ? { ...access, text: access.privateText } : access
+    const outcome = await this.execute(envelope, context, effective, startedAt)
     if (outcome.ok) {
       for (const path of mediaPaths) this.tempFiles.release(path)
     } else if (mediaPaths.length > 0) {
@@ -213,6 +220,7 @@ export class ParseOrchestrator {
     const started = Date.now()
     const modalities: InputModality[] = []
     const descriptionParts: string[] = []
+    const images: OcrResult[] = []
     const trace: ChannelSourceTrace[] = []
     let ocrText: string | undefined
     let importMeta: ImportHeaderMeta | undefined
@@ -267,7 +275,7 @@ export class ParseOrchestrator {
               : '请识别这张图片并总结内容，或提取其中的日程安排与待办。'
           context.onProgress?.('正在识别图片并生成回复…')
           const budget = budgetFor('vision', access.timeouts)
-          const singleHop = await withAutoRetry<ParseResult & { readonly extractedText?: string }>(
+          const singleHop = await withAutoRetry<ParseResult & { readonly extractedText?: string; readonly regions?: OcrResult['regions'] }>(
             () =>
               visionProvider.understandImage!(
                 imgPart.tempFilePath,
@@ -307,8 +315,8 @@ export class ParseOrchestrator {
               sourcePresetId: actualPresetIdOf(access.vision),
               resolution: 'success'
             })
-            return ok(
-              this.buildSuccessOutcome(
+            return ok({
+              ...this.buildSuccessOutcome(
                 singleRes.data,
                 descOut,
                 singleModality,
@@ -317,8 +325,9 @@ export class ParseOrchestrator {
                 !!envelope.attachment,
                 importSource(),
                 singleTrace
-              )
-            )
+              ),
+              ...(extracted ? { images: [{ text: extracted, regions: singleRes.data.regions }] } : {})
+            })
           }
           if (singleRes.error.failureCategory !== 'unparsable') {
             trace.push(traceOf('vision', access.vision, 'failed'))
@@ -615,6 +624,7 @@ export class ParseOrchestrator {
           resolution: 'success'
         })
         ocrText = ocr.data.text
+        images.push(ocr.data)
         descriptionParts.push(ocr.data.text)
       }
 
@@ -737,7 +747,7 @@ export class ParseOrchestrator {
         resolution: 'success'
       })
       this.logImportOutcome(importMeta, elapsed, 'success', outcome.candidates.length)
-      return ok({ ...outcome, usedLocalRules: parsed.data.usedLocalRules })
+      return ok({ ...outcome, usedLocalRules: parsed.data.usedLocalRules, ...(images.length ? { images } : {}) })
     } catch (error) {
       const elapsed = Math.max(0, this.monotonic() - parseStartedAt)
       this.logger.failure('parse.failed', 'E_AI_UNAVAILABLE', elapsed, 'serviceError')

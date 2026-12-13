@@ -10,6 +10,7 @@ import { registerIpcHandlers } from './ipc/handlers'
 import { registerFocusTimer } from './focus-timer'
 import { createSyncRuntime } from './sync/runtime'
 import { registerSocial } from './social/runtime'
+import { GatherService } from './gather/service'
 import { skinSchema, type OrbSkin } from '@shared/forum'
 import { assistantCalendar } from './social/dispatcher'
 import { DesktopMonitorService } from './monitor/monitor-service'
@@ -17,11 +18,13 @@ import type { ConciergeNotice } from './concierge/service'
 import { MonitorScheduler } from './monitor/monitor-scheduler'
 import { AutoLaunchService } from './services/auto-launch-service'
 import { Notifier } from './reminder/notifier'
+import { registerShield } from './reminder/shield-runtime'
 import {
   IPC_CHANNELS,
   type AutoLaunchPatch,
   type ClipboardSnapshotDto,
   type ConnectorsView,
+  type GoalChangeNotice,
   type SubmitEnvelope
 } from '@shared/ipc-contracts'
 import { summarizeUfoReply } from '@shared/capture/ufo-scene'
@@ -1069,10 +1072,12 @@ function loadInitialUiPrefs(): void {
         uiStyle?: unknown
         theme?: unknown
         orbSkin?: unknown
+        closeToTray?: unknown
       }
       currentUiStyle = parsed.uiStyle === 'classic' ? 'classic' : parsed.uiStyle === 'nebula' ? 'nebula' : 'pixel16'
       currentTheme = parsed.theme === 'dark' ? 'dark' : 'light'
       orbSkin = skinSchema.catch('follow').parse(parsed.orbSkin)
+      if (typeof parsed.closeToTray === 'boolean') closeToTray = parsed.closeToTray
       return
     } catch {
       // 忽略损坏的偏好文件
@@ -1098,7 +1103,7 @@ function writeJsonAtomic(filePath: string, payload: unknown): boolean {
 
 function persistUiPrefs(): boolean {
   const payload = { uiStyle: currentUiStyle, theme: currentTheme, updatedAt: Date.now() }
-  const saved = writeJsonAtomic(join(dataDir, 'ui-prefs.json'), { ...payload, orbSkin })
+  const saved = writeJsonAtomic(join(dataDir, 'ui-prefs.json'), { ...payload, orbSkin, closeToTray })
   if (!app.isPackaged && !customUserData) {
     writeJsonAtomic(join(projectRoot, '.launcher', 'ui-theme.json'), payload)
   }
@@ -2164,15 +2169,20 @@ function bootstrapApp(): void {
   )
   const syncRuntime = createSyncRuntime(baseContext, userDataDir)
   let notifier: Notifier | null = null
+  const { shield, stop: stopShield } = registerShield(baseContext, userDataDir, () => mainWindow, digest => {
+    if (!baseContext.proactive.isQuietHours()) notifier?.presentDigest(digest)
+  })
+  app.once('before-quit', stopShield)
   const monitor = new DesktopMonitorService({
     ctx: baseContext,
     userDataDir,
     proactive: baseContext.proactive,
     onNotice: (notice) => {
+      const silent = shield.collect('monitor')
       if (mainWindow && !mainWindow.isDestroyed()) {
-        mainWindow.webContents.send(IPC_CHANNELS.monitorNotice, notice)
+        mainWindow.webContents.send(IPC_CHANNELS.monitorNotice, silent ? { ...notice, silent } : notice)
       }
-      notifier?.presentMonitor(notice.title, notice.body, 'agent')
+      if (!silent) notifier?.presentMonitor(notice.title, notice.body, 'agent')
     }
   })
   const monitorScheduler = new MonitorScheduler(monitor)
@@ -2182,16 +2192,18 @@ function bootstrapApp(): void {
   notifier = new Notifier(() => mainWindow, ctx.logger, {
     isSilentBackground: () => ctx.proactive.silentBackgroundNotify(),
     isFocusMode: () => focusMode,
+    allowUrgentInFocus: () => shield.enabled,
     reminderPresentation: () => ctx.proactive.settings().scheduleReminderPresentation,
     showMainWindow,
     clock: ctx.clock
   })
 
   ctx.events.on('concierge-notice', (notice: ConciergeNotice) => {
+    const silent = shield.collect('concierge', notice.urgent)
     if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.webContents.send(IPC_CHANNELS.monitorNotice, { kind: 'detected', at: notice.message.createdAt, ...notice })
+      mainWindow.webContents.send(IPC_CHANNELS.monitorNotice, { kind: 'detected', at: notice.message.createdAt, ...notice, silent })
     }
-    notifier?.presentConcierge(notice.title, notice.body, notice.urgent)
+    if (!silent) notifier?.presentConcierge(notice.title, notice.body, notice.urgent)
   })
 
   ctx.events.on('connectors-changed', (view: ConnectorsView) => {
@@ -2207,16 +2219,26 @@ function bootstrapApp(): void {
 
   reportStartupProgress(58, '装配本地服务', '正在启动提醒、监听与消息接入…', 'running', 2)
   registerIpcHandlers(ctx)
-  focusTimer = registerFocusTimer(ctx, () => mainWindow)
+  focusTimer = registerFocusTimer(ctx, () => mainWindow, timer => {
+    if (!isQuitting) shield.focusChanged(timer)
+  })
   closeSocial = registerSocial(userDataDir, {
     calendar: assistantCalendar(ctx.scheduleService, ctx.store),
     onMessage(message) {
       if (message.type === 'focus_status') return
       const urgent = message.type === 'chat' && message.payload.urgent === true
+      if (shield.collect('friends', urgent)) return
       const body = message.type === 'schedule_invite' ? '有一条日程邀请待确认' : '收到一条好友消息'
-      notifier?.presentConcierge('好友互联', body + '，请前往「好友」查看。', urgent)
+      notifier?.presentFriend(body + '，请前往「好友」查看。', urgent)
     }
   }, () => mainWindow?.webContents)
+  const gather = new GatherService(ctx)
+  ipcMain.handle(IPC_CHANNELS.gatherAction, (event, action: unknown) => {
+    if (event.sender !== mainWindow?.webContents) throw new Error('请在主窗口管理邀请。')
+    return gather.dispatch(action)
+  })
+  ctx.events.on('local-records-reset', () => gather.close())
+  app.once('before-quit', () => gather.close())
   void syncRuntime.init()
   reportStartupProgress(68, '装配本地服务', '本地服务已就绪，正在准备主窗口…', 'running', 2)
 
@@ -2226,7 +2248,11 @@ function bootstrapApp(): void {
   })
 
   ipcMain.handle(IPC_CHANNELS.desktopSetCloseToTray, (_event, enabled: unknown) => {
-    closeToTray = enabled !== false
+    const next = enabled !== false
+    if (closeToTray !== next) {
+      closeToTray = next
+      persistUiPrefs()
+    }
     return undefined
   })
 
@@ -2345,9 +2371,10 @@ function bootstrapApp(): void {
     notifier?.present(payload)
   })
 
-  ctx.events.on('goal-changed', (notice: unknown) => {
+  ctx.events.on('goal-changed', (notice: GoalChangeNotice) => {
+    const silent = notice.reason === 'run' && notice.message && shield.collect('goal')
     if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.webContents.send(IPC_CHANNELS.goalChanged, notice)
+      mainWindow.webContents.send(IPC_CHANNELS.goalChanged, silent ? { ...notice, silent } : notice)
     }
   })
 
@@ -2358,10 +2385,11 @@ function bootstrapApp(): void {
   })
 
   ctx.events.on('care-ran', (notice: { kind: 'morning' | 'evening' | 'weekly'; message?: { content?: string } }) => {
+    const silent = ctx.care.settings().notify === false || shield.collect('care')
     if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.webContents.send(IPC_CHANNELS.careRan, notice)
+      mainWindow.webContents.send(IPC_CHANNELS.careRan, silent ? { ...notice, silent } : notice)
     }
-    if (ctx.care.settings().notify === false) return
+    if (silent) return
     const firstLine = notice.message?.content?.split('\n').find((line) => line.trim().length > 0) ?? ''
     notifier?.presentCare(
       notice.kind === 'morning' ? '今日计划' : notice.kind === 'evening' ? '晚间回顾' : '每周回顾',
@@ -2370,7 +2398,7 @@ function bootstrapApp(): void {
   })
 
   ctx.events.on('goal-run-finished', (result: { goal?: { title?: string }; summary?: string }) => {
-    if (focusMode || !ctx.proactive.tryConsume('goal', ctx.clock())) return
+    if (focusMode || shield.refresh().active || !ctx.proactive.tryConsume('goal', ctx.clock())) return
     const title = result.goal?.title ?? '目标'
     const summary = result.summary ?? '我完成了一次进度跟进，打开应用查看最新记录。'
     notifier?.presentGoal(title, summary)
@@ -2403,7 +2431,7 @@ function bootstrapApp(): void {
         : notice.kind === 'crystal'
           ? 'mind_crystal'
           : 'mind_spark'
-    const allowPopup = !focusMode && ctx.proactive.tryConsume(channel, ctx.clock())
+    const allowPopup = !shield.collect('mind') && !focusMode && ctx.proactive.tryConsume(channel, ctx.clock())
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.send(
         IPC_CHANNELS.mindEvent,
@@ -2439,6 +2467,11 @@ function bootstrapApp(): void {
 }
 
 function attachMainWindowListeners(win: BrowserWindow, silent: boolean): void {
+  win.webContents.on('input-event', (_event, input) => {
+    if (input.type === 'mouseDown' || input.type === 'keyDown' || input.type === 'rawKeyDown') {
+      context?.events.emit('shield-activity')
+    }
+  })
   let blurBgTimer: NodeJS.Timeout | undefined
   const clearBlurBgTimer = (): void => {
     clearTimeout(blurBgTimer)
@@ -2467,6 +2500,9 @@ function attachMainWindowListeners(win: BrowserWindow, silent: boolean): void {
       focusTimer?.reset()
       context?.monitor?.setBackground(true)
       setFocusMode(false)
+      if (!isQuitting && !closeToTray && process.platform !== 'darwin') {
+        app.quit()
+      }
     }
   })
   win.on('close', (event) => {
@@ -2515,7 +2551,9 @@ if (gotLock) {
 
   app.on('activate', () => showMainWindow())
   app.on('window-all-closed', () => {
-    if (process.platform !== 'darwin' && (!tray || tray.isDestroyed())) app.quit()
+    if (!isQuitting && process.platform !== 'darwin' && (!closeToTray || !tray || tray.isDestroyed())) {
+      app.quit()
+    }
   })
 }
 

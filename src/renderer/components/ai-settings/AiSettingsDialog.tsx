@@ -34,6 +34,7 @@ export default function AiSettingsDialog({
     hydrate,
     pickPreset,
     changeMode,
+    setPrivacySandbox,
     overrideBinding,
     setKey,
     save
@@ -257,15 +258,31 @@ export default function AiSettingsDialog({
 
           {draft && (
             <>
+              <fieldset className="settings-modes" disabled={saving}>
+                <legend>隐私沙盒</legend>
+                <label className="settings-option">
+                  <input type="checkbox" checked={draft.privacySandbox !== false}
+                    onChange={(event) => setPrivacySandbox(event.currentTarget.checked)} />
+                  <span>
+                    <strong>在本机处理截图、录音和敏感消息</strong>
+                    <small>优先使用本地识别和小模型，未安装小模型时用规则解析。识别失败不会上传原件。</small>
+                  </span>
+                </label>
+                {draft.privacySandbox === false ? (
+                  <p role="alert" className="settings-note is-danger">关闭并保存后，原始截图、录音、消息和历史上下文可能发送到下方配置的云服务。</p>
+                ) : (
+                  <p className="settings-note">开启时优先于下方云端媒体配置。其他文字和历史上下文发给云模型前会遮盖常见取件码、订单号、电话和邮箱。规则可能漏识别，机密内容请同时选择本地文字解析。</p>
+                )}
+              </fieldset>
               <div className="settings-service-preset">
-                <span>文字、图片和语音可以共用火山方舟的 <strong>Doubao-Seed-2.1-lite</strong>。</span>
+                <span>可为三个通道预设火山方舟的 <strong>Doubao-Seed-2.1-lite</strong>。开启沙盒时图片和语音仍留在本机。</span>
                 <button
                   type="button"
                   className="btn btn-quiet btn-sm"
                   disabled={saving}
                   onClick={applyDoubaoAllChannels}
                 >
-                  全部使用豆包
+                  预设豆包
                 </button>
               </div>
 

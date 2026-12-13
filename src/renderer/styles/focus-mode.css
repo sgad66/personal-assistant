@@ -491,15 +491,14 @@ html[data-ui-theme="nebula"] :is(.focus-workspace, .focus-float) {
   .focus-timer-controls, [data-style="nebula"] .focus-timer-controls { margin-top: 4px; }
 }
 
-/* Leave room on the working side for a lifted cup, brush or passing
-   runner. Only the lower controls shift in compact windows. The clock
-   stays on the central axis throughout a scene change. */
+/* Keep the lower controls clear of the desk or tree while the clock stays centered. */
 @media (aspect-ratio > 4/5) {
   .focus-workspace:has(.focus-backdrop[data-companion="true"]) .focus-timer-controls .focus-button {
     padding-inline: .82em;
     font-size: clamp(13px, 1.6vw, 21px);
   }
-  .focus-workspace:has(.focus-backdrop[data-companion="true"]:is([data-scene="code"], [data-scene="studio"], [data-scene="trail"])) {
+  .focus-workspace:has(.focus-backdrop[data-companion="true"]:is([data-scene="code"], [data-scene="studio"], [data-scene="trail"])),
+  .focus-workspace:has(.focus-loop, .focus-loop-poster) {
     --control-width: min(100%, clamp(330px, 36vw, 590px));
     --clearance: clamp(0px, 165px - 18vw, max(0px, 50vw - 182px));
     --offset: var(--clearance);

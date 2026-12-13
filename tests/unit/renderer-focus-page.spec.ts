@@ -8,7 +8,8 @@ import type { FocusTimer } from '@shared/focus-timer'
 import { getWeekStart, MINUTE_MS, startOfDay } from '@shared/time-kit'
 import Sidebar from '@renderer/components/Sidebar'
 import FocusPage, { FloatingFocusTimer } from '@renderer/pages/FocusPage'
-import { catalog } from '@renderer/focus/scenes'
+import { catalog, type FocusScene } from '@renderer/focus/scenes'
+import { sceneVideos } from '@renderer/focus/scene-videos'
 import * as pixelScene from '@renderer/focus/pixel-scene'
 import { usePreferencesStore } from '@renderer/stores/preferences-store'
 import { readProgress } from '@renderer/focus-progress'
@@ -27,6 +28,19 @@ beforeEach(() => {
   vi.useFakeTimers()
   vi.setSystemTime(now)
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  vi.stubGlobal('matchMedia', () => Object.assign(new EventTarget(), { matches: false }))
+  // jsdom exposes the media API but has no playback engine. Track each
+  // element independently so a stale loop cannot pass a scene switch check.
+  const playing = new WeakSet<HTMLMediaElement>()
+  vi.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(async function (this: HTMLMediaElement) {
+    playing.add(this)
+  })
+  vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(function (this: HTMLMediaElement) {
+    playing.delete(this)
+  })
+  vi.spyOn(HTMLMediaElement.prototype, 'paused', 'get').mockImplementation(function (this: HTMLMediaElement) {
+    return !playing.has(this)
+  })
   localStorage.removeItem('pa-focus-scenes-v1')
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
   vi.stubGlobal('pa', {
@@ -80,6 +94,12 @@ function change(selector: string, value: string): void {
 
 async function render(): Promise<void> {
   await act(async () => root.render(createElement(FocusPage, { onExit })))
+}
+
+function currentLoop(): HTMLVideoElement {
+  const video = host.querySelector<HTMLVideoElement>('.focus-landscape > video.focus-loop')
+  if (!video) throw new Error('Missing focus loop')
+  return video
 }
 
 it.each(['classic', 'pixel16', 'nebula'] as const)('offers focus in both %s navigation layouts', (uiStyle) => {
@@ -219,7 +239,8 @@ it('preserves the plain view in the floating timer', async () => {
 
 it.each([
   ['背英语单词', 'library'], ['写代码', 'code'], ['准备考研', 'study'],
-  ['学习高等数学', 'study'], ['健身', 'trail'], ['写小说', 'cafe'], ['画画', 'studio'],
+  ['翻书', 'library'], ['打字', 'code'], ['写字', 'study'], ['休息', 'trail'], ['喝茶', 'cafe'],
+  ['学习高等数学', 'study'], ['健身', 'trail'], ['树下休息', 'trail'], ['写小说', 'cafe'], ['画画', 'studio'],
   ['读小说', 'library'], ['学习 Python', 'code'], ['整理资料', 'library']
 ])('previews %s using the local %s illustration', async (task, scene) => {
   await render()
@@ -234,7 +255,7 @@ it('keeps pixel workstations indoors and chooses the selected activity for unrec
   const backdrop = host.querySelector<HTMLElement>('.focus-backdrop')!
   change('input[maxlength]', '写代码')
   act(() => button('场景设置，霓虹阁楼').click())
-  act(() => button('霞光山道').click())
+  act(() => button('霞光树荫').click())
   expect(backdrop.dataset.activity).toBe('trail')
   change('input[maxlength]', '慢跑')
   act(() => button('海风画室').click())
@@ -275,7 +296,6 @@ it('keeps the pixel companion on task through scene changes and handles Escape l
 it('lowers both hands and stops drawing after a stretch even when frames arrive late', async () => {
   usePreferencesStore.setState({ uiStyle: 'pixel16' })
   read.mockResolvedValue({ task: '自习', phase: 'complete', durationMs: MINUTE_MS })
-  vi.stubGlobal('matchMedia', () => Object.assign(new EventTarget(), { matches: false }))
   const draw = vi.spyOn(pixelScene, 'drawPixelScene').mockImplementation(() => {})
   const clock = vi.spyOn(performance, 'now').mockReturnValue(0)
   await render()
@@ -304,7 +324,7 @@ it('recovers from invalid preferences and uses the active event, not an unsent d
   usePreferencesStore.setState({ uiStyle: 'nebula' })
   await render()
   expect(host.querySelector('.focus-orbit')).not.toBeNull()
-  expect(host.querySelector<HTMLImageElement>('.focus-art')?.src).toContain('/nebula/library.webp')
+  expect(currentLoop().getAttribute('src')).toBe(sceneVideos.nebula.library?.src)
   change('input[maxlength]', '画画')
   act(() => vi.advanceTimersByTime(150))
   const task = '学习高等数学'
@@ -312,13 +332,23 @@ it('recovers from invalid preferences and uses the active event, not an unsent d
   act(() => updateTimer({ task, phase: 'running', endsAt: Date.now() + durationMs, durationMs }))
   expect(host.querySelector('[role=timer]')?.textContent).toBe('01:00:00')
   expect(host.querySelector('.focus-backdrop')?.getAttribute('data-scene')).toBe('study')
+  const study = currentLoop()
+  expect(study.getAttribute('src')).toBe(sceneVideos.nebula.study?.src)
+  expect(study.paused).toBe(false)
+  study.currentTime = 2
   const progress = host.querySelector('progress')!
   act(() => updateTimer({ task, phase: 'paused', remainingMs: 40 * MINUTE_MS, durationMs }))
   act(() => vi.advanceTimersByTime(5000))
+  expect(study.paused).toBe(true)
   expect(progress.value).toBeCloseTo(1 / 3)
   const arc = host.querySelector('.focus-orbit [stroke-dasharray][pathLength]')!
   expect(parseFloat(arc.getAttribute('stroke-dasharray')!)).toBeCloseTo(1 / 3)
+  act(() => updateTimer({ task, phase: 'running', endsAt: Date.now() + 40 * MINUTE_MS, durationMs }))
+  expect(currentLoop()).toBe(study)
+  expect(study.currentTime).toBe(2)
+  expect(study.paused).toBe(false)
   act(() => updateTimer({ task, phase: 'complete', durationMs }))
+  expect(study.paused).toBe(true)
   expect(progress.value).toBe(1)
   expect(host.querySelector('[role=status]')?.textContent).toBe('辛苦了，休息一下吧')
   await act(async () => button('结束专注').click())
@@ -333,12 +363,26 @@ it.each(['classic', 'pixel16', 'nebula'] as const)('uses six local %s thumbnails
   const tools = host.querySelector<HTMLElement>('.focus-tools')!
   act(() => button('场景设置，' + scenes.library.title).click())
   expect(host.querySelectorAll('.focus-scene-grid img')).toHaveLength(6)
-  for (const [id, scene] of Object.entries(scenes)) {
+  for (const id of Object.keys(scenes) as FocusScene[]) {
+    const scene = scenes[id]
     const option = button(scene.title)
     act(() => option.click())
     expect(option.getAttribute('aria-pressed')).toBe('true')
     expect(option.querySelector('img')?.getAttribute('src')).toBe(scene.image)
-    expect(backdrop.querySelector('img')?.getAttribute('src')).toBe(scene.image)
+    if (uiStyle === 'pixel16') {
+      expect(backdrop.querySelector('img')?.getAttribute('src')).toBe(scene.image)
+      expect(backdrop.querySelector('video')).toBeNull()
+    } else {
+      const video = currentLoop()
+      const clip = sceneVideos[uiStyle][id]
+      expect(video.getAttribute('src')).toBe(clip?.src)
+      expect(video.getAttribute('poster')).toBe(clip?.poster)
+      expect(video.src).toContain(`/loops/${uiStyle}/${id}.webm`)
+      expect(video.poster).toContain(`/loops/${uiStyle}/${id}.webp`)
+      expect(video).toMatchObject({ muted: true, loop: true, playsInline: true, preload: 'none', paused: false })
+      expect(backdrop.querySelectorAll('video')).toHaveLength(1)
+      expect(backdrop.querySelector('canvas')).toBeNull()
+    }
     expect(backdrop.dataset.scene).toBe(id)
     expect(backdrop.dataset.activity).toBe(id)
     expect(tools.dataset.side).toBe('right')
@@ -354,6 +398,119 @@ it('has different art and names for all 18 environments', () => {
   expect(new Set(items.map(item => item.title)).size).toBe(18)
 })
 
+it.each([
+  ['classic', 'studio'], ['nebula', 'study'], ['nebula', 'studio'], ['nebula', 'cafe']
+] as const)('keeps the %s %s film moving without its companion and uses the matching fallback', async (uiStyle, scene) => {
+  usePreferencesStore.setState({ uiStyle })
+  await render()
+  act(() => button('场景设置，' + catalog[uiStyle].library.title).click())
+  act(() => button(catalog[uiStyle][scene].title).click())
+  const original = currentLoop()
+  act(() => button('人物陪伴').click())
+  expect(original.paused).toBe(true)
+  const empty = currentLoop()
+  expect(empty.src).toContain(`/loops/${uiStyle}/${scene}-empty.webm`)
+  expect(empty.poster).toContain(`/loops/${uiStyle}/${scene}-empty.webp`)
+  expect(empty).toMatchObject({ muted: true, loop: true, paused: false })
+  expect(host.querySelector('.focus-landscape canvas')).toBeNull()
+  act(() => empty.dispatchEvent(new Event('error')))
+  expect(host.querySelector<HTMLImageElement>('.focus-loop-poster')?.src).toBe(empty.poster)
+  act(() => button('人物陪伴').click())
+  expect(currentLoop().src).toBe(original.src)
+  expect(currentLoop().paused).toBe(false)
+})
+
+it.each(['classic', 'nebula'] as const)('keeps both %s studio clips smooth at low intensity without restarting', async uiStyle => {
+  usePreferencesStore.setState({ uiStyle })
+  await render()
+  act(() => button('场景设置，' + catalog[uiStyle].library.title).click())
+  act(() => button(catalog[uiStyle].studio.title).click())
+  const setMotion = (value: number) => change('input[aria-label="动态强度"]', String(value))
+  for (const companion of [true, false]) {
+    if (!companion) act(() => button('人物陪伴').click())
+    const video = currentLoop()
+    video.currentTime = 3
+    setMotion(0)
+    expect(video.paused).toBe(true)
+    let previous = 0
+    for (const value of [1, 10, 35, 55, 85, 100]) {
+      setMotion(value)
+      expect(currentLoop()).toBe(video)
+      expect(video.currentTime).toBe(3)
+      expect(video.paused).toBe(false)
+      expect(video.playbackRate).toBeGreaterThan(previous)
+      expect(video.playbackRate * 48).toBeGreaterThanOrEqual(30)
+      if (value === 55) expect(video.playbackRate).toBe(1)
+      previous = video.playbackRate
+    }
+    expect(video.playbackRate * 48).toBe(60)
+  }
+})
+
+it.each(['classic', 'nebula'] as const)('keeps %s gestures near real time across the motion range', async uiStyle => {
+  usePreferencesStore.setState({ uiStyle })
+  await render()
+  change('input[maxlength]', '喝茶')
+  const film = currentLoop()
+  expect(film.src).toContain('/cafe.webm')
+  expect(film.playbackRate).toBe(1)
+  act(() => button('场景设置，' + catalog[uiStyle].cafe.title).click())
+  change('input[aria-label="动态强度"]', '1')
+  expect(film.playbackRate).toBeGreaterThanOrEqual(.8)
+  expect(film.playbackRate).toBeLessThan(1)
+  change('input[aria-label="动态强度"]', '100')
+  expect(currentLoop()).toBe(film)
+  expect(film.playbackRate).toBe(1.2)
+})
+
+it('respects reduced motion, background visibility and motion controls on a single loop', async () => {
+  const reduced = Object.assign(new EventTarget(), { matches: true })
+  vi.stubGlobal('matchMedia', () => reduced)
+  const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
+  usePreferencesStore.setState({ uiStyle: 'classic' })
+  await render()
+  const video = currentLoop()
+  expect(video.paused).toBe(true)
+  expect(video.poster).toContain('/classic/library.webp')
+  expect(HTMLMediaElement.prototype.play).not.toHaveBeenCalled()
+  reduced.matches = false
+  act(() => { reduced.dispatchEvent(new Event('change')) })
+  expect(video.paused).toBe(false)
+  expect(video.playbackRate).toBe(1)
+  act(() => button('场景设置，日光图书馆').click())
+  change('input[aria-label="动态强度"]', '0')
+  expect(video.paused).toBe(true)
+  change('input[aria-label="动态强度"]', '85')
+  expect(video.paused).toBe(false)
+  expect(video.playbackRate).toBeGreaterThan(1)
+  hidden.mockReturnValue(true)
+  act(() => { document.dispatchEvent(new Event('visibilitychange')) })
+  expect(video.paused).toBe(true)
+  hidden.mockReturnValue(false)
+  act(() => { document.dispatchEvent(new Event('visibilitychange')) })
+  expect(video.paused).toBe(false)
+  expect(currentLoop()).toBe(video)
+  act(() => button('极简纯色').click())
+  expect(video.paused).toBe(true)
+  expect(host.querySelector('.focus-landscape')).toBeNull()
+})
+
+it.each(['decode', 'play'] as const)('keeps the matching poster on a %s failure and retries on a new scene', async failure => {
+  usePreferencesStore.setState({ uiStyle: 'nebula' })
+  if (failure === 'play') {
+    vi.mocked(HTMLMediaElement.prototype.play).mockRejectedValueOnce(new DOMException('Unsupported', 'NotSupportedError'))
+  }
+  await render()
+  if (failure === 'decode') act(() => { currentLoop().dispatchEvent(new Event('error')) })
+  const fallback = host.querySelector('img.focus-loop-poster')!
+  expect(fallback.getAttribute('src')).toBe(sceneVideos.nebula.library?.poster)
+  expect(host.querySelector('.focus-landscape video, .focus-landscape canvas')).toBeNull()
+  change('input[maxlength]', '树下休息')
+  expect(host.querySelector('img.focus-loop-poster')).toBeNull()
+  expect(currentLoop().getAttribute('src')).toBe(sceneVideos.nebula.trail?.src)
+  expect(currentLoop().paused).toBe(false)
+})
+
 it('upgrades old scene settings, persists a companion opt-out and leaves scenery enabled', async () => {
   const saved = { brightness: 72, motion: 31, plain: false }
   localStorage.setItem('pa-focus-scenes-v1', JSON.stringify(saved))
@@ -361,15 +518,22 @@ it('upgrades old scene settings, persists a companion opt-out and leaves scenery
   await render()
   act(() => button('场景设置，日光图书馆').click())
   expect(button('人物陪伴').getAttribute('aria-checked')).toBe('true')
+  const original = currentLoop()
   act(() => button('人物陪伴').click())
+  expect(original.paused).toBe(true)
+  expect(host.querySelector('video')).toBeNull()
+  expect(host.querySelector('img.focus-art')?.getAttribute('src')).toBe(catalog.classic.library.image)
   expect(JSON.parse(localStorage.getItem('pa-focus-scenes-v1')!)).toEqual({ ...saved, companion: false })
-  expect(host.querySelector('.focus-backdrop[data-companion=false] canvas')).not.toBeNull()
+  expect(host.querySelector('.focus-backdrop[data-companion=false] canvas.focus-effects')).not.toBeNull()
   act(() => root.render(null))
   usePreferencesStore.setState({ uiStyle: 'nebula' })
   await render()
   act(() => button('场景设置，轨道书舱').click())
   expect(button('人物陪伴').getAttribute('aria-checked')).toBe('false')
   expect(host.querySelector('.focus-backdrop[data-companion=false] img')).not.toBeNull()
+  expect(host.querySelector('video')).toBeNull()
   act(() => button('人物陪伴').click())
   expect(host.querySelector('.focus-backdrop')?.getAttribute('data-companion')).toBe('true')
+  expect(currentLoop().getAttribute('src')).toBe(sceneVideos.nebula.library?.src)
+  expect(host.querySelector('canvas.focus-effects')).toBeNull()
 })

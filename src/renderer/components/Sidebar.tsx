@@ -32,7 +32,7 @@ const NAV_ITEMS: readonly { page: NavTarget; label: string; icon: IconName; shor
   { page: 'more', label: '更多', icon: 'more', shortcut: 'Ctrl+5' }
 ]
 
-const SECONDARY_PAGES: readonly Page[] = ['board', 'memory', 'settings']
+const SECONDARY_PAGES: readonly Page[] = ['board', 'memory', 'settings', 'context']
 
 interface IndicatorBox {
   readonly left: number

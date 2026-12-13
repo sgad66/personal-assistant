@@ -403,7 +403,7 @@ function FreeTimeWidget({ ctx }: { readonly ctx: WidgetContext }): React.ReactEl
 
 const WORK_TEMPLATES: readonly { label: string; prompt: string; icon: IconName }[] = [
   { label: '会议', prompt: '明天上午 10:00 开会 1 小时', icon: 'note' },
-  { label: '专注', prompt: '今天下午 2:00 专注 2 小时', icon: 'spark' },
+  { label: '专注', prompt: '今天下午 2:00 专注 2 小时', icon: 'focus' },
   { label: '评审', prompt: '明天下午 3:00 设计评审 1 小时', icon: 'week' },
   { label: '复盘', prompt: '今天晚上 9:00 复盘 30 分钟', icon: 'refresh' }
 ]

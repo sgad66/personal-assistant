@@ -1,4 +1,5 @@
 import type { ConversationMessage } from '@shared/domain/types'
+import { modelExcerpt } from '@shared/privacy'
 import type { ConversationContext } from '@shared/parse/types'
 import { HOUR_MS } from '@shared/time-kit'
 import type { ConversationRepository } from '../storage/conversation-repository'
@@ -72,7 +73,7 @@ export class ContextAssembler {
       ...(summary?.text ? { summary: summary.text.slice(0, SUMMARY_CHARS) } : {}),
       recent: recent.map((message) => ({
         role: message.role,
-        content: message.content.slice(0, RECENT_CHARS)
+        content: modelExcerpt(message, RECENT_CHARS)
       })),
       memories: memories.map((memory) => ({ content: memory.content, kind: memory.kind })),
       goals,

@@ -1,0 +1,153 @@
+import { expect, test } from '@playwright/test'
+import { _electron as electron } from 'playwright'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import type { PaBridge } from '@shared/ipc-contracts'
+
+test('情境助手 · 顺路、联动、邀约、护盾与溯源', async ({ request }) => {
+  test.setTimeout(120000)
+  const dir = mkdtempSync(join(tmpdir(), 'pa-context-test-'))
+  writeFileSync(join(dir, 'monitor-state.json'), JSON.stringify({ settings: { checkinEnabled: false } }))
+  const app = await electron.launch({
+    args: ['.'], env: { ...process.env, PA_USER_DATA: dir, PA_SHARED_DIR: join(dir, 'shared'), PA_SPLASH_MS: '100' }
+  })
+  try {
+    const page = app.windows().find(w => w.url().startsWith('file:')) ??
+      await app.waitForEvent('window', { predicate: w => w.url().startsWith('file:') })
+    const failures: string[] = []
+    page.on('pageerror', e => failures.push(e.message))
+    page.on('console', msg => {
+      if (msg.type() === 'error' || msg.type() === 'warning') {
+        if (msg.text().includes('ERR_') && msg.location().url.includes('fonts.')) return
+        failures.push(msg.text().slice(0, 240))
+      }
+    })
+    const button = (name: string) => page.getByRole('button', { name, exact: true })
+    const more = () => page.locator('nav [data-page="more"]').click()
+    const open = async () => {
+      await more()
+      await page.getByRole('button', { name: /^情境助手/ }).click()
+      await expect(page.locator('.context-page h1')).toHaveText('情境助手')
+    }
+    const shot = async (name: string) => {
+      if (process.env.PA_TEST_SCREENSHOTS) await page.screenshot({
+        animations: 'disabled', path: join(process.env.PA_TEST_SCREENSHOTS, name + '.png'), mask: [page.getByLabel('邀请链接')]
+      })
+      await expect(page.locator('vite-error-overlay,.fatal-screen')).toHaveCount(0)
+    }
+    await page.getByText('跳过教程', { exact: true }).click()
+    await expect(page).toHaveTitle('AI 日程助手')
+    expect(page.url()).toMatch(/^file:/)
+    await page.setViewportSize({ width: 1320, height: 880 })
+    await page.evaluate(() => localStorage.setItem('pa-ui-style-v1','classic'))
+    await page.reload()
+    const { id, start } = await page.evaluate(async () => {
+      const start = Math.floor(Date.now() / 60000) * 60000 + 50 * 60000
+      const create = (title: string, minutes: number, duration: number, location?: string) =>
+        (globalThis as typeof globalThis & { pa: PaBridge }).pa.schedule.create({
+          title, startAt:start + minutes*60000, endAt:start + (minutes+duration)*60000, location
+        })
+      await create('算法课', 0, 45, '教三楼')
+      const later = await create('整理笔记', 50, 30)
+      return {id:later.eventId, start:later.event.startAt}
+    })
+    const checkTime = () => page.evaluate(async eventId => {
+      const { pa } = globalThis as typeof globalThis & { pa: PaBridge }
+      return (await pa.schedule.detail({eventId})).startAt
+    }, id)
+    await open()
+    await page.getByLabel('事项', {exact:true}).fill('去南门驿站取快递')
+    await expect(page.locator('input[placeholder="如南门驿站"]')).toHaveValue('南门驿站')
+    await page.getByLabel('办理分钟').fill('6')
+    await button('添加待办').click()
+    await page.getByLabel('从哪里出发').fill('宿舍')
+    await button('＋ 南门驿站').click()
+    await button('保存路线').click()
+    await expect(page.getByLabel('顺路方案')).toContainText('提前 6 分钟')
+    await page.reload()
+    await page.locator('.context-notice button').first().click()
+    await expect(page.locator('.ctx-line')).toContainText('去南门驿站取快递')
+    await shot('route')
+    await button('安排出发提醒').click()
+    await button('确认加入日程').click()
+    await expect(page.getByLabel('顺路方案')).toContainText('已安排')
+    await button('查看清单与来源').click()
+    await expect(page.locator('.source-proof mark')).toHaveText('算法课')
+    await button('关闭详情').click()
+    await button('联动调整').click()
+    await page.locator('.ctx-permissions summary').click()
+    await page.getByLabel('整理笔记的调整权限').selectOption('low')
+    await button('确认标记').click()
+    await page.getByLabel('从哪一项开始受影响').selectOption({ index: 1 })
+    await button('模拟暴雨').click()
+    await expect(page.getByLabel('报备草稿')).toHaveValue(/暴雨.*30/)
+    await button('我堵车了').click()
+    await button('调整 1 项日程').click()
+    expect(await checkTime()).toBe(start)
+    await shot('delay')
+    await button('确认顺延').click()
+    await expect.poll(checkTime).toBe(start + 15*60000)
+    await button('专注护盾').click()
+    await page.getByRole('switch', { name:'专注护盾' }).click()
+    await button('立即保护 25 分钟').click()
+    await expect(page.locator('.shield-status')).toContainText('正在保护')
+    await button('暂停 30 分钟').click()
+    await expect(page.locator('.shield-status')).toContainText('暂停至')
+    await button('恢复护盾').click()
+    await page.getByRole('switch', { name:'专注护盾' }).click()
+
+    await button('多人邀约').click()
+    await button('填入聚餐示例').click()
+    await page.locator('.gather-panel select').selectOption('127.0.0.1')
+    await button('生成邀请链接').click()
+    const link = await page.getByLabel('邀请链接').inputValue()
+    expect(link.startsWith('http://127.0.0.1:')).toBe(true)
+    const vote = await request.post(link + 'vote', { headers: { Origin: new URL(link).origin }, data: {
+      alias:'小满', slots:[0,1], budget:60, choices:[{kind:'prefer',minutes:15},{kind:'accept',minutes:10},{kind:'avoid'}]
+    } })
+    expect(vote.ok()).toBeTruthy()
+    await expect(button('选择此方案')).toHaveCount(3)
+    await shot('invite')
+    await button('选择此方案').first().click()
+    await button('确认定稿并添加日程').click()
+    await expect(page.locator('.gather-panel')).toContainText('已定稿并添加到我的日程')
+    expect(await (await request.get(link + 'event.ics')).text()).toContain('BEGIN:VEVENT')
+    await button('关闭邀请').click()
+    await button('确认关闭').click()
+    await expect(button('生成邀请链接')).toBeVisible()
+
+    await button('隐私与来源').click()
+    await button('查看隐私沙盒设置').click()
+    await expect(page.getByRole('checkbox', { name:/在本机处理截图/ })).toBeChecked()
+    await page.keyboard.press('Escape')
+    await button('前往对话').click()
+    await page.getByLabel('对话输入框').fill('明天下午三点开会')
+    await button('发送').click()
+    await button('日程与来源凭证').first().click()
+    await expect(page.locator('.source-proof mark').last()).toHaveText('开会')
+    await shot('evidence')
+    await button('关闭详情').click()
+    await page.getByLabel('对话输入框').fill('取消明天的会议')
+    await button('发送').click()
+    await button('保留原安排').click()
+
+    for (const style of ['pixel16','nebula']) {
+      await page.evaluate(style => localStorage.setItem('pa-ui-style-v1',style), style)
+      await page.reload()
+      await page.setViewportSize({ width: style === 'pixel16' ? 1180 : 390, height: 844 })
+      await open()
+      await button('查看校园示例').click()
+      await shot(style)
+      for (const tab of ['顺路任务','联动调整','专注护盾','多人邀约','隐私与来源']) {
+        await button(tab).click()
+        await expect(page.locator('.context-page')).toBeVisible()
+        expect(await page.locator('.context-page').evaluate(el => el.scrollWidth <= el.clientWidth + 1), style + tab).toBeTruthy()
+      }
+    }
+    expect(failures).toEqual([])
+  } finally {
+    await app.close()
+    rmSync(dir, { recursive:true, force:true, maxRetries:5 })
+  }
+})

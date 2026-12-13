@@ -5,7 +5,7 @@
   --fw-line: var(--line);
   --fw-soft: var(--muted);
   --fw-brand: var(--accent);
-  --fw-button: var(--accent);
+  --fw-button: var(--button-fill, var(--accent));
   --fw-on-button: var(--accent-text);
   --fw-radius: var(--r-lg);
   --fw-control: var(--r-sm);
@@ -115,8 +115,15 @@ html[data-ui-theme] .fw-search input:focus-visible { outline: none; }
 .fw-config-title b, .fw-config-title small { display: block; }
 .fw-config-title b { font-weight: 600; }
 .fw-config-title small { font-size: 12px; }
-.fw-config-actions { display: flex; align-items: center; margin-left: auto; gap: 15px; }
-.fw-page .fw-text { color: var(--fw-soft); font-size: 12px; }
+.fw-config-actions { display: flex; align-items: center; margin-left: auto; gap: 9px; }
+.fw-page .fw-text {
+  min-height: 32px;
+  padding: 0 6px;
+  border-radius: var(--fw-control);
+  color: var(--ink-2);
+  font-size: 12px;
+}
+.fw-page .fw-text:enabled:hover { background: var(--fw-panel); }
 .fw-page .fw-apply {
   background: var(--surface); color: var(--fw-brand); border-color: var(--line-strong);
   font-size: 12px; font-weight: 550; min-height: 32px; padding: 0 12px; border-radius: var(--fw-control);
@@ -131,8 +138,17 @@ html[data-ui-theme] .fw-search input:focus-visible { outline: none; }
 }
 .fw-attachment .fw-follow, .fw-json-tools .fw-text { color: var(--fw-brand); font-weight: 600; }
 .fw-attachment .fw-follow, .fw-attachment .fw-explain { display: flex; margin-top: 9px; }
-.fw-actions { margin-top: 12px; gap: 22px; }
-.fw-actions button { height: 27px; font-size: 12px; color: var(--fw-soft); min-width: 39px; }
+.fw-actions { margin-top: 10px; gap: 10px; }
+.fw-actions button {
+  min-height: 32px;
+  min-width: 44px;
+  padding-inline: 6px;
+  border-radius: var(--fw-control);
+  font-size: 12px;
+  color: var(--fw-soft);
+  font-variant-numeric: tabular-nums;
+}
+.fw-actions button:hover { background: var(--fw-fill); }
 .fw-actions .fw-read { margin-left: auto; }
 .fw-page .fw-text:hover, .fw-config-title:hover small, .fw-actions button:is(:hover,[aria-pressed=true]) { color: var(--fw-brand); }
 .fw-actions [aria-pressed=true] svg { fill: currentColor; }
@@ -237,7 +253,8 @@ html[data-ui-theme="pixel16"] .fw-empty { margin-top: 16px; }
   .fw-filter-row { align-items: flex-end; padding-bottom: 6px; }
   .fw-sort button { padding-left: 0; font-size: 12px; }
   .fw-sort { margin-left: auto; }
-  .fw-actions { gap: 12px; }
+  .fw-actions { gap: 4px; }
+  .fw-actions button { padding-inline: 3px; }
   .fw-feed .fw-post { padding: 14px 13px 11px; }
   .fw-post :is(h2,h3) { font-size: 16px; }
   .fw-avatar { width: 29px; height: 29px; }

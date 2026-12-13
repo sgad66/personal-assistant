@@ -26,11 +26,11 @@ interface Feedback {
   readonly text: string
 }
 
-const PROMPT_TEMPLATES: readonly { readonly label: string; readonly text: string }[] = [
-  { label: '📅 新建日程', text: '明天上午 10 点安排项目评审会' },
-  { label: '🎯 设定目标', text: '每天晚上 9 点提醒我复盘今天' },
-  { label: '⚡ 模型对比', text: '对比一下豆包、DeepSeek 和本机解析的区别' }
-]
+const PROMPT_TEMPLATES = [
+  { label: '新建日程', icon: 'calendar', text: '明天上午 10 点安排项目评审会' },
+  { label: '设定目标', icon: 'target', text: '每天晚上 9 点提醒我复盘今天' },
+  { label: '模型对比', icon: 'panel', text: '对比一下豆包、DeepSeek 和本机解析的区别' }
+] as const
 
 export default function QuickCapture({
   active = true,
@@ -312,8 +312,8 @@ export default function QuickCapture({
                       inputRef.current?.focus()
                     }}
                   >
-                    <Icon name="spark" size={15} />
-                    {tpl.label.replace(/^[^\u4e00-\u9fa5A-Za-z0-9]+\s*/, '')}
+                    <Icon name={tpl.icon} size={16} />
+                    {tpl.label}
                   </button>
                 ))}
               </div>
@@ -369,7 +369,7 @@ export default function QuickCapture({
               disabled={!canSend}
               aria-label="发送"
             >
-              <Icon name="send" size={17} />
+              <Icon name="send" size={19} />
             </button>
           </div>
         </form>
@@ -438,6 +438,7 @@ export default function QuickCapture({
               className="pixel-btn px-pop-btn"
               onClick={() => fillTemplate(tpl.text)}
             >
+              <Icon name={tpl.icon} size={15} />
               {tpl.label}
             </button>
           ))}

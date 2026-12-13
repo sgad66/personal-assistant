@@ -201,7 +201,11 @@ describe('豆包视觉与语音识别接入', () => {
     draft = setChannelMode(draft, 'asr', 'ai')
     draft = stageKey(draft, 'doubao', 'ark-doubao-test')
 
-    const saved = await ctx.saveAiConfig(toConfigInput(draft))
+    const protectedConfig = await ctx.saveAiConfig(toConfigInput(draft))
+    expect(protectedConfig.view?.privacySandbox).toBe(true)
+    expect(ctx.aiAccess().vision).toMatchObject({ actualPresetId: 'local', endpoint: 'local' })
+    expect(ctx.aiAccess().asr).toMatchObject({ actualPresetId: 'local', endpoint: 'local' })
+    const saved = await ctx.saveAiConfig(toConfigInput({ ...createDraft(protectedConfig.view!), privacySandbox: false }))
     expect(saved.ok).toBe(true)
     expect(saved.view?.channels.text.presetId).toBe('deepseek')
     expect(saved.view?.channels.vision.presetId).toBe('doubao')

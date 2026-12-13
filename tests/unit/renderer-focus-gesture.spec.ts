@@ -1,8 +1,5 @@
 import { expect, it } from 'vitest'
-import { gesture, restAfter } from '@renderer/focus/gesture'
-import { projectedElbow } from '@renderer/focus/reader'
-import { gait } from '@renderer/focus/gait'
-import { trailPosition } from '@renderer/focus/runner'
+import { gesture, pixelSeed, restAfter } from '@renderer/focus/gesture'
 
 it('samples repeatable poses at pause, with different pauses, blinks and turn lengths over time', () => {
   const turns = (seed: number) => {
@@ -51,6 +48,28 @@ it('reaches before lifting a cup, sets it down before letting go, and pauses wri
   expect(gesture('cafe', 9).write).toBe(1)
 })
 
+it('frees the writing hand before taking tea, including when the timer ends mid-sip', () => {
+  expect(gesture('cafe', 2.6)).toMatchObject({ write: 0, reach: 0 })
+  expect(gesture('cafe', 5.3)).toMatchObject({ sip: 1, cup: 1, reach: 1, blink: 1 })
+  expect(gesture('cafe', 7.4)).toMatchObject({ cup: 0, write: 0 })
+  for (let i = 0; i <= 200; i++) {
+    for (const g of [gesture('cafe', i / 20), gesture('cafe', 5.3, .27, i / 100)]) {
+      if (g.reach > 0) expect(g.write).toBe(0)
+      if (g.cup > 0) expect(g.reach).toBe(1)
+      if (g.sip > 0) expect(g.cup).toBe(1)
+      if (g.stretch > 0) expect(g.reach).toBe(0)
+    }
+  }
+})
+
+it('taps different keys with the two hands and stops both while taking a drink', () => {
+  const strokes = Array.from({ length: 300 }, (_, i) => gesture('code', i / 15, pixelSeed))
+  expect(strokes.some(({ tap, farTap }) => tap > .5 && farTap > .5)).toBe(true)
+  expect(strokes.some(({ tap, farTap }) => tap < -.5 && farTap > .5)).toBe(true)
+  const g = gesture('code', 6)
+  expect(Math.abs(g.tap) + Math.abs(g.farTap)).toBe(0)
+})
+
 it('leaves unbroken, varied stretches of typing between sips in a full session', () => {
   const starts: number[] = []
   let holding = false
@@ -65,7 +84,7 @@ it('leaves unbroken, varied stretches of typing between sips in a full session',
   expect(new Set(gaps).size).toBeGreaterThan(5)
 })
 
-it.each(['library', 'code', 'study', 'trail', 'cafe', 'studio'] as const)('sets work aside, stretches and comes to rest in %s', scene => {
+it.each(['library', 'code', 'study', 'cafe', 'studio'] as const)('sets work aside, stretches and comes to rest in %s', scene => {
   const stretch = gesture(scene, 6, .33, 2.9)
   expect(stretch).toMatchObject({ stretch: 1, settle: 1, write: 0, cup: 0, grip: 0, reach: 0 })
   const rest = gesture(scene, 6, .33, restAfter)
@@ -73,56 +92,10 @@ it.each(['library', 'code', 'study', 'trail', 'cafe', 'studio'] as const)('sets 
   expect(gesture(scene, 6, .33, restAfter + 100)).toEqual(rest)
 })
 
-it('bends the elbow continuously as the wrist crosses the shoulder line', () => {
-  for (const far of [true, false]) {
-    const shoulder = { x: 175, y: 706 }
-    const elbows = [-.01, 0, .01].map(dy => projectedElbow(shoulder, { x: 350, y: 706 + dy },
-      gesture('library', 2), far, false))
-    expect(Math.hypot(elbows[2].x - elbows[0].x, elbows[2].y - elbows[0].y)).toBeLessThan(.2)
-  }
-})
-
-it('transfers weight between alternating footfalls and pumps the opposite arm', () => {
-  const sample = (phase: number, finish = 0) => gait({
-    ...gesture('trail', 1, 0, finish), stride: phase * 2 * Math.PI
-  })
-  let airborne = 0
-  let last = sample(0)
-  for (let i = 1; i <= 240; i++) {
-    const pose = sample(i / 240)
-    if (pose.left.lift > 0 && pose.right.lift > 0) airborne++
-    expect(pose.left.lift + pose.right.lift).toBeGreaterThan(0)
-    expect(pose.left.arm).toBeCloseTo(-pose.right.arm)
-    expect(Math.abs(pose.left.lift - last.left.lift)).toBeLessThan(.04)
-    expect(Math.abs(pose.right.lift - last.right.lift)).toBeLessThan(.04)
-    last = pose
-  }
-  expect(airborne).toBeGreaterThan(30)
-  expect(airborne).toBeLessThan(90)
-  expect(sample(.18).left.lift).toBe(0)
-  expect(sample(.18).rise).toBeCloseTo(0)
-  expect(sample(.8).left.knee).toBe(1)
-  expect(sample(.8).right.arm).toBeGreaterThan(.6)
-  expect(sample(.8).right.lift).toBe(0)
-  const resting = sample(.6, 2.9)
-  for (const foot of [resting.left, resting.right]) {
-    expect(foot.lift).toBe(0)
-    expect(Math.abs(foot.arm)).toBe(0)
-  }
-})
-
-it.each(['classic', 'pixel16', 'nebula'] as const)('recedes along the %s path, away from the central controls', style => {
-  const start = trailPosition(style, 0, 0)
-  const end = trailPosition(style, 1500, 1)
-  expect(start.x / (style === 'pixel16' ? 418 : 1672)).toBeGreaterThan(.69)
-  expect(end.y).toBeLessThan(start.y * .6)
-  expect(end.scale).toBeLessThan(.4)
-  expect(end).toEqual(trailPosition(style, 50, 1))
-  let last = start
-  for (let i = 1; i <= 100; i++) {
-    const next = trailPosition(style, i, i / 100)
-    expect(next.y).toBeLessThan(last.y)
-    expect(next.scale).toBeLessThan(last.scale)
-    last = next
+it('keeps the tree companion seated through expiry', () => {
+  for (const time of [0, 1.2, 60, 1500]) {
+    for (const finish of [0, 2.9, restAfter]) {
+      expect(gesture('trail', time, .27, finish).stretch).toBe(0)
+    }
   }
 })

@@ -106,6 +106,7 @@ const api: PaBridge = {
     orbSkin: style => ipcRenderer.invoke(IPC_CHANNELS.desktopOrbSkin, style)
   },
   social: action => ipcRenderer.invoke(IPC_CHANNELS.socialAction, action),
+  gather: action => ipcRenderer.invoke(IPC_CHANNELS.gatherAction, action),
   app: {
     bootstrap: (request: BootstrapRequest) =>
       ipcRenderer.invoke(IPC_CHANNELS.bootstrap, request) as Promise<HomeState>,
@@ -128,6 +129,11 @@ const api: PaBridge = {
     start: (request) => ipcRenderer.invoke(IPC_CHANNELS.focusStart, request),
     act: (action) => ipcRenderer.invoke(IPC_CHANNELS.focusAction, action),
     onChanged: (callback) => subscribe(IPC_CHANNELS.focusChanged, callback)
+  },
+  shield: {
+    read: () => ipcRenderer.invoke(IPC_CHANNELS.shieldRead),
+    act: (action) => ipcRenderer.invoke(IPC_CHANNELS.shieldAction, action),
+    onChanged: (callback) => subscribe(IPC_CHANNELS.shieldChanged, callback)
   },
   agent: {
     submit: (envelope: SubmitEnvelope) =>
@@ -161,6 +167,11 @@ const api: PaBridge = {
       ipcRenderer.invoke(IPC_CHANNELS.agentReadMedia, mediaId) as Promise<ReadMediaResponse | null>
   },
   schedule: {
+    route: input => ipcRenderer.invoke(IPC_CHANNELS.travelRoute, input),
+    suggestPlace: title => ipcRenderer.invoke(IPC_CHANNELS.travelPlace, title),
+    bookTrip: input => ipcRenderer.invoke(IPC_CHANNELS.travelCreate, input),
+    delay: input => ipcRenderer.invoke(IPC_CHANNELS.travelDelay, input),
+    draft: input => ipcRenderer.invoke(IPC_CHANNELS.travelDraft, input),
     week: (query: WeekQuery) => ipcRenderer.invoke(IPC_CHANNELS.scheduleWeek, query) as Promise<WeekView>,
     detail: (query: EventDetailQuery) =>
       ipcRenderer.invoke(IPC_CHANNELS.scheduleDetail, query) as Promise<ScheduleEventDetail>,

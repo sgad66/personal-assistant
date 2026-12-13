@@ -14,7 +14,8 @@ interface AppState {
   bootstrap: () => Promise<void>
   setAiStatus: (
     status: AccessStatus,
-    channelStates?: Readonly<Record<AiChannelKind, ChannelAvailability>>
+    channelStates?: Readonly<Record<AiChannelKind, ChannelAvailability>>,
+    privacySandbox?: boolean
   ) => void
 }
 
@@ -36,7 +37,7 @@ export const useAppStore = create<AppState>((set) => ({
     }
   },
 
-  setAiStatus: (status, channelStates) =>
+  setAiStatus: (status, channelStates, privacySandbox) =>
     set((state) => {
       const home = state.home
       if (!home) return { home }
@@ -45,6 +46,7 @@ export const useAppStore = create<AppState>((set) => ({
           ...home,
           aiStatus: status,
           aiConfigured: status !== 'local',
+          ...(privacySandbox !== undefined ? { privacySandbox } : {}),
           ...(channelStates ? { aiChannelStates: channelStates } : {})
         }
       }

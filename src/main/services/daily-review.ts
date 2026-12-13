@@ -1,4 +1,5 @@
 import type { DailyReviewRequest } from '@shared/daily-review'
+import { modelExcerpt } from '@shared/privacy'
 import type { ScheduleEvent } from '@shared/domain/types'
 import { errorText } from '@shared/message-catalog'
 import { addDays, formatLocalDate, formatTime, getWeekStart, startOfDay } from '@shared/time-kit'
@@ -67,18 +68,18 @@ export async function generateDailyReview(ctx: AppContext, request: DailyReviewR
       .sort((a, b) => b.createdAt - a.createdAt)
       .slice(0, local ? 4 : 22)
       .reverse()
-      .map(({ createdAt, content }) => ({ 时间: shortDateTime(createdAt), 内容: content.trim().slice(0, local ? 65 : 260) }))
+      .map(message => ({ 时间: shortDateTime(message.createdAt), 内容: modelExcerpt(message, local ? 65 : 260).trim() }))
     return { history, upcoming, messages }
   })
   if (!context.ok) throw new Error('读取复盘所需的日程和对话失败，请重试。')
 
   const assignments = request.assignments
-    .filter((item) => inReview(item.dueAt) || inUpcoming(item.dueAt) ||
+    .filter((item) => (item.dueAt !== undefined && (inReview(item.dueAt) || inUpcoming(item.dueAt))) ||
       (item.done && item.completedAt !== undefined && inReview(item.completedAt)))
     .slice(0, local ? 5 : 30)
     .map((item) => ({
       事项: item.title.slice(0, local ? 28 : 120),
-      截止: shortDateTime(item.dueAt),
+      截止: item.dueAt === undefined ? '不限时间' : shortDateTime(item.dueAt),
       当前已勾选完成: item.done,
       完成时间: item.done && item.completedAt !== undefined ? shortDateTime(item.completedAt) : undefined
     }))

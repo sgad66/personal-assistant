@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -242,6 +242,29 @@ it.each(['exit', 'did-navigate', 'render-process-gone', 'closed'])('restores des
   stop.mockRestore()
 })
 
+it('only accepts shield controls from the main window and releases them on focus completion', async () => {
+  electron.requestLock.mockReturnValue(true)
+  await import('@main/index')
+  await vi.waitFor(() => expect(electron.windows).toHaveLength(1))
+  const win = electron.windows[0]!
+  Object.assign(win.webContents, { isDestroyed: () => false })
+  const handler = (channel: string) => electron.registerIpc.mock.calls.find(([name]) => name === channel)![1]
+  const source = { sender: win.webContents }
+  const action = { kind: 'enabled', value: true }
+  const read = () => handler(IPC_CHANNELS.shieldRead)(source)
+  expect(() => handler(IPC_CHANNELS.shieldAction)({ sender: {} }, action)).toThrow()
+  expect(read().enabled).toBe(false)
+  handler(IPC_CHANNELS.shieldAction)(source, action)
+  handler(IPC_CHANNELS.focusStart)(source, { task: '测试', minutes: 10 })
+  expect(read().active).toBe(true)
+  handler(IPC_CHANNELS.focusAction)(source, 'pause')
+  expect(read().active).toBe(false)
+  handler(IPC_CHANNELS.focusAction)(source, 'resume')
+  expect(read().active).toBe(true)
+  handler(IPC_CHANNELS.focusAction)(source, 'end')
+  expect(read().active).toBe(false)
+})
+
 it('rebuilds a closed main window with the same listeners and protects both renderer windows', async () => {
   electron.requestLock.mockReturnValue(true)
   const { app } = await import('electron')
@@ -259,10 +282,17 @@ it('rebuilds a closed main window with the same listeners and protects both rend
   }
 
   assertListeners(electron.windows[0]!)
-  invoke(IPC_CHANNELS.desktopSetCloseToTray, false)
   electron.windows[0]!.close()
+  expect(electron.windows[0]!.isDestroyed()).toBe(false)
   app.emit('window-all-closed')
   expect(electron.quit).not.toHaveBeenCalled()
+
+  invoke(IPC_CHANNELS.desktopSetCloseToTray, false)
+  electron.windows[0]!.close()
+  expect(electron.windows[0]!.isDestroyed()).toBe(true)
+  if (process.platform !== 'darwin') {
+    expect(electron.quit).toHaveBeenCalledTimes(1)
+  }
   invoke(IPC_CHANNELS.desktopShowMain)
   assertListeners(electron.windows[1]!)
   electron.windows[1]!.close()
@@ -539,4 +569,30 @@ it('keeps the requested size at fractional DPI and unfolds above a bottom-edge o
   hover(false)
   vi.advanceTimersByTime(100)
   expect(mini.getHitBounds()).toEqual({ x: 1128, y: 728, width: 72, height: 72 })
+})
+
+it('persists closeToTray=false and quits when closing main window even with hidden mini window and tray', async () => {
+  electron.requestLock.mockReturnValue(true)
+  await import('@main/index')
+  await vi.waitFor(() => expect(electron.windows).toHaveLength(1))
+  const invoke = (channel: string, arg?: unknown) =>
+    electron.registerIpc.mock.calls.find(([name]) => name === channel)![1]({}, arg)
+
+  invoke(IPC_CHANNELS.desktopShowMini)
+  expect(electron.windows).toHaveLength(2)
+  const mini = electron.windows[1]!
+  invoke(IPC_CHANNELS.desktopShowMain)
+  expect(mini.isVisible()).toBe(false)
+
+  invoke(IPC_CHANNELS.desktopSetCloseToTray, false)
+  const prefs = JSON.parse(readFileSync(join(electron.path, 'ui-prefs.json'), 'utf-8')) as {
+    closeToTray?: unknown
+  }
+  expect(prefs.closeToTray).toBe(false)
+
+  electron.windows[0]!.close()
+  expect(electron.windows[0]!.isDestroyed()).toBe(true)
+  if (process.platform !== 'darwin') {
+    expect(electron.quit).toHaveBeenCalledTimes(1)
+  }
 })

@@ -75,9 +75,9 @@ function AssignmentsPreview({ items, now }: {
             <span className="classic-home-preview-label">{item.title}
               {item.delivery?.materials.length && Date.parse(item.due) - now <= 86400000
                 ? ' · ' + deliverySummary(item.delivery) : null}</span>
-            <time className="classic-home-preview-time" dateTime={item.due} data-overdue={Date.parse(item.due) <= now || undefined}>
+            {item.due ? <time className="classic-home-preview-time" dateTime={item.due} data-overdue={Date.parse(item.due) <= now || undefined}>
               {formatDateShort(Date.parse(item.due))}
-            </time>
+            </time> : <span className="classic-home-preview-time">{item.location?.slice(0, 8) || '不限时间'}</span>}
           </span>
         )) : <PreviewEmpty icon="checkCircle">{items.length ? '待办已全部完成' : '暂无未完成待办'}</PreviewEmpty>}
       </span>
@@ -190,10 +190,18 @@ export default function ClassicHomeCover({ now, week, thoughts, onThoughtsChange
           <time dateTime={formatTime(now)}>{formatTime(now)}</time>
           <div>
             <span>{formatDateShort(now)} · {weekdayLong(now)}</span>
-            <button ref={(element) => { buttons.current.focus = element }} type="button" onClick={() => open('focus')}>
-              近期焦点
-            </button>
-            {onKickoff && <button type="button" onClick={onKickoff}>明日启动包</button>}
+            <span className="classic-clock-actions">
+              <button ref={(element) => { buttons.current.focus = element }} type="button" onClick={() => open('focus')}>
+                <Icon name="target" size={16} />
+                近期焦点
+              </button>
+              {onKickoff && (
+                <button type="button" onClick={onKickoff}>
+                  <Icon name="calendar" size={16} />
+                  明日启动包
+                </button>
+              )}
+            </span>
           </div>
         </header>
       )}

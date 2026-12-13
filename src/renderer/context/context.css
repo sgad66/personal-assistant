@@ -1,0 +1,134 @@
+.context-page {
+  container: assistant / inline-size;
+  color: var(--ink);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.context-page > * { width: 100%; max-width: 980px; margin-inline: auto; }
+.context-page .page-top { align-items: center; }
+.context-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 4px;
+  background: var(--surface-2);
+  border-radius: var(--r-md);
+  border: 1px solid var(--line);
+  margin-bottom: 22px;
+}
+.context-tabs button {
+  flex: 1 1 auto;
+  min-height: 40px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 6px 10px;
+  color: var(--ink-2);
+  font-size: 14px;
+  font-weight: 550;
+  border-radius: var(--r-sm);
+}
+.context-tabs button:hover, .ctx-choice button:hover { color: var(--accent); background: var(--sage-soft); }
+.context-tabs button[aria-pressed=true] { color: var(--accent); background: var(--surface); box-shadow: var(--shadow-sm); }
+.ctx-stack, .ctx-grid, .ctx-card, .ctx-review { display: grid; min-width: 0; grid-template-columns: minmax(0, 1fr); gap: 16px; align-content: start; }
+.ctx-grid { grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr); align-items: start; gap: 20px; }
+.ctx-card {
+  gap: 14px;
+  padding: 20px;
+  background: var(--surface);
+  border-radius: var(--r-lg);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow-sm);
+}
+.ctx-card strong { font-weight: 600; }
+.ctx-card > .btn, .ctx-card > .ctx-link { justify-self: start; }
+.ctx-card > .ctx-stack { margin: 0; padding: 0; border: none; gap: 12px; }
+.ctx-card p, .ctx-card small, .ctx-hint { color: var(--ink-2); font-size: 13px; line-height: 1.65; }
+.ctx-card small { display: block; font-size: 12px; color: var(--muted); }
+.ctx-card h2, .ctx-row h2, .ctx-card h3 { font-size: 18px; line-height: 1.45; font-weight: 620; display: flex; align-items: center; gap: 8px; }
+.ctx-card h3 { font-size: 16px; }
+.ctx-card h3 svg, .ctx-card h2 svg, .ctx-card b { color: var(--accent); }
+.ctx-row, .ctx-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.ctx-row { justify-content: space-between; }
+.ctx-link { color: var(--accent); font-weight: 560; font-size: 13px; padding: 4px 0; }
+.ctx-link:hover { text-decoration: underline; text-underline-offset: 4px; }
+.ctx-link:disabled { opacity: 0.5; }
+.ctx-choice, .ctx-pair { display: flex; flex-wrap: wrap; gap: 8px; }
+.ctx-pair > * { flex: 1 1 120px; }
+.ctx-choice button, .ctx-chip {
+  padding: 6px 9px;
+  font-size: 13px;
+  color: var(--ink-2);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+}
+.ctx-choice button { flex: 1 1 auto; }
+.ctx-choice button[aria-pressed=true] { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); }
+.ctx-chip { color: var(--accent); padding-block: 3px; max-width: 100%; }
+.ctx-card:not(.ctx-tasks) label { display: grid; gap: 6px; font-size: 13px; color: var(--ink-2); min-width: 0; }
+.ctx-card:not(.ctx-tasks) :is(input, select, textarea) {
+  background: var(--surface-2);
+  color: var(--ink);
+  min-width: 0;
+  width: 100%;
+  font-size: 14px;
+  padding: 8px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  line-height: 1.55;
+  min-height: 39px;
+}
+.ctx-card textarea { resize: vertical; }
+.ctx-card summary { cursor: pointer; font-weight: 600; color: var(--accent); font-size: 13px; }
+.ctx-card details[open] > summary, details.ctx-card[open] > summary { margin-bottom: 12px; }
+.ctx-card[open] .ctx-row { margin-top: 8px; }
+.ctx-hero { display: flex; align-items: baseline; gap: 10px; color: var(--accent); }
+.ctx-hero strong { font-size: 42px; line-height: 1; font-variant-numeric: tabular-nums; letter-spacing: -0.03em; }
+.ctx-plan { background: linear-gradient(145deg, var(--sage-soft), transparent 58%), var(--surface); }
+.ctx-bars { display: grid; gap: 8px; }
+.ctx-bars > div { background: var(--surface-2); display: flex; height: 9px; border-radius: 4px; overflow: hidden; }
+.ctx-bars span, .ctx-times span::before { background: var(--accent); }
+.ctx-bars span:nth-child(2), .ctx-times span:nth-child(2)::before { background: var(--warn); }
+.ctx-bars span:nth-child(3), .ctx-times span:nth-child(3)::before { background: #7f94cd; }
+.ctx-times { font-size: 12px; color: var(--ink-2); }
+.ctx-times span::before { display: inline-block; width: 8px; height: 8px; content: ''; border-radius: 2px; margin-right: 5px; }
+.ctx-line li { position: relative; padding: 0 0 18px 27px; }
+.ctx-line li:last-child { padding-bottom: 0; }
+.ctx-line li:not(:last-child)::before {
+  content: ''; position: absolute; width: 2px; background: var(--line-strong); top: 14px; bottom: -8px; left: 6px;
+}
+.ctx-line li::after {
+  content: ''; position: absolute; width: 9px; height: 9px; border-radius: 100%;
+  border: 2px solid var(--accent); background: var(--surface); top: 5px; left: 1px;
+}
+.ctx-line li:first-child::after, .ctx-line li:last-child::after { background: var(--accent); }
+.ctx-line b { display: block; font-size: 13px; }
+.ctx-review, .ctx-hint { background: var(--accent-soft); color: var(--ink); border-radius: var(--r-md); padding: 12px 14px; gap: 10px; }
+.ctx-review p { white-space: pre-wrap; }
+.ctx-mobility { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.ctx-mobility > div:first-child { min-width: 0; flex: 1 1 130px; }
+.ctx-card .ctx-mobility select { max-width: 154px; }
+.ctx-mobility > .ctx-actions { flex-basis: 100%; }
+.ctx-tasks { container: home-panels / inline-size; }
+.context-page [role=alert] { color: var(--danger); }
+.context-page [role=status] { color: var(--accent); }
+html[data-ui-theme="pixel16"] .context-page :is(.context-tabs,.ctx-card,.ctx-review,.ctx-hint,button,select,input,textarea) {
+  border-radius: 0;
+}
+html[data-ui-theme="pixel16"] .context-page :is(.context-tabs,.ctx-card) { border: 2px solid var(--px-border); }
+@container assistant (max-width: 740px) {
+  .ctx-grid { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  .context-tabs button { font-size: 13px; padding: 6px; gap: 4px; }
+  .ctx-card { padding: 15px; }
+}
+@container assistant (max-width: 510px) {
+  .context-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin-bottom: 14px; }
+  .context-tabs button { min-height: 34px; padding-inline: 2px; }
+  .context-tabs svg { display: none; }
+  .ctx-card .ctx-mobility select { max-width: 100%; }
+}
+@media (max-width: 600px) {
+  .page.context-page { padding-inline: 14px; }
+}

@@ -172,6 +172,7 @@ export class AiConfigService {
       ...(input.solution ? { solution: input.solution } : {}),
       ...(input.confirmations ? { confirmations: input.confirmations.slice(-20) } : {}),
       ...(timeoutPrefs ? { timeouts: timeoutPrefs } : {}),
+      privacySandbox: input.privacySandbox ?? current.privacySandbox ?? true,
       ...(current.legacy ? { legacy: current.legacy } : {})
     }
 
@@ -215,6 +216,7 @@ export class AiConfigService {
     this.deps.registry.publish(access)
     this.deps.emit({
       revision: this.deps.registry.current().revision,
+      privacySandbox: next.privacySandbox !== false,
       status,
       channelStates: this.channelStatesOf(this.project(next))
     })

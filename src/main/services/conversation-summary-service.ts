@@ -1,4 +1,5 @@
 import type { ConversationMessage, ConversationSummary } from '@shared/domain/types'
+import { modelExcerpt } from '@shared/privacy'
 import { fail, type Result } from '@shared/result'
 import type { DataStore } from '../storage/data-store'
 import type { Logger } from '../observability/logger'
@@ -46,7 +47,7 @@ export class ConversationSummaryService {
             ...(previous?.text ? { previous: previous.text } : {}),
             messages: recent.map((message) => ({
               role: message.role,
-              content: message.content.slice(0, 400)
+              content: modelExcerpt(message, 400)
             }))
           })
           .catch((): Result<string> => fail('E_AI_UNAVAILABLE', 'error.aiUnavailable', true))
@@ -108,7 +109,7 @@ function localSummary(previous: string | undefined, messages: readonly Conversat
   const recent = messages.slice(-10)
   for (const message of recent) {
     const who = message.role === 'user' ? '用户' : '助手'
-    const sentence = message.content
+    const sentence = modelExcerpt(message, 400)
       .split(/[。！？!?\n]/u)
       .map((item) => item.trim())
       .find((item) => item.length > 0)

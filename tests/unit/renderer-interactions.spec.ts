@@ -7,6 +7,7 @@ import { createBlankDraft } from '@shared/ai/draft'
 import { getPresetCatalog } from '@shared/ai/preset-catalog'
 import type { ClipboardSnapshotDto, ConversationMessageDto } from '@shared/ipc-contracts'
 import EventForm from '@renderer/components/EventForm'
+import ActionPanel from '@renderer/components/ActionPanel'
 import InputBar from '@renderer/components/InputBar'
 import AiSettingsDialog from '@renderer/components/ai-settings/AiSettingsDialog'
 import QuickCapture from '@renderer/components/home/QuickCapture'
@@ -80,6 +81,30 @@ it('retains the original end date when editing a cross-midnight event', async ()
   expect([dates[0]?.value, dates[1]?.value]).toEqual(['2026-12-11', '2026-12-12'])
   await submit(container.querySelector('form')!)
   expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ startAt, endAt }))
+})
+
+it('requires a distinct decision for schedule changes and highlights only the verified source', async () => {
+  const onResolve = vi.fn()
+  useAgentStore.setState({
+    parsePreview: {
+      title: '开会', missingFields: [], change: { token: 'review', action: 'modify', before: '明天 14:00' },
+      evidence: { label: '对话原文', excerpt: '改到明天下午三点', highlight: '明天下午三点' }
+    }
+  })
+  render(createElement(ActionPanel, { conversationState: 'confirming', onResolve, onReparse: vi.fn() }))
+  expect(container.textContent).toContain('原安排 · 明天 14:00')
+  expect(container.querySelector('mark')).toBeNull()
+  const details = container.querySelector('details')!
+  act(() => {
+    details.open = true
+    details.dispatchEvent(new Event('toggle'))
+  })
+  expect(container.querySelector('mark')?.textContent).toBe('明天下午三点')
+  expect(onResolve).not.toHaveBeenCalled()
+  act(() => button('保留原安排').click())
+  expect(onResolve).toHaveBeenCalledWith({ kind: 'review_change', token: 'review', choice: 'discard' })
+  act(() => button('确认修改').click())
+  expect(onResolve).toHaveBeenCalledWith({ kind: 'review_change', token: 'review', choice: 'apply' })
 })
 
 it('preserves duration across midnight until an end is explicitly set and validates it', async () => {

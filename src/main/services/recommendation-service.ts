@@ -137,7 +137,8 @@ export class RecommendationService {
       throw new Error('今明两天已经安排了这个事项。')
     }
     const result = this.schedule.createEvent({
-      title: item.title, startAt: item.startAt, endAt: item.endAt, sourceModality: 'text'
+      title: item.title, startAt: item.startAt, endAt: item.endAt, sourceModality: 'text',
+      evidence: { label: '空档推荐', excerpt: item.reason }
     })
     if (!result.ok) throw new Error(errorText(result.error.code))
     this.offers.delete(id)

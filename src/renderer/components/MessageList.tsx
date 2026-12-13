@@ -12,6 +12,7 @@ import { UI_TEXT } from '@shared/message-catalog'
 import { extractHttpUrls } from '@shared/web/rules'
 import { resolveMediaPreviewUrl } from '../media-preview-cache'
 import { wasMessageStreamed, type PendingAsk } from '../stores/agent-store'
+import { useScheduleStore } from '../stores/schedule-store'
 import Icon from './Icon'
 import Mascot from './Mascot'
 import VoicePlayer from './VoicePlayer'
@@ -172,6 +173,14 @@ export default function MessageList({
                   return animate ? <RevealText text={displayText} /> : <RichMessageText text={displayText} />
                 })()}
                 <WebLinkChips text={message.content} />
+                {message.role === 'assistant' && message.relatedEventId && (
+                  <button type="button" className="goal-chip"
+                    onClick={() => void useScheduleStore.getState().openDetail(message.relatedEventId!, true)}>
+                    <Icon name="note" size={13} />
+                    <span>日程与来源凭证</span>
+                    <Icon name="arrowRight" size={13} />
+                  </button>
+                )}
                 {message.role === 'assistant' && message.relatedGoalId && onOpenGoals && (
                   <button type="button" className="goal-chip" onClick={onOpenGoals}>
                     <Icon name="target" size={13} />

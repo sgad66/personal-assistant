@@ -77,8 +77,9 @@
   color: var(--ink);
 }
 
-.home-capture-toggle[aria-expanded="true"] span {
-  transform: rotate(180deg);
+.home-capture-toggle[aria-expanded="true"] {
+  background: var(--accent);
+  color: var(--accent-text);
 }
 
 .home-capture.is-docked .home-capture-content {

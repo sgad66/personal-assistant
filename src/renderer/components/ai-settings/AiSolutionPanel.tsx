@@ -35,7 +35,7 @@ export default function AiSolutionPanel(): React.ReactElement {
             onClick={applyDeepSeekSolution}
             disabled={saving}
           >
-            <Icon name="spark" size={14} />
+            <Icon name="check" size={15} />
             {translate('ai.solution.deepseekDefault')}
           </button>
           <p>{translate('ai.solution.deepseekKeys')}</p>

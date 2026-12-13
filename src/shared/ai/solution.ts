@@ -120,6 +120,7 @@ export function deepseekSolutionDraft(catalog: PresetCatalog, previous: AiDraft)
     advancedChannels: [],
     solution: 'deepseek_default',
     timeouts: effectiveTimeoutPreferences(previous.timeouts),
+    privacySandbox: previous.privacySandbox,
     ...(previous.confirmations ? { confirmations: previous.confirmations } : {})
   }
 }
@@ -143,6 +144,7 @@ export function strictDeepSeekDraft(catalog: PresetCatalog, previous: AiDraft): 
     advancedChannels: [],
     solution: 'deepseek_strict',
     timeouts: effectiveTimeoutPreferences(previous.timeouts),
+    privacySandbox: previous.privacySandbox,
     ...(previous.confirmations ? { confirmations: previous.confirmations } : {})
   }
 }

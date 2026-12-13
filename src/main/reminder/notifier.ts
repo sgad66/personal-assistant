@@ -1,6 +1,7 @@
 import type { BrowserWindow } from 'electron'
 import { Notification } from 'electron'
 import type { ReminderPayload } from '@shared/ipc-contracts'
+import type { ShieldDigest } from '@shared/shield'
 import { IPC_CHANNELS } from '@shared/ipc-contracts'
 import { formatDeadlineRemaining } from '@shared/reminder/deadline-reminder'
 import { formatScheduleReminderStatus, type ReminderPresentation } from '@shared/reminder/presentation'
@@ -12,6 +13,7 @@ const SYSTEM_NOTIFY_FLOOR_MS = 10 * 60_000
 export interface NotifierOptions {
   readonly isSilentBackground?: () => boolean
   readonly isFocusMode?: () => boolean
+  readonly allowUrgentInFocus?: () => boolean
   readonly reminderPresentation?: () => ReminderPresentation
   readonly showMainWindow?: () => void
   readonly clock?: () => number
@@ -110,6 +112,10 @@ export class Notifier {
     this.presentSystem(title, body, 'agent', urgent)
   }
 
+  presentFriend(body: string, urgent: boolean): void {
+    this.presentSystem('好友互联', body, 'friends', urgent)
+  }
+
   presentMind(title: string, body: string, targetPage: 'home' | 'agent' = 'home'): void {
     this.presentSystem(title, body, targetPage)
   }
@@ -118,28 +124,37 @@ export class Notifier {
     if (!this.options?.isFocusMode?.()) this.showSystem('监控站有更新', body, 'station')
   }
 
+  presentDigest(digest: ShieldDigest): void {
+    this.presentSystem(`专注摘要 · ${digest.count} 条更新`, digest.lines.map(line => line.text).join('\n'), undefined, false, true)
+  }
+
   private presentSystem(
     title: string,
     body: string,
-    targetPage?: 'agent' | 'week' | 'home',
-    urgent = false
+    targetPage?: 'agent' | 'week' | 'home' | 'friends',
+    urgent = false,
+    digest = false
   ): void {
-    if (this.options?.isFocusMode?.()) return
+    const focus = this.options?.isFocusMode?.()
+    // Friend messages have no equivalent foreground toast.
+    const interrupt = urgent && this.options?.allowUrgentInFocus?.() && (focus || targetPage === 'friends')
+    if (!interrupt && !digest && focus) return
     const window = this.getWindow()
-    if (window && !window.isDestroyed() && window.isVisible() && window.isFocused()) return
+    if (!interrupt && window && !window.isDestroyed() && window.isVisible() && window.isFocused()) return
+    if (!Notification.isSupported()) return
     const now = this.options?.clock ? this.options.clock() : Date.now()
-    if (!urgent && this.lastSystemNotifyAt > 0 && now - this.lastSystemNotifyAt < SYSTEM_NOTIFY_FLOOR_MS) {
+    if (!urgent && !digest && this.lastSystemNotifyAt > 0 && now - this.lastSystemNotifyAt < SYSTEM_NOTIFY_FLOOR_MS) {
       return
     }
     this.lastSystemNotifyAt = now
-    this.showSystem(title, body, targetPage, urgent)
+    this.showSystem(title, body, targetPage, urgent, digest)
   }
 
-  private showSystem(title: string, body: string, targetPage?: 'agent' | 'week' | 'home' | 'station', urgent = false): void {
+  private showSystem(title: string, body: string, targetPage?: 'agent' | 'week' | 'home' | 'station' | 'friends', urgent = false, digest = false): void {
     if (!Notification.isSupported()) return
     const silent = this.options?.isSilentBackground ? this.options.isSilentBackground() : true
     try {
-      const notification = new Notification({ title, body, silent: urgent ? false : silent })
+      const notification = new Notification({ title, body, silent: digest || (!urgent && silent) })
       notification.on('click', () => {
         const current = this.getWindow()
         if (!current || current.isDestroyed()) return

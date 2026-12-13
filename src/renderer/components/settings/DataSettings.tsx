@@ -44,6 +44,7 @@ export default function DataSettings(): React.ReactElement {
         localStorage.removeItem(FOCUS_POSITIONS_KEY)
         localStorage.removeItem('pa-home-assignments-v1')
         localStorage.removeItem('pa-focus-progress-v1')
+        localStorage.removeItem('pa-routes-v1')
         useReviewBookStore.getState().clear()
       } catch {
         // ignore storage access errors
@@ -90,8 +91,9 @@ export default function DataSettings(): React.ReactElement {
         <p>日程、记忆与布局都保存在本机用户数据目录。</p>
       </header>
       <p className="settings-note">
-        语音仅在识别时临时使用；获取的原始截图会保存在本机存档目录以便随时核对原图，过期或内容重复时自动删除。
-        没有配置 AI 服务时，除本地规则解析外不会联网。对话摘要、记忆与回顾记录同样只保存在本机。
+        对话媒体与日程来源片段保存在本机。截图过期或内容重复时会自动清理，日程仍可保留对应的识别片段。
+        对话页的「连接设置」默认开启隐私沙盒。开启后截图与语音由本机识别，云模型会收到经过规则脱敏的文字和必要上下文。
+        联网搜索和设备同步各自按设置运行。
       </p>
       <div className="settings-row">
         <div className="settings-row-copy">

@@ -12,7 +12,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSectionMeta[] = [
   { key: 'general', title: '通用', hint: '主题外观、快捷键、开机与托盘', icon: 'settings' },
   { key: 'notify', title: '提醒与打扰', hint: '监控站、通知方式、防打扰频率、截止提醒与每日关怀', icon: 'clock' },
   { key: 'vision', title: '桌面识别', hint: '后台桌面监听、原始截图存档', icon: 'image' },
-  { key: 'ai', title: 'AI 与连接', hint: '模型密钥、联网搜索、本地引擎、消息接入', icon: 'spark' },
+  { key: 'ai', title: 'AI 与连接', hint: '模型密钥、联网搜索、本地引擎、消息接入', icon: 'globe' },
   { key: 'devices', title: '手机互通', hint: '局域网配对安卓端，同步日程与对话', icon: 'refresh' },
   { key: 'social', title: '好友互联', hint: '设置昵称和本机地址，开启或关闭好友连接', icon: 'friends' },
   { key: 'data', title: '数据与隐私', hint: '本地存储说明、重置本地记录', icon: 'history' }

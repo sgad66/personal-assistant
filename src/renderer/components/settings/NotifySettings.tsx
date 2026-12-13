@@ -16,6 +16,7 @@ import { PROACTIVE_PRESETS } from '@shared/proactive/pacing'
 import { STATION_INTERVALS, STATION_NOTIFICATIONS, type StationSettings } from '@shared/connectors'
 import { REMINDER_PRESENTATIONS, type ReminderPresentation } from '@shared/reminder/presentation'
 import Toggle from './Toggle'
+import { useNavigationStore } from '../../stores/navigation-store'
 
 const PACE_OPTIONS: readonly ProactivePace[] = ['minimal', 'gentle', 'normal']
 const REMINDER_LABELS: Record<ReminderPresentation, string> = {
@@ -246,6 +247,14 @@ export default function NotifySettings(): React.ReactElement {
               })
             }
           />
+        </div>
+        <div className="settings-row">
+          <div className="settings-row-copy">
+            <strong>专注护盾与节奏缓冲</strong>
+            <p>专注时收起普通通知，结束后查看摘要。忙碌时可获得改期建议。</p>
+          </div>
+          <button className="btn btn-secondary btn-sm" type="button"
+            onClick={() => useNavigationStore.getState().navigate('context', { contextTab: 'shield' })}>管理护盾</button>
         </div>
       </section>
 

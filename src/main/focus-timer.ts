@@ -25,7 +25,11 @@ function completed({ task, durationMs }: FocusTimer): FocusTimer {
   return { phase: 'complete', task, durationMs }
 }
 
-export function registerFocusTimer(ctx: Pick<AppContext, 'clock' | 'scheduleService'>, mainWindow: () => BrowserWindow | null) {
+export function registerFocusTimer(
+  ctx: Pick<AppContext, 'clock' | 'scheduleService'>,
+  mainWindow: () => BrowserWindow | null,
+  onChange?: (timer: FocusTimer | null) => void
+) {
   let timer: FocusTimer | null = null
   let floating: BrowserWindow | null = null
   let deadline: ReturnType<typeof setTimeout> | undefined
@@ -45,6 +49,7 @@ export function registerFocusTimer(ctx: Pick<AppContext, 'clock' | 'scheduleServ
         if (timer === next) update(ctx.clock() >= next.endsAt ? completed(next) : next)
       }, Math.max(0, Math.min(next.endsAt - ctx.clock(), MINUTE_MS)))
     }
+    onChange?.(timer)
     broadcast()
   }
 
@@ -120,6 +125,7 @@ export function registerFocusTimer(ctx: Pick<AppContext, 'clock' | 'scheduleServ
     else closeFloat()
     clearTimeout(deadline)
     timer = null
+    onChange?.(null)
   }
 
   function checkExpiry(): void {

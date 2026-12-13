@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { dustLight, dustTravel, expiryFrame, planetTimeline, projectedTangent } from '@renderer/nebula/planet-expiry'
 import {
   DAY_MS,
   anchorPlanetKey,
@@ -122,6 +123,99 @@ describe('orbit geometry & semantics', () => {
       expect(pt!.x).toBeLessThanOrEqual(1140)
       expect(pt!.y).toBeGreaterThanOrEqual(60)
       expect(pt!.y).toBeLessThanOrEqual(740)
+    }
+  })
+})
+
+describe('planet expiry', () => {
+  const end = at(10, 5) + 1234
+  const sources = [{ ...SOURCES[0]!, endAt: end }, ...SOURCES.slice(1)]
+  const timeline = (now: number, reduced = false) => planetTimeline(buildPlanets(sources, DAY, now), now, true, reduced)
+
+  it('schedules the exact end, keeps the label for 850ms and advances the satellite anchor', () => {
+    expect(timeline(end - 1).refreshAt).toBe(end)
+    expect(anchorPlanetKey(timeline(end - 1).active)).toBe('a')
+    const exit = timeline(end)
+    expect(anchorPlanetKey(exit.active)).toBe('b')
+    expect(exit.visible[0]?.key).toBe('a')
+    expect(exit.refreshAt).toBe(end + 850)
+    expect(timeline(end + 849).visible).toHaveLength(4)
+    expect(timeline(end + 850).visible).toEqual(exit.active)
+    expect(timeline(end, true).visible).toEqual(exit.active)
+    expect(timeline(at(23)).visible).toEqual([])
+  })
+
+  it('keeps only a canvas afterglow past the ring, skipping it for reduced motion', () => {
+    expect(timeline(end + 849).canvas).toEqual(timeline(end + 849).visible)
+    const trail = timeline(end + 850)
+    expect(trail.visible).toEqual(trail.active)
+    expect(trail.canvas.map(p => p.key).sort()).toEqual(timeline(end).canvas.map(p => p.key).sort())
+    expect(trail.refreshAt).toBe(end + 1600)
+    expect(timeline(end + 1599).canvas).toEqual(trail.canvas)
+    expect(timeline(end + 1600).canvas).toEqual(trail.active)
+    expect(timeline(end + 900, true).canvas).toEqual(trail.active)
+  })
+
+  it('preserves past dates, sample planets and the lanes of overlapping events', () => {
+    const history = buildPlanets(SOURCES, DAY, DAY + DAY_MS, false)
+    expect(planetTimeline(history, DAY + DAY_MS, false, false).active).toEqual(history)
+    const pair = buildPlanets([sources[0]!, { ...sources[0]!, sample: true, key: 'sample' }], DAY, at(11))
+    expect(planetTimeline(pair, at(11), true, false).visible).toEqual([pair[1]])
+    expect(pair[1]?.orbitRadius).not.toBe(pair[0]?.orbitRadius)
+  })
+
+  it('eases in for 300ms, then expands the pulse to 2.2 diameters by 850ms', () => {
+    expect(expiryFrame(0)).toMatchObject({ scale: 1, absorb: 0, collapse: 0, pulse: 0 })
+    expect(expiryFrame(150).collapse).toBeCloseTo(0.31536, 4)
+    expect(expiryFrame(299).absorb).toBeLessThan(1)
+    expect(expiryFrame(300)).toMatchObject({ scale: 0.82, absorb: 1, ringScale: 0.82, pulse: 0 })
+    expect(expiryFrame(575)).toMatchObject({ pulse: 0.5, bodyAlpha: 0 })
+    expect(expiryFrame(575).ringScale).toBeGreaterThan(0.82)
+    expect(expiryFrame(850)).toMatchObject({ ringScale: 2.2, pulse: 1, bodyAlpha: 0 })
+  })
+
+  it('separates peak core, flare and ring brightness and clears all three by 850ms', () => {
+    expect(expiryFrame(0)).toMatchObject({ core: 0, flare: 0, ringAlpha: 0 })
+    expect(expiryFrame(300).core).toBe(1)
+    expect(expiryFrame(300).flare).toBeLessThan(expiryFrame(336).flare)
+    expect(expiryFrame(336).ringAlpha).toBeLessThan(expiryFrame(395).ringAlpha)
+    expect(expiryFrame(560)).toMatchObject({ core: 0, flare: 0 })
+    expect(expiryFrame(560).ringAlpha).toBeGreaterThan(0.5)
+    expect(expiryFrame(850)).toMatchObject({ core: 0, flare: 0, ringAlpha: 0 })
+  })
+
+  it('launches quickly, coasts beyond the ring and limits close-up travel', () => {
+    const reach = (ms: number) => dustTravel(20, expiryFrame(ms).dust)
+    expect(reach(300)).toBe(0)
+    expect(reach(850)).toBeGreaterThan(20 * 3.1)
+    expect(reach(950)).toBeGreaterThan(reach(1600) / 2)
+    expect(reach(1600)).toBeCloseTo(20 * 7.4)
+    expect(reach(1900)).toBe(reach(1600))
+    expect(dustTravel(100, 1)).toBe(250)
+  })
+
+  it('lights the dust promptly and leaves only three glints before it fades out', () => {
+    const atTime = (ms: number) => Array.from({ length: 16 }, (_, i) => dustLight(expiryFrame(ms).dust, i))
+    expect(atTime(300).every(dust => dust.opacity === 0)).toBe(true)
+    const early = atTime(325).filter(dust => dust.opacity > 0)
+    expect(early.length).toBeGreaterThan(0)
+    expect(early.length).toBeLessThan(16)
+    expect(atTime(425).every(dust => dust.opacity === 1)).toBe(true)
+    expect(atTime(850).every(dust => dust.opacity > 0.8)).toBe(true)
+    expect(atTime(1300).filter(dust => dust.opacity > 0.6)).toHaveLength(3)
+    expect(atTime(1550).filter(dust => dust.opacity > 0)).toHaveLength(3)
+    expect(atTime(1600).every(dust => dust.opacity === 0)).toBe(true)
+  })
+
+  it.each(['default', 'top', 'side'] as const)('drifts along increasing time in the %s view', (view) => {
+    const vp = makeViewport(1147, 738)
+    const camera = presetCamera(view, 1.5)
+    for (const planet of buildPlanets(sources, DAY, end)) {
+      const tangent = projectedTangent(planet, camera, vp)
+      const p = project(orbitPoint(planet.angle, planet.orbitRadius), camera, vp)
+      const q = project(orbitPoint(planet.angle + 0.00001, planet.orbitRadius), camera, vp)
+      const forward = Math.atan2(q.y - p.y, q.x - p.x)
+      expect(Math.cos(tangent - forward)).toBeCloseTo(1, 7)
     }
   })
 })

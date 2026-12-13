@@ -1,15 +1,14 @@
 import { drawCompanion } from './companion'
-import { trailPosition } from './runner'
-import type { Gesture } from './gesture'
+import { restAfter, type Gesture } from './gesture'
 import type { FocusScene } from './scenes'
 
 type Brush = CanvasRenderingContext2D
 
 // Positions in the 418 x 235 plates, not viewport percentages. The tile's
-// baseline runs through the feet of the desk and the bottom of the shoes.
+// baseline runs through the feet of the desk or the roots of the sunlit pine.
 const floor = {
   library: [74, 218], code: [76, 218], study: [68, 209],
-  trail: [300, 211], cafe: [83, 219], studio: [71, 214]
+  trail: [368, 157], cafe: [83, 219], studio: [71, 214]
 }
 
 function windowLight(ctx: Brush, scene: FocusScene, progress: number): void {
@@ -39,13 +38,13 @@ function particles(ctx: Brush, scene: FocusScene, t: number): void {
 
 // The rail, rug, lantern and chair share the same floor. Cast the shadow
 // away from the window, with short dark contact patches under the legs.
-function ground(ctx: Brush, runner: boolean): void {
+function ground(ctx: Brush, outdoors: boolean): void {
   for (let i = -4; i <= 4; i++) {
-    const w = Math.round((runner ? 15 : 47) * Math.sqrt(1 - (i / 5) ** 2))
+    const w = Math.round((outdoors ? 24 : 47) * Math.sqrt(1 - (i / 5) ** 2))
     ctx.fillStyle = Math.abs(i) < 3 ? '#210f2685' : '#34153143'
-    ctx.fillRect(2 * i - w, i, w * 2, 1)
+    ctx.fillRect(2 * i - w, outdoors ? i - 2 : i, w * 2, 1)
   }
-  if (runner) return
+  if (outdoors) return
   for (const x of [-33, -14, 7, 35]) {
     ctx.fillStyle = '#1e1126bb'
     ctx.fillRect(x - 5, -1, 11, 2)
@@ -77,20 +76,25 @@ function lantern(ctx: Brush, time: number): void {
 }
 
 export function drawPixelScene(ctx: Brush, image: HTMLImageElement, scene: FocusScene, activity: FocusScene,
-  time: number, progress: number, pose?: Gesture): void {
+  time: number, progress: number, pose?: Gesture, actor?: HTMLVideoElement | null, stretch?: HTMLVideoElement | null): void {
   ctx.imageSmoothingEnabled = false
   ctx.drawImage(image, 0, 0)
   particles(ctx, scene, time)
   if (pose) {
-    const run = activity === 'trail'
-    const path = run && scene === 'trail' ? trailPosition('pixel16', time, progress) : null
     const [x, y] = floor[scene]
     ctx.save()
-    ctx.translate(Math.round(path?.x ?? x), Math.round(path?.y ?? y))
-    const scale = path?.scale ?? 1
-    ctx.scale(scale, scale)
-    ground(ctx, run)
-    drawCompanion(ctx, activity, time, progress, pose, scene)
+    ctx.translate(x, y)
+    ground(ctx, scene === 'trail')
+    // The bell can ring midway through any action. Set the prop down
+    // from that exact pose before cutting to the shared stretch take.
+    const finishing = pose.elapsed >= 1.41 && pose.elapsed < restAfter && stretch
+      && Math.abs(stretch.currentTime - pose.elapsed) < .2
+    const clip = pose.elapsed === 0 ? actor : finishing ? stretch : null
+    if (clip && !clip.error && clip.readyState >= 2) {
+      ctx.drawImage(clip, -44, -64, 88, 64)
+    } else {
+      drawCompanion(ctx, activity, actor && actor.readyState >= 2 ? actor.currentTime : time, progress, pose, activity)
+    }
     ctx.restore()
   }
   if (scene === 'library') lantern(ctx, time)

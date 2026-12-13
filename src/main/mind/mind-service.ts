@@ -1,4 +1,5 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { containsSensitiveText, modelExcerpt } from '@shared/privacy'
 import { dirname, join } from 'node:path'
 import { dateKey } from '@shared/care/schedule'
 import { errorText } from '@shared/message-catalog'
@@ -48,6 +49,11 @@ const MAX_SPARKS = 40
 const MAX_KICKOFFS = 14
 const MAX_WINS = 120
 const MAX_RESCUES = 30
+
+function privateFragment(fragment: MindFragment): boolean {
+  return !!fragment.localOnly || !!fragment.imageDataUrl || fragment.kind === 'image' || fragment.kind === 'voice' ||
+    containsSensitiveText(fragment.content)
+}
 
 export interface MindContextDeps {
   readonly store: DataStore
@@ -210,6 +216,7 @@ export class MindService {
       fragmentId,
       kind: cls.kind,
       content: rawText.slice(0, 2000),
+      ...(modalityHint ? { localOnly: true } : {}),
       ...(input.imageDataUrl ? { imageDataUrl: input.imageDataUrl } : {}),
       ...(cls.url ? { url: cls.url } : {}),
       tokens,
@@ -390,7 +397,7 @@ export class MindService {
         if (textProvider?.stitchSerendipity) {
           const olderFrag = this.state.fragments.find((f) => f.fragmentId === spark.olderFragmentId)
           const newerFrag = this.state.fragments.find((f) => f.fragmentId === spark.newerFragmentId)
-          if (olderFrag && newerFrag) {
+          if (olderFrag && newerFrag && !privateFragment(olderFrag) && !privateFragment(newerFrag)) {
             const res = await textProvider
               .stitchSerendipity({
                 older: olderFrag.content.slice(0, 200),
@@ -431,7 +438,8 @@ export class MindService {
         for (const card of rawCrystals) {
           let title = card.title
           let synthesis = card.synthesis
-          if (textProvider?.synthesizeCrystal) {
+          if (textProvider?.synthesizeCrystal && !this.state.fragments.some(fragment =>
+            card.fragmentIds.includes(fragment.fragmentId) && privateFragment(fragment))) {
             const memberTexts = card.fragmentIds
               .map((id) => this.state.fragments.find((f) => f.fragmentId === id)?.content)
               .filter((s): s is string => Boolean(s))
@@ -514,9 +522,9 @@ export class MindService {
           const todayMsgs = snapshot.messages
             .filter((m) => dateKey(m.createdAt) === currentKey)
             .slice(-16)
-            .map((m) => `${m.role === 'user' ? '用户' : '助理'}：${m.content.slice(0, 120)}`)
+            .map((m) => `${m.role === 'user' ? '用户' : '助理'}：${modelExcerpt(m, 120)}`)
           const todayFrags = this.state.fragments
-            .filter((f) => dateKey(f.createdAt) === currentKey)
+            .filter((f) => dateKey(f.createdAt) === currentKey && !privateFragment(f))
             .slice(-12)
             .map((f) => `[${f.kind}] ${f.content.slice(0, 120)}`)
           const nearEvents = snapshot.events

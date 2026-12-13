@@ -38,6 +38,7 @@ npm run dev
 | --- | --- |
 | 首页、简约封面、待办和随想 | [HomePage](../src/renderer/pages/HomePage.tsx)、[ClassicHomeCover](../src/renderer/components/home/ClassicHomeCover.tsx)、[首页组件及布局](../src/renderer/components/home/)和[主题样式](../src/renderer/styles/) |
 | 周日程和冲突 | [WeekPage](../src/renderer/pages/WeekPage.tsx)、[周视图组装](../src/main/services/week-view-assembler.ts)、[日程服务](../src/main/services/schedule-service.ts)、[共享时间工具](../src/shared/time-kit.ts) |
+| 情境助手 | [五项功能入口](../src/renderer/context/ContextPage.tsx)、[顺路与联动规则](../src/shared/context/travel.ts)、[地图与日程确认](../src/main/ipc/travel.ts)、[云文字脱敏](../src/main/ai/privacy-sandbox.ts)、[来源凭证](../src/main/services/source-evidence.ts)、[临时邀约](../src/main/gather/)、[护盾](../src/main/reminder/shield.ts) |
 | AI 对话和模型配置 | [对话编排](../src/main/services/conversation-orchestrator.ts)、[上下文装配](../src/main/services/context-assembler.ts)、[AI 配置及模型解析](../src/main/ai/)和[服务商实现](../src/main/providers/) |
 | 复盘和近期焦点 | [复盘日记书](../src/renderer/components/home/ReviewBook.tsx)、[AI 复盘服务](../src/main/services/daily-review.ts)、[近期焦点](../src/renderer/components/home/FocusCloud.tsx) |
 | 专注模式、小浮窗和提醒 | [FocusPage](../src/renderer/pages/FocusPage.tsx)、[主进程专注计时](../src/main/focus-timer.ts)、[提醒调度和通知](../src/main/reminder/)、[提醒设置](../src/renderer/components/settings/NotifySettings.tsx) |
@@ -90,5 +91,7 @@ npm run dev
 | `npm run package` | 变更影响 Windows 安装包时验证，产物位于 `release/` |
 
 页面改动应从用户实际使用的入口复现，例如在简约模式点击封面卡片、切换面板并滚动，顺带检查小窗口和空数据状态。定时器和提醒改动应检查触发时间、重复提醒、关闭与恢复，以及受影响的应用内和系统通知。AI 逻辑优先复用 [`tests/helpers/`](../tests/helpers/) 的测试替身和数据，再记录真实模型调用是否实测。启动器改动用实际 `.bat` 和日志验证。
+
+情境助手定向验证可运行 `npm test -- context-travel renderer-context privacy-sandbox gather shield`。构建后运行 `npm run e2e -- tests/e2e/context-assistant.spec.ts`，使用独立资料、手填路线和本机回环邀请，不需要真实密钥或对外发消息。可选的 `PA_TEST_SCREENSHOTS` 指向仓库外的截图目录。地图、个人日历订阅和好友投递的真实联网结果需单独核对。
 
 提交前复核变更，避免暂存 `.launcher/`、`.app-data/`、`out/`、凭据、真实对话与资料、生成的安装包。改变启动方式、模块入口或协作过程时，把本文和相关 README 段落随改动一起更新。

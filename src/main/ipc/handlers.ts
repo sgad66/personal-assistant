@@ -1,4 +1,6 @@
 import { extractDocument } from '../providers/local-media'
+import { modelExcerpt } from '@shared/privacy'
+import { registerTravelHandlers } from './travel'
 import { deliveryExcerpts } from '../providers/delivery-model'
 import { dialog, ipcMain, Notification, shell } from 'electron'
 import type {
@@ -73,6 +75,7 @@ function throwWith(message: string): never {
 }
 
 export function registerIpcHandlers(ctx: AppContext): void {
+  registerTravelHandlers(ctx)
   const presence: { value: PresenceState } = { value: 'foreground' }
 
   ipcMain.handle(IPC_CHANNELS.generateDailyReview, (_event, request: unknown) => {
@@ -133,7 +136,7 @@ export function registerIpcHandlers(ctx: AppContext): void {
       .sort((a, b) => b.createdAt - a.createdAt)
       .slice(0, 32)
       .reverse()
-      .map(({ role, content }) => ({ role, text: content.trim().slice(0, 320) })))
+      .map(message => ({ role: message.role, text: modelExcerpt(message, 320).trim() })))
     if (!recent.ok) return throwWith('读取近期对话失败，请重试。')
     const notes = thoughts.data.filter(({ updatedAt }) => updatedAt >= cutoff)
     if (!recent.data.length && !notes.length) return { nodes: [], links: [] }
@@ -167,6 +170,7 @@ export function registerIpcHandlers(ctx: AppContext): void {
       notificationPermission: Notification.isSupported() ? 'granted' : 'denied',
       aiConfigured: ctx.aiStatus() !== 'local',
       aiStatus: ctx.aiStatus(),
+      privacySandbox: view.privacySandbox !== false,
       aiChannelStates: {
         text: view.channels.text.availability,
         vision: view.channels.vision.availability,
@@ -305,6 +309,7 @@ export function registerIpcHandlers(ctx: AppContext): void {
       parsed.data.eventId,
       {
         ...(parsed.data.title !== undefined ? { title: parsed.data.title } : {}),
+        ...(parsed.data.mobility !== undefined ? { mobility: parsed.data.mobility } : {}),
         ...(parsed.data.startAt !== undefined ? { startAt: parsed.data.startAt } : {}),
         ...(parsed.data.endAt !== undefined ? { endAt: parsed.data.endAt } : {}),
         ...(parsed.data.location !== undefined ? { location: parsed.data.location } : {}),

@@ -274,6 +274,7 @@ export default function HomePage(): React.ReactElement {
                   setKickoffOpen(true)
                 }}
               >
+                <Icon name="calendar" size={15} strokeWidth={2} />
                 明日启动包
               </button>
             )}

@@ -6,6 +6,7 @@
 
 - `main/index.ts` 管理进程、窗口、托盘和全局快捷键。`main/app-context.ts` 的 `createAppContext` 装配数据仓库、服务、模型和调度器。
 - `renderer/main.tsx` 加载样式并启动 React，`renderer/App.tsx`、`renderer/stores/navigation-store.ts` 负责界面与导航。页面在 `renderer/pages/`，状态在 `renderer/stores/`。
+- 工作区按钮在 `renderer/App.tsx` 捕获点击，通过 `renderer/components/Icon.tsx` 的 `data-icon` 和同目录 `button-motion.ts` 播放图标动作。回归见 `tests/e2e/desktop.spec.ts`。
 - 页面或 store → `window.pa` → `preload/index.ts` → `main/ipc/handlers.ts` 或专用注册点 → 服务与存储。先查 `shared/ipc-contracts.ts` 的通道和类型，再查对应两端。共享数据校验见 `shared/schemas.ts` 与各领域的 Zod 定义。
 
 ## 按任务定位
@@ -28,7 +29,14 @@
 ## 容易混淆的入口
 
 - `renderer/components/home/home-layout.ts` 定义首页板块顺序与停靠，`renderer/home-layout.ts` 定义看板组件和预设。手动回顾本在 `renderer/components/home/review-book-storage.ts`，定时回顾由 `main/services/care-service.ts` 处理。
-- 专注页的事项匹配和三套场景目录在 `renderer/focus/scenes.ts`。原画与动效以 1672×941 对齐，像素场景按 418×235 网格绘制。本地图在 `renderer/assets/focus/`，`companion/` 是透明分件，裁切坐标在 `companion-art.ts`。换图时复核书脊、桌面、草根与山路落点。
+- 星云首页 `renderer/nebula/NebulaHome.tsx` 组装日程和卫星，`orbit-math.ts` 分轨、投影，`planet-expiry.ts` 分别计算可交互行星、标签、含余辉的画布列表及退场曲线，`planet-expiry-light.ts` 绘制弧光、星芒和切线星尘，`nebula-scene.ts` 同步画布与 DOM 标签。
+- 专注页的事项匹配和三套场景目录在 `renderer/focus/scenes.ts`。经典和星云整景视频在 `renderer/assets/focus/loops/{classic,nebula}/`，同名 WebM 与 WebP 海报由 `scene-videos.ts` 配对。原始空景按 1672×941 对齐，像素场景按 418×235 网格绘制。
 - `FocusPage.tsx` 复用主进程计时，`focus/FocusDial.tsx` 绘制主题数字和进度环，`focus/FocusScenes.tsx` 管场景菜单、人物偏好和环境音。页面、浮窗及场景样式在 `styles/focus-mode.css` 与 `styles/focus-scenes.css`。
-- `SceneBackdrop.tsx` 管可见性、限帧、暂停和收尾，`gesture.ts` 采样姿态。像素环境与角色在 `pixel-scene.ts`、`companion.ts` 共画。经典与星云由 `scene-effects.ts` 绘制光影、雨、草叶及星球，`reader.ts` 负责骨骼、椅背和图层顺序，`hand.ts` 把图集手型的握点映射到腕关节，`desk.ts` / `page-turn.ts` 对齐笔尖、杯沿和书页，`gait.ts` 统一支撑、腾空与摆臂，`runner.ts` 保存三条路径和手绘跑姿。动作抽样见 `renderer-focus-gesture`、`-rig`、`-companion`、`-motion`。
+- `SceneBackdrop.tsx` 管视频、暂停、减弱动态和回退。两画室的片源帧率与 `videoRate` 同步调整，见 D9。关闭人物时，经典 studio、星云 study/studio/cafe 读取同目录 `-empty` 片源与海报。其他非像素空景用 `scene-effects.ts`。
+- 像素由 `pixel-video.ts` 读取 `loops/pixel16/` 的透明人物视频与室内 `-finish` 收尾片，`pixel-scene.ts` 负责合成，`companion.ts` 与 `gesture.ts` 负责原始动作、过渡及回退。重制见 `scripts/render-focus-pixel.cjs`。验证见 `renderer-focus-page`、`-gesture`、`-companion`、`-pixel-video`、`-motion` 和 `tests/e2e/focus-scenes.spec.ts`。
 - 启动与打包路径相对仓库根目录。批处理入口 → `scripts/launcher/launch.cjs`，媒体处理见 `scripts/media.py`。构建配置在 `electron.vite.config.ts` 与 `package.json`，编译到 `out/`，安装包到 `release/`。启动器测试搜 `launcher-`，桌面端到端测试见 `tests/e2e/`。
+
+## 情境助手
+
+- `renderer/context/` 由更多、周日程进入。顺路、连锁推演在 `shared/context/travel.ts`，`main/ipc/travel.ts` 校验确认，`ScheduleService.rescheduleBatch` 原子保存时间并重排提醒。护盾和节奏规则见 `main/reminder/shield.ts`、`rhythm.ts`，共享契约在 `shared/shield.ts`。
+- 地图请求和折线投影见 `main/services/walking-route.ts`，路线保存在 pa-routes-v1。沙盒见 `main/ai/provider-resolver.ts`、`privacy-sandbox.ts`、`shared/privacy.ts`，溯源在 `main/services/source-evidence.ts`、`renderer/components/SourceProof.tsx`。邀约在 `main/gather/` 与 `shared/gather.ts`，桥接从 `main/index.ts` 进入。联调见 `tests/e2e/context-assistant.spec.ts`。

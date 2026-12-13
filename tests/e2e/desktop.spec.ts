@@ -316,6 +316,55 @@ test('交付检查能从 Windows 换行的长文档定位和添加原文选段',
   })
 })
 
+test('按钮图标能重复响应键盘和点击，减弱动态时仍可切页', async () => {
+  await withDesktop(async (page) => {
+    await page.emulateMedia({ reducedMotion: 'no-preference' })
+    const tab = page.locator('nav [data-page="goals"]')
+    // Sample during activation rather than racing a short animation on slow machines.
+    await tab.evaluate(button => {
+      button.addEventListener('click', () => {
+        const icon = button.querySelector('svg')!
+        // Hover can leave a 0.01 ms color transition on each SVG part even with reduced motion.
+        const motion = icon.getAnimations({ subtree: true }).filter(
+          (animation: { transitionProperty?: string }) => animation.transitionProperty !== 'color')
+        button.dataset.motionCount = String(motion.length)
+      })
+    })
+    await tab.press('Enter')
+    await expect(tab).toHaveAttribute('aria-current', 'page')
+    await expect(tab).toHaveAttribute('data-motion-count', '1')
+    await tab.evaluate(button => { button.click(); button.click() })
+    await expect(tab).toHaveAttribute('data-motion-count', '1')
+    await expect.poll(() => tab.locator('svg').evaluate(icon => icon.getAnimations({ subtree: true }).length)).toBe(0)
+
+    await page.locator('nav [data-page="week"]').click()
+    const drift = await page.getByRole('button', { name: '时间轴', exact: true }).evaluate(button => {
+      const clock = button.querySelector('svg')!
+      const hands = clock.querySelector('path')!
+      const pivot = clock.createSVGPoint()
+      pivot.x = pivot.y = 12
+      button.click()
+      const turn = hands.getAnimations()[0]
+      turn.pause()
+      const distances = [60, 120, 190, 260, 320].map(time => {
+        turn.currentTime = time
+        const center = pivot.matrixTransform(clock.getCTM()!)
+        const pin = pivot.matrixTransform(hands.getCTM()!)
+        return Math.hypot(pin.x - center.x, pin.y - center.y)
+      })
+      turn.finish()
+      return Math.max(...distances)
+    })
+    expect(drift).toBeLessThan(0.1)
+
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await page.locator('nav [data-page="home"]').click()
+    await tab.click()
+    await expect(tab).toHaveAttribute('aria-current', 'page')
+    await expect(tab).toHaveAttribute('data-motion-count', '0')
+  })
+})
+
 test('从选中周新建跨天日程，在小窗口修改、跨周移动并确认删除', async () => {
   await withDesktop(async (page) => {
     const button = (name: string) => page.getByRole('button', { name, exact: true })

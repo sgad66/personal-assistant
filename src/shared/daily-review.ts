@@ -13,7 +13,7 @@ export const dailyReviewRequestSchema = z.object({
   date: reviewDateSchema,
   assignments: z.array(z.object({
     title: z.string().trim().min(1).max(120),
-    dueAt: z.number().finite(),
+    dueAt: z.number().finite().optional(),
     done: z.boolean(),
     completedAt: z.number().finite().optional()
   })).max(48),

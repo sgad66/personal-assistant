@@ -29,6 +29,7 @@ import {
   type Rect
 } from './orbit-math'
 import { useNebulaStore, samplePlanets, createDemoSandbox, type Asteroid, type Satellite } from './nebula-store'
+import { DUST_END_MS, planetTimeline } from './planet-expiry'
 import { classifyNebulaInput, NEBULA_QUICK_HINTS, planAsteroidAutoSchedule, type NebulaIntent } from './nebula-input'
 
 const WEEKDAYS = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六']
@@ -211,14 +212,14 @@ function NebulaClockCore({
       </div>
       <div className="nebula-date-row">
         <button type="button" className="nebula-date-btn" onClick={onPrevDay} aria-label="前一天" title="前一天">
-          <Icon name="chevronLeft" size={13} />
+          <Icon name="chevronLeft" size={16} />
         </button>
         <div key={dayOffset} className="nebula-date" data-dir={dayDirRef.current}>
           {dayLabel}
           {displayDate.getMonth() + 1}月{displayDate.getDate()}日 · {WEEKDAYS[displayDate.getDay()]}
         </div>
         <button type="button" className="nebula-date-btn" onClick={onNextDay} aria-label="后一天" title="后一天">
-          <Icon name="chevronRight" size={13} />
+          <Icon name="chevronRight" size={16} />
         </button>
         {dayOffset !== 0 && (
           <button type="button" className="nebula-date-today" onClick={onToday}>
@@ -294,7 +295,10 @@ export default function NebulaHome({ onOpenSettings }: NebulaHomeProps): React.R
   const dismissSamples = useNebulaStore((s) => s.dismissSamples)
   const reducedMotion = usePrefersReducedMotion()
 
-  const [minute, setMinute] = useState(() => Math.floor(Date.now() / 60_000))
+  const [{ nowMs, todayStart }, setOrbitTime] = useState(() => {
+    const nowMs = Date.now()
+    return { nowMs, todayStart: startOfDay(nowMs) }
+  })
   const [dayOffset, setDayOffset] = useState(0)
   const [text, setText] = usePageDraft()
   const [preferKind, setPreferKind] = useState<'asteroid' | 'satellite' | undefined>(undefined)
@@ -344,12 +348,8 @@ export default function NebulaHome({ onOpenSettings }: NebulaHomeProps): React.R
 
   useEffect(() => {
     void initGoals()
-    const timer = window.setInterval(() => setMinute(Math.floor(Date.now() / 60_000)), 30_000)
-    return () => window.clearInterval(timer)
   }, [initGoals])
 
-  const nowMs = minute * 60_000
-  const todayStart = startOfDay(nowMs)
   const selectedDayStart = addDays(todayStart, dayOffset)
   const isToday = dayOffset === 0
   const targetWeekStart = getWeekStart(selectedDayStart)
@@ -408,10 +408,27 @@ export default function NebulaHome({ onOpenSettings }: NebulaHomeProps): React.R
     return sampleMode ? samplePlanets(selectedDayStart) : realSources
   }, [demoSandbox, sampleMode, selectedDayStart, realSources, categoryOverrides])
 
-  const planets: PlanetModel[] = useMemo(
+  const dayPlanets = useMemo(
     () => buildPlanets(effectiveSources, demoSandbox?.dayStart ?? selectedDayStart, nowMs, demoSandbox ? true : isToday),
     [effectiveSources, demoSandbox, selectedDayStart, nowMs, isToday]
   )
+  const { active: planets, visible: scenePlanets, canvas: canvasPlanets, refreshAt } = useMemo(
+    () => planetTimeline(dayPlanets, nowMs, isToday, reducedMotion),
+    [dayPlanets, nowMs, isToday, reducedMotion]
+  )
+  // React only changes the roster at time boundaries. Canvas handles the frames in between.
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      const now = Date.now()
+      const day = startOfDay(now)
+      // Let a midnight exit finish before replacing the entire orbit with the next day.
+      const finishing = isToday && !reducedMotion && day > todayStart &&
+        canvasPlanets.some(p => !p.sample && p.endAt <= day && p.endAt + DUST_END_MS > now)
+      setOrbitTime({ nowMs: now, todayStart: finishing ? todayStart : day })
+    }, Math.max(0, refreshAt - Date.now()))
+    return () => window.clearTimeout(timer)
+  }, [refreshAt, todayStart, isToday, reducedMotion, canvasPlanets])
+
   const planetKeys = useMemo(() => new Set(planets.map((planet) => planet.key)), [planets])
   const anchorKey = anchorPlanetKey(planets)
 
@@ -419,14 +436,15 @@ export default function NebulaHome({ onOpenSettings }: NebulaHomeProps): React.R
   const asteroidsSource = demoSandbox ? demoSandbox.asteroids : asteroidsAll
 
   const satellites: SceneSatellite[] = useMemo(() => {
+    const visibleKeys = new Set(scenePlanets.map((planet) => planet.key))
     return satellitesSource
       .filter((sat) => !sat.doneAt && (demoSandbox !== null || sampleMode || !sat.sample))
       .map((sat) => {
-        const planetKey = planetKeys.has(sat.planetKey) ? sat.planetKey : anchorKey
+        const planetKey = visibleKeys.has(sat.planetKey) ? sat.planetKey : anchorKey
         return planetKey ? { id: sat.id, title: sat.title, planetKey } : null
       })
       .filter((sat): sat is SceneSatellite => sat !== null)
-  }, [satellitesSource, demoSandbox, sampleMode, planetKeys, anchorKey])
+  }, [satellitesSource, demoSandbox, sampleMode, scenePlanets, anchorKey])
 
   const asteroids: SceneAsteroid[] = useMemo(() => {
     return asteroidsSource
@@ -440,8 +458,8 @@ export default function NebulaHome({ onOpenSettings }: NebulaHomeProps): React.R
   }, [asteroidsSource, demoSandbox, sampleMode])
 
   const gaps = useMemo(
-    () => computeOrbitGaps(planets, demoSandbox?.dayStart ?? selectedDayStart, nowMs, demoSandbox ? true : isToday, 20),
-    [planets, demoSandbox, selectedDayStart, nowMs, isToday]
+    () => computeOrbitGaps(dayPlanets, demoSandbox?.dayStart ?? selectedDayStart, nowMs, demoSandbox ? true : isToday, 20),
+    [dayPlanets, demoSandbox, selectedDayStart, nowMs, isToday]
   )
 
   const satCount = useMemo(() => {
@@ -733,7 +751,7 @@ export default function NebulaHome({ onOpenSettings }: NebulaHomeProps): React.R
         return
       }
       const activeDayStart = demoSandbox?.dayStart ?? selectedDayStart
-      const plan = planAsteroidAutoSchedule(pool, planets, activeDayStart, Date.now(), demoSandbox ? true : isToday)
+      const plan = planAsteroidAutoSchedule(pool, dayPlanets, activeDayStart, Date.now(), demoSandbox ? true : isToday)
       if (plan.scheduled.length === 0) {
         showToast('今天剩余轨道空档不足（需至少 20 分钟连续空隙）', 'warn')
         return
@@ -806,7 +824,7 @@ export default function NebulaHome({ onOpenSettings }: NebulaHomeProps): React.R
         showToast(`已将 ${okCount} 颗小行星见缝插针排入轨道${remainMsg}`)
       }
     },
-    [demoSandbox, asteroids, satellitesAll, asteroidsAll, planets, selectedDayStart, isToday, sampleMode, createEvent, removeAsteroidInStore, showToast]
+    [demoSandbox, asteroids, satellitesAll, asteroidsAll, dayPlanets, selectedDayStart, isToday, sampleMode, createEvent, removeAsteroidInStore, showToast]
   )
 
   // ---------------------------------------------------------------- scene
@@ -954,7 +972,7 @@ export default function NebulaHome({ onOpenSettings }: NebulaHomeProps): React.R
 
   useEffect(() => {
     sceneRef.current?.setData({
-      planets,
+      planets: canvasPlanets,
       satellites,
       asteroids,
       gaps,
@@ -962,7 +980,7 @@ export default function NebulaHome({ onOpenSettings }: NebulaHomeProps): React.R
       dayStart: selectedDayStart,
       isToday
     })
-  }, [planets, satellites, asteroids, gaps, nowMs, selectedDayStart, isToday])
+  }, [canvasPlanets, satellites, asteroids, gaps, nowMs, selectedDayStart, isToday])
 
   useEffect(() => {
     const scene = sceneRef.current
@@ -987,7 +1005,7 @@ export default function NebulaHome({ onOpenSettings }: NebulaHomeProps): React.R
 
   useEffect(() => {
     sceneRef.current?.remeasureLabels()
-  }, [satCount, planets, asteroids])
+  }, [satCount, scenePlanets, asteroids])
 
   useEffect(() => {
     if (!focusedPlanet || focusedPlanet.sample) {
@@ -1439,13 +1457,14 @@ export default function NebulaHome({ onOpenSettings }: NebulaHomeProps): React.R
 
       {/* Planet labels */}
       <div className="nebula-label-layer">
-        {planets.map((planet) => (
+        {scenePlanets.map((planet) => (
           <button
             key={planet.key}
             ref={labelRef(planet.key)}
             type="button"
             className="nebula-label"
-            data-state={planet.state}
+            disabled={!planetKeys.has(planet.key)}
+            data-state={planetKeys.has(planet.key) ? planet.state : 'expiring'}
             style={{ ['--gem' as string]: planet.hue.base }}
             onClick={() => openPlanetFocus(planet.key)}
             aria-label={`${formatTime(planet.startAt)} ${planet.title}${satCount.get(planet.key) ? `，${satCount.get(planet.key)} 颗卫星` : ''}`}
@@ -1637,7 +1656,7 @@ export default function NebulaHome({ onOpenSettings }: NebulaHomeProps): React.R
           <button
             key={value}
             type="button"
-            className={preset === value && !focusKey && !customView ? 'is-active' : ''}
+            aria-pressed={preset === value && !focusKey && !customView}
             onClick={() => choosePreset(value)}
             title={`${label}视角 (${keyHint})`}
           >
@@ -1646,7 +1665,7 @@ export default function NebulaHome({ onOpenSettings }: NebulaHomeProps): React.R
         ))}
         <button
           type="button"
-          className={focusKey && focusKey === nextPlanet?.key ? 'is-active' : ''}
+          aria-pressed={!!focusKey && focusKey === nextPlanet?.key}
           onClick={flyToNext}
           title="近看下一颗 (N)"
         >
@@ -1659,7 +1678,8 @@ export default function NebulaHome({ onOpenSettings }: NebulaHomeProps): React.R
         )}
         <button
           type="button"
-          className={`is-demo ${demoSandbox || sampleMode ? 'is-active' : ''}`}
+          className="is-demo"
+          aria-pressed={!!demoSandbox || sampleMode}
           onClick={sampleMode && !demoSandbox ? dismissSamples : toggleDemoSandbox}
           title={demoSandbox ? '退出演示星系' : sampleMode ? '隐藏示例星系' : '开启演示星系'}
         >
@@ -1958,7 +1978,7 @@ export default function NebulaHome({ onOpenSettings }: NebulaHomeProps): React.R
           aria-label="填入示例口令"
           title="试试三体口令示例"
         >
-          <Icon name="spark" size={15} />
+          <Icon name="orbit" size={18} />
         </button>
         <button
           type="button"
@@ -1979,7 +1999,7 @@ export default function NebulaHome({ onOpenSettings }: NebulaHomeProps): React.R
           <Icon name="image" size={16} />
         </button>
         <button type="submit" className="nebula-send" disabled={!text.trim() || submitting} aria-label="入轨">
-          <Icon name="arrowUp" size={16} />
+          <Icon name="arrowUp" size={19} strokeWidth={2} />
         </button>
       </form>
 

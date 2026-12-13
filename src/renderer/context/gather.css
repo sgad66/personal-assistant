@@ -1,0 +1,56 @@
+.gather-panel {
+  container: gather / inline-size;
+  min-width: 0;
+  color: var(--ink);
+  background: var(--surface);
+  padding: clamp(14px, 3vw, 22px);
+  border-radius: var(--r-lg);
+  border: 1px solid var(--line);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.gather-panel h3 { font-size: 18px; }
+.gather-panel h4 { font-size: 15px; }
+.gather-panel summary { cursor: pointer; }
+.gather-panel :is(p,small) { color: var(--ink-2); font-size: 13px; line-height: 1.65; }
+.gather-panel label { display: grid; gap: 5px; font-size: 13px; min-width: 0; }
+.gather-panel :is(input,select) {
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm, 10px);
+  background: var(--surface);
+  color: var(--ink);
+  padding: 7px 10px;
+  font-size: 14px;
+  min-height: 38px;
+  min-width: 0;
+  width: 100%;
+}
+.gather-stack { display: grid; gap: 12px; min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.gather-stack.gather-box { gap: 7px; }
+.gather-line, .gather-actions, .gather-share { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.gather-line { justify-content: space-between; }
+.gather-options, .gather-times, .gather-venue, .gather-base { display: grid; gap: 8px; align-items: center; }
+.gather-options { grid-template-columns: repeat(auto-fit, minmax(min(215px, 100%), 1fr)); align-items: stretch; }
+.gather-options .btn { align-self: end; margin-top: 5px; }
+.gather-times { grid-template-columns: repeat(auto-fit, minmax(min(265px, 100%), 1fr)); }
+.gather-times input { flex: 1; }
+.gather-base { grid-template-columns: 1fr 112px; }
+.gather-venue { grid-template-columns: minmax(0,1fr) 90px minmax(0,1.2fr) auto; }
+.gather-box {
+  padding: 14px;
+  border-radius: var(--r-md, 14px);
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--surface) 90%, var(--accent-soft));
+}
+.gather-share img { border-radius: var(--r-sm); max-width: 100%; height: auto; }
+.gather-share > div { flex: 1 1 240px; }
+.gather-panel [role="alert"] { color: var(--danger); margin-top: 12px; }
+@container gather (max-width: 470px) {
+  .gather-venue { grid-template-columns: minmax(0,1fr) 88px; margin-bottom: 4px; }
+  .gather-panel .btn { padding-inline: 11px; }
+  .gather-share { justify-content: center; }
+}
+@container gather (max-width: 300px) {
+  .gather-base { grid-template-columns: 1fr; }
+  .gather-times input { flex-basis: 100%; }
+}
