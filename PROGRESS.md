@@ -7,7 +7,7 @@
 - 主目录 npm run typecheck、npm run build、npm test -- --maxWorkers=4 --minWorkers=1（139 文件、1019 项）及 npm run e2e -- tests/e2e/font-presets.spec.ts tests/e2e/desktop.spec.ts（4 项）全部通过。空白检查通过。实测为本机 Windows，未制作安装包。字体无在途任务。
 - 其他未完成事项见 TODO。以下为并行 F35 启动记录，接手前先查实际进程和文件。
 
-- 2026-12-14 01:01 北京时间 · main / c39f420。F35 本机渲染。%LOCALAPPDATA%/pa-focus-video/f35 下 Wan2.2 TI2V 5B、UMT5 Q4_K_M 与 VAE 均验 SHA256。sd-cli 786ac39 Vulkan，loop.dgl --check 通过。render.py 依次生成 tea.avi、typing.avi，896×512、81 帧、20 步，首尾有姿势约束。端杯采样进行中。恢复先看 tea.log、typing.log、进程与 .avi，避免重复渲染。已核对布局与 e2e 自动同步差异；npm run typecheck、专注页面 47 项、全量 139 文件 1019 项通过。待成片的动作、循环与应用内验收。
+- 2026-12-14 01:13 北京时间 · main / ea6a6a0。F35 本机渲染，参数在 %LOCALAPPDATA%/pa-focus-video/f35。Wan2.2 TI2V 5B、UMT5 Q4_K_M 与 VAE 均验 SHA256。首轮 Vulkan 完成采样后在 384 像素块解码时 device lost，无成片。改用同版本已验散列的 CUDA 与分阶段保存，5 帧 decode.dgl 小片可解码。render-split.py 顺序生成 tea、typing，各 896×512、81 帧、20 步，首尾有姿势约束。恢复先查 *-sample.log、*-decode.log、.latent、.avi 和进程；已有 latent 可单独解码。布局与 e2e 变更见 c39f420。typecheck、专注页面 47 项、全量 139 文件 1019 项通过。待审片编码与应用内验收。
 
 ## 近期里程碑
 
