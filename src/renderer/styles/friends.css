@@ -406,12 +406,6 @@ html[data-ui-theme="pixel16"] .fr-composer :is(input:not([type="checkbox"]), sel
 @media (max-width: 780px) {
   .friends-page { --fr-pad: 6px; }
 }
-@media (max-height: 680px) {
-  .side-dock nav button { min-height: 48px; }
-  .side-dock { padding-block: 8px; }
-  .side-dock .side-brand { margin-bottom: 4px; }
-  .side-tools { padding-top: 5px; }
-}
 @media (max-width: 1020px) {
   html[data-ui-theme] .app-topbar .dock-tab, html[data-ui-theme="pixel16"] .app-topbar .pixel-tab { padding-inline: 7px; }
   html[data-ui-theme="pixel16"] .app-topbar .px-version-badge { display: none; }

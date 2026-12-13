@@ -1849,6 +1849,7 @@ html[data-ui-theme="nebula"] :focus-visible {
 
   .nebula-links {
     gap: 16px;
+    padding-block: 3px;
   }
 
   .nebula-views {
@@ -1891,7 +1892,8 @@ html[data-ui-theme="nebula"] :focus-visible {
   .nebula-core {
     top: 50%;
     gap: 2px;
-    max-width: 64vw;
+    width: max-content;
+    max-width: min(86vw, calc(100% - 12px));
   }
 
   .nebula-core::before {
@@ -1908,8 +1910,12 @@ html[data-ui-theme="nebula"] :focus-visible {
 
   .nebula-date {
     font-size: 11px;
-    letter-spacing: 0.18em;
+    letter-spacing: .08em;
+    white-space: nowrap;
   }
+
+  .nebula-date-row { gap: 4px; }
+  .nebula-date-today { white-space: nowrap; }
 
   .nebula-next {
     gap: 6px;

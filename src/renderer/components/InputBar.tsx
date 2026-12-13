@@ -308,7 +308,7 @@ export default function InputBar({
 
   const overLimit = text.length > LIMITS.textChars
   const busy = disabled || sending
-  const canSend = !sending && !overLimit && !recording && (text.trim().length > 0 || attachments.length > 0)
+  const canSend = !busy && !overLimit && !recording && (text.trim().length > 0 || attachments.length > 0)
   const voiceTitle = voiceReady ? '录一段语音' : `语音不可用：${blockedMessageOf('asr')}`
   const imageTitle = visionReady ? '选择图片' : `图片不可用：${blockedMessageOf('vision')}`
 
@@ -482,8 +482,9 @@ export default function InputBar({
             </button>
           </div>
         ) : (
-            <textarea
+          <textarea
             ref={textareaRef}
+            aria-label="对话输入框"
             value={text}
             onChange={(event) => setText(event.target.value)}
             onKeyDown={(event) => {
@@ -508,7 +509,6 @@ export default function InputBar({
             placeholder={UI_TEXT.inputPlaceholder}
             rows={2}
             maxLength={LIMITS.textChars}
-
           />
         )}
 
@@ -529,6 +529,7 @@ export default function InputBar({
               }}
               disabled={busy || recording}
               title={voiceTitle}
+              aria-label="语音"
             >
               <Icon name="mic" size={18} />
               <span>语音</span>
@@ -548,6 +549,7 @@ export default function InputBar({
               }}
               disabled={busy || recording}
               title={imageTitle}
+              aria-label="图片"
             >
               <Icon name="image" size={18} />
               <span>图片</span>
@@ -586,8 +588,8 @@ export default function InputBar({
       </div>
 
       <p className="composer-hint">
-        可连续输入，回答会依次输出；选中消息文字后点「引用」可带上下文提问 ·{' '}
         {sendKeyMode === 'enter' ? 'Enter 发送，Shift+Enter 换行' : 'Shift+Enter 发送，Enter 换行'}
+        {' · '}选中消息文字可引用追问
       </p>
     </footer>
   )

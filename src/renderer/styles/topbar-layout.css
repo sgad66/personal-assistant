@@ -83,6 +83,7 @@ html[data-nav-pos] .sidebar.app-topbar {
    ========================================================= */
 
 html[data-nav-pos="left"] .app-body {
+  --dock-width: 84px;
   flex-direction: row;
 }
 
@@ -96,12 +97,13 @@ html[data-nav-pos="left"][data-ui-theme="nebula"] .app-shell .page.agent-page {
 
 .side-dock {
   display: flex;
-  flex: 0 0 84px;
+  flex: 0 0 var(--dock-width);
+  min-width: 0;
   flex-direction: column;
   align-items: stretch;
   padding: 18px 10px 12px;
   overflow-y: auto;
-  scrollbar-width: thin;
+  scrollbar-width: none;
   background: color-mix(in srgb, var(--paper) 93%, transparent);
   border-right: 1px solid var(--line);
   color: var(--ink);
@@ -127,12 +129,14 @@ html[data-nav-pos="left"][data-ui-theme="nebula"] .app-shell .page.agent-page {
 }
 
 .side-dock .side-brand {
+  white-space: nowrap;
+  padding: 0;
   font-size: 14px;
   font-weight: 750;
   margin-bottom: 16px;
 }
 
-.side-dock nav button { min-height: clamp(46px, calc((100vh - 238px) / 8), 60px); }
+.side-dock nav button { min-height: clamp(44px, calc((100vh - 258px) / 8), 60px); }
 .side-dock button:hover { background: color-mix(in srgb, currentColor 7%, transparent); }
 .side-dock nav [aria-current="page"] {
   color: var(--accent-text);
@@ -241,11 +245,14 @@ html[data-ui-theme="pixel16"] .agent-rail .agent-rail-btn {
 }
 
 @media (max-width: 780px) {
-  .side-dock { flex-basis: 64px; padding-inline: 4px; }
+  html[data-nav-pos="left"] .app-body { --dock-width: 64px; }
+  .side-dock { padding-inline: 4px; }
+  .side-dock .side-brand { font-size: 12px; }
   .chat-capabilities { display: none; }
   .chat-heading { gap: 12px; }
   .page.agent-page .agent-rail {
     display: flex;
+    gap: 8px;
   }
 
   .agent-rail .page-top-actions.agent-rail-actions,
@@ -270,4 +277,105 @@ html[data-ui-theme="pixel16"] .agent-rail .agent-rail-btn {
     padding: 0 12px;
     gap: 6px;
   }
+}
+
+@media (max-height: 675px) {
+  .side-dock { padding-block: 8px; }
+  .side-dock .side-brand { margin-bottom: 4px; }
+  .side-dock nav, .side-tools, .side-dock button { gap: 3px; }
+  .side-tools { padding-top: 5px; }
+  .side-dock nav button { min-height: clamp(41px, calc((100vh - 200px) / 8), 56px); }
+}
+
+@media (max-height: 535px) {
+  .side-dock .side-brand { display: none; }
+  .side-dock nav button {
+    flex-direction: row;
+    gap: 4px;
+    min-height: clamp(31px, calc((100vh - 160px) / 8), 44px);
+  }
+  .side-dock nav button svg { width: 16px; height: 16px; }
+  .side-tools button { min-height: 32px; }
+}
+
+@media (max-width: 760px) {
+  html[data-ui-theme] .sidebar.app-topbar .dock-brand { display: inline-flex; }
+  html[data-ui-theme="pixel16"] .px-topbar .dock-brand-name { display: inline; }
+  html[data-ui-theme="pixel16"] .px-topbar .px-brand-icon { width: 26px; height: 26px; }
+  html[data-ui-theme="nebula"] .app-topbar .nebula-links { gap: 12px; }
+  html[data-ui-theme="nebula"][data-nav-pos="center"] .app-shell:not(.is-home-locked) .page {
+    padding-top: 12px;
+  }
+  html[data-ui-theme="nebula"] .app-shell:not(.is-home-locked) .app-topbar {
+    position: relative;
+    flex-shrink: 0;
+  }
+}
+
+/* Keep the conversation and the send action on screen even at minimum window size. */
+@media (max-width: 700px) {
+  .page.agent-page .agent-rail {
+    flex-wrap: nowrap;
+    gap: 6px;
+    padding: 8px;
+  }
+  .page.agent-page .agent-rail .chat-summary { flex: 1 1 auto; min-width: 0; }
+  .agent-rail .chat-heading { gap: 4px 8px; }
+  .agent-rail .chat-provider { gap: 4px; font-size: 11px; }
+  .page.agent-page .agent-rail .page-top-actions, .agent-rail .agent-rail-nav {
+    flex-wrap: nowrap;
+    gap: 5px;
+  }
+  .agent-rail .agent-rail-btn { padding-inline: 8px; white-space: nowrap; }
+  html[data-ui-theme] .page.agent-page .agent-rail .agent-rail-btn:not(.agent-new-chat-btn) {
+    flex: 0 0 34px;
+    min-width: 34px;
+    width: 34px;
+    height: 34px;
+    padding: 0;
+    justify-content: center;
+  }
+  .agent-rail .agent-rail-btn:not(.agent-new-chat-btn) span { display: none; }
+  .agent-rail .agent-rail-nav { flex: none; }
+  .agent-rail .agent-rail-btn svg { flex: none; }
+  .agent-page .agent-scroll { padding-inline: 10px; }
+  .agent-page .agent-empty { padding: 18px 12px; }
+  .agent-empty .mascot-dango { width: 56px; height: 56px; }
+  .agent-empty h2 { font-size: 21px; }
+  .agent-empty .prompt-chips { margin-top: 14px; gap: 6px; }
+  .agent-page .composer-wrap { padding-inline: 10px; }
+  .agent-page .composer-tools, .agent-page .composer-toolbar { flex-wrap: nowrap; }
+  .composer-toolbar .tool-button { padding-inline: 7px; }
+  .composer-toolbar .composer-submit { gap: 6px; }
+}
+
+@media (max-width: 480px) {
+  .page.agent-page .agent-rail .page-top-copy h1 { font-size: 17px; }
+  .agent-rail .chat-heading { flex-direction: column; align-items: flex-start; gap: 1px; }
+  .agent-rail .chat-provider { max-width: 90px; overflow: hidden; white-space: nowrap; }
+  .agent-page .composer-hint { display: none; }
+  .agent-page .composer-toolbar .char-count { font-size: 10px; }
+  .composer-tools .tool-button span { display: none; }
+  .composer-tools .tool-button { width: 34px; justify-content: center; }
+}
+
+@media (max-height: 560px) {
+  html:is([data-ui-theme="classic"], [data-ui-theme="nebula"]) .page.agent-page {
+    padding-bottom: 0;
+    padding-inline: 0;
+  }
+  html[data-ui-theme] .app-shell .page.agent-page .agent-rail { padding-block: 5px !important; }
+  .agent-page .agent-empty { padding: 10px; }
+  .agent-empty > .mascot-dango, .agent-empty > p, .agent-page .composer-hint { display: none; }
+  .agent-empty h2 { margin-top: 0; font-size: 18px; }
+  .agent-empty .prompt-chips { gap: 5px; margin-top: 8px; }
+  .agent-empty .prompt-chip { min-height: 28px; padding: 4px 8px; }
+  html[data-ui-theme] .agent-page .agent-scroll { padding-block: 6px 10px; mask-image: none; }
+  .agent-page .composer-wrap { padding-block: 4px 8px; max-height: 55%; overflow-y: auto; }
+  .agent-page .composer { padding: 6px 8px; border-radius: 14px; }
+  .agent-page .composer textarea { min-height: 38px; max-height: 14vh; line-height: 1.4; padding-block: 2px; }
+  .agent-page .composer-toolbar { padding-top: 2px; }
+  .agent-page .composer-toolbar .send-button { height: 32px; width: 32px; }
+  .agent-page .composer-error, .agent-page .inline-confirm { flex-wrap: wrap; }
+  .agent-page .composer-error > span { min-width: 120px; }
 }

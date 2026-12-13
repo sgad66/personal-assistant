@@ -1,14 +1,13 @@
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useState } from 'react'
 import type { ConversationSummaryItemDto } from '@shared/ipc-contracts'
 import { DAY_MS, formatDateLabel, formatTime, startOfDay } from '@shared/time-kit'
 import Icon from './Icon'
+import DrawerLayer from './DrawerLayer'
 
 interface ConversationHistoryDrawerProps {
-  readonly open: boolean
   readonly busy: boolean
   readonly conversations: readonly ConversationSummaryItemDto[]
   readonly hasActiveMessages: boolean
-  readonly returnFocusRef: React.RefObject<HTMLButtonElement | null>
   readonly onClose: () => void
   readonly onNewConversation: () => Promise<void>
   readonly onSelectConversation: (conversationId: string) => Promise<void>
@@ -24,48 +23,17 @@ function formatConversationTime(ts: number): string {
 }
 
 export default function ConversationHistoryDrawer({
-  open,
   busy,
   conversations,
   hasActiveMessages,
-  returnFocusRef,
   onClose,
   onNewConversation,
   onSelectConversation,
   onDeleteConversation
-}: ConversationHistoryDrawerProps): React.ReactElement | null {
-  const closeButtonRef = useRef<HTMLButtonElement | null>(null)
+}: ConversationHistoryDrawerProps): React.ReactElement {
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | undefined>(undefined)
   const [deletingId, setDeletingId] = useState<string | undefined>(undefined)
   const [deleteErrorId, setDeleteErrorId] = useState<string | undefined>(undefined)
-
-  useEffect(() => {
-    if (!open) {
-      setConfirmDeleteId(undefined)
-      setDeletingId(undefined)
-      setDeleteErrorId(undefined)
-      return
-    }
-    const opener = returnFocusRef.current
-    closeButtonRef.current?.focus()
-    const onKey = (event: KeyboardEvent): void => {
-      if (event.key !== 'Escape' || event.isComposing || event.keyCode === 229) return
-      event.preventDefault()
-      onClose()
-      opener?.focus({ preventScroll: true })
-    }
-    window.addEventListener('keydown', onKey)
-    return () => {
-      window.removeEventListener('keydown', onKey)
-    }
-  }, [open, onClose, returnFocusRef])
-
-  if (!open) return null
-
-  const handleClose = (): void => {
-    onClose()
-    returnFocusRef.current?.focus({ preventScroll: true })
-  }
 
   const handleConfirmDelete = async (conversationId: string): Promise<void> => {
     if (busy || deletingId !== undefined) return
@@ -81,25 +49,26 @@ export default function ConversationHistoryDrawer({
   }
 
   return (
-    <div className="drawer-layer" onClick={handleClose}>
-      <aside
-        className="event-drawer history-drawer"
-        role="dialog"
-        aria-modal="true"
-        aria-label="历史对话"
-        onClick={(event) => event.stopPropagation()}
-      >
+    <DrawerLayer label="历史对话" busy={deletingId !== undefined} onDismiss={onClose}
+      onEscape={() => {
+        if (confirmDeleteId === undefined) onClose()
+        else {
+          setConfirmDeleteId(undefined)
+          setDeleteErrorId(undefined)
+        }
+      }}>
+      <aside className="event-drawer history-drawer">
         <div className="history-drawer-head">
           <div>
             <h2>历史对话</h2>
             <p className="history-drawer-sub">切换或新建对话不会影响日程、目标与长期记忆</p>
           </div>
           <button
-            ref={closeButtonRef}
             type="button"
             className="btn btn-quiet btn-sm history-drawer-close"
             aria-label="关闭历史对话"
-            onClick={handleClose}
+            disabled={deletingId !== undefined}
+            onClick={onClose}
           >
             <Icon name="close" size={16} />
           </button>
@@ -140,7 +109,7 @@ export default function ConversationHistoryDrawer({
                   <button
                     type="button"
                     className="history-item-main"
-                    disabled={busy || deleting}
+                    disabled={busy || deletingId !== undefined}
                     onClick={() => void onSelectConversation(item.conversationId)}
                   >
                     <div className="history-item-top">
@@ -201,6 +170,6 @@ export default function ConversationHistoryDrawer({
           )}
         </div>
       </aside>
-    </div>
+    </DrawerLayer>
   )
 }

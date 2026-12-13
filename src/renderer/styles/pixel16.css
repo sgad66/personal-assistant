@@ -498,7 +498,7 @@ html[data-ui-theme="pixel16"] .px-home-stage {
 /* Solar Dial (24h Draggable Arc) */
 html[data-ui-theme="pixel16"] .px-solar-wrap {
   position: relative;
-  width: min(326px, 84vw);
+  width: min(326px, 100%);
   height: clamp(104px, 18vh, 158px);
   flex: none;
   user-select: none;

@@ -1,7 +1,7 @@
 import React, { useLayoutEffect, useRef } from 'react'
 import { createPortal } from 'react-dom'
 
-interface ScheduleDrawerProps {
+interface DrawerLayerProps {
   readonly label: string
   readonly busy: boolean
   readonly onDismiss: () => void
@@ -10,9 +10,9 @@ interface ScheduleDrawerProps {
 }
 
 /** A native modal keeps focus inside and covers the whole window, even on a scrolled page. */
-export default function ScheduleDrawer({
+export default function DrawerLayer({
   label, busy, onDismiss, onEscape = onDismiss, children
-}: ScheduleDrawerProps): React.ReactElement {
+}: DrawerLayerProps): React.ReactElement {
   const ref = useRef<HTMLDialogElement>(null)
   const pressedOutside = useRef(false)
 
@@ -26,7 +26,7 @@ export default function ScheduleDrawer({
   return createPortal(
     <dialog
       ref={ref}
-      className="drawer-layer schedule-drawer"
+      className="drawer-layer"
       aria-label={label}
       aria-modal="true"
       onCancel={(event) => {

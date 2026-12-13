@@ -183,6 +183,9 @@ html[data-ui-theme="pixel16"] .focus-view-buttons .focus-view-button[aria-presse
   margin-top: 8px;
 }
 
+.focus-empty .focus-actions button { min-height: 34px; padding-inline: 14px; }
+.focus-empty p { text-wrap: balance; }
+
 .focus-feedback {
   margin: 6px 8px 0;
   color: var(--ink-2);

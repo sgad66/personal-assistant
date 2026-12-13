@@ -75,7 +75,6 @@ export default function AgentPage({ onOpenSettings }: AgentPageProps): React.Rea
   const [historyOpen, setHistoryOpen] = useState(false)
   const [newChatNotice, setNewChatNotice] = useState<{ readonly archivedId?: string } | undefined>(undefined)
   const scrollRef = useRef<HTMLDivElement | null>(null)
-  const historyBtnRef = useRef<HTMLButtonElement | null>(null)
   const newChatActionRef = useRef<() => Promise<void>>(async () => undefined)
   const resolvedStates = channelStates ?? DEFAULT_CHANNEL_STATES
 
@@ -118,7 +117,7 @@ export default function AgentPage({ onOpenSettings }: AgentPageProps): React.Rea
       clearError()
       clearQuotes()
       setImportContext(undefined)
-      document.querySelector<HTMLTextAreaElement>('.composer textarea')?.focus()
+      window.requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('.composer textarea')?.focus())
       return
     }
     const res = await startNewConversation()
@@ -357,9 +356,9 @@ export default function AgentPage({ onOpenSettings }: AgentPageProps): React.Rea
           </button>
           <nav className="agent-rail-nav" aria-label="对话导航">
             <button
-              ref={historyBtnRef}
               type="button"
               className="btn btn-quiet btn-sm agent-rail-btn agent-history-btn"
+              aria-label="历史对话"
               aria-expanded={historyOpen}
               aria-haspopup="dialog"
               title="查看并切换历史对话"
@@ -373,6 +372,7 @@ export default function AgentPage({ onOpenSettings }: AgentPageProps): React.Rea
               type="button"
               className="btn btn-quiet btn-sm agent-rail-btn"
               title="查看本周日程"
+              aria-label="本周日程"
               onClick={() => navigate('week')}
             >
               <Icon name="week" size={15} />
@@ -385,6 +385,7 @@ export default function AgentPage({ onOpenSettings }: AgentPageProps): React.Rea
             type="button"
             className="btn btn-quiet btn-sm agent-rail-btn"
             title="配置 AI 连接"
+            aria-label="连接设置"
             onClick={onOpenSettings}
           >
             <Icon name="settings" size={15} />
@@ -482,17 +483,17 @@ export default function AgentPage({ onOpenSettings }: AgentPageProps): React.Rea
       />
       </div>
 
-      <ConversationHistoryDrawer
-        open={historyOpen}
-        busy={busy}
-        conversations={conversations}
-        hasActiveMessages={messages.length > 0}
-        returnFocusRef={historyBtnRef}
-        onClose={() => setHistoryOpen(false)}
-        onNewConversation={handleNewConversation}
-        onSelectConversation={handleSelectConversation}
-        onDeleteConversation={handleDeleteConversation}
-      />
+      {historyOpen && (
+        <ConversationHistoryDrawer
+          busy={busy}
+          conversations={conversations}
+          hasActiveMessages={messages.length > 0}
+          onClose={() => setHistoryOpen(false)}
+          onNewConversation={handleNewConversation}
+          onSelectConversation={handleSelectConversation}
+          onDeleteConversation={handleDeleteConversation}
+        />
+      )}
     </main>
   )
 }
