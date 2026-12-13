@@ -25,4 +25,5 @@
 ## 容易混淆的入口
 
 - `renderer/components/home/home-layout.ts` 定义首页板块顺序与停靠，`renderer/home-layout.ts` 定义看板组件和预设。手动回顾本在 `renderer/components/home/review-book-storage.ts`，定时回顾由 `main/services/care-service.ts` 处理。
+- 专注场景由 `renderer/focus/SceneBackdrop.tsx` 驱动。背景与动效以原画 1672×941 坐标对齐，`scene-effects.ts` 调用 `page-turn.ts` 与 `trail-grass.ts`。更换图书馆或山径插画时需要复核书脊、草根位置。
 - 启动与打包路径相对仓库根目录。批处理入口 → `scripts/launcher/launch.cjs`，媒体处理见 `scripts/media.py`。构建配置在 `electron.vite.config.ts` 与 `package.json`，编译到 `out/`，安装包到 `release/`。启动器测试搜 `launcher-`，桌面端到端测试见 `tests/e2e/`。

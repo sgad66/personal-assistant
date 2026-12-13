@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react'
 import type { UiStyle } from '../stores/preferences-store'
 import { scenes, type FocusScene } from './scenes'
 import { drawCompanion } from './companion'
+import { pageTurnPhase } from './page-turn'
 import { drawPlanet } from './planet'
 import { drawScene } from './scene-effects'
 
@@ -34,7 +35,8 @@ export default function SceneBackdrop({ scene, activity, style, motion, progress
     const actor = character.current?.getContext('2d')
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)')
     const interval = 1000 / (pixel ? 12 : 20)
-    let frame: number | undefined
+    let frame = 0
+    let timeout = 0
 
     function paint(): void {
       if (!ctx) return
@@ -54,24 +56,39 @@ export default function SceneBackdrop({ scene, activity, style, motion, progress
       actor.restore()
     }
 
+    function stop(): void {
+      window.cancelAnimationFrame(frame)
+      window.clearTimeout(timeout)
+    }
+
     function sync(): void {
-      window.clearInterval(frame)
+      stop()
       if (document.hidden) return
       paint()
       if (!playing || reduced.matches || !motion) return
       let previous = performance.now()
-      frame = window.setInterval(() => {
+      const tick = (): void => {
         const now = performance.now()
         time.current += Math.min(now - previous, 200) * (motion / 55) / 1000
         previous = now
         paint()
-      }, interval)
+        schedule()
+      }
+      function schedule(): void {
+        // Only the fast-moving edge of a lifted sheet needs a frame per refresh.
+        if (!pixel && scene === 'library' && pageTurnPhase(time.current)) {
+          frame = window.requestAnimationFrame(tick)
+        } else {
+          timeout = window.setTimeout(tick, interval)
+        }
+      }
+      schedule()
     }
     sync()
     document.addEventListener('visibilitychange', sync)
     reduced.addEventListener('change', sync)
     return () => {
-      window.clearInterval(frame)
+      stop()
       document.removeEventListener('visibilitychange', sync)
       reduced.removeEventListener('change', sync)
     }

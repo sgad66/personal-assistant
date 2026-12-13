@@ -1,4 +1,6 @@
 import type { FocusScene } from './scenes'
+import { drawPageTurn } from './page-turn'
+import { drawTrailGrass } from './trail-grass'
 
 // All coordinates in this layer are anchored to the original 1672 × 941 paintings.
 // Periodic paths and the active timer's fraction are enough to reconstruct a frame.
@@ -24,29 +26,6 @@ function motes(ctx: Brush, t: number, stars: boolean): void {
     ctx.arc(x, y, .8 + (i % 5) * .36, 0, tau)
     ctx.fill()
   }
-  ctx.globalAlpha = 1
-}
-
-function turnPage(ctx: Brush, t: number): void {
-  const phase = (t + 3) % 14
-  if (phase > 3.2) return
-  const angle = Math.PI * (.5 - .5 * Math.cos(Math.PI * phase / 3.2))
-  const lift = Math.sin(angle)
-  const x = 310 + Math.cos(angle) * 138
-  const y = 831 - lift * 118
-  ctx.globalAlpha = Math.min(1, lift * 6)
-  const shade = ctx.createLinearGradient(310, 835, x, y)
-  shade.addColorStop(0, '#b37542')
-  shade.addColorStop(.38, '#ffe6b4')
-  shade.addColorStop(1, '#fff7d9')
-  ctx.fillStyle = shade
-  ctx.beginPath()
-  ctx.moveTo(310, 838)
-  ctx.quadraticCurveTo((310 + x) / 2 + 15 * lift, y - 25, x, y)
-  ctx.lineTo(x + 28, y - 30)
-  ctx.quadraticCurveTo((310 + x) / 2 + 45 * lift, y - 48, 338, 805)
-  ctx.closePath()
-  ctx.fill()
   ctx.globalAlpha = 1
 }
 
@@ -136,7 +115,7 @@ function study(ctx: Brush, t: number, progress: number): void {
   }
 }
 
-function sunrise(ctx: Brush, t: number, progress: number): void {
+function sunrise(ctx: Brush, progress: number): void {
   // A growing halo joins the crest of the ridge to the rising sun.
   const y = 444 - progress * 47
   glow(ctx, 277, 438, 122, '#ffcd52ef')
@@ -145,16 +124,6 @@ function sunrise(ctx: Brush, t: number, progress: number): void {
   ctx.beginPath()
   ctx.arc(277, y, 20, 0, tau)
   ctx.fill()
-  ctx.lineWidth = 2.6
-  for (let i = 0; i < 94; i++) {
-    const x = i % 2 ? 1030 + (113 * i) % 217 : 1450 + (i * 53 % 235)
-    const y0 = 938 - (i % 2 ? 24 : 80) - i * 43 % 82
-    ctx.strokeStyle = i % 3 ? '#a8ab43b0' : '#ecb74fc2'
-    ctx.beginPath()
-    ctx.moveTo(x, y0)
-    ctx.quadraticCurveTo(x, y0 - 19, x + 13 + Math.sin(t * 1.4 + x / 173) * 9, y0 - 17 - i % 21)
-    ctx.stroke()
-  }
 }
 
 function curtain(ctx: Brush, t: number): void {
@@ -187,9 +156,12 @@ export function drawScene(ctx: Brush, scene: FocusScene, t: number, progress: nu
     glow(ctx, scene === 'code' ? 1200 : 1385, scene === 'code' ? 415 : 160,
       125 + progress * 200, 'rgba(255,184,84,' + (.13 + progress * .28) + ')')
   } else {
-    if (scene === 'library') turnPage(ctx, t)
+    if (scene === 'library') drawPageTurn(ctx, t)
     if (scene === 'study') study(ctx, t, progress)
-    if (scene === 'trail') sunrise(ctx, t, progress)
+    if (scene === 'trail') {
+      sunrise(ctx, progress)
+      drawTrailGrass(ctx, t)
+    }
     if (scene === 'studio') curtain(ctx, t)
     glow(ctx, 160 + 475 * progress, 440 + progress * 325,
       460 + progress * 300, 'rgba(255,192,96,' + (.09 + .38 * progress) + ')')
