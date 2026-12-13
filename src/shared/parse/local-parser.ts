@@ -101,7 +101,7 @@ function localGoal(text: string, referenceTime: number): ParseResult | undefined
     intentKind: 'goal',
     candidates: [],
     goals: [goal],
-    replyText: `好的，我会按计划跟进「${title}」，每次检查后在这里告诉你进度。`,
+    replyText: `请在目标页确认「${title}」的步骤，确认后我会按计划跟进。`,
     confidence: 0.85
   }
 }

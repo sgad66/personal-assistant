@@ -1,4 +1,5 @@
 import type { Goal } from '@shared/domain/types'
+import { compareGoals } from '@shared/goals/schedule'
 import type { Result } from '@shared/result'
 import type { DataStore } from './data-store'
 
@@ -6,14 +7,7 @@ export class GoalRepository {
   constructor(private readonly store: DataStore) {}
 
   list(): Result<Goal[]> {
-    return this.store.read((draft) =>
-      draft.goals.slice().sort((a, b) => {
-        const weight = (goal: Goal): number => (goal.status === 'active' ? 0 : goal.status === 'paused' ? 1 : 2)
-        const byStatus = weight(a) - weight(b)
-        if (byStatus !== 0) return byStatus
-        return a.nextRunAt - b.nextRunAt
-      })
-    )
+    return this.store.read((draft) => draft.goals.slice().sort(compareGoals))
   }
 
   find(goalId: string): Goal | undefined {

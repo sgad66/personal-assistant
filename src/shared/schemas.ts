@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { GOAL_STEP_LENGTH, GOAL_STEP_LIMIT } from './goals/plan'
 import { REMINDER_PRESENTATIONS } from './reminder/presentation'
 
 export const LIMITS = {
@@ -173,9 +174,16 @@ export const parseResultSchema = z.object({
   confidence: z.number().min(0).max(1)
 })
 
-export const goalCreateInputSchema = z.object({
+export const goalStepsSchema = z.array(z.string().trim().min(1).max(GOAL_STEP_LENGTH)).min(1).max(GOAL_STEP_LIMIT)
+
+export const goalPlanInputSchema = z.object({
   title: z.string().trim().min(1).max(50),
-  instruction: z.string().trim().min(1).max(300),
+  instruction: z.string().trim().min(1).max(300)
+})
+
+export const goalCreateInputSchema = goalPlanInputSchema.extend({
+  steps: goalStepsSchema.optional(),
+  draftId: z.string().min(1).max(128).optional(),
   cadence: z.enum(['once', 'daily', 'weekdays', 'weekly', 'interval']),
   hour: z.number().int().min(0).max(23).optional(),
   minute: z.number().int().min(0).max(59).optional(),
@@ -191,6 +199,11 @@ export const goalStatusActionSchema = z.object({
 
 export const goalIdSchema = z.object({
   goalId: z.string().min(1).max(128)
+})
+
+export const goalStepRequestSchema = goalIdSchema.extend({
+  stepIndex: z.number().int().min(0).lt(GOAL_STEP_LIMIT),
+  done: z.boolean()
 })
 
 export const memoryKindSchema = z.enum([

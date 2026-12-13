@@ -1,5 +1,6 @@
 import type { FailureCategory, Result } from '@shared/result'
-import type { CareKind, MemoryCandidate } from '@shared/domain/types'
+import type { CareKind, GoalStep, MemoryCandidate } from '@shared/domain/types'
+import type { GoalPlanInput } from '@shared/ipc-contracts'
 import type { PresetId } from '@shared/ai/preset-catalog'
 import type { ParseRequest, ParseResult } from '@shared/parse/types'
 import type { FocusGraph } from '@shared/focus-graph'
@@ -51,6 +52,7 @@ export interface ITextUnderstandingProvider {
   generateReview?(system: string, input: string): Promise<Result<string>>
   parse(request: ParseRequest, options?: ParseCallOptions): Promise<Result<ParseResult>>
   recommend?(request: RecommendationRequest): Promise<Result<readonly RecommendationIdea[]>>
+  planGoal?(request: GoalPlanInput): Promise<Result<{ readonly steps: readonly string[] }>>
   checkGoal?(request: GoalCheckRequest): Promise<Result<GoalCheckResult>>
   summarizeConversation?(request: SummaryRequest): Promise<Result<string>>
   extractMemories?(request: MemoryExtractionRequest): Promise<Result<readonly MemoryCandidate[]>>
@@ -120,6 +122,7 @@ export interface GoalCheckRequest {
     readonly instruction: string
     readonly cadence: string
     readonly progress: number
+    readonly steps?: readonly GoalStep[]
     readonly progressNote?: string
     readonly nextStep?: string
     readonly checkpoints: readonly {

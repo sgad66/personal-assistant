@@ -1,12 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react'
-import type { GoalCadence } from '@shared/domain/types'
 import type { GoalCreateInput, GoalView } from '@shared/ipc-contracts'
-import {
-  DAY_MS,
-  formatDateLabel,
-  formatLocalDate,
-  formatTime
-} from '@shared/time-kit'
+import { formatDateLabel, formatTime } from '@shared/time-kit'
 import {
   goalCadenceLabel,
   goalNextRunLabel,
@@ -16,24 +10,7 @@ import {
 import { useNavigationStore } from '../stores/navigation-store'
 import { useGoalStore } from '../stores/goal-store'
 import Icon from '../components/Icon'
-
-const WEEKDAYS = [
-  { value: 1, label: '周一' },
-  { value: 2, label: '周二' },
-  { value: 3, label: '周三' },
-  { value: 4, label: '周四' },
-  { value: 5, label: '周五' },
-  { value: 6, label: '周六' },
-  { value: 0, label: '周日' }
-] as const
-
-const CADENCES: readonly { value: GoalCadence; label: string; hint: string }[] = [
-  { value: 'daily', label: '每天', hint: '每天固定时间回来看一次' },
-  { value: 'weekdays', label: '工作日', hint: '周一到周五，跳过周末' },
-  { value: 'weekly', label: '每周', hint: '每周固定一天检查' },
-  { value: 'interval', label: '间隔', hint: '每隔一段时间检查一次' },
-  { value: 'once', label: '一次', hint: '只在指定时间跟进一次' }
-]
+import { GoalComposer } from '../components/GoalComposer'
 
 export default function GoalsPage(): React.ReactElement {
   const goals = useGoalStore((state) => state.goals)
@@ -43,6 +20,7 @@ export default function GoalsPage(): React.ReactElement {
   const init = useGoalStore((state) => state.init)
   const refresh = useGoalStore((state) => state.refresh)
   const create = useGoalStore((state) => state.create)
+  const setStep = useGoalStore((state) => state.setStep)
   const setStatus = useGoalStore((state) => state.setStatus)
   const remove = useGoalStore((state) => state.remove)
   const runGoal = useGoalStore((state) => state.run)
@@ -50,7 +28,7 @@ export default function GoalsPage(): React.ReactElement {
   const navigate = useNavigationStore((state) => state.navigate)
 
   const [now, setNow] = useState(() => Date.now())
-  const [composerOpen, setComposerOpen] = useState(false)
+  const [composer, setComposer] = useState<{ example?: GoalCreateInput; draft?: GoalView }>()
   const [expanded, setExpanded] = useState<string | undefined>(undefined)
   const [confirmDelete, setConfirmDelete] = useState<string | undefined>(undefined)
 
@@ -102,27 +80,27 @@ export default function GoalsPage(): React.ReactElement {
       <header className="page-top">
         <div className="page-top-copy">
           <h1>目标</h1>
-          <p>按设定的时间跟进，记录会保存在对话里。</p>
+          <p>AI 拆解目标，确认后按时跟进。每完成一步，勾选更新进度。</p>
         </div>
         <div className="page-top-actions">
           <button type="button" className="btn btn-quiet" onClick={() => navigate('agent')}>
             <Icon name="bubble" size={17} />
-            去对话创建
+            去对话
           </button>
           <button
             type="button"
             className="btn btn-primary"
-            aria-expanded={composerOpen}
-            onClick={() => setComposerOpen((open) => !open)}
+            aria-expanded={Boolean(composer)}
+            onClick={() => setComposer(composer ? undefined : {})}
           >
-            <Icon name={composerOpen ? 'close' : 'plus'} size={17} />
-            {composerOpen ? '收起' : '新建目标'}
+            <Icon name={composer ? 'close' : 'plus'} size={17} />
+            {composer ? '关闭编辑' : '新建目标'}
           </button>
         </div>
       </header>
 
       <div className="goals-scroll">
-        {goals.length > 0 && (
+        {goals.some(goal => goal.status !== 'draft') && !composer && (
           <section className="goals-summary" aria-label="目标概览">
             <div className="goals-summary-item">
               <p>跟进中</p>
@@ -151,31 +129,32 @@ export default function GoalsPage(): React.ReactElement {
           </div>
         )}
 
-        {composerOpen && (
+        {composer && (
           <GoalComposer
+            key={composer.draft?.goalId ?? 'new'}
+            {...composer}
             onCreate={async (input) => {
               const ok = await create(input)
-              if (ok) setComposerOpen(false)
+              if (ok) setComposer(undefined)
               return ok
             }}
-            onCancel={() => setComposerOpen(false)}
+            onCancel={() => setComposer(undefined)}
           />
         )}
 
-        {goals.length === 0 && !loading && !composerOpen && (
-          <EmptyGoals
-            onCreateExample={async (input) => {
-              const ok = await create(input)
-              if (!ok) setComposerOpen(true)
-            }}
-          />
+        {goals.length === 0 && !loading && !composer && (
+          <EmptyGoals onExample={(example) => setComposer({ example })} />
         )}
-        {goals.length > 0 && (
+        {goals.length > 0 && !composer && (
           <section className="goal-list" aria-label="目标列表">
             {goals.map((goal) => {
               const isRunning = running[goal.goalId] === true || goal.running
               const tone = goalProgressTone(goal.status, goal.progress)
               const expandedHere = expanded === goal.goalId
+              const draft = goal.status === 'draft'
+              const expired = goal.cadence === 'once' && (goal.onceAt ?? 0) <= now
+              const completed = goal.steps?.filter(step => step.done).length
+              const next = goal.steps?.findIndex(step => !step.done)
               return (
                 <article key={goal.goalId} className={`goal-card tone-${tone}`}>
                   <header className="goal-card-head">
@@ -191,12 +170,33 @@ export default function GoalsPage(): React.ReactElement {
 
                   {goal.instruction !== goal.title && <p className="goal-instruction">{goal.instruction}</p>}
 
-                  <div className="goal-progress-row">
-                    <div className="goal-progress" aria-hidden="true">
-                      <span style={{ width: `${goal.progress}%` }} />
+                  {draft ? (
+                    <p className="goal-next-step">已拆解为 {goal.steps?.length ?? 0} 步。确认计划后，助理才会开始跟进。</p>
+                  ) : (
+                    <div className="goal-progress-row">
+                      {goal.steps && <span className="goal-count">已完成 {completed} / {goal.steps.length} 步</span>}
+                      <div className="goal-progress" role="progressbar" aria-label={`${goal.title}进度`}
+                        aria-valuenow={goal.progress} aria-valuemin={0} aria-valuemax={100}>
+                        <span style={{ width: `${goal.progress}%` }} />
+                      </div>
+                      <strong>{goal.progress}%</strong>
                     </div>
-                    <strong>{goal.progress}%</strong>
-                  </div>
+                  )}
+
+                  {!draft && goal.steps && (
+                    <ul className="goal-checklist">
+                      {goal.steps.map((step, stepIndex) => (
+                        <li key={stepIndex} className={step.done ? 'is-done' : ''}>
+                          <label>
+                            <input type="checkbox" checked={step.done}
+                              onChange={event => void setStep({ goalId: goal.goalId, stepIndex, done: event.target.checked })} />
+                            <span>{step.title}</span>
+                            {next === stepIndex && <small>下一步</small>}
+                          </label>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
 
                   <div className="goal-meta">
                     {goal.status === 'active' && (
@@ -208,12 +208,21 @@ export default function GoalsPage(): React.ReactElement {
                         上次 {formatDateLabel(goal.lastRunAt)} {formatTime(goal.lastRunAt)}
                       </span>
                     )}
-                    {goal.createdBy === 'ai' && <span className="goal-origin">助理建立</span>}
+                    {goal.status === 'paused' && expired && <span>跟进时间已过，仍可勾选步骤。</span>}
+                    {goal.createdBy === 'ai' && <span className="goal-origin">来自对话</span>}
                   </div>
 
-                  {goal.nextStep && <p className="goal-next-step">下一步：{goal.nextStep}</p>}
+                  {goal.nextStep && goal.nextStep !== goal.steps?.[next ?? -1]?.title && (
+                    <p className="goal-next-step">{goal.steps ? '助理建议' : '下一步'}：{goal.nextStep}</p>
+                  )}
 
                   <div className="goal-actions">
+                    {draft && (
+                      <button type="button" className="btn btn-primary btn-sm" onClick={() => setComposer({ draft: goal })}>
+                        <Icon name="pencil" size={14} />
+                        编辑并确认
+                      </button>
+                    )}
                     {goal.status === 'active' && (
                       <button
                         type="button"
@@ -235,7 +244,7 @@ export default function GoalsPage(): React.ReactElement {
                         暂停
                       </button>
                     )}
-                    {goal.status === 'paused' && (
+                    {goal.status === 'paused' && !expired && (
                       <button
                         type="button"
                         className="btn btn-quiet btn-sm"
@@ -245,7 +254,7 @@ export default function GoalsPage(): React.ReactElement {
                         继续
                       </button>
                     )}
-                    {goal.status !== 'completed' && (
+                    {!draft && !goal.steps && goal.status !== 'completed' && (
                       <button
                         type="button"
                         className="btn btn-quiet btn-sm"
@@ -280,8 +289,8 @@ export default function GoalsPage(): React.ReactElement {
                       {goal.checkpoints
                         .slice()
                         .reverse()
-                        .map((checkpoint) => (
-                          <li key={checkpoint.at} className={checkpoint.status === 'failed' ? 'is-failed' : ''}>
+                        .map((checkpoint, index) => (
+                          <li key={`${checkpoint.at}-${index}`} className={checkpoint.status === 'failed' ? 'is-failed' : ''}>
                             <div className="goal-history-head">
                               <span>
                                 {formatDateLabel(checkpoint.at)} {formatTime(checkpoint.at)}
@@ -305,40 +314,40 @@ export default function GoalsPage(): React.ReactElement {
 }
 
 function EmptyGoals({
-  onCreateExample
+  onExample
 }: {
-  readonly onCreateExample: (input: GoalCreateInput) => Promise<void>
+  readonly onExample: (input: GoalCreateInput) => void
 }): React.ReactElement {
   return (
     <section className="goals-empty">
       <Icon name="target" size={36} strokeWidth={1.5} />
-      <h2>还没有目标</h2>
-      <p>新建自己的目标，或点击下方模板直接创建。</p>
+      <h2>想完成什么？</h2>
+      <p>新建一个目标，或从下方示例开始。</p>
       <div className="goals-examples">
         <button
           type="button"
           className="goal-example"
           onClick={() =>
-            void onCreateExample({
-              title: '每日回顾',
-              instruction: '回顾今天完成的事，指出一件明天最该推进的事。',
+            onExample({
+              title: '读完一本书',
+              instruction: '每天阅读半小时，读完后写一篇读书笔记。',
               cadence: 'daily',
               hour: 21,
               minute: 0
             })
           }
         >
-          <Icon name="moon" size={20} />
-          <strong>每日回顾</strong>
-          <span>每天 21:00 回顾进展，选出明天最重要的一件事</span>
+          <Icon name="book" size={20} />
+          <strong>读完一本书</strong>
+          <span>每天 21:00 跟进阅读和笔记进度</span>
           <Icon name="plus" size={18} />
         </button>
         <button
           type="button"
           className="goal-example"
           onClick={() =>
-            void onCreateExample({
-              title: '论文进度',
+            onExample({
+              title: '写完论文初稿',
               instruction: '检查论文写作进度，记录已经写完的部分，并给出下一步建议。',
               cadence: 'interval',
               intervalMinutes: 120
@@ -346,202 +355,11 @@ function EmptyGoals({
           }
         >
           <Icon name="note" size={20} />
-          <strong>论文进度</strong>
+          <strong>写完论文初稿</strong>
           <span>每 2 小时检查写作进度，记录已完成的部分</span>
           <Icon name="plus" size={18} />
         </button>
       </div>
     </section>
   )
-}
-
-interface GoalComposerProps {
-  readonly onCreate: (input: GoalCreateInput) => Promise<boolean>
-  readonly onCancel: () => void
-}
-
-function GoalComposer({ onCreate, onCancel }: GoalComposerProps): React.ReactElement {
-  const [title, setTitle] = useState('')
-  const [instruction, setInstruction] = useState('')
-  const [cadence, setCadence] = useState<GoalCadence>('daily')
-  const [clock, setClock] = useState('09:00')
-  const [weekday, setWeekday] = useState(1)
-  const [intervalValue, setIntervalValue] = useState('60')
-  const [intervalUnit, setIntervalUnit] = useState<'分钟' | '小时'>('分钟')
-  const [onceDate, setOnceDate] = useState(() => formatLocalDate(Date.now() + DAY_MS))
-  const [onceClock, setOnceClock] = useState('09:00')
-  const [submitting, setSubmitting] = useState(false)
-  const [formError, setFormError] = useState<string | undefined>(undefined)
-
-  const submit = async (event: React.FormEvent): Promise<void> => {
-    event.preventDefault()
-    const trimmedTitle = title.trim()
-    if (trimmedTitle.length === 0) {
-      setFormError('给目标起一个名字。')
-      return
-    }
-    const [hour, minute] = parseClock(cadence === 'once' ? onceClock : clock)
-    const input: GoalCreateInput = {
-      title: trimmedTitle,
-      instruction: instruction.trim().length > 0 ? instruction.trim() : trimmedTitle,
-      cadence,
-      ...(cadence === 'interval'
-        ? {
-            intervalMinutes: Math.min(
-              1440,
-              Math.max(15, Math.round((Number(intervalValue) || 60) * (intervalUnit === '小时' ? 60 : 1)))
-            )
-          }
-        : { hour, minute }),
-      ...(cadence === 'weekly' ? { weekday } : {}),
-      ...(cadence === 'once' ? { onceAt: clockOfDate(onceDate, onceClock) } : {})
-    }
-    setSubmitting(true)
-    setFormError(undefined)
-    const ok = await onCreate(input)
-    setSubmitting(false)
-    if (!ok) setFormError('没有保存成功，请再试一次。')
-  }
-
-  return (
-    <form className="goal-composer" onSubmit={(event) => void submit(event)}>
-      <header className="goal-composer-head">
-        <div>
-          <h2>新建目标</h2>
-        </div>
-        <button type="button" className="icon-button" aria-label="关闭新建目标" onClick={onCancel}>
-          <Icon name="close" size={16} />
-        </button>
-      </header>
-
-      <label className="goal-field">
-        <span>目标名称</span>
-        <input
-          value={title}
-          onChange={(event) => setTitle(event.target.value)}
-          maxLength={50}
-          placeholder="例如：论文初稿"
-          autoFocus
-        />
-      </label>
-
-      <label className="goal-field">
-        <span>每次跟进要关注什么</span>
-        <textarea
-          value={instruction}
-          onChange={(event) => setInstruction(event.target.value)}
-          maxLength={300}
-          rows={3}
-          placeholder="例如：回顾今天写完的部分，指出下一步最该做什么。"
-        />
-      </label>
-
-      <fieldset className="goal-field goal-cadence-field">
-        <legend>跟进节奏</legend>
-        <div className="goal-cadence-options">
-          {CADENCES.map((option) => (
-            <button
-              key={option.value}
-              type="button"
-              className={`goal-cadence-option ${cadence === option.value ? 'is-active' : ''}`}
-              aria-pressed={cadence === option.value}
-              title={option.hint}
-              onClick={() => setCadence(option.value)}
-            >
-              {option.label}
-            </button>
-          ))}
-        </div>
-        <p className="goal-cadence-hint">
-          {CADENCES.find((option) => option.value === cadence)?.hint}
-        </p>
-      </fieldset>
-
-      <div className="goal-time-row">
-        {cadence !== 'interval' && cadence !== 'once' && (
-          <label className="goal-field goal-field-inline">
-            <span>时间</span>
-            <input type="time" value={clock} onChange={(event) => setClock(event.target.value)} />
-          </label>
-        )}
-        {cadence === 'weekly' && (
-          <label className="goal-field goal-field-inline">
-            <span>星期</span>
-            <select value={weekday} onChange={(event) => setWeekday(Number(event.target.value))}>
-              {WEEKDAYS.map((day) => (
-                <option key={day.value} value={day.value}>
-                  {day.label}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-        {cadence === 'interval' && (
-          <>
-            <label className="goal-field goal-field-inline">
-              <span>每隔</span>
-              <input
-                type="number"
-                min={intervalUnit === '小时' ? 1 : 15}
-                max={intervalUnit === '小时' ? 24 : 1440}
-                value={intervalValue}
-                onChange={(event) => setIntervalValue(event.target.value)}
-              />
-            </label>
-            <label className="goal-field goal-field-inline">
-              <span>单位</span>
-              <select
-                value={intervalUnit}
-                onChange={(event) => setIntervalUnit(event.target.value as '分钟' | '小时')}
-              >
-                <option value="分钟">分钟</option>
-                <option value="小时">小时</option>
-              </select>
-            </label>
-          </>
-        )}
-        {cadence === 'once' && (
-          <>
-            <label className="goal-field goal-field-inline">
-              <span>日期</span>
-              <input
-                type="date"
-                value={onceDate}
-                onChange={(event) => setOnceDate(event.target.value)}
-              />
-            </label>
-            <label className="goal-field goal-field-inline">
-              <span>时间</span>
-              <input
-                type="time"
-                value={onceClock}
-                onChange={(event) => setOnceClock(event.target.value)}
-              />
-            </label>
-          </>
-        )}
-      </div>
-
-      {formError && <p className="goal-form-error">{formError}</p>}
-
-      <div className="goal-composer-actions">
-        <button type="button" className="btn btn-quiet" onClick={onCancel}>
-          取消
-        </button>
-        <button type="submit" className="btn btn-primary" disabled={submitting || title.trim().length === 0}>
-          {submitting ? '正在建立…' : '开始跟进'}
-        </button>
-      </div>
-    </form>
-  )
-}
-
-function parseClock(value: string): [number, number] {
-  const [hour, minute] = value.split(':').map((part) => Number.parseInt(part, 10))
-  return [Number.isFinite(hour) ? Math.min(23, Math.max(0, hour)) : 9, Number.isFinite(minute) ? Math.min(59, Math.max(0, minute)) : 0]
-}
-
-function clockOfDate(date: string, time: string): number {
-  const parsed = new Date(`${date}T${time}:00`)
-  return Number.isNaN(parsed.getTime()) ? Date.now() + DAY_MS : parsed.getTime()
 }

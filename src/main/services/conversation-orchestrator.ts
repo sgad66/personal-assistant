@@ -458,8 +458,9 @@ export class ConversationOrchestrator {
         const assistant = this.appendAssistant(lines.join('\n'), 'parsed', now)
         return ok(this.turn(state, userMessage, assistant, { candidates: remaining.map(previewOf) }))
       }
-      hooks?.onProgress?.('正在整理结果…')
-      return this.handleOutcome(outcome, userMessage, modality, now)
+      hooks?.onProgress?.(outcome.goals.length ? '正在拆解目标…' : '正在整理结果…')
+      const goalNote = await this.createGoalsOf(outcome, now)
+      return this.handleOutcome(outcome, userMessage, modality, now, goalNote)
     } finally {
       this.activeImportLabel = undefined
       this.activeTrace = undefined
@@ -810,9 +811,9 @@ export class ConversationOrchestrator {
     outcome: ParseOutcome,
     userMessage: ConversationMessage,
     declaredModality: InputModality,
-    now: number
+    now: number,
+    goalNote: { text?: string; goalId?: string }
   ): Result<ConversationTurn> {
-    const goalNote = this.createGoalsOf(outcome, now)
     const aiTextUsed =
       outcome.sourceTrace?.some(
         (item) => item.channel === 'text' && item.result === 'success' && !outcome.usedLocalRules
@@ -846,7 +847,7 @@ export class ConversationOrchestrator {
         sourceOverride = '已联网检索'
       }
 
-      const content = [goalNote.text, replyText]
+      const content = [goalNote.text, outcome.intentKind === 'goal' && goalNote.text ? undefined : replyText]
         .filter((part): part is string => typeof part === 'string' && part.trim().length > 0)
         .join('\n\n')
       const assistant = this.appendAssistant(
@@ -1024,7 +1025,7 @@ export class ConversationOrchestrator {
     return ok(this.writeCandidateTurn(candidate, userMessage, false, now, outcome.companionReply))
   }
 
-  private createGoalsOf(outcome: ParseOutcome, now: number): { text?: string; goalId?: string } {
+  private async createGoalsOf(outcome: ParseOutcome, now: number): Promise<{ text?: string; goalId?: string }> {
     if (!this.deps.goals || outcome.goals.length === 0) return {}
     if (
       outcome.intentKind !== 'goal' &&
@@ -1033,22 +1034,20 @@ export class ConversationOrchestrator {
     ) {
       return {}
     }
-    const lines: string[] = []
-    let goalId: string | undefined
-    for (const draft of outcome.goals.slice(0, 1)) {
-      const result = this.deps.goals.createFromAi(draft, now)
-      if (!result.view) continue
-      goalId = result.view.goalId
-      lines.push(
-        result.created
-          ? `已建立定时跟进：${goalCadenceLabel(result.view)} 检查「${result.view.title}」。`
-          : `「${result.view.title}」已经在跟进中，我会按计划继续检查。`
-      )
+    const draft = outcome.goals[0]
+    if (!draft) return {}
+    const { view, created } = await this.deps.goals.createFromAi(draft, now)
+    if (!view) return { text: '目标计划保存失败，请稍后再试。' }
+    const { goalId, title, status, steps } = view
+    if (status === 'draft') {
+      const heading = created ? `「${title}」的计划待确认` : `「${title}」仍在等待确认`
+      const list = steps?.map((step, i) => `${i + 1}. ${step.title}`).join('\n')
+      const tip = `请在「目标跟进」中修改并确认步骤，确认后我会按${goalCadenceLabel(view)}的节奏跟进。`
+      return { goalId, text: [heading, list, tip].filter(Boolean).join('\n') }
     }
-    return {
-      ...(lines.length > 0 ? { text: lines.join('\n') } : {}),
-      ...(goalId ? { goalId } : {})
-    }
+    return { goalId, text: status === 'paused'
+      ? `「${title}」已暂停，可以在「目标跟进」中查看。`
+      : `「${title}」已经在跟进中，我会按计划继续检查。` }
   }
 
   private handleCancel(userMessage: ConversationMessage, now: number): Result<ConversationTurn> {

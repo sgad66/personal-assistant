@@ -30,6 +30,9 @@ import {
   type ExpiredSummary,
   type GoalChangeNotice,
   type GoalCreateInput,
+  type GoalPlan,
+  type GoalPlanInput,
+  type GoalStepRequest,
   type GoalRunResult,
   type GoalStatusRequest,
   type GoalView,
@@ -177,6 +180,10 @@ const api: PaBridge = {
   },
   goal: {
     list: () => ipcRenderer.invoke(IPC_CHANNELS.goalList) as Promise<GoalView[]>,
+    plan: (input: GoalPlanInput) =>
+      ipcRenderer.invoke(IPC_CHANNELS.goalPlan, input) as Promise<GoalPlan>,
+    setStep: (request: GoalStepRequest) =>
+      ipcRenderer.invoke(IPC_CHANNELS.goalSetStep, request) as Promise<GoalView>,
     create: (input: GoalCreateInput) =>
       ipcRenderer.invoke(IPC_CHANNELS.goalCreate, input) as Promise<GoalView>,
     setStatus: (request: GoalStatusRequest) =>

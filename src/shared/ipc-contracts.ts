@@ -9,6 +9,8 @@ import type {
   GoalCadence,
   GoalCheckpoint,
   GoalCreatedBy,
+  GoalPlanSource,
+  GoalStep,
   GoalStatus,
   InputModality,
   MemoryItem,
@@ -232,6 +234,8 @@ export const IPC_CHANNELS = {
   aiTestConnection: 'ai:test-connection',
   aiConfigChanged: 'event:ai-config-changed',
   goalList: 'goal:list',
+  goalPlan: 'goal:plan',
+  goalSetStep: 'goal:set-step',
   goalCreate: 'goal:create',
   goalSetStatus: 'goal:set-status',
   goalDelete: 'goal:delete',
@@ -451,6 +455,8 @@ export interface GoalCheckpointDto {
 
 export interface GoalView {
   readonly goalId: string
+  readonly steps?: readonly GoalStep[]
+  readonly planSource?: GoalPlanSource
   readonly title: string
   readonly instruction: string
   readonly cadence: GoalCadence
@@ -474,9 +480,25 @@ export interface GoalView {
   readonly checkpoints: readonly GoalCheckpointDto[]
 }
 
-export interface GoalCreateInput {
+export interface GoalPlanInput {
   readonly title: string
   readonly instruction: string
+}
+
+export interface GoalPlan {
+  readonly steps: readonly string[]
+  readonly source: GoalPlanSource
+}
+
+export interface GoalStepRequest {
+  readonly goalId: string
+  readonly stepIndex: number
+  readonly done: boolean
+}
+
+export interface GoalCreateInput extends GoalPlanInput {
+  readonly steps?: readonly string[]
+  readonly draftId?: string
   readonly cadence: GoalCadence
   readonly hour?: number
   readonly minute?: number
@@ -879,6 +901,8 @@ export interface PaBridge {
   }
   goal: {
     list(): Promise<GoalView[]>
+    plan(input: GoalPlanInput): Promise<GoalPlan>
+    setStep(request: GoalStepRequest): Promise<GoalView>
     create(input: GoalCreateInput): Promise<GoalView>
     setStatus(request: GoalStatusRequest): Promise<GoalView>
     remove(query: { readonly goalId: string }): Promise<{ readonly goalId: string }>

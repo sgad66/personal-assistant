@@ -27,6 +27,8 @@ import {
   conversationIdSchema,
   eventDetailQuerySchema,
   goalCreateInputSchema,
+  goalPlanInputSchema,
+  goalStepRequestSchema,
   goalIdSchema,
   goalStatusActionSchema,
   memoryCreateInputSchema,
@@ -297,6 +299,20 @@ export function registerIpcHandlers(ctx: AppContext): void {
   })
 
   ipcMain.handle(IPC_CHANNELS.goalList, () => ctx.goals.list())
+
+  ipcMain.handle(IPC_CHANNELS.goalPlan, (_event, input: unknown) => {
+    const parsed = goalPlanInputSchema.safeParse(input)
+    if (!parsed.success) throwWith('请填写目标名称和要求')
+    return ctx.goals.plan(parsed.data)
+  })
+
+  ipcMain.handle(IPC_CHANNELS.goalSetStep, (_event, input: unknown) => {
+    const parsed = goalStepRequestSchema.safeParse(input)
+    if (!parsed.success) throwWith('请求参数有误')
+    const result = ctx.goals.setStep(parsed.data)
+    if (!result.ok) throwWith(errorText(result.error.code))
+    return result.data
+  })
 
   ipcMain.handle(IPC_CHANNELS.goalCreate, (_event, input: unknown) => {
     const parsed = goalCreateInputSchema.safeParse(input)

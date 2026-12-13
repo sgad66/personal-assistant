@@ -16,3 +16,4 @@
 | D5 | 主进程维护专注计时，并向主窗口和浮窗广播同一状态，避免两套倒计时漂移。支持正在进行的日程或自定义任务，时长上限由共享常量控制。 | `main/focus-timer.ts`、`shared/focus-timer.ts` |
 | D6 | 经典与星云复用部分组件，像素风格有独立分支。通用组件用 `usesClassicComponents` 判断，星云场景仍有独立渲染。引导定位使用可见性检查，避免固定定位元素被 `offsetParent` 误判。 | `renderer/stores/preferences-store.ts`、`renderer/components/onboarding/OnboardingTour.tsx` |
 | D7 | AI 凭据优先使用 Electron safeStorage，不可用时可能回退到仅作 Base64 包装的 PlainFileVault。好友私钥在系统加密不可用时会报错。两条路径的保密保证不同。 | `main/index.ts`、`main/ai/credential-vault.ts`、`main/social/runtime.ts` |
+| D8 | 目标页先预览计划，确认才保存。对话建议存为待确认草稿，避免切换页面后丢失。确认后步骤固定顺序，以勾选数占比四舍五入，全部完成才停止。未配置模型或生成失败时明确提示模板来源。旧无步骤目标按原逻辑处理，避免重算历史记录。 | `main/services/goal-service.ts`、`shared/goals/plan.ts` |

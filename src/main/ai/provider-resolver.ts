@@ -5,7 +5,7 @@ import { parseResultSchema } from '@shared/schemas'
 import type { AiChannelKind, PresetCatalog, PresetId } from '@shared/ai/preset-catalog'
 import { findPreset, supportsChannel } from '@shared/ai/preset-catalog'
 import type { AiAccessConfig, AiFailureClass, ChannelBinding } from '@shared/ai/access-config'
-import type { ChannelSourceTrace } from '@shared/ipc-contracts'
+import type { ChannelSourceTrace, GoalPlanInput } from '@shared/ipc-contracts'
 import {
   budgetFor,
   effectiveTimeoutPreferences,
@@ -13,6 +13,8 @@ import {
   type TimeoutPreferences
 } from '@shared/ai/timeout-policy'
 import type {
+  GoalCheckRequest,
+  GoalCheckResult,
   IImageToTextProvider,
   ISpeechToTextProvider,
   ITextUnderstandingProvider,
@@ -22,6 +24,7 @@ import type {
   ProviderConfig
 } from '../providers/types'
 import { buildParseInput, extractJson, LlmProvider, SYSTEM_PROMPT } from '../providers/llm-provider'
+import { GOAL_ADVICE_PROMPT, GOAL_PLAN_PROMPT, goalAdviceInput, goalAdviceSchema, goalPlanSchema } from '../providers/goal-model'
 import { AsrProvider } from '../providers/asr-provider'
 import { OcrProvider } from '../providers/ocr-provider'
 import { localMedia } from '../providers/local-media'
@@ -132,22 +135,35 @@ export class LocalTextProvider implements ITextUnderstandingProvider {
     return completion.ok ? ok(completion.content) : fail('E_AI_UNAVAILABLE', 'error.aiUnavailable', true)
   }
 
-  async generateFocusGraph(input: string): Promise<Result<FocusGraph>> {
+  planGoal(request: GoalPlanInput): Promise<Result<{ steps: string[] }>> {
+    return this.requestJson(GOAL_PLAN_PROMPT, JSON.stringify(request), goalPlanSchema, 900)
+  }
+
+  async checkGoal(request: GoalCheckRequest): Promise<Result<GoalCheckResult>> {
+    const advice = await this.requestJson(GOAL_ADVICE_PROMPT, goalAdviceInput(request), goalAdviceSchema, 500)
+    return advice.ok ? ok({ ...advice.data, progress: request.goal.progress }) : advice
+  }
+
+  generateFocusGraph(input: string): Promise<Result<FocusGraph>> {
+    return this.requestJson(FOCUS_GRAPH_PROMPT, input, focusGraphSchema, 1500)
+  }
+
+  private async requestJson<T>(system: string, input: string, schema: z.ZodType<T>, maxTokens: number): Promise<Result<T>> {
     if (!this.localAi?.isReadyFor('lite')) return fail('E_AI_PROVIDER_NOT_CONFIGURED', 'error.aiUnavailable')
     try {
       const completion = await this.localAi.withEngine('lite', (port) => localChatCompletion(port, {
         temperature: 0.1,
-        max_tokens: 1500,
+        max_tokens: maxTokens,
         response_format: { type: 'json_object' },
         messages: [
-          { role: 'system', content: FOCUS_GRAPH_PROMPT },
+          { role: 'system', content: system },
           { role: 'user', content: input }
         ]
       }))
       if (!completion.ok) return fail('E_AI_UNAVAILABLE', 'error.aiUnavailable', true)
       const json = extractJson(completion.content)
-      const graph = focusGraphSchema.safeParse(json ? JSON.parse(json) : undefined)
-      return graph.success ? ok(graph.data) : fail('E_AI_UNAVAILABLE', 'error.aiUnavailable', true)
+      const parsed = schema.safeParse(json ? JSON.parse(json) : undefined)
+      return parsed.success ? ok(parsed.data) : fail('E_AI_UNAVAILABLE', 'error.aiUnavailable', true)
     } catch {
       return fail('E_AI_UNAVAILABLE', 'error.aiUnavailable', true)
     }

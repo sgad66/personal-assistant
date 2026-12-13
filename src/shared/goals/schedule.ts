@@ -135,6 +135,15 @@ export function isGoalDue(goal: Pick<Goal, 'status' | 'nextRunAt'>, now: number)
   return goal.status === 'active' && goal.nextRunAt <= now
 }
 
+const STATUS_ORDER: Record<GoalStatus, number> = { draft: 0, active: 1, paused: 2, completed: 3 }
+
+type SortableGoal = Pick<Goal, 'status' | 'nextRunAt' | 'createdAt'>
+
+export function compareGoals(a: SortableGoal, b: SortableGoal): number {
+  const difference = STATUS_ORDER[a.status] - STATUS_ORDER[b.status]
+  return difference || (a.status === 'draft' ? b.createdAt - a.createdAt : a.nextRunAt - b.nextRunAt)
+}
+
 function intervalLabel(minutes: number): string {
   if (minutes >= 60 && minutes % 60 === 0) return `每 ${minutes / 60} 小时`
   return `每 ${minutes} 分钟`
@@ -160,6 +169,7 @@ export function goalNextRunLabel(nextRunAt: number | undefined, now: number): st
 }
 
 export function goalStatusLabel(status: GoalStatus): string {
+  if (status === 'draft') return '待确认'
   if (status === 'active') return '跟进中'
   if (status === 'paused') return '已暂停'
   return '已完成'
@@ -167,7 +177,7 @@ export function goalStatusLabel(status: GoalStatus): string {
 
 export function goalProgressTone(status: GoalStatus, progress: number): 'active' | 'paused' | 'done' {
   if (status === 'completed' || progress >= 100) return 'done'
-  if (status === 'paused') return 'paused'
+  if (status === 'paused' || status === 'draft') return 'paused'
   return 'active'
 }
 

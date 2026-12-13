@@ -15,7 +15,8 @@
 | 首页、看板、风格、引导 | `renderer/pages/HomePage.tsx`、`renderer/components/home/`、`renderer/pages/BoardPage.tsx`、`renderer/components/onboarding/`、`renderer/pixel/`、`renderer/nebula/`、`renderer/styles/` | renderer-home-features、home-layout、home-focus-graph、pixel-sky、nebula-orbit |
 | 对话、录入、模型 | `renderer/pages/AgentPage.tsx` → `main/services/conversation-orchestrator.ts`、`parse-orchestrator.ts` → `main/ai/`、`main/providers/`、`main/web/` | conversation、local-parser、ai-access-config、web-access |
 | 日程、冲突、周视图、提醒 | `main/services/schedule-service.ts`、`week-view-assembler.ts`、`shared/schedule-conflicts.ts`、`shared/time-kit.ts`、`main/reminder/` | schedule、reminder |
-| 应用记忆、目标、回顾 | `main/services/` 下的 `memory-learner.ts`、`memory-service.ts`、`conversation-summary-service.ts`、`context-assembler.ts`、`daily-review.ts`。定时逻辑在 `main/goal/`、`main/care/` | memory、context、goals、care、daily-review |
+| 目标 | `renderer/pages/GoalsPage.tsx`、`renderer/stores/goal-store.ts` → `main/services/goal-service.ts`、`goal-runner.ts` → `main/providers/goal-model.ts`。对话入口在 `conversation-orchestrator.ts`，定时逻辑在 `main/goal/`，进度与恢复见 `shared/goals/plan.ts`、`shared/storage/normalize.ts` | goal-plan、goal-schedule、goals |
+| 应用记忆、回顾 | `main/services/` 下的 `memory-learner.ts`、`memory-service.ts`、`conversation-summary-service.ts`、`context-assembler.ts`、`daily-review.ts`。定时逻辑在 `main/care/` | memory、context、care、daily-review |
 | 专注与浮窗 | `renderer/pages/FocusPage.tsx`、`shared/focus-timer.ts`、`main/focus-timer.ts`，窗口生命周期见 `main/index.ts` | renderer-focus-page、desktop-window-lifecycle |
 | 监听、灵感、管家、接入 | `main/monitor/`、`main/mind/`、`main/proactive/`、`main/concierge/`、`main/connectors/` | monitor、mind、proactive-pacing、concierge、connectors |
 | 好友、社群 | `main/social/runtime.ts`、`shared/social.ts`、`renderer/pages/FriendsPage.tsx`、`CommunityPage.tsx`、`renderer/stores/forum-store.ts`。好友协议见 [说明](docs/social.md) | social、renderer-community-config、renderer-forum-service |

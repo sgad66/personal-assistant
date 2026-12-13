@@ -85,7 +85,13 @@ export interface ConversationMessage {
 }
 
 export type GoalCadence = 'once' | 'daily' | 'weekdays' | 'weekly' | 'interval'
-export type GoalStatus = 'active' | 'paused' | 'completed'
+export type GoalStatus = 'draft' | 'active' | 'paused' | 'completed'
+export type GoalPlanSource = 'ai' | 'local' | 'fallback'
+
+export interface GoalStep {
+  title: string
+  done: boolean
+}
 export type GoalCreatedBy = 'user' | 'ai'
 export type GoalRunStatus = 'success' | 'failed'
 
@@ -99,6 +105,8 @@ export interface GoalCheckpoint {
 
 export interface Goal {
   goalId: string
+  steps?: GoalStep[]
+  planSource?: GoalPlanSource
   title: string
   instruction: string
   cadence: GoalCadence

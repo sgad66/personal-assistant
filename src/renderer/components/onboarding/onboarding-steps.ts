@@ -48,9 +48,9 @@ export const TOUR_STEPS: readonly TourStep[] = [
     page: 'goals',
     selectors: ['.goals-page .page-top-actions [aria-expanded]'],
     icon: 'target',
-    title: '定期跟进目标',
-    body: '点「新建目标」，选好跟进时间。比如每周五下午，回顾一次这周的阅读进度。',
-    tip: '跟进记录保存在对话里。你也可以随时暂停目标。'
+    title: '把目标拆成步骤',
+    body: '点「新建目标」，写下想完成的事。查看 AI 拆解的步骤，按需修改，确认后助理会按时跟进。',
+    tip: '每做完一步就勾选一次，进度条会同步更新。'
   },
   {
     page: 'goals',

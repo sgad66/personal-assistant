@@ -20,6 +20,7 @@ import type {
   SyncStatus
 } from '@shared/domain/types'
 import { createCareState, normalizeCareSettings } from '@shared/care/schedule'
+import { GOAL_STEP_LENGTH, GOAL_STEP_LIMIT, goalStepProgress } from '@shared/goals/plan'
 import type {
   ChangeKind,
   ChangeRecord,
@@ -364,7 +365,7 @@ export function normalizeMobileDb(raw: unknown, now: number): MobileDb {
   }
 }
 const GOAL_CADENCE_VALUES: readonly GoalCadence[] = ['once', 'daily', 'weekdays', 'weekly', 'interval']
-const GOAL_STATUS_VALUES: readonly GoalStatus[] = ['active', 'paused', 'completed']
+const GOAL_STATUS_VALUES: readonly GoalStatus[] = ['draft', 'active', 'paused', 'completed']
 const GOAL_CREATOR_VALUES: readonly GoalCreatedBy[] = ['user', 'ai']
 
 function oneOf<T extends string>(value: unknown, allowed: readonly T[], fallback: T): T {
@@ -392,7 +393,18 @@ export function normalizeGoal(raw: unknown): Goal | undefined {
   const title = stringOf(raw.title, '').trim()
   if (goalId.length === 0 || title.length === 0) return undefined
   const cadence = oneOf(raw.cadence, GOAL_CADENCE_VALUES, 'daily')
-  const status = oneOf(raw.status, GOAL_STATUS_VALUES, 'active')
+  let status = oneOf(raw.status, GOAL_STATUS_VALUES, 'active')
+  const steps = asArray<unknown>(raw.steps).filter(isRecord).map((step) => ({
+    title: stringOf(step.title, '').trim().slice(0, GOAL_STEP_LENGTH),
+    done: status !== 'draft' && step.done === true
+  })).filter((step) => step.title.length > 0).slice(0, GOAL_STEP_LIMIT)
+  const progress = steps.length
+    ? goalStepProgress(steps)
+    : Math.min(100, Math.max(0, numberOr(raw.progress, 0)))
+  if (steps.length > 0 && status !== 'draft') {
+    if (progress === 100) status = 'completed'
+    else if (status === 'completed') status = 'paused'
+  }
   const createdBy = oneOf(raw.createdBy, GOAL_CREATOR_VALUES, 'user')
   const checkpoints = asArray<unknown>(raw.checkpoints)
     .map((item) => normalizeGoalCheckpoint(item))
@@ -401,6 +413,9 @@ export function normalizeGoal(raw: unknown): Goal | undefined {
   return {
     goalId,
     title: title.slice(0, 50),
+    ...(steps.length ? { steps } : {}),
+    ...(raw.planSource === 'ai' || raw.planSource === 'local' || raw.planSource === 'fallback'
+      ? { planSource: raw.planSource } : {}),
     instruction: stringOf(raw.instruction, title).slice(0, 300),
     cadence,
     hour: Math.min(23, Math.max(0, numberOr(raw.hour, 9))),
@@ -408,7 +423,7 @@ export function normalizeGoal(raw: unknown): Goal | undefined {
     weekday: Math.min(6, Math.max(0, numberOr(raw.weekday, 1))),
     intervalMinutes: Math.min(1440, Math.max(15, numberOr(raw.intervalMinutes, 60))),
     ...(typeof raw.onceAt === 'number' ? { onceAt: raw.onceAt } : {}),
-    progress: Math.min(100, Math.max(0, numberOr(raw.progress, 0))),
+    progress,
     ...(typeof raw.progressNote === 'string' ? { progressNote: raw.progressNote.slice(0, 300) } : {}),
     status,
     createdBy,

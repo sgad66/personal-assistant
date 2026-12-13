@@ -1,5 +1,6 @@
 import { create } from 'zustand'
-import type { GoalChangeNotice, GoalCreateInput, GoalView } from '@shared/ipc-contracts'
+import type { GoalChangeNotice, GoalCreateInput, GoalStepRequest, GoalView } from '@shared/ipc-contracts'
+import { compareGoals } from '@shared/goals/schedule'
 
 interface GoalState {
   goals: GoalView[]
@@ -11,6 +12,7 @@ interface GoalState {
   refresh: () => Promise<void>
   applyNotice: (notice: GoalChangeNotice) => void
   create: (input: GoalCreateInput) => Promise<boolean>
+  setStep: (request: GoalStepRequest) => Promise<void>
   setStatus: (goalId: string, action: 'pause' | 'resume' | 'complete') => Promise<boolean>
   remove: (goalId: string) => Promise<boolean>
   run: (goalId: string) => Promise<boolean>
@@ -25,16 +27,8 @@ function errorMessage(error: unknown): string {
   return '操作失败，请重试'
 }
 
-function weight(goal: GoalView): number {
-  return goal.status === 'active' ? 0 : goal.status === 'paused' ? 1 : 2
-}
-
 function sortGoals(goals: GoalView[]): GoalView[] {
-  return goals.slice().sort((a, b) => {
-    const byStatus = weight(a) - weight(b)
-    if (byStatus !== 0) return byStatus
-    return a.nextRunAt - b.nextRunAt
-  })
+  return goals.slice().sort(compareGoals)
 }
 
 export const useGoalStore = create<GoalState>((set, get) => ({
@@ -79,11 +73,21 @@ export const useGoalStore = create<GoalState>((set, get) => ({
     set({ error: undefined })
     try {
       const view = await window.pa.goal.create(input)
-      get().applyNotice({ revision: view.updatedAt, reason: 'created', goal: view })
+      get().applyNotice({ revision: view.updatedAt, reason: input.draftId ? 'updated' : 'created', goal: view })
       return true
     } catch (error) {
       set({ error: errorMessage(error) })
       return false
+    }
+  },
+
+  setStep: async (request) => {
+    set({ error: undefined })
+    try {
+      const view = await window.pa.goal.setStep(request)
+      get().applyNotice({ revision: view.updatedAt, reason: 'updated', goal: view })
+    } catch (error) {
+      set({ error: errorMessage(error) })
     }
   },
 
@@ -112,13 +116,16 @@ export const useGoalStore = create<GoalState>((set, get) => ({
   },
 
   run: async (goalId) => {
+    const before = get().goals.find((goal) => goal.goalId === goalId)
     set((state) => ({ error: undefined, running: { ...state.running, [goalId]: true } }))
     try {
       const result = await window.pa.goal.run({ goalId })
       get().applyNotice({ revision: result.goal.updatedAt, reason: 'run', goal: result.goal })
       return true
     } catch (error) {
-      set({ error: errorMessage(error) })
+      // Changing a step or pausing cancels the in-flight check in the main process.
+      const current = get().goals.find((goal) => goal.goalId === goalId)
+      if (current && current.updatedAt === before?.updatedAt) set({ error: errorMessage(error) })
       return false
     } finally {
       set((state) => {

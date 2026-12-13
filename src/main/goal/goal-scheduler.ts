@@ -1,5 +1,6 @@
 import type { GoalRunResult } from '@shared/ipc-contracts'
 import { messageKeyOf } from '@shared/error-catalog'
+import { isGoalDue } from '@shared/goals/schedule'
 import type { Logger } from '../observability/logger'
 import type { GoalService } from '../services/goal-service'
 
@@ -53,19 +54,22 @@ export class GoalScheduler {
 
   private async drain(): Promise<void> {
     if (this.draining) return
-    const goalId = this.queue.shift()
-    if (!goalId) return
     this.draining = true
     try {
-      const result = await this.deps.goals.run(goalId)
-      if (result.ok) {
-        this.deps.onRun?.(result.data)
-      } else {
-        this.deps.logger.failure('goal.failed', result.error.code || messageKeyOf('E_AI_UNAVAILABLE'), 0)
+      while (this.queue.length) {
+        const goalId = this.queue.shift()!
+        // 排队期间用户可能已经完成步骤、撤销完成并重新排期。
+        const goal = this.deps.goals.find(goalId)
+        if (!goal || !isGoalDue(goal, this.deps.clock()) || this.deps.goals.isRunning(goalId)) continue
+        const result = await this.deps.goals.run(goalId)
+        if (result.ok) {
+          this.deps.onRun?.(result.data)
+        } else {
+          this.deps.logger.failure('goal.failed', result.error.code || messageKeyOf('E_AI_UNAVAILABLE'), 0)
+        }
       }
     } finally {
       this.draining = false
     }
-    void this.drain()
   }
 }

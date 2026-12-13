@@ -224,6 +224,76 @@ html[data-ui-theme="pixel16"] .empty-suggestion:hover { color: var(--ink); }
 .goals-page .goal-cadence-option.is-active { background: var(--accent-soft); color: var(--ink); }
 .goals-page .goal-cadence-field { min-width: 0; }
 .goals-page .goal-composer { border-radius: var(--r-lg); box-shadow: var(--shadow-sm); }
+.goals-page .goal-composer-head > div { min-width: 0; overflow-wrap: anywhere; }
+.goals-page .goal-composer-head h2 { font-size: 18px; line-height: 1.45; }
+.goals-page .goal-composer-head p,
+.goals-page .goal-cadence-hint,
+.goal-editor > p { color: var(--muted); font-size: 13px; line-height: 1.6; }
+.goals-page .goal-composer-head .btn { flex-shrink: 0; }
+.goals-page .goal-composer-actions { flex-wrap: wrap; }
+.goals-page .goal-field :is(input, textarea, select) { font-size: 14px; }
+.goal-editor {
+  min-width: 0;
+  margin: 0;
+  padding: 0 0 12px;
+  border: none;
+  border-bottom: 1px solid var(--rule);
+}
+.goal-editor legend { font-weight: 600; padding: 0; margin-bottom: 3px; font-size: 14px; }
+.goal-editor ol, .goal-checklist { list-style: none; padding: 0; margin: 10px 0; }
+.goal-editor li {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) repeat(3, auto);
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 7px;
+}
+.goal-editor li > span, .goal-editor-count {
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.goal-editor-count { margin-left: 10px; }
+.goal-editor .goal-field textarea {
+  field-sizing: content;
+  min-height: 37px;
+  padding: 7px 10px;
+  line-height: 1.5;
+  resize: none;
+}
+.goal-editor .icon-button { width: 29px; height: 30px; }
+.goal-editor .icon-button:disabled { opacity: 0.28; cursor: default; }
+.goals-page .goal-progress { height: 8px; }
+.goals-page .goal-card.tone-done .goal-progress span { background: var(--sage); }
+.goal-count { color: var(--ink-2); font-size: 13px; font-variant-numeric: tabular-nums; }
+.goal-checklist label {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 8px;
+  cursor: pointer;
+  border-radius: var(--r-sm);
+  font-size: 14px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.goal-checklist label:hover { background: var(--surface-2); }
+.goal-checklist input[type="checkbox"] {
+  flex: 0 0 auto;
+  width: 17px;
+  height: 17px;
+  margin: 2px 0;
+  accent-color: var(--sage);
+  cursor: pointer;
+}
+.goal-checklist .is-done span { color: var(--muted); text-decoration: line-through; }
+.goal-checklist small { margin-left: auto; color: var(--sage); flex-shrink: 0; line-height: 22px; }
+@media (max-width: 540px) {
+  .goal-editor li { grid-template-columns: 18px minmax(0, 1fr) repeat(3, auto); gap: 2px; }
+  .goal-editor .icon-button { width: 25px; }
+  .goals-page .goal-card { padding: 14px; }
+  .goals-page .goal-progress-row { gap: 8px; }
+}
 html[data-ui-theme="pixel16"] .goals-page .goals-empty,
 html[data-ui-theme="pixel16"] :is(.goal-composer, .memory-page .settings-card, .board-toolbar) {
   border: 2px solid var(--px-border);

@@ -4,13 +4,18 @@ import type {
   GoalChangeNotice,
   GoalChangeReason,
   GoalCreateInput,
+  GoalPlan,
+  GoalPlanInput,
   GoalRunResult,
   GoalStatusRequest,
+  GoalStepRequest,
   GoalView
 } from '@shared/ipc-contracts'
 import { messageKeyOf } from '@shared/error-catalog'
+import { goalStepProgress } from '@shared/goals/plan'
 import { errorText } from '@shared/message-catalog'
 import { fail, ok, type Result } from '@shared/result'
+import { goalStepsSchema } from '@shared/schemas'
 import { MINUTE_MS } from '@shared/time-kit'
 import {
   clampProgress,
@@ -45,7 +50,7 @@ export interface GoalFromAiOutcome {
 }
 
 export class GoalService {
-  private readonly inFlight = new Map<string, { statusChanged: boolean }>()
+  private readonly inFlight = new Map<string, { invalidated: boolean }>()
 
   constructor(private readonly deps: GoalServiceDeps) {}
 
@@ -68,64 +73,135 @@ export class GoalService {
     return result.ok ? result.data : []
   }
 
+  plan(input: GoalPlanInput): Promise<GoalPlan> {
+    return this.deps.runner.plan(input)
+  }
+
   create(input: GoalCreateInput): Result<GoalView> {
     const now = this.deps.clock()
     const draft = normalizeGoalDraft(input, now)
-    return this.insertGoal(draft, now, 'user')
+    if (input.steps === undefined && input.draftId === undefined) {
+      return this.insertGoal(draft, now, { createdBy: 'user', status: 'active' })
+    }
+
+    const parsed = goalStepsSchema.safeParse(input.steps)
+    if (!parsed.success) return fail('E_VALIDATION_FAILED', messageKeyOf('E_VALIDATION_FAILED'))
+    if (draft.cadence === 'once' && input.onceAt !== undefined && input.onceAt <= now) {
+      return fail('E_TIME_IN_PAST', messageKeyOf('E_TIME_IN_PAST'))
+    }
+    const steps = parsed.data.map((title) => ({ title, done: false }))
+    const nextStep = steps[0]?.title
+    if (input.draftId === undefined) {
+      return this.insertGoal(draft, now, { createdBy: 'user', status: 'active', steps, nextStep })
+    }
+
+    const existing = this.deps.goals.find(input.draftId)
+    if (existing?.status !== 'draft') return fail('E_VALIDATION_FAILED', messageKeyOf('E_VALIDATION_FAILED'))
+    return this.updateGoal(existing.goalId, {
+      ...draft,
+      onceAt: draft.onceAt,
+      status: 'active',
+      steps,
+      nextStep,
+      nextRunAt: initialGoalNextRun(draft, now),
+      updatedAt: now
+    })
   }
 
-  createFromAi(draft: GoalDraft, now: number): GoalFromAiOutcome {
+  async createFromAi(draft: GoalDraft, now: number): Promise<GoalFromAiOutcome> {
     const existing = this.deps.goals.findDuplicate(draft.title)
-    if (existing) {
-      return { view: this.viewOf(existing), created: false }
-    }
-    const created = this.insertGoal(draft, now, 'ai')
+    if (existing) return { view: this.viewOf(existing), created: false }
+
+    const plan = await this.plan({ title: draft.title, instruction: draft.instruction })
+    // 生成期间另一次对话可能已经保存了同名草稿。
+    const concurrent = this.deps.goals.findDuplicate(draft.title)
+    if (concurrent) return { view: this.viewOf(concurrent), created: false }
+    const created = this.insertGoal(draft, now, {
+      createdBy: 'ai',
+      status: 'draft',
+      steps: plan.steps.map((title) => ({ title, done: false })),
+      planSource: plan.source
+    })
     return created.ok ? { view: created.data, created: true } : { created: false }
+  }
+
+  setStep({ goalId, stepIndex, done }: GoalStepRequest): Result<GoalView> {
+    const goal = this.deps.goals.find(goalId)
+    if (!goal?.steps || goal.status === 'draft' || !Number.isInteger(stepIndex) || !goal.steps[stepIndex]) {
+      return fail('E_VALIDATION_FAILED', messageKeyOf('E_VALIDATION_FAILED'))
+    }
+    const step = goal.steps[stepIndex]
+    if (step.done === done) return ok(this.viewOf(goal))
+
+    const now = this.deps.clock()
+    const steps = goal.steps.map((item, index) => index === stepIndex ? { ...item, done } : item)
+    const progress = goalStepProgress(steps)
+    const nextStep = steps.find((item) => !item.done)?.title
+    const checkpoint: GoalCheckpoint = {
+      at: now,
+      progress,
+      status: 'success',
+      summary: `${done ? '完成' : '撤销完成'}「${step.title}」`,
+      ...(nextStep ? { nextStep } : {})
+    }
+    let status = goal.status
+    let nextRunAt = goal.nextRunAt
+    if (!nextStep) {
+      status = 'completed'
+    } else if (status === 'completed') {
+      const next = computeGoalNextRun(goal, now)
+      status = next === undefined ? 'paused' : 'active'
+      nextRunAt = next ?? goal.nextRunAt
+    }
+    return this.updateGoal(goalId, {
+      steps,
+      progress,
+      status,
+      nextStep,
+      nextRunAt,
+      progressNote: checkpoint.summary,
+      updatedAt: now,
+      checkpoints: [...goal.checkpoints, checkpoint].slice(-CHECKPOINT_KEEP)
+    })
   }
 
   setStatus(request: GoalStatusRequest): Result<GoalView> {
     const goal = this.deps.goals.find(request.goalId)
-    if (!goal) return fail('E_VALIDATION_FAILED', messageKeyOf('E_VALIDATION_FAILED'))
+    if (!goal || goal.status === 'draft' || goal.status === 'completed') {
+      return fail('E_VALIDATION_FAILED', messageKeyOf('E_VALIDATION_FAILED'))
+    }
     const now = this.deps.clock()
 
     if (request.action === 'pause') {
-      const updated = this.deps.goals.update(goal.goalId, { status: 'paused', updatedAt: now })
-      if (!updated.ok || !updated.data) return fail('E_STORE_WRITE_FAIL', messageKeyOf('E_STORE_WRITE_FAIL'))
-      return ok(this.emit('updated', updated.data))
+      return this.updateGoal(goal.goalId, { status: 'paused', updatedAt: now })
     }
 
     if (request.action === 'resume') {
-      if (goal.status === 'completed') {
-        return fail('E_VALIDATION_FAILED', messageKeyOf('E_VALIDATION_FAILED'))
-      }
       const nextRunAt = computeGoalNextRun(goal, now)
       if (nextRunAt === undefined) {
         return fail('E_TIME_IN_PAST', messageKeyOf('E_TIME_IN_PAST'))
       }
-      const updated = this.deps.goals.update(goal.goalId, {
+      return this.updateGoal(goal.goalId, {
         status: 'active',
         nextRunAt,
         updatedAt: now
       })
-      if (!updated.ok || !updated.data) return fail('E_STORE_WRITE_FAIL', messageKeyOf('E_STORE_WRITE_FAIL'))
-      return ok(this.emit('updated', updated.data))
     }
 
+    if (goal.steps) return fail('E_VALIDATION_FAILED', messageKeyOf('E_VALIDATION_FAILED'))
     const checkpoint: GoalCheckpoint = {
       at: now,
       progress: 100,
       status: 'success',
       summary: '你手动标记了这个目标已完成。'
     }
-    const updated = this.deps.goals.update(goal.goalId, {
+    return this.updateGoal(goal.goalId, {
       status: 'completed',
       progress: 100,
-      progressNote: '你手动标记了这个目标已完成。',
+      progressNote: checkpoint.summary,
       updatedAt: now,
       checkpoints: [...goal.checkpoints, checkpoint].slice(-CHECKPOINT_KEEP)
     })
-    if (!updated.ok || !updated.data) return fail('E_STORE_WRITE_FAIL', messageKeyOf('E_STORE_WRITE_FAIL'))
-    return ok(this.emit('updated', updated.data))
   }
 
   remove(goalId: string): Result<{ goalId: string }> {
@@ -142,13 +218,12 @@ export class GoalService {
       return fail('E_VALIDATION_FAILED', messageKeyOf('E_VALIDATION_FAILED'))
     }
     const goal = this.deps.goals.find(goalId)
-    if (!goal) return fail('E_VALIDATION_FAILED', messageKeyOf('E_VALIDATION_FAILED'))
-    if (goal.status === 'completed') {
+    if (goal?.status !== 'active') {
       return fail('E_VALIDATION_FAILED', messageKeyOf('E_VALIDATION_FAILED'))
     }
 
     const startedAt = this.deps.clock()
-    const run = { statusChanged: false }
+    const run = { invalidated: false }
     this.inFlight.set(goalId, run)
     this.deps.onChanged?.({
       revision: this.deps.store.revision,
@@ -168,9 +243,10 @@ export class GoalService {
       const nextStep = success ? checked.data.nextStep : undefined
       const updated = this.deps.store.write((draft) => {
         const current = draft.goals.find((item) => item.goalId === goalId)
-        if (!current || run.statusChanged || current.status !== goal.status) return { current, applied: false }
-        const progress = success ? clampProgress(checked.data.progress) : current.progress
-        const completed = success && (progress >= 100 || current.cadence === 'once')
+        if (!current || run.invalidated || current.status !== goal.status) return { current, applied: false }
+        const progress = current.steps
+          ? goalStepProgress(current.steps)
+          : success ? clampProgress(checked.data.progress) : current.progress
         const checkpoint: GoalCheckpoint = {
           at: finishedAt,
           progress,
@@ -186,8 +262,12 @@ export class GoalService {
         current.runCount += 1
         current.updatedAt = finishedAt
         current.checkpoints = [...current.checkpoints, checkpoint].slice(-CHECKPOINT_KEEP)
-        if (completed) current.status = 'completed'
-        else {
+        if (success && current.cadence === 'once') {
+          // 一次回访结束后仍可勾选步骤，不再安排下一次回访。
+          current.status = current.steps ? 'paused' : 'completed'
+        } else if (success && !current.steps && progress >= 100) {
+          current.status = 'completed'
+        } else {
           current.nextRunAt = computeGoalNextRun(current, finishedAt)
             ?? (current.cadence === 'once' ? finishedAt + ONCE_RETRY_DELAY_MS : current.nextRunAt)
         }
@@ -218,16 +298,25 @@ export class GoalService {
     }
   }
 
-  private insertGoal(draft: GoalDraft, now: number, createdBy: 'user' | 'ai'): Result<GoalView> {
+  private updateGoal(goalId: string, patch: Partial<Goal>): Result<GoalView> {
+    const updated = this.deps.goals.update(goalId, patch)
+    if (!updated.ok || !updated.data) return fail('E_STORE_WRITE_FAIL', messageKeyOf('E_STORE_WRITE_FAIL'))
+    return ok(this.emit('updated', updated.data))
+  }
+
+  private insertGoal(
+    draft: GoalDraft,
+    now: number,
+    details: Pick<Goal, 'createdBy' | 'status' | 'steps' | 'planSource' | 'nextStep'>
+  ): Result<GoalView> {
     const goal: Goal = {
       goalId: `goal_${now.toString(36)}_${Math.random().toString(36).slice(2, 8)}`,
       ...draft,
+      ...details,
       progress: 0,
-      status: 'active',
-      createdBy,
       createdAt: now,
       updatedAt: now,
-      nextRunAt: initialGoalNextRun(draft, now),
+      nextRunAt: details.status === 'draft' ? 0 : initialGoalNextRun(draft, now),
       runCount: 0,
       checkpoints: []
     }
@@ -257,7 +346,7 @@ export class GoalService {
 
   private emit(reason: GoalChangeReason, goal: Goal, message?: ConversationMessageDto): GoalView {
     const run = this.inFlight.get(goal.goalId)
-    if (reason === 'updated' && run) run.statusChanged = true
+    if (reason === 'updated' && run) run.invalidated = true
     const view = this.viewOf(goal)
     this.deps.onChanged?.({
       revision: this.deps.store.revision,
@@ -279,6 +368,8 @@ export class GoalService {
       weekday: goal.weekday,
       intervalMinutes: goal.intervalMinutes,
       ...(goal.onceAt !== undefined ? { onceAt: goal.onceAt } : {}),
+      ...(goal.steps ? { steps: goal.steps.map((step) => ({ ...step })) } : {}),
+      ...(goal.planSource ? { planSource: goal.planSource } : {}),
       progress: goal.progress,
       ...(goal.progressNote ? { progressNote: goal.progressNote } : {}),
       status: goal.status,
@@ -306,11 +397,15 @@ function buildRunMessage(goal: Goal, summary: string, success: boolean, now: num
   const head = success
     ? `跟进「${goal.title}」：${summary}`
     : `跟进「${goal.title}」这次没有完成：${summary}`
-  const tail =
-    goal.status === 'completed'
-      ? `进度 ${goal.progress}%，已标记完成。`
-      : `进度 ${goal.progress}%，下次 ${goalNextRunLabel(goal.nextRunAt, now)}。`
-  return `${head}\n${tail}`.slice(0, 1000)
+  const tail = goal.status === 'completed'
+    ? '已标记完成。'
+    : goal.status === 'paused'
+      ? '本次跟进已结束，可以继续在目标页勾选步骤。'
+      : `下次 ${goalNextRunLabel(goal.nextRunAt, now)}。`
+  const suggestion = goal.steps && goal.nextStep && !summary.includes(goal.nextStep)
+    ? `\n下一步：${goal.nextStep}`
+    : ''
+  return `${head}${suggestion}\n进度 ${goal.progress}%，${tail}`.slice(0, 1000)
 }
 
 function toDto(message: ConversationMessage): ConversationMessageDto {
