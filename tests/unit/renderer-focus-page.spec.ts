@@ -248,6 +248,20 @@ it('saves a paused checkpoint and restores its exact timer after reopening focus
   expect(host.textContent).toContain('指导书第 4 页')
   await act(async () => button('继续').click())
   expect(start).toHaveBeenCalledWith(expect.objectContaining({ resumeId: session.id, remainingMs: 45212 }))
+  act(() => updateTimer({ task: '实验', session, durationMs: 45212, phase: 'running', endsAt: now + 45212 }))
+  expect(host.querySelector('.focus-schedule h2')?.textContent).toBe('调试')
+})
+
+it('keeps the note visible without repeating the task as the default step', async () => {
+  const task = '检查实验报告'
+  const session = { id: crypto.randomUUID(), durationMs: MINUTE_MS, step: task }
+  localStorage.setItem('pa-focus-progress-v1', JSON.stringify([{
+    id: session.id, task, step: task, note: '已核对数据', resource: '', next: '', planned: 1,
+    spentMs: 10000, remainingMs: 50000, savedAt: now
+  }]))
+  read.mockResolvedValue({ task, session, durationMs: 50000, phase: 'running', endsAt: now + 50000 })
+  await render()
+  expect(host.querySelector('.focus-schedule')?.textContent).toBe('已核对数据')
 })
 
 it('renders an already paused timer in the floating window and offers restore', async () => {

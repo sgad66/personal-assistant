@@ -140,6 +140,7 @@ export default function FocusPage({ onExit }: { readonly onExit: () => void }): 
   const [review, setReview] = useState(false)
   const previous = history.find(row => row.id === timer?.session?.id)
   const current = saved ?? previous
+  const progressStep = current?.step === timer?.task ? undefined : current?.step
   const suggestion = timer ? undefined : estimate(history, step?.trim() || task.trim())
   const [minutes, setMinutes] = useState('25')
   const [custom, setCustom] = useState(false)
@@ -269,9 +270,9 @@ export default function FocusPage({ onExit }: { readonly onExit: () => void }): 
       {timer ? (
         <div className="focus-session-top">
           <TimerDisplay timer={timer} now={now} onAction={(value) => void action(value)} onEnd={end} onRecord={end} />
-          {current && <section className="focus-schedule">
-            <h2>{current.step}</h2>
-            <p>{current.note}</p>
+          {current && (progressStep || current.note || current.resource || current.next) && <section className="focus-schedule">
+            {progressStep && <h2 title={progressStep}>{progressStep}</h2>}
+            {current.note && <p>{current.note}</p>}
             {current.resource && <p>资料 · {current.resource}</p>}
             {current.next && <p>下一步 · {current.next}</p>}
           </section>}

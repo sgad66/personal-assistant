@@ -217,6 +217,34 @@ describe('能力缺口与通道来源（D6.2/D6.3）', () => {
 })
 
 describe('会话解析主链路（T1~T5、T22、T23）', () => {
+  it('非法日期、时刻和时间段不写入日程或提醒', async () => {
+    for (const input of ['明天上午25:70开会', '2026年2月30日上午9点开会', '明天上午9:00-11:75开会', '4月31日前交稿']) {
+      const harness = createHarness(at(2026, 11, 9, 10))
+      const result = await harness.submit(input)
+      expect(result, input).toMatchObject({ ok: true, data: { state: 'clarifying' } })
+      expect(harness.store.snapshot().events, input).toHaveLength(0)
+      expect(harness.store.snapshot().reminders, input).toHaveLength(0)
+    }
+  })
+
+  it('通知拆行的日期、起止时间、地点和备注按同一条写入', async () => {
+    const harness = createHarness(at(2026, 11, 9, 10))
+    const result = await harness.submit('会议主题：项目答辩\n日期：2026年11月12日（周四）\n开始时间：下午2:30\n结束时间：4:00\n地点：主楼 A302\n备注：请提前10分钟到场')
+    expect(result).toMatchObject({ ok: true, data: { state: 'idle' } })
+    expect(harness.store.snapshot().events).toMatchObject([{
+      title: '项目答辩', startAt: at(2026, 11, 12, 14, 30), endAt: at(2026, 11, 12, 16),
+      location: '主楼 A302', note: '备注：请提前10分钟到场'
+    }])
+  })
+
+  it('相对偏移和实际时长单独处理', async () => {
+    const harness = createHarness(at(2026, 11, 9, 10))
+    await harness.submit('1小时30分钟后开会，持续45分钟')
+    expect(harness.store.snapshot().events).toMatchObject([{
+      title: '开会', startAt: at(2026, 11, 9, 11, 30), endAt: at(2026, 11, 9, 12, 15)
+    }])
+  })
+
   it('T1 文字录入后写入日程并回显', async () => {
     const harness = createHarness(at(2026, 11, 5, 20, 0))
     const result = await harness.submit('明天下午三点开会')

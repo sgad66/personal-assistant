@@ -13,6 +13,7 @@ import {
 } from '@shared/ai/local-ai'
 import { LocalAiManager, type LocalAiManagerOptions } from '@main/ai/local-ai-manager'
 import { LocalTextProvider } from '@main/ai/provider-resolver'
+import { localInput, localRules, preferLocalRules, reconcileLocalResult } from '@main/ai/local-understanding'
 import { Logger } from '@main/observability/logger'
 
 function createFakeChild(onKill?: () => void): ChildProcess {
@@ -335,6 +336,66 @@ describe('LocalAiManager 下载', () => {
 })
 
 describe('LocalTextProvider 本地大模型调用与安全降级', () => {
+  const request = (description: string) => ({
+    description, referenceTime: new Date(2026, 10, 9, 10).getTime(), timeZone: 'Asia/Shanghai'
+  })
+
+  it('不采用模型臆造的地点、时间或占位备注，保留用户明确的截止时刻', () => {
+    const input = request('明天下午三点前提交报告')
+    const parsed = reconcileLocalResult(input, localRules(input), {
+      intentKind: 'schedule', replyText: '明天下午四点在会议室交报告。', confidence: 1,
+      candidates: [{ title: '提交报告', startExpression: '下午四点', endExpression: '下午五点', location: '会议室', note: '无' }]
+    })
+    expect(parsed.candidates).toEqual([{
+      title: '提交报告', startExpression: '明天下午三点前', sourceText: input.description
+    }])
+    expect(parsed.replyText).toContain('截止 11月10日 周二 15:00')
+    expect(parsed.replyText).not.toContain('会议室')
+  })
+
+  it('可补充原文中的地点和材料，过滤模型从上文复制的无关事项', () => {
+    const input = request('明天上午九点在东门集合，准备报名表')
+    const parsed = reconcileLocalResult(input, localRules(input), {
+      intentKind: 'schedule', replyText: '取快递。', confidence: 1,
+      candidates: [{ title: '取快递', startExpression: '后天九点', location: '东门', note: '准备报名表' }]
+    })
+    expect(parsed.candidates[0]).toMatchObject({ startExpression: '明天上午九点', location: '东门', note: '准备报名表' })
+    expect(parsed.candidates[0]?.title).not.toContain('取快递')
+  })
+
+  it('一次性提醒不自动变成长期目标或改期，缺时间时不捏造时间', () => {
+    for (const text of ['两小时后提醒我拿快递', '帮我记一下跟老师谈选题']) {
+      const input = request(text)
+      const rules = localRules(input)
+      expect(rules.intentKind).toBe('schedule')
+      for (const intentKind of ['goal', 'modify', 'cancel'] as const) {
+        expect(reconcileLocalResult(input, rules, {
+          intentKind, replyText: '已更改', confidence: 1, candidates: [{ startExpression: '明天上午9点' }]
+        })).toEqual(rules)
+      }
+    }
+    const input = request('帮我记一下跟老师谈选题')
+    const parsed = reconcileLocalResult(input, localRules(input), {
+      intentKind: 'schedule', replyText: '明天9点', confidence: 1, candidates: [{ title: '跟老师谈选题', startExpression: '明天上午9点' }]
+    })
+    expect(parsed.candidates[0]?.startExpression).toBeUndefined()
+  })
+
+  it('分行通知、改期、查询和非法时间直接使用原文，普通提问交给模型', () => {
+    for (const text of [
+      '明天9点开会；晚上7点跑步', '会议主题：答辩\n日期：明天\n时间：14:00-16:00',
+      '把明天上午的会议改到后天上午十点', '明天上午25:70开会', '明天下午三点有空吗', '不要取消明天的会议'
+    ]) {
+      const input = request(text)
+      expect(preferLocalRules(input, localRules(input)), text).toBe(true)
+    }
+    const input = request('怎么写好一份周报？')
+    expect(preferLocalRules(input, localRules(input))).toBe(false)
+    expect(localInput({ ...input, conversationContext: {
+      summary: '旧信息'.repeat(8000), recent: [], goals: [], schedule: [], memories: []
+    } })).toContain(input.description)
+  })
+
   it('本地模型返回合法 JSON 时优先采用，失败或畸形输出时无缝回退 localParse', async () => {
     const root = mkdtempSync(join(tmpdir(), 'local-ai-provider-'))
     tempRoots.push(root)

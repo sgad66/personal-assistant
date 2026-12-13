@@ -211,6 +211,18 @@ describe('本地时间表达回归', () => {
     expect(normalizeExpression('明天15:00-14:00', ref).endAt).toBe(at(2026, 12, 12, 14))
   })
 
+  it('相对时间不当成活动时长，方向和动作中的“前”不表示截止', () => {
+    for (const text of ['1小时30分钟后开会', '一个半小时后开会', '一小时半后开会']) {
+      expect(normalizeExpression(text, ref), text).toMatchObject({
+        startAt: at(2026, 12, 11, 11, 30), durationFound: false, endAt: at(2026, 12, 11, 12, 30)
+      })
+    }
+    expect(normalizeExpression('1小时30分钟后开会，持续45分钟', ref).endAt).toBe(at(2026, 12, 11, 12, 15))
+    for (const text of ['明天前往图书馆', '周五前往实验楼', '明天9点讨论之前的方案', '明天9点提前交卷']) {
+      expect(normalizeExpression(text, ref).isDeadline, text).toBeFalsy()
+    }
+  })
+
   it('识别今明早晚、午夜和 24:00', () => {
     const cases: [string, number, number, number][] = [
       ['今晚8点开会', 11, 20, 0], ['明晚7点半和朋友吃饭', 12, 19, 30],

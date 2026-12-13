@@ -144,6 +144,60 @@ describe('本地规则解析器', () => {
   })
 })
 describe('本地解析回归', () => {
+  it.each([
+    ['明天９：３０－１１：００　在教三楼３０１开例会', { title: '开例会', location: '教三楼301' }],
+    ['明天下午3点前提交报告', { title: '提交报告', startExpression: '明天下午3点前' }],
+    ['请同学们于12月18日 17:00 前完成问卷填写', { title: '完成问卷填写' }],
+    ['下周三下午2点到4点在第一教学楼302室参加项目答辩，带上电脑', { title: '参加项目答辩', location: '第一教学楼302室', note: '带上电脑' }],
+    ['明天下午三点半在A座302会议室开项目会，持续一个半小时', { title: '开项目会', location: 'A座302会议室' }],
+    ['明天下午3点开会，提前10分钟提醒我', { title: '开会', note: '提前10分钟提醒我' }],
+    ['明天15:00项目会（会议号 215-620-888）', { title: '项目会', note: '会议号 215-620-888' }]
+  ] as const)('标题、地点和备注分离 %s', (input, fields) => {
+    expect(localParse(input, REF).candidates).toMatchObject([fields])
+  })
+
+  it('可用时间和变更询问只回复，明确改期仅提取目标时刻', () => {
+    for (const input of ['明天上午三点有空吗', '明天下午三点的组会取消了吗？', '明天9点开会，不要添加日程']) {
+      expect(localParse(input, REF), input).toMatchObject({ intentKind: 'chitchat', candidates: [] })
+    }
+    for (const [input, day, hour] of [
+      ['把明天下午3点的会议改到后天上午10点', 11, 10], ['明天上午9点开会改到下午2点', 10, 14]
+    ] as const) {
+      const result = localParse(input, REF)
+      expect(result.intentKind).toBe('modify')
+      expect(normalizeExpression(result.candidates[0]!.startExpression!, REF).startAt).toBe(new Date(2026, 10, day, hour).getTime())
+    }
+  })
+
+  it('独立时间字段共同组成一场会议，截止日期保留截止语义', () => {
+    const card = localParse('会议主题：项目答辩\n日期：2026年11月12日（周四）\n开始时间：下午2:30\n结束时间：4:00\n地点：主楼 A302\n备注：带好纸质材料', REF)
+    expect(card.candidates).toMatchObject([{ title: '项目答辩', location: '主楼 A302', note: '备注：带好纸质材料' }])
+    expect(card.replyText).toContain('14:30-16:00')
+    const deadline = localParse('事项：交实验报告\n截止时间：11月15日 23:59\n地点：在线', REF)
+    expect(deadline.candidates).toMatchObject([{ title: '交实验报告', location: '在线' }])
+    expect(deadline.replyText).toContain('截止 11月15日 周日 23:59')
+  })
+
+  it('保留同一时刻的不同事项，也处理同行字段', () => {
+    const input = '主题：组会 时间：明天9:00 地点：A301\n主题：答辩\n时间：明天9:00\n地点：B201'
+    expect(localParse(input, REF).candidates).toMatchObject([
+      { title: '组会', location: 'A301', startExpression: '明天9:00' },
+      { title: '答辩', location: 'B201', startExpression: '明天9:00' }
+    ])
+  })
+
+  it('按日期表头分段，同一句的分号和并列项继承日期', () => {
+    const input = '11月16日 星期一\n时间 活动 地点\n08:30-09:30 高等数学 教三201\n10:00-11:30 大学英语 主楼302\n11月17日\n13:00-14:00 辩论 A301'
+    expect(localParse(input, REF).candidates).toMatchObject([
+      { title: '高等数学', location: '教三201', startExpression: '11月16日 08:30-09:30' },
+      { title: '大学英语', location: '主楼302', startExpression: '11月16日 10:00-11:30' },
+      { title: '辩论', location: 'A301', startExpression: '11月17日 13:00-14:00' }
+    ])
+    const multi = localParse('明天上午9点开会；下午2点评审和晚上7点跑步', REF)
+    expect(multi.candidates.map(c => c.title)).toEqual(['开会', '评审', '跑步'])
+    expect(multi.candidates.every(c => c.startExpression?.startsWith('明天'))).toBe(true)
+  })
+
   it('保留一次性安排，免于误触发修改、取消和循环目标', () => {
     for (const input of [
       '明天下午3点开会讨论取消旧接口', '明天上午10点提醒我删除临时文件',

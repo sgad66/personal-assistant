@@ -121,7 +121,7 @@ function extractGoalTitle(text: string): string {
 }
 
 const ACTION_PATTERN =
-  /(开|去|参加|见|到|做|交|送|吃|看|买|写|准备|安排|提醒|复习|考试|面试|会议|周会|评审|拜访|预约|打卡|练|跑步|健身|上课|上班|开会|有个会|碰|聊|讨论|沟通|汇报|对接|填写|完成|提交|问卷|评教|报名|缴费|截止)/
+  /(开|去|参加|见|到|做|交|送|吃|看|买|写|准备|安排|提醒|记一下|记个|记下来|帮我记|记录|登记|复习|考试|面试|会议|周会|评审|拜访|预约|打卡|练|跑步|健身|上课|上班|开会|有个会|碰|聊|讨论|沟通|汇报|对接|填写|完成|提交|问卷|评教|报名|缴费|截止)/
 
 const MEMORY_STATEMENT_PATTERN =
   /(请记住|帮我记住|记住|我(?:更|最)?(?:喜欢|偏好|习惯|讨厌|不喜欢)|我住在|我的生日|我是.{0,10}(?:工程师|设计师|老师|学生|医生|产品经理|程序员))/
@@ -146,7 +146,7 @@ function isQuestionClause(clause: string): boolean {
   if (CAPABILITY_QUERY_PATTERN.test(trimmed) || CURRENT_TIME_QUERY_PATTERN.test(trimmed) || SCHEDULE_QUERY_PATTERN.test(trimmed)) {
     return true
   }
-  if (/(?:[?？]|[吗么呢呀][。！!]?|有没有空|有空没)$/.test(trimmed) &&
+  if (/(?:[?？]|[吗么呢][。！!]?|有没有空|有空没|怎么样|几点开始|什么时候开始|在哪里|在哪儿|要带什么)$/.test(trimmed) &&
       !/(?:提醒我|帮我.{0,8}(?:安排|记录|添加|预约)|(?:创建|添加|写入)日程)/.test(trimmed)) return true
   const hasTime = Boolean(extractTimeExpression(trimmed))
   if (hasTime) return false
@@ -436,7 +436,10 @@ function buildScheduleCandidate(line: string, referenceTime: number, extraNote?:
   const contextTitle = contextLines.find(value => /^(?:主题|标题)[:：]/.test(value))?.replace(/^[^：:]+[：:]\s*/, '')
   const contextHeading = contextLines.find(value => value && value.length <= 35 && !/[:：]|^\d[.、]|https?/i.test(value))
   const timeOnly = !stripSchedulePhrases(working.replace(/^(?:时间|日期)[:：]\s*/, ''))
-  const title = contextTitle ?? (timeOnly ? contextHeading : undefined) ?? extractTitle(working, line)
+  const titleSource = hasInvalidTime(working, referenceTime)
+    ? working.replace(/(?<!\d)\d{1,2}\s*[:：]\s*\d{2}(?!\d)/g, ' ')
+    : working
+  const title = contextTitle ?? (timeOnly ? contextHeading : undefined) ?? extractTitle(titleSource, line)
   const startExpression = timeExpr
   const combinedNote = [inline.note, extraNote]
     .filter((part): part is string => typeof part === 'string' && part.trim().length > 0)
@@ -471,7 +474,7 @@ export function localParse(
     }
   }
 
-  if (/(?:不要|不用|别|无需)(?:再|帮我|给我)?(?:添加|新建|创建|加入|写入|记录|提醒|安排|保存)(?:到)?(?:日程|提醒|待办)?/.test(text)) {
+  if (/(?:不要|不用|别|无需)(?:再|帮我|给我)?(?:添加|新建|创建|加入|写入|记录|提醒|安排|保存|更改|修改|改期|取消|删除)/.test(text)) {
     return { intentKind: 'chitchat', candidates: [], replyText: '好的，未写入日程。', confidence: 1 }
   }
   const rawLines = text.split(/\n+/).map(line => line.trim()).filter(Boolean)
@@ -522,7 +525,7 @@ export function localParse(
     }
   }
 
-  const goal = localGoal(text, referenceTime)
+  const goal = hasSingleClause && isQuestionClause(text) ? undefined : localGoal(text, referenceTime)
   if (goal) return goal
 
   if (isMemoryStatement(text)) {
