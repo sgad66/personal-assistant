@@ -9,6 +9,7 @@ import Icon, { type IconName } from './Icon'
 
 interface SidebarProps {
   readonly page: Page
+  readonly stationUnread?: boolean
   readonly aiStatus: AccessStatus
   readonly theme: 'light' | 'dark'
   readonly onNavigate: (page: Page) => void
@@ -27,6 +28,7 @@ const NAV_ITEMS: readonly { page: NavTarget; label: string; icon: IconName; shor
   { page: 'focus', label: '专注', icon: 'focus' },
   { page: 'friends', label: '好友', icon: 'friends', shortcut: 'Ctrl+6' },
   { page: 'community', label: '社群', icon: 'community', shortcut: 'Ctrl+7' },
+  { page: 'station', label: '监控站', icon: 'globe' },
   { page: 'more', label: '更多', icon: 'more', shortcut: 'Ctrl+5' }
 ]
 
@@ -62,6 +64,7 @@ function useNavIndicator(
 
 export default function Sidebar({
   page,
+  stationUnread,
   aiStatus,
   theme,
   onNavigate,
@@ -105,15 +108,18 @@ export default function Sidebar({
           style={{ transform: 'translateX(' + indicator.left + 'px)', width: indicator.width }} />}
         {NAV_ITEMS.map(item => {
           const active = activeNavPage === item.page
+          const unread = item.page === 'station' && stationUnread
+          const icon = <Icon name={item.icon} size={vertical ? 19 : 16} strokeWidth={pixel ? 2 : 1.7} />
           const label = item.page === 'focus' ? '专注模式'
+            : unread ? '监控站有新消息'
             : item.page === 'more' ? '更多 · AI ' + aiStatusLabel(aiStatus) : item.label
           return (
             <button key={item.page} type="button" data-page={item.page}
-              aria-current={active ? 'page' : undefined} aria-label={item.label}
+              aria-current={active ? 'page' : undefined} aria-label={item.label} aria-description={unread ? '有新消息' : undefined}
               className={tabClass + (active ? ' is-active' : '')}
               title={label + (item.shortcut ? '（' + item.shortcut + '）' : '')}
               onClick={() => go(item.page)}>
-              <Icon name={item.icon} size={vertical ? 19 : 16} strokeWidth={pixel ? 2 : 1.7} />
+              {unread ? <i className="station-nav-icon" aria-hidden="true">{icon}<b className="station-dot" /></i> : icon}
               <span>{item.label}</span>
               {item.page === 'more' && !vertical && !nebula && (
                 <span aria-hidden="true" className={'status-dot dock-status-dot ' + (aiStatus === 'local' ? 'is-local' : 'is-online')} />

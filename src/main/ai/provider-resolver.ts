@@ -5,7 +5,7 @@ import { parseResultSchema } from '@shared/schemas'
 import type { AiChannelKind, PresetCatalog, PresetId } from '@shared/ai/preset-catalog'
 import { findPreset, supportsChannel } from '@shared/ai/preset-catalog'
 import type { AiAccessConfig, AiFailureClass, ChannelBinding } from '@shared/ai/access-config'
-import type { ChannelSourceTrace, GoalPlanInput } from '@shared/ipc-contracts'
+import type { ChannelSourceTrace, DeliveryReview, GoalPlanInput } from '@shared/ipc-contracts'
 import {
   budgetFor,
   effectiveTimeoutPreferences,
@@ -25,6 +25,7 @@ import type {
 } from '../providers/types'
 import { buildParseInput, extractJson, LlmProvider, SYSTEM_PROMPT } from '../providers/llm-provider'
 import { GOAL_ADVICE_PROMPT, GOAL_PLAN_PROMPT, goalAdviceInput, goalAdviceSchema, goalPlanSchema } from '../providers/goal-model'
+import { deliveryMessages, deliverySchema } from '../providers/delivery-model'
 import { AsrProvider } from '../providers/asr-provider'
 import { OcrProvider } from '../providers/ocr-provider'
 import { localMedia } from '../providers/local-media'
@@ -123,6 +124,10 @@ export class LocalTextProvider implements ITextUnderstandingProvider {
     private readonly localAi?: LocalAiManager,
     private readonly logger?: Logger
   ) {}
+
+  extractDeliveries(input: string | DeliveryReview) {
+    return this.requestJson(...deliveryMessages(input), deliverySchema, 1600)
+  }
 
   async generateReview(system: string, input: string): Promise<Result<string>> {
     if (!this.localAi?.isReadyFor('lite')) return fail('E_AI_PROVIDER_NOT_CONFIGURED', 'error.aiUnavailable')

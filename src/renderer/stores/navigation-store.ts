@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import type { DraftRequest } from '@shared/context/travel'
 
-export type Page = 'home' | 'agent' | 'week' | 'goals' | 'friends' | 'community' | 'more' | 'board' | 'memory' | 'settings' | 'context'
+export type Page = 'home' | 'agent' | 'week' | 'goals' | 'friends' | 'community' | 'station' | 'more' | 'board' | 'memory' | 'settings' | 'context'
 export type ContextTab = 'trip' | 'delay' | 'gather' | 'shield' | 'privacy'
 
 export type SettingsSection = 'general' | 'notify' | 'vision' | 'ai' | 'devices' | 'social' | 'data'

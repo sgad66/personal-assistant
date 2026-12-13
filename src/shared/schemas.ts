@@ -134,6 +134,13 @@ export const scheduleCancelInputSchema = z.object({
   eventId: z.string().min(1).max(128)
 })
 
+export const scheduleFeedbackSchema = scheduleCancelInputSchema.extend({
+  feedback: z.object({
+    status: z.enum(['done', 'partial', 'unfinished']),
+    note: z.string().max(LIMITS.textChars).trim()
+  }).nullable()
+})
+
 export const reminderResponseSchema = z.object({
   eventId: z.string().min(1),
   plannedAt: z.number().int(),

@@ -120,6 +120,10 @@ export class Notifier {
     this.presentSystem(title, body, targetPage)
   }
 
+  presentStation(body: string): void {
+    if (!this.options?.isFocusMode?.()) this.showSystem('监控站有更新', body, 'station')
+  }
+
   presentDigest(digest: ShieldDigest): void {
     this.presentSystem(`专注摘要 · ${digest.count} 条更新`, digest.lines.map(line => line.text).join('\n'), undefined, false, true)
   }
@@ -143,6 +147,11 @@ export class Notifier {
       return
     }
     this.lastSystemNotifyAt = now
+    this.showSystem(title, body, targetPage, urgent, digest)
+  }
+
+  private showSystem(title: string, body: string, targetPage?: 'agent' | 'week' | 'home' | 'station' | 'friends', urgent = false, digest = false): void {
+    if (!Notification.isSupported()) return
     const silent = this.options?.isSilentBackground ? this.options.isSilentBackground() : true
     try {
       const notification = new Notification({ title, body, silent: digest || (!urgent && silent) })

@@ -1,5 +1,6 @@
 import { BrowserWindow, ipcMain, screen } from 'electron'
 import { join } from 'node:path'
+import { randomUUID } from 'node:crypto'
 import { pathToFileURL } from 'node:url'
 import { z } from 'zod'
 import { IPC_CHANNELS } from '@shared/ipc-contracts'
@@ -9,7 +10,14 @@ import type { AppContext } from './app-context'
 import { protectWindowNavigation } from './window-navigation'
 
 const startSchema = z.union([
-  z.object({ task: z.string().trim().min(1).max(FOCUS_TASK_LIMIT), minutes: z.number().int().min(1).max(FOCUS_MAX_MINUTES) }),
+  z.object({
+    task: z.string().trim().min(1).max(FOCUS_TASK_LIMIT),
+    minutes: z.number().int().min(1).max(FOCUS_MAX_MINUTES),
+    resumeId: z.string().uuid().optional(),
+    remainingMs: z.number().int().positive().max(FOCUS_MAX_MINUTES * MINUTE_MS).optional(),
+    step: z.string().trim().max(FOCUS_TASK_LIMIT).optional(),
+    assignmentId: z.string().max(128).optional()
+  }).refine(value => !value.remainingMs || value.remainingMs <= value.minutes * MINUTE_MS),
   z.object({ eventId: z.string().min(1).max(128) })
 ])
 
@@ -34,6 +42,7 @@ export function registerFocusTimer(
 
   function update(next: FocusTimer | null): void {
     clearTimeout(deadline)
+    if (next && !next.session && timer?.session) next = { ...next, session: timer.session }
     timer = next
     if (next?.phase === 'running') {
       deadline = setTimeout(() => {
@@ -144,10 +153,12 @@ export function registerFocusTimer(
       const items = week.data.days.find((day) => day.date === startOfDay(now))?.items ?? []
       const item = ongoingFocusItems(items, now).find((event) => event.eventId === input.eventId)
       if (!item) throw new Error('这个日程当前没有进行，请重新选择。')
-      update({ phase: 'running', task: item.title, endsAt: item.endAt, durationMs: item.endAt - now })
+      update({ phase: 'running', task: item.title, endsAt: item.endAt,
+        durationMs: item.endAt - now, session: { id: randomUUID() } })
     } else {
-      const durationMs = input.minutes * MINUTE_MS
-      update({ phase: 'running', task: input.task, endsAt: now + durationMs, durationMs })
+      const durationMs = input.remainingMs ?? input.minutes * MINUTE_MS
+      update({ phase: 'running', task: input.task, endsAt: now + durationMs,
+        durationMs, session: { id: input.resumeId ?? randomUUID(), step: input.step, assignmentId: input.assignmentId } })
     }
   })
 
@@ -157,10 +168,17 @@ export function registerFocusTimer(
     checkExpiry()
     if (!timer) return
     const now = ctx.clock()
-    if (action === 'pause' && timer.phase === 'running') {
+    if (action === 'record') {
+      restore()
+      if (timer.phase !== 'running') {
+        update({ ...timer, reviewRequest: (timer.reviewRequest ?? 0) + 1 })
+        return
+      }
+    }
+    if ((action === 'pause' || action === 'record') && timer.phase === 'running') {
       const remainingMs = timer.endsAt - now
       update(remainingMs > 0
-        ? { phase: 'paused', task: timer.task, durationMs: timer.durationMs, remainingMs }
+        ? { phase: 'paused', task: timer.task, durationMs: timer.durationMs, remainingMs, reviewRequest: action === 'record' ? 1 : undefined }
         : completed(timer))
     } else if (action === 'resume' && timer.phase === 'paused') {
       update({ phase: 'running', task: timer.task, durationMs: timer.durationMs, endsAt: now + timer.remainingMs })

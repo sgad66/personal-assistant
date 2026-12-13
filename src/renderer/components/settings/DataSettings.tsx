@@ -43,6 +43,7 @@ export default function DataSettings(): React.ReactElement {
         localStorage.removeItem(FOCUS_GRAPH_KEY)
         localStorage.removeItem(FOCUS_POSITIONS_KEY)
         localStorage.removeItem('pa-home-assignments-v1')
+        localStorage.removeItem('pa-focus-progress-v1')
         localStorage.removeItem('pa-routes-v1')
         useReviewBookStore.getState().clear()
       } catch {

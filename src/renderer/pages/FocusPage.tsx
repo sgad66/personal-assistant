@@ -7,6 +7,9 @@ import FocusScenes, { loadSceneSettings } from '../focus/FocusScenes'
 import { FocusDigits, FocusIcon } from '../focus/FocusDial'
 import { catalog, matchScene } from '../focus/scenes'
 import { usePreferencesStore } from '../stores/preferences-store'
+import { readAssignments } from '../components/home/AssignmentTodos'
+import { estimate, readProgress, resumeRequest, type Progress } from '../focus-progress'
+import FocusReview from './FocusReview'
 
 function focusError(error: unknown, fallback: string): string {
   return error instanceof Error ? error.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '') : fallback
@@ -51,7 +54,8 @@ function useFocusTimer() {
   return { timer, now, error, setError }
 }
 
-function TimerDisplay({ timer, now, compact, onAction, onEnd }: {
+function TimerDisplay({ timer, now, compact, onAction, onEnd, onRecord }: {
+  readonly onRecord: () => void
   readonly timer: FocusTimer
   readonly now: number
   readonly compact?: boolean
@@ -74,6 +78,7 @@ function TimerDisplay({ timer, now, compact, onAction, onEnd }: {
         {complete ? (compact ? '计时结束' : '辛苦了，休息一下吧') : paused ? '已暂停' : '专注中'}
       </p>
       <div className="focus-timer-controls">
+        <button className="focus-button" type="button" aria-label="记下进度" title="记下进度" onClick={onRecord}>{compact ? <Icon name="pencil" size={16} /> : '记下进度'}</button>
         {!complete && (
           <button className="focus-button" type="button" aria-label={toggleLabel} title={toggleLabel}
             onClick={() => onAction(paused ? 'resume' : 'pause')}>
@@ -99,12 +104,30 @@ export default function FocusPage({ onExit }: { readonly onExit: () => void }): 
   const [week, setWeek] = useState<WeekView>()
   const [scheduleError, setScheduleError] = useState('')
   const [task, setTask] = useState('')
+  const [step, setStep] = useState('')
+  const [assignmentId, setAssignmentId] = useState('')
+  const [assignments] = useState(() => readAssignments().filter(item => !item.done))
+  const [history] = useState(readProgress)
+  const [saved, setSaved] = useState<Progress>()
+  const [review, setReview] = useState(false)
+  const previous = history.find(row => row.id === timer?.session?.id)
+  const current = saved ?? previous
+  const suggestion = timer ? undefined : estimate(history, step.trim() || task.trim())
   const [minutes, setMinutes] = useState('25')
   const [starting, setStarting] = useState(false)
   const workspace = useRef<HTMLElement>(null)
   const confirm = useRef<HTMLDialogElement>(null)
   const hasTimer = timer !== null
   const hadTimer = useRef(false)
+
+  useEffect(() => {
+    if (timer?.session && timer.reviewRequest) {
+      setReview(true)
+      if (!confirm.current?.open) confirm.current?.showModal()
+    } else if (confirm.current?.open) {
+      closeReview()
+    }
+  }, [timer?.phase, timer?.session?.id, timer?.reviewRequest])
 
   useEffect(() => {
     if (hasTimer) workspace.current?.focus({ preventScroll: true })
@@ -167,8 +190,21 @@ export default function FocusPage({ onExit }: { readonly onExit: () => void }): 
   }
 
   function end(): void {
-    if (timer?.phase === 'complete') void action('end')
-    else confirm.current?.showModal()
+    if (timer?.phase === 'complete' && !timer.session) {
+      void action('end')
+      return
+    }
+    if (timer?.session && timer.phase === 'running') {
+      void action('record')
+      return
+    }
+    setReview(true)
+    confirm.current?.showModal()
+  }
+
+  function closeReview() {
+    setReview(false)
+    confirm.current?.close()
   }
 
   return (
@@ -185,7 +221,13 @@ export default function FocusPage({ onExit }: { readonly onExit: () => void }): 
             <span>{formatDateLabel(now)}</span>
             <time dateTime={formatTime(now)}>{formatTime(now)}</time>
           </div>
-          <TimerDisplay timer={timer} now={now} onAction={(value) => void action(value)} onEnd={end} />
+          <TimerDisplay timer={timer} now={now} onAction={(value) => void action(value)} onEnd={end} onRecord={end} />
+          {current && <section className="focus-schedule">
+            <h2>{current.step}</h2>
+            <p>{current.note}</p>
+            {current.resource && <p>资料 · {current.resource}</p>}
+            {current.next && <p>下一步 · {current.next}</p>}
+          </section>}
         </div>
       ) : (
         <>
@@ -194,35 +236,41 @@ export default function FocusPage({ onExit }: { readonly onExit: () => void }): 
             <button type="button" className="focus-button" onClick={onExit}><FocusIcon style={style} name="chevronLeft" size={17} />返回</button>
           </header>
           <div className="focus-setup">
-            {ongoing.length > 0 && (
-              <section className="focus-schedule" aria-labelledby="focus-schedule-title">
-                <h2 id="focus-schedule-title">正在进行的日程</h2>
-                <ul>
-                  {ongoing.map((item) => (
-                    <li key={item.eventId}>
-                      <div>
-                        <strong>{item.title}</strong>
-                        <span>{formatTime(item.endAt)} 结束 · 剩余约 {Math.ceil((item.endAt - now) / MINUTE_MS)} 分钟</span>
-                      </div>
-                      <button type="button" className="focus-button" disabled={starting}
-                        aria-label={'按日程开始：' + item.title} onClick={() => void start({ eventId: item.eventId })}>按日程开始</button>
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            )}
-            {scheduleError && <p role="status" className="focus-schedule-error">{scheduleError}</p>}
             <form className="focus-custom" onSubmit={(event) => {
               event.preventDefault()
-              if (validDuration && task.trim()) void start({ task: task.trim(), minutes: duration })
+              if (validDuration && task.trim()) void start({ task: task.trim(), minutes: duration,
+                ...(step.trim() && { step: step.trim() }), ...(assignmentId && { assignmentId }) })
             }}>
               <FocusDigits style={style} value={preview} />
               <label className="focus-task">
                 <FocusIcon style={style} name="pencil" size={18} />
                 <span className="sr-only">专注事项</span>
                 <input autoFocus autoComplete="off" maxLength={FOCUS_TASK_LIMIT} required
-                  placeholder="这段时间想做什么？" value={task} onChange={(event) => setTask(event.target.value)} />
+                  placeholder="这段时间想做什么？" value={task} onChange={(event) => {
+                    setAssignmentId('')
+                    setTask(event.target.value)
+                  }} />
               </label>
+              {assignments.length > 0 && <select className="focus-button" aria-label="关联待办" value={assignmentId}
+                onChange={event => {
+                  setAssignmentId(event.target.value)
+                  setTask(assignments.find(item => item.id === event.target.value)?.title ?? '')
+                }}>
+                <option value="">从待办选择任务</option>
+                {assignments.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}
+              </select>}
+              <label className="focus-task">
+                <input aria-label="估时步骤" placeholder="步骤（默认同任务名）" list="focus-steps" maxLength={FOCUS_TASK_LIMIT}
+                  value={step} onChange={event => setStep(event.target.value)} />
+                <datalist id="focus-steps">{[...new Set(['调试', '整理结果', '写报告', ...history.map(row => row.step)])]
+                  .map(value => <option key={value} value={value} />)}</datalist>
+              </label>
+              {suggestion && <section className="focus-schedule focus-resume">
+                <h2>建议预留 {suggestion.minutes} 分钟</h2>
+                <p>最近 {suggestion.samples.length} 次确认完成的中位数。预计 → 实际（分钟）</p>
+                <p>{suggestion.samples.map(row => row.planned + ' → ' + row.actual).join('、')}</p>
+                <button type="button" className="focus-button" onClick={() => setMinutes(String(suggestion.minutes))}>采用建议</button>
+              </section>}
               <div className="focus-durations" role="group" aria-label="专注时长">
                 {[15, 25, 45].map(value => (
                   <button key={value} type="button" className="focus-button" aria-pressed={value === duration}
@@ -253,18 +301,55 @@ export default function FocusPage({ onExit }: { readonly onExit: () => void }): 
                 <FocusIcon style={style} name="play" size={17} />开始专注
               </button>
             </form>
+            <div className="focus-options">
+              {history.some(row => !row.actual) && <section className="focus-schedule focus-resume">
+                <h2>继续上次任务</h2>
+                <ul>{history.filter(row => !row.actual).map(row => <li key={row.id}>
+                  <div><strong>{row.task} · {row.step}</strong>
+                    <span>{row.note}</span><span>{row.resource}</span>
+                    <span>{row.next && '下一步 · ' + row.next}</span>
+                    <span>{row.remainingMs ? '剩余 ' + Math.ceil(row.remainingMs / MINUTE_MS) : '新一轮 ' + row.planned} 分钟</span>
+                  </div>
+                  <button className="focus-button" disabled={starting} onClick={() => void start(resumeRequest(row))}>继续</button>
+                </li>)}</ul>
+              </section>}
+              {ongoing.length > 0 && (
+                <section className="focus-schedule" aria-labelledby="focus-schedule-title">
+                  <h2 id="focus-schedule-title">正在进行的日程</h2>
+                  <ul>
+                    {ongoing.map((item) => (
+                      <li key={item.eventId}>
+                        <div>
+                          <strong>{item.title}</strong>
+                          <span>{formatTime(item.endAt)} 结束 · 剩余约 {Math.ceil((item.endAt - now) / MINUTE_MS)} 分钟</span>
+                        </div>
+                        <button type="button" className="focus-button" disabled={starting}
+                          aria-label={'按日程开始：' + item.title} onClick={() => void start({ eventId: item.eventId })}>按日程开始</button>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              )}
+              {scheduleError && <p role="status" className="focus-schedule-error">{scheduleError}</p>}
+            </div>
           </div>
         </>
       )}
       {error && <p className="focus-timer-error" role="alert">{error}</p>}
       <FocusScenes task={task} timer={timer} now={now} />
       {timer && (
-        <dialog ref={confirm} className="focus-end" aria-labelledby="focus-end-title">
-          <h2 id="focus-end-title">结束本次专注？</h2>
-          <div>
+        <dialog ref={confirm} className="focus-end" aria-labelledby="focus-end-title" onCancel={() => setReview(false)}>
+          <h2 id="focus-end-title">{timer.session ? timer.task + ' · 进度复盘' : '结束本次专注？'}</h2>
+          {timer.session ? review && <FocusReview timer={timer}
+            previous={saved ? { ...saved, spentMs: previous?.spentMs ?? 0 } : previous}
+            cancel={closeReview} exit={() => void action('end')} onSave={(row, exit) => {
+              setSaved(row)
+              if (exit) void action('end')
+              else closeReview()
+            }} /> : <div>
             <button type="button" className="focus-button" onClick={() => confirm.current?.close()}>继续专注</button>
             <button type="button" className="focus-button focus-primary" onClick={() => void action('end')}>结束并退出</button>
-          </div>
+          </div>}
         </dialog>
       )}
     </main>
@@ -287,7 +372,8 @@ export function FloatingFocusTimer(): React.ReactElement {
     <main className="focus-float">
       {timer && !scene.plain && <img className="focus-float-art" alt="" style={{ opacity: scene.brightness / 100 }}
         src={catalog[style][scene.activeScene ?? matchScene(timer.task)].image} />}
-      {timer && <TimerDisplay compact timer={timer} now={now} onAction={(value) => void action(value)} onEnd={() => void action('end')} />}
+      {timer && <TimerDisplay compact timer={timer} now={now} onAction={(value) => void action(value)}
+        onRecord={() => void action('record')} onEnd={() => void action('record')} />}
       {error && <p className="focus-timer-error" role="alert">{error}</p>}
     </main>
   )

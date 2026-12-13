@@ -168,7 +168,7 @@ test('写代码自动匹配场景，暂停冻结动画，浮窗与主窗口共�
         // Account for any cover crop. Electron can briefly report the portrait
         // button position even after the video has reached the requested width.
         const frameWidth = Math.max(film.width, film.height * 16 / 9)
-        for (const selector of ['.focus-task', '.focus-durations', '.focus-custom .focus-primary']) {
+        for (const selector of ['.focus-task:first-of-type', '.focus-task:nth-of-type(2)', '.focus-durations', '.focus-custom .focus-primary']) {
           const control = page.locator(selector)
           await expect.poll(async () => {
             const box = (await control.boundingBox())!
@@ -184,8 +184,10 @@ test('写代码自动匹配场景，暂停冻结动画，浮窗与主窗口共�
       for (const [width, height] of [[650, 660], [941, 557], [1366, 768]]) {
         const plate = await resizeFilm(width, height)
         // Keep the workspace controls clear of the animated desk.
-        for (const selector of ['.focus-task', '.focus-durations']) {
-          const controls = (await page.locator(selector).boundingBox())!
+        const fields = page.locator('.focus-task, .focus-durations')
+        await expect(fields).toHaveCount(3)
+        for (const field of await fields.all()) {
+          const controls = (await field.boundingBox())!
           expect(controls.x + controls.width).toBeLessThan(plate.x + plate.width * .7)
         }
       }

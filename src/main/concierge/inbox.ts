@@ -42,6 +42,10 @@ export const stateSchema = z.object({
   items: z.array(itemSchema).default([]),
   sent: z.record(z.number()).default({}),
   completedEvents: z.array(z.string()).default([]),
+  eventFeedback: z.record(z.object({
+    progress: z.enum(['partial', 'unfinished']).optional(),
+    note: z.string()
+  })).default({}),
   review: z.array(z.string()).default([]),
   currentTask: z.string().optional()
 })

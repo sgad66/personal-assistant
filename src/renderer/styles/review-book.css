@@ -124,10 +124,19 @@
 }
 
 .review-book-result {
-  margin-top: 12px;
+  display: grid;
+  gap: 5px;
+  margin-top: 8px;
   font-size: 14px;
-  line-height: 1.75;
-  white-space: pre-wrap;
+  line-height: 1.6;
+}
+
+.review-book-result p {
+  margin: 0;
+}
+
+.review-book-result strong {
+  font-weight: 650;
 }
 
 .review-book-note {

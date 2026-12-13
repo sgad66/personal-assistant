@@ -188,7 +188,8 @@ export class ConciergeService {
 
   ingest(message: Incoming, receiptId: string): void {
     const db = this.store.snapshot()
-    this.deliver([message], db, db.concierge ?? normalizeConcierge(), true, receiptId)
+    // The station presents one notification per check, even when several articles arrive.
+    this.deliver([message], db, db.concierge ?? normalizeConcierge(), message.source !== '订阅源', receiptId)
   }
 
   private deliver(

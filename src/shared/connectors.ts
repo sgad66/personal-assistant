@@ -85,13 +85,51 @@ export interface FeishuConnectInput {
   readonly appSecret: string
 }
 
+export const STATION_INTERVALS = { 0: '手动监测', 15: '每 15 分钟', 60: '每 1 小时', 1440: '每 1 天' } as const
+export const STATION_NOTIFICATIONS = { desktop: '电脑弹窗', app: '应用内弹窗', station: '仅监控站内更新' } as const
+
+export interface StationSettings {
+  readonly intervalMinutes: keyof typeof STATION_INTERVALS
+  readonly notification: keyof typeof STATION_NOTIFICATIONS
+}
+
 export interface ConnectorsView {
+  readonly station: StationSettings
+  readonly stationUnread?: string
+  readonly articles: Readonly<Record<string, WechatArticle>>
   readonly items: readonly ConnectorStatusView[]
   readonly emailPresets: readonly EmailProviderPreset[]
   readonly feeds: readonly FeedStatusView[]
+  readonly weReadAccounts: readonly WeReadAccount[]
+}
+
+export interface WeReadAccount {
+  readonly id: string
+  readonly name: string
+  readonly biz: string
+}
+
+export const WE_READ_ACCOUNTS = [
+  { id: 'weread:bupt', name: '北京邮电大学', biz: 'MjM5OTg4ODIxNA==' },
+  { id: 'weread:youth', name: '北邮青年', biz: 'MjM5OTUxMjA1MA==' }
+] as const
+
+export type WechatLatest =
+  | { ok: true; title: string; link: string; accountId?: string; time: number | null; directoryTime?: number }
+  | { ok: false; message: string; qr?: string }
+
+export type WechatArticle = Extract<WechatLatest, { ok: true }>
+
+export interface FeedUpdate {
+  read?: boolean
+  title: string
+  link?: string
+  time: number
 }
 
 export interface FeedStatusView {
+  readonly updates?: readonly FeedUpdate[]
+  readonly wechat?: boolean
   readonly id: string
   readonly url: string
   readonly name: string
@@ -102,6 +140,7 @@ export interface FeedStatusView {
 }
 
 export interface FeedAddInput {
+  readonly wechat?: boolean
   readonly url: string
   readonly name?: string
   readonly keywords?: string

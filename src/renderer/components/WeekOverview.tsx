@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react'
 import type { DayColumn } from '@shared/domain/types'
 import { formatDateLabel, startOfDay } from '@shared/time-kit'
-import { dayTimeLabel, eventWhen } from '../schedule-display'
+import { dayTimeLabel } from '../schedule-display'
+import { useWeekFeedback, weekEventTitle } from './WeekFeedback'
 import { pastelOf } from '@shared/pastel'
 import { busyMinutesOf } from '../schedule-insights'
 import { weekdayShort } from '../ui-text'
@@ -16,6 +17,7 @@ interface WeekOverviewProps {
 
 export default function WeekOverview({ days, onSelect, onCreate, highlightEventId }: WeekOverviewProps): React.ReactElement {
   const [expandedDate, setExpandedDate] = useState<number>()
+  const { eventProps, drawer } = useWeekFeedback(onSelect)
   const overview = useRef<HTMLDivElement>(null)
   const highlightedDay = highlightEventId
     ? days.find((day) => day.items.some((item) => item.eventId === highlightEventId))
@@ -33,6 +35,7 @@ export default function WeekOverview({ days, onSelect, onCreate, highlightEventI
   }, [expandedDate, highlightedDay, highlightEventId])
   return (
     <div className="week-overview panel" ref={overview}>
+      {drawer}
       {days.map((day) => {
         const minutes = busyMinutesOf(day.items, startOfDay(day.date))
         const expanded = expandedDate === day.date
@@ -62,11 +65,10 @@ export default function WeekOverview({ days, onSelect, onCreate, highlightEventI
                           ? { backgroundColor: `color-mix(in srgb, ${pastel.border} 15%, var(--surface))`, borderLeftColor: pastel.border }
                           : undefined
                       }
-                      onClick={() => onSelect(item.eventId)}
-                      title={`${item.title} · ${eventWhen(item)}`}
+                      {...eventProps(item)}
                     >
                       <span className="overview-time">{dayTimeLabel(item, day.date)}</span>
-                      <span className="overview-title">{item.title}</span>
+                      <span className="overview-title">{weekEventTitle(item)}</span>
                       {item.hasConflict && <span className="overview-flag">重叠</span>}
                     </button>
                   )

@@ -279,6 +279,7 @@ export function createAppContext(options: AppContextOptions): AppContext {
   const connectors = new ConnectorService({
     userDataDir: options.userDataDir,
     ingest: (message, receiptId) => concierge.ingest(message, receiptId),
+    onStationUpdate: (channel, message) => events.emit('station-update', channel, message),
     clock,
     ...(options.secretBox ? { secretBox: options.secretBox } : {}),
     onChanged: () => events.emit('connectors-changed', connectors.view())

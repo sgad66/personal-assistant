@@ -5,20 +5,22 @@ export const FOCUS_MAX_MINUTES = 24 * 60
 export const FOCUS_TIMER_HASH = '#focus-timer'
 
 export type FocusStart =
-  | { readonly task: string; readonly minutes: number }
+  | { readonly task: string; readonly minutes: number; readonly resumeId?: string; readonly remainingMs?: number; readonly step?: string; readonly assignmentId?: string }
   | { readonly eventId: string }
 
 export type FocusTimer = {
   readonly task: string
   /** Time available at the start of this session, unchanged across pauses. */
   readonly durationMs: number
+  readonly reviewRequest?: number
+  readonly session?: { id: string; step?: string; assignmentId?: string }
 } & (
   | { readonly phase: 'running'; readonly endsAt: number }
   | { readonly phase: 'paused'; readonly remainingMs: number }
   | { readonly phase: 'complete' }
 )
 
-export type FocusTimerAction = 'pause' | 'resume' | 'end' | 'float' | 'restore'
+export type FocusTimerAction = 'pause' | 'resume' | 'end' | 'float' | 'restore' | 'record'
 
 export function ongoingFocusItems(items: readonly WeekItem[], now: number): WeekItem[] {
   return items.filter((item) =>

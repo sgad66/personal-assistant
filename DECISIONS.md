@@ -22,4 +22,8 @@
 | D11 | 旧日程缺省固定，显式标记弹性或低优先级弹性才允许自动推演顺延。日程调整、好友发送分别确认。顺路仅在明确查询后调用高德，离线可用自填路线，估值需注明依据。 | `shared/context/`、`renderer/context/`、`main/services/schedule-service.ts` |
 | D12 | 沙盒默认开启，原始媒体本机识别，失败不自动上云，其他云文字请求按规则遮盖。来源只标注实际命中，变更卡重验令牌和原记录。邀约使用限时临时 HTTP，仅本机或可信局域网，偏好在内存处理，定稿导入或订阅。护盾与缓冲分别选开，只统计来源数，不额外复制通知正文。 | `main/ai/privacy-sandbox.ts`、`main/gather/`、`main/reminder/shield.ts` |
 | D13 | 桌面按钮沿用主题色与图标，经典用纸色和墨绿，像素用硬边和逐格反馈，星云用浅蓝。图标局部响应点击，连点重播，保留键盘操作和减弱动态偏好。专注页保留独立设计。 | `renderer/components/button-motion.ts`、`renderer/styles/` |
-| D14 | 字体偏好独立于主题，默认继承每个主题原有字族。四种可选方案组合本机中西文字体，样本和实际界面复用相同字族。代码与配置编辑保留等宽。 | `shared/ui/font-presets.css`、`renderer/font-presets.ts` |
+| D14 | 自查沿用 pa-home-assignments-v1。重新拆解保留勾选、关联与手动项，查漏独立于任务和回执。旧摘录与 AI 引文按上下文排除目录、原理和他人汇总，分条保留个人要求的连续原文，定位允许空白差异。混合要求拆开后不套用整句判定。提交稿纯文字由用户主动提供，稿件与结果仅在本次弹窗展示。实际附件、截图、提交状态由用户核对。仅对 DeepSeek 关闭拆解和查漏的思考以保留输出额度。 | DeliveryCheck、delivery-notes、delivery-model、llm-provider |
+| D15 | pa-focus-progress-v1 按会话保存剩余毫秒和累计专注。复用 D5 的 durationMs。同名步骤至少两条确认记录，最多取最近五条的中位数。 | focus-progress、ReviewBook |
+| D16 | 监控站默认手动、仅站内更新。页面按来源分区，普通 RSS 和仓库共用动态筛选，公众号 RSS 和全称账号共用推文展示，沿用 wechat 标识，无需迁移。connectors.json 保留频率、通知、最近整站检查时间、未读标识和公众号最新文章。定时或整站检查只用已登录账号，首次建立基线，每批合并提醒，站内模式不转收件箱。进入可见页面按标识清红点，独立于 PR 已读。GitHub 分页取开放 PR，按链接与更新时间记录本站已读，默认分支仅查最新提交。微信读书用全称匹配公众号，目录及原文身份检查通过后才保存账号到 connectors.json，每次查询刷新目录和详情。同篇已核实时间按账号复用，无法核实时标注目录时间。共享登录仅用系统加密写入 weread-session.enc，无法加密时只保留在内存。取消扫码与退出不删除登录，主动断开或授权失效时清除。不操作桌面微信或读取第三方看板。 | monitor-source、connector-service、weread、weread-session |
+| D17 | 字体偏好独立于主题，默认继承每个主题原有字族。四种可选方案组合本机中西文字体，样本和实际界面复用相同字族。代码与配置编辑保留等宽。 | `shared/ui/font-presets.css`、`renderer/font-presets.ts` |
+| W1 | 桌面周视图按 eventId 记录反馈。完成沿用管家 completedEvents，部分完成、未完成和说明存本机 concierge.eventFeedback。清除恢复为未反馈。与原备注、提醒和改期独立，说明不发给复盘模型。 | schedule-service、concierge/inbox、WeekFeedback |

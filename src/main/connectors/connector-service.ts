@@ -6,6 +6,9 @@ import { ImapFlow } from 'imapflow'
 import { simpleParser } from 'mailparser'
 import {
   CONNECTOR_NAMES,
+  STATION_INTERVALS,
+  STATION_NOTIFICATIONS,
+  WE_READ_ACCOUNTS,
   EMAIL_PRESETS,
   type ConnectorActionResult,
   type ConnectorId,
@@ -18,12 +21,16 @@ import {
   type FeishuConnectInput,
   type FeedStatusView
 } from '@shared/connectors'
+import { isGithubSource, repoEvent, type RepoEvent } from '@shared/monitor-source'
+import type { FeedUpdate, StationSettings, WechatArticle, WechatLatest, WeReadAccount } from '@shared/connectors'
+import { WeRead, isWeReadAccount } from './weread'
+import { WeReadSessionStore } from './weread-session'
 import { isSafeFetchUrl } from '@shared/web/rules'
 import type { Incoming } from '../concierge/inbox'
 import { fetchPublicUrl, readLimitedText } from '../web/public-fetch'
 
 const EMAIL_POLL_MS = 2 * 60_000
-const FEED_POLL_MS = 15 * 60_000
+const DEFAULT_STATION: StationSettings = { intervalMinutes: 0, notification: 'station' }
 const SEEN_LIMIT = 400
 const BODY_LIMIT = 4000
 const EMAIL_BATCH_SIZE = 20
@@ -68,6 +75,9 @@ interface FeishuConfig {
 }
 
 interface FeedConfig {
+  pullSnapshot?: boolean
+  updates?: FeedUpdate[]
+  wechat?: boolean
   id: string
   url: string
   name: string
@@ -78,8 +88,23 @@ interface FeedConfig {
   seen: string[]
 }
 
+function stationSettings(input: unknown): StationSettings | undefined {
+  if (!input || typeof input !== 'object') return
+  const { intervalMinutes, notification } = input as StationSettings
+  if (typeof intervalMinutes === 'number' && Object.hasOwn(STATION_INTERVALS, intervalMinutes) &&
+      typeof notification === 'string' && Object.hasOwn(STATION_NOTIFICATIONS, notification)) {
+    return { intervalMinutes, notification }
+  }
+  return undefined
+}
+
 interface StoredState {
   version: 1
+  station?: StationSettings
+  stationUnread?: string
+  lastStationCheck?: number
+  articles?: Record<string, WechatArticle>
+  weReadAccounts?: WeReadAccount[]
   email?: EmailConfig
   feishu?: FeishuConfig
   feeds?: FeedConfig[]
@@ -110,10 +135,12 @@ export interface ConnectorServiceOptions {
   readonly clock?: () => number
   readonly secretBox?: SecretBox
   readonly onChanged?: () => void
+  readonly onStationUpdate?: (channel: 'desktop' | 'app', message: string) => void
   readonly emailPollMs?: number
 }
 
 export class ConnectorService {
+  readonly weRead: WeRead
   private readonly filePath: string
   private readonly secretBox: SecretBox
   private readonly clock: () => number
@@ -124,7 +151,7 @@ export class ConnectorService {
   private emailTimer: NodeJS.Timeout | null = null
   private emailSyncing = false
   private feedTimer: NodeJS.Timeout | null = null
-  private feedsSyncing = false
+  private stationChanges?: string[]
   private feishuClient: Lark.WSClient | null = null
   private feishuApi: Lark.Client | null = null
   private readonly pendingFeishuMessages = new Set<string>()
@@ -135,6 +162,12 @@ export class ConnectorService {
   constructor(private readonly options: ConnectorServiceOptions) {
     this.filePath = `${options.userDataDir}/connectors.json`
     this.secretBox = options.secretBox ?? base64Box
+    this.weRead = new WeRead(new WeReadSessionStore(options.userDataDir, this.secretBox), account => {
+      if (this.disposed || this.accounts.some(item => item.biz === account.biz || item.name === account.name)) return false
+      return this.persist({ ...this.state, weReadAccounts: [account, ...this.accounts] })
+    }, (account, article) => {
+      if (this.accounts.some(item => item.id === account.id)) this.rememberArticle(account, article)
+    })
     this.clock = options.clock ?? (() => Date.now())
     this.pollMs = options.emailPollMs ?? EMAIL_POLL_MS
     this.state = this.load()
@@ -148,6 +181,12 @@ export class ConnectorService {
       const raw = JSON.parse(readFileSync(this.filePath, 'utf-8')) as Partial<StoredState>
       return {
         version: 1,
+        station: stationSettings(raw.station),
+        stationUnread: typeof raw.stationUnread === 'string' ? raw.stationUnread : undefined,
+        lastStationCheck: Number.isFinite(raw.lastStationCheck) ? raw.lastStationCheck : undefined,
+        articles: Object.fromEntries(Object.entries(raw.articles ?? {}).filter(([, article]) =>
+          article?.ok === true && typeof article.title === 'string' && typeof article.link === 'string' && isWechatArticle(article.link))),
+        weReadAccounts: Array.isArray(raw.weReadAccounts) ? raw.weReadAccounts.filter(isWeReadAccount) : undefined,
         ...(raw.email ? { email: raw.email } : {}),
         ...(raw.feishu ? { feishu: raw.feishu } : {}),
         feeds: Array.isArray(raw.feeds) ? raw.feeds.map((feed) => normalizeFeed(feed)) : []
@@ -157,14 +196,56 @@ export class ConnectorService {
     }
   }
 
-  private persist(): void {
+  private persist(state = this.state): boolean {
     try {
       mkdirSync(dirname(this.filePath), { recursive: true })
-      writeFileSync(this.filePath, JSON.stringify(this.state, null, 2), 'utf-8')
+      writeFileSync(this.filePath, JSON.stringify(state, null, 2), 'utf-8')
     } catch {
-      // 写入失败不阻断收取
+      if (state === this.state) this.options.onChanged?.()
+      return false
     }
+    this.state = state
     this.options.onChanged?.()
+    return true
+  }
+
+  private get accounts(): readonly WeReadAccount[] {
+    return this.state.weReadAccounts ?? WE_READ_ACCOUNTS
+  }
+
+  private get station(): StationSettings {
+    return this.state.station ?? DEFAULT_STATION
+  }
+
+  setStation(input: unknown): ConnectorActionResult {
+    const station = stationSettings(input)
+    if (!station) return this.result(false, '请选择有效的监测频率和通知方式')
+    const changed = station.intervalMinutes !== this.station.intervalMinutes
+    if (!this.persist({ ...this.state, station })) return this.result(false, '保存监控站设置失败，请检查资料目录权限')
+    if (changed) this.scheduleStation()
+    return this.result(true, '监控站设置已保存')
+  }
+
+  markStationSeen(id: unknown): void {
+    if (id && id === this.state.stationUnread) this.persist({ ...this.state, stationUnread: undefined })
+  }
+
+  private rememberArticle(source: { id: string; name: string }, article: WechatArticle): void {
+    if (this.disposed) return
+    const articles = (this.state.articles ??= {})
+    const previous = articles[source.id]
+    articles[source.id] = article
+    const changes = this.stationChanges ?? []
+    if (previous && articleKey(previous.link) !== articleKey(article.link)) changes.push(source.name + ' · ' + article.title)
+    if (!this.stationChanges) this.publishChanges(changes)
+  }
+
+  private publishChanges(changes: string[]): void {
+    if (changes.length) this.state.stationUnread = randomUUID()
+    const { notification } = this.station
+    if (!this.persist() || !changes.length || notification === 'station') return
+    const summary = changes[0].slice(0, 100) + (changes.length > 1 ? ' 等 ' + changes.length + ' 条更新' : '')
+    this.options.onStationUpdate?.(notification, summary)
   }
 
   private preset(id: EmailProviderId): EmailProviderPreset {
@@ -518,102 +599,167 @@ export class ConnectorService {
         state: feeds.length > 0 ? (feedError ? 'error' : 'on') : 'off',
         detail:
           feeds.length > 0
-            ? `${feeds.length} 个订阅 · 每 ${Math.round(FEED_POLL_MS / 60_000)} 分钟检查新推文`
-            : '支持公众号 RSS 桥、博客 RSS / Atom；新推文进收件箱，可设关键词只看关心的',
+            ? `${feeds.length} 个订阅 · ${STATION_INTERVALS[this.station.intervalMinutes]}`
+            : '支持公众号 RSS 桥、博客 RSS / Atom，在监控站查看最新动态',
         ...(feedLastSync ? { lastSyncAt: feedLastSync } : {}),
         ...(feedError?.lastError ? { lastError: feedError.lastError } : {}),
         received: feedReceived,
         canConnect: true
       }
     ]
-    return { items, emailPresets: EMAIL_PRESETS, feeds: feeds.map(toFeedView) }
+    return {
+      items, emailPresets: EMAIL_PRESETS, feeds: feeds.map(toFeedView), weReadAccounts: this.accounts,
+      station: this.station, stationUnread: this.state.stationUnread, articles: this.state.articles ?? {}
+    }
   }
 
   addFeed(input: unknown): ConnectorActionResult {
     const parsed = parseFeedInput(input)
     if (!parsed.ok) return this.result(false, parsed.message)
     const feeds = (this.state.feeds ??= [])
-    const existing = feeds.find((item) => item.url === parsed.value.url)
+    const existing = feeds.find(item => item.url === parsed.value.url ||
+      (repoEvent(item.url) && item.url.toLowerCase() === parsed.value.url.toLowerCase()))
     if (existing) {
+      if (parsed.value.wechat) existing.wechat = true
       existing.keywords = parsed.value.keywords
       if (parsed.value.name) existing.name = parsed.value.name
       this.persist()
       return this.result(true, '这个订阅已经在列表里，已更新名称和关键词')
     }
-    feeds.push({
+    const feed = {
       id: randomUUID().slice(0, 8),
       url: parsed.value.url,
+      wechat: parsed.value.wechat,
       name: parsed.value.name,
       keywords: parsed.value.keywords,
       received: 0,
       seen: []
-    })
-    this.persist()
-    this.ensureFeedTimer()
-    void this.syncFeeds()
-    return this.result(true, '订阅已添加，正在拉取最新推文')
+    }
+    if (!this.persist({ ...this.state, feeds: [...feeds, feed] })) return this.result(false, '订阅保存失败，请检查资料目录权限')
+    if (parsed.value.wechat) return this.result(true, '公众号已保存，点击「查询最新推文」获取文章')
+    if (isGithubSource(parsed.value.url)) return this.result(true, 'GitHub 仓库已加入监控站')
+    void this.checkFeeds(feed.id)
+    return this.result(true, '订阅已添加')
   }
 
   removeFeed(feedId: unknown): ConnectorActionResult {
     const feeds = this.state.feeds ?? []
     if (typeof feedId !== 'string' || !feedId) return this.result(false, '订阅编号不正确')
+    const articles = { ...this.state.articles }
+    delete articles[feedId]
+    if (feedId.startsWith('weread:')) {
+      const remaining = this.accounts.filter(item => item.id !== feedId)
+      if (remaining.length === this.accounts.length) return this.result(false, '未找到该公众号')
+      if (!this.persist({ ...this.state, articles, weReadAccounts: remaining })) return this.result(false, '无法保存公众号列表，请检查资料目录权限。')
+      return this.result(true, '公众号已移除')
+    }
     const next = feeds.filter((item) => item.id !== feedId)
     if (next.length === feeds.length) return this.result(false, '没有找到这个订阅')
-    this.state.feeds = next
-    if (!next.length) this.stopFeedTimer()
-    this.persist()
+    if (!this.persist({ ...this.state, articles, feeds: next })) return this.result(false, '移除订阅失败，请检查资料目录权限')
     return this.result(true, '订阅已删除')
   }
 
-  async checkFeeds(): Promise<ConnectorActionResult> {
-    if (!(this.state.feeds ?? []).length) return this.result(false, '还没有添加订阅源')
-    await this.syncFeeds()
-    const failed = (this.state.feeds ?? []).filter((item) => item.lastError).length
-    return this.result(
-      failed === 0,
-      failed === 0 ? '已检查完所有订阅' : `${failed} 个订阅拉取失败，请检查地址或关键词`
-    )
-  }
-
-  private ensureFeedTimer(): void {
-    if (!(this.state.feeds ?? []).length) return
-    if (this.feedTimer) return
-    this.feedTimer = setInterval(() => void this.syncFeeds(), FEED_POLL_MS)
-    setTimeout(() => void this.syncFeeds(), 8_000)
-  }
-
-  private stopFeedTimer(): void {
-    if (!this.feedTimer) return
-    clearInterval(this.feedTimer)
-    this.feedTimer = null
-  }
-
-  private async syncFeeds(): Promise<void> {
-    if (this.feedsSyncing || this.disposed) return
-    const feeds = this.state.feeds ?? []
-    if (!feeds.length) return
-    this.feedsSyncing = true
+  async latestWechat(id?: unknown): Promise<WechatLatest> {
     try {
-      for (const feed of feeds) {
-        try {
-          await this.syncFeed(feed)
-          feed.lastSyncAt = this.clock()
-          delete feed.lastError
-        } catch (error) {
-          feed.lastError = error instanceof Error ? error.message : String(error)
+      if (id && typeof id === 'object' && 'name' in id) {
+        const name = typeof id.name === 'string' ? id.name.trim().normalize() : ''
+        if (!name || name.length > 100 || /[\x00-\x1f]|https?:\/\//i.test(name)) {
+          return { ok: false, message: '请填写微信公众号全称。' }
         }
+        if (this.accounts.some(item => item.name === name)) {
+          return { ok: false, message: '「' + name + '」已在列表中，可直接查询。' }
+        }
+        return this.weRead.latest({ name })
       }
-      this.persist()
-    } finally {
-      this.feedsSyncing = false
+      const account = this.accounts.find(item => item.id === (id === undefined ? WE_READ_ACCOUNTS[0].id : id))
+      if (account) return this.weRead.latest(account)
+      const feed = this.state.feeds?.find(item => item.wechat && item.id === id)
+      if (!feed) return { ok: false, message: '未找到该公众号订阅' }
+      const { response } = await fetchPublicUrl(feed.url, { signal: AbortSignal.timeout(15_000) })
+      if (!response.ok) {
+        await response.body?.cancel()
+        throw new Error('订阅源返回 HTTP ' + response.status)
+      }
+      const entries = parseFeedText(await readLimitedText(response, FEED_MAX_BYTES), true)
+      const article = latestArticle(entries)
+      if (article.ok && this.state.feeds?.includes(feed)) this.rememberArticle(feed, article)
+      return article
+    } catch (error) {
+      return { ok: false, message: error instanceof Error ? error.message : '查询失败，请稍后重试' }
     }
   }
 
-  private async syncFeed(feed: FeedConfig): Promise<void> {
-    const { response } = await fetchPublicUrl(feed.url, {
+  readPull(id: unknown, link: unknown, time: unknown): ConnectorActionResult {
+    const feed = this.state.feeds?.find(item => item.id === id && repoEvent(item.url) === 'pulls')
+    const item = feed?.updates?.find(row => row.link === link && row.time === time)
+    if (!item) return this.result(false, 'PR 已变化，请重新查询')
+    item.read = true
+    this.persist()
+    return this.result(true, '已标为已读')
+  }
+
+  async checkFeeds(id?: unknown): Promise<ConnectorActionResult> {
+    if (this.stationChanges || this.disposed) return this.result(false, '正在检查订阅，请稍候')
+    const feeds = (this.state.feeds ?? []).filter(feed => id === undefined || feed.id === id)
+    const accounts = id === undefined && this.weRead.connected ? this.accounts : []
+    if (!feeds.length && !accounts.length) {
+      return this.result(false, id === undefined ? '请先添加监控源，或点击「查询最新推文」登录微信读书' : '未找到该监控源')
+    }
+    const changes: string[] = []
+    this.stationChanges = changes
+    let failed = 0
+    try {
+      for (const feed of feeds) {
+        if (this.disposed || !this.state.feeds?.includes(feed)) continue
+        try {
+          if (feed.wechat) {
+            const article = await this.latestWechat(feed.id)
+            if (!article.ok) throw new Error(article.message)
+          } else {
+            await this.syncFeed(feed, changes)
+          }
+          feed.lastSyncAt = this.clock()
+          delete feed.lastError
+        } catch (error) {
+          failed++
+          feed.lastError = error instanceof Error ? error.message : String(error)
+        }
+      }
+      // Never start a login flow from a scheduled or bulk check.
+      for (const account of accounts) {
+        if (this.disposed || !this.weRead.connected) break
+        if (this.accounts.includes(account) && !(await this.weRead.latest(account)).ok) failed++
+      }
+      if (!this.disposed) {
+        if (id === undefined) this.state.lastStationCheck = this.clock()
+        this.publishChanges(changes)
+      }
+    } finally {
+      this.stationChanges = undefined
+    }
+    if (failed) return this.result(false, failed + ' 个来源检查失败，请检查订阅地址或公众号登录状态')
+    return this.result(true, changes.length ? '检测到 ' + changes.length + ' 条更新' : '监测完成')
+  }
+
+  private scheduleStation(): void {
+    if (this.feedTimer) clearTimeout(this.feedTimer)
+    const interval = this.station.intervalMinutes * 60_000
+    if (!interval || !this.started || this.disposed) return
+    // Use the last full check across restarts so a daily check doesn't require 24 hours of uptime.
+    const elapsed = this.state.lastStationCheck === undefined ? interval : this.clock() - this.state.lastStationCheck
+    const delay = Math.max(0, interval - Math.max(0, elapsed))
+    const poll = () => {
+      this.feedTimer = setTimeout(poll, interval)
+      void this.checkFeeds()
+    }
+    this.feedTimer = setTimeout(poll, delay)
+  }
+
+  private async fetchFeedPage(url: string, event?: RepoEvent): Promise<string> {
+    const { response } = await fetchPublicUrl(url, {
       headers: {
         'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) PersonalAssistant/1.0',
-        accept: 'application/rss+xml, application/atom+xml, application/feed+json, application/json, text/xml;q=0.9, */*;q=0.8'
+        accept: event ? 'application/vnd.github+json' : 'application/rss+xml, application/atom+xml, application/feed+json, application/json, text/xml;q=0.9, */*;q=0.8'
       },
       signal: AbortSignal.timeout(20_000)
     })
@@ -621,10 +767,49 @@ export class ConnectorService {
       await response.body?.cancel()
       throw new Error(`HTTP ${response.status}`)
     }
-    const text = await readLimitedText(response, FEED_MAX_BYTES)
-    const items = parseFeedText(text)
+    return readLimitedText(response, FEED_MAX_BYTES)
+  }
+
+  private async syncFeed(feed: FeedConfig, changes: string[]): Promise<void> {
+    const event = repoEvent(feed.url)
+    if (event === 'pulls' || event === 'commits') {
+      const base = feed.url.split('?')[0]
+      const updates = new Map<string, FeedUpdate>()
+      for (let page = 1; ; page++) {
+        const query = event === 'commits' ? '?per_page=1' : '?state=open&per_page=30&page=' + page
+        const rows = parseRepository(await this.fetchFeedPage(base + query, event), event)
+        if (this.disposed || !this.state.feeds?.includes(feed)) return
+        const before = updates.size
+        for (const row of rows) {
+          const link = row.link && isSafeFetchUrl(row.link)
+          if (link) updates.set(link, { link, title: row.title.slice(0, 240), time: row.publishedAt ?? 0 })
+          if (event === 'commits') break
+        }
+        if (event === 'commits' || rows.length < 30) break
+        if (before === updates.size) throw new Error('GitHub 分页重复，请稍后重试')
+      }
+      const previous = new Map(feed.updates?.map(item => [item.link, item]))
+      for (const item of updates.values()) {
+        const old = previous.get(item.link)
+        if (old?.time === item.time && old.title === item.title) {
+          if (old.read) item.read = true
+        } else if (feed.lastSyncAt !== undefined) {
+          changes.push(feed.name + ' · ' + item.title)
+        }
+      }
+      feed.updates = [...updates.values()]
+      feed.pullSnapshot = event === 'pulls'
+      feed.received = feed.updates.length
+      return
+    }
+    const text = await this.fetchFeedPage(feed.url, event)
+    if (this.disposed || feed.wechat || !this.state.feeds?.includes(feed)) return
+    const items = event ? parseRepository(text, event) : parseFeedText(text)
+    if (!event && !items.length && !/<(?:rss|feed|rdf:RDF)\b/i.test(text) && !isEmptyJsonFeed(text)) {
+      throw new Error('无法识别订阅内容，请使用 RSS、Atom 或 JSON Feed 地址')
+    }
     if (!items.length) return
-    const firstRun = !feed.lastSyncAt
+    const firstRun = feed.lastSyncAt === undefined
     const now = this.clock()
     let fresh = 0
     for (const item of items.slice(0, 30)) {
@@ -636,8 +821,14 @@ export class ConnectorService {
       if (feed.keywords.length && !matchesKeywords(item, feed.keywords)) continue
       const body = buildFeedBody(item)
       if (!body) continue
-      this.options.ingest({ source: '订阅源', sender: feed.name, body, group: false }, `feed:${feed.id}:${key}`)
+      if (this.station.notification !== 'station') {
+        this.options.ingest({ source: '订阅源', sender: feed.name, body, group: false }, `feed:${feed.id}:${key}`)
+      }
+      if (!firstRun) changes.push(feed.name + ' · ' + (item.title || body))
       feed.received += 1
+      const link = item.link && isSafeFetchUrl(item.link)
+      const update = { title: (item.title || body).slice(0, 240), time: item.publishedAt || now, ...(link ? { link } : {}) }
+      feed.updates = [update, ...(feed.updates ?? [])].sort((a, b) => b.time - a.time).slice(0, 20)
       fresh += 1
       if (fresh >= 5) break
     }
@@ -647,7 +838,7 @@ export class ConnectorService {
     if (this.started || this.disposed) return
     this.started = true
     if (this.state.email) this.ensureEmailTimer()
-    if ((this.state.feeds ?? []).length) this.ensureFeedTimer()
+    this.scheduleStation()
     if (this.state.feishu) {
       this.feishuState = 'connecting'
       const config = this.state.feishu
@@ -661,9 +852,10 @@ export class ConnectorService {
   }
 
   stop(): void {
+    this.weRead.stop()
     this.disposed = true
     this.stopEmailTimer()
-    this.stopFeedTimer()
+    if (this.feedTimer) clearTimeout(this.feedTimer)
     this.stopFeishu()
   }
 }
@@ -758,17 +950,65 @@ interface FeedEntry {
   publishedAt?: number
 }
 
-export function parseFeedText(text: string): FeedEntry[] {
-  const trimmed = text.trim()
-  if (!trimmed) return []
-  if (trimmed.startsWith('{') || trimmed.startsWith('[')) return parseJsonFeed(trimmed)
-  return parseXmlFeed(trimmed)
+function isWechatArticle(link: string): boolean {
+  return /^https?:\/\/mp\.weixin\.qq\.com\/s(?:\/[\w-]+|\?[^#\s]+)/i.test(link)
 }
 
-function parseXmlFeed(xml: string): FeedEntry[] {
+// The same article can be returned with different tracking parameters.
+function articleKey(link: string): string {
+  const { pathname, searchParams } = new URL(link)
+  if (pathname.startsWith('/s/')) return pathname
+  const mid = searchParams.get('mid')
+  return mid ? [searchParams.get('__biz'), mid, searchParams.get('idx') ?? '1'].join(':') : link
+}
+
+function latestArticle(entries: FeedEntry[]): WechatLatest {
+  const item = entries.filter(entry => entry.publishedAt && entry.publishedAt <= Date.now())
+    .sort((a, b) => b.publishedAt! - a.publishedAt!)[0]
+  if (!item?.title || !item.link || !isWechatArticle(item.link) || !item.publishedAt) {
+    return { ok: false, message: '未能核实最新推文的标题、原文链接和发布时间。可重试或配置公众号 RSS 地址。' }
+  }
+  return { ok: true, title: item.title, link: item.link, time: item.publishedAt }
+}
+
+function isEmptyJsonFeed(text: string): boolean {
+  try {
+    const data = JSON.parse(text)
+    const items = Array.isArray(data) ? data : data?.items
+    return Array.isArray(items) && !items.length
+  } catch {
+    return false
+  }
+}
+
+export function parseRepository(text: string, event: RepoEvent): FeedEntry[] {
+  const rows = JSON.parse(text)
+  if (!Array.isArray(rows)) throw new Error('GitHub 返回内容异常')
+  return rows.filter(row => row?.html_url && !(event === 'issues' && row.pull_request) && !(event === 'pulls' && row.state === 'closed')).map(row => {
+    const message = String(row.commit?.message ?? '').split('\n')
+    const title = event === 'commits' ? message.shift() : event === 'releases'
+      ? row.name || row.tag_name : '#' + row.number + ' ' + row.title
+    return {
+      id: String(row.sha || row.id || row.html_url),
+      title: String(title || row.html_url),
+      link: row.html_url,
+      summary: String(row.body || message.join('\n')).slice(0, 600),
+      publishedAt: parseDateValue(row.commit?.committer?.date || row.published_at || (event === 'pulls' && row.updated_at) || row.created_at || '')
+    }
+  })
+}
+
+export function parseFeedText(text: string, publishedOnly = false): FeedEntry[] {
+  const trimmed = text.trim()
+  if (!trimmed) return []
+  if (trimmed.startsWith('{') || trimmed.startsWith('[')) return parseJsonFeed(trimmed, publishedOnly)
+  return parseXmlFeed(trimmed, publishedOnly)
+}
+
+function parseXmlFeed(xml: string, publishedOnly: boolean): FeedEntry[] {
   const items = matchBlocks(xml, 'item')
   const blocks = items.length > 0 ? items : matchBlocks(xml, 'entry')
-  return blocks.map(parseXmlEntry).filter((entry) => entry.title.length > 0 || Boolean(entry.link))
+  return blocks.map(block => parseXmlEntry(block, publishedOnly)).filter((entry) => entry.title.length > 0 || Boolean(entry.link))
 }
 
 function matchBlocks(xml: string, tag: string): string[] {
@@ -782,14 +1022,14 @@ function matchBlocks(xml: string, tag: string): string[] {
   return result
 }
 
-function parseXmlEntry(block: string): FeedEntry {
+function parseXmlEntry(block: string, publishedOnly: boolean): FeedEntry {
   const title = cleanText(pickTag(block, ['title']))
   const link = pickLink(block)
   const summary = cleanText(
     stripHtml(pickTag(block, ['description', 'summary', 'content:encoded', 'content', 'media:description']))
   )
   const id = cleanText(pickTag(block, ['guid', 'id'])) || link || ''
-  const publishedAt = parseDateValue(pickTag(block, ['pubDate', 'published', 'updated', 'dc:date']))
+  const publishedAt = parseDateValue(pickTag(block, publishedOnly ? ['pubDate', 'published', 'dc:date'] : ['pubDate', 'published', 'updated', 'dc:date']))
   return {
     id,
     title,
@@ -823,7 +1063,7 @@ function pickLink(block: string): string {
   return textLink ? decodeEntities(textLink.trim()) : ''
 }
 
-function parseJsonFeed(text: string): FeedEntry[] {
+function parseJsonFeed(text: string, publishedOnly: boolean): FeedEntry[] {
   try {
     const data = JSON.parse(text) as { items?: unknown } | unknown[] | null
     const items: unknown[] = Array.isArray(data) ? data : Array.isArray(data?.items) ? data.items : []
@@ -835,7 +1075,7 @@ function parseJsonFeed(text: string): FeedEntry[] {
         const title = cleanText(String(item.title ?? ''))
         const link = String(item.url ?? item.external_url ?? item.id ?? '')
         const summary = cleanText(String(item.summary ?? item.content_text ?? item.content_html ?? ''))
-        const publishedAt = parseDateValue(String(item.date_published ?? item.date_modified ?? ''))
+        const publishedAt = parseDateValue(String(item.date_published ?? (publishedOnly ? '' : item.date_modified ?? '')))
         return {
           id: String(item.id ?? link),
           title,
@@ -898,7 +1138,7 @@ function buildFeedBody(entry: FeedEntry): string {
 
 function parseFeedInput(
   input: unknown
-): { ok: true; value: { url: string; name: string; keywords: string[] } } | { ok: false; message: string } {
+): { ok: true; value: { url: string; name: string; keywords: string[]; wechat?: boolean } } | { ok: false; message: string } {
   const raw = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>
   const address = String(raw.url ?? '')
     .trim()
@@ -916,11 +1156,14 @@ function parseFeedInput(
         .filter(Boolean)
         .slice(0, 10)
     : []
-  return { ok: true, value: { url, name: name.slice(0, 60), keywords } }
+  if (host === 'mp.weixin.qq.com') return { ok: false, message: '请使用公众号的 RSS 桥地址，文章链接无法持续跟踪' }
+  return { ok: true, value: { url, name: name.slice(0, 100), keywords, wechat: typeof raw.wechat === 'boolean' ? raw.wechat : undefined } }
 }
 
 function toFeedView(feed: FeedConfig): FeedStatusView {
   return {
+    updates: feed.updates?.filter(item => !item.read),
+    wechat: feed.wechat,
     id: feed.id,
     url: feed.url,
     name: feed.name,
@@ -932,11 +1175,20 @@ function toFeedView(feed: FeedConfig): FeedStatusView {
 }
 
 function normalizeFeed(feed: FeedConfig): FeedConfig {
+  const event = repoEvent(feed.url)
+  const saved = Array.isArray(feed.updates) ? feed.updates : []
+  if (event === 'pulls' && !feed.pullSnapshot) {
+    delete feed.lastSyncAt
+    feed.received = 0
+  }
   return {
+    pullSnapshot: feed.pullSnapshot,
+    updates: event === 'pulls' ? (feed.pullSnapshot ? saved : []) : saved.slice(0, event === 'commits' ? 1 : 20),
+    wechat: feed.wechat === true,
     id: feed.id || randomUUID().slice(0, 8),
     url: feed.url,
     name: feed.name || feed.url,
-    keywords: Array.isArray(feed.keywords) ? feed.keywords : [],
+    keywords: event !== 'pulls' && event !== 'commits' && Array.isArray(feed.keywords) ? feed.keywords : [],
     received: typeof feed.received === 'number' ? feed.received : 0,
     seen: Array.isArray(feed.seen) ? feed.seen : [],
     ...(feed.lastSyncAt ? { lastSyncAt: feed.lastSyncAt } : {}),

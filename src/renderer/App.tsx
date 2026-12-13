@@ -12,6 +12,7 @@ import MemoryPage from './pages/MemoryPage'
 import Sidebar from './components/Sidebar'
 import { animateButtonIcon } from './components/button-motion'
 import FriendsPage from './pages/FriendsPage'
+import MonitorPage from './pages/MonitorPage'
 import CommunityPage from './pages/CommunityPage'
 import EventDetail from './components/EventDetail'
 import ReminderCenter from './components/ReminderCenter'
@@ -35,6 +36,9 @@ import { useMindStore } from './stores/mind-store'
 import { useOnboardingStore } from './stores/onboarding-store'
 import { PageDraft } from './use-page-draft'
 import { hasOpenModal } from './modal'
+import { readAssignments, sortAssignments } from './components/home/AssignmentTodos'
+import { deliverySummary } from './components/home/delivery-check-data'
+import { DAY_MS, MINUTE_MS } from '@shared/time-kit'
 
 import { careKindLabel } from '@shared/care/schedule'
 
@@ -45,7 +49,7 @@ interface ProactiveToast {
   readonly title: string
   readonly text: string
   readonly actionLabel: string
-  readonly target: 'agent' | 'home'
+  readonly target: 'agent' | 'home' | 'station'
 }
 
 const PROACTIVE_TOAST_COOLDOWN_MS = 90_000
@@ -104,6 +108,8 @@ export default function App(): React.ReactElement {
   const [summary, setSummary] = useState<number | null>(null)
   const digest = useShieldStore(state => state.toast)
   const [proactiveNotice, setProactiveNotice] = useState<ProactiveToast | null>(null)
+  const [stationUnread, setStationUnread] = useState<string>()
+  const [stationPopup, setStationPopup] = useState('')
   const activeRescue = useMindStore((state) => state.view?.activeRescue)
   const dismissRescue = useMindStore((state) => state.dismissRescue)
   const tourOpen = useOnboardingStore((state) => state.open)
@@ -142,6 +148,34 @@ export default function App(): React.ReactElement {
   useEffect(() => {
     document.documentElement.dataset.navPos = navPosition
   }, [navPosition])
+
+  useEffect(() => {
+    const api = window.pa.connectors
+    let initial = true
+    void api.getView().then(view => {
+      if (initial) setStationUnread(view.stationUnread)
+    }).catch(() => {})
+    const offChanged = api.onChanged(view => {
+      initial = false
+      setStationUnread(view.stationUnread)
+      if (view.station?.notification !== 'app') setStationPopup('')
+    })
+    const offPopup = api.onStationPopup?.(setStationPopup)
+    return () => { initial = false; offChanged(); offPopup?.() }
+  }, [])
+
+  useEffect(() => {
+    if (inFocus || !stationPopup) return
+    const show = () => {
+      if (document.hidden) return
+      setProactiveNotice({ className: 'station-toast', title: '监控站有更新', text: stationPopup,
+        actionLabel: '查看监控站', target: 'station' })
+      setStationPopup('')
+    }
+    show()
+    document.addEventListener('visibilitychange', show)
+    return () => document.removeEventListener('visibilitychange', show)
+  }, [stationPopup, inFocus])
 
   useEffect(() => {
     setProactiveNotice((current) => {
@@ -193,6 +227,27 @@ export default function App(): React.ReactElement {
       setProactiveNotice(toast)
     }
 
+    const notified = new Set<string>()
+    const checkDeliveries = () => {
+      if (document.hidden || !bodyRef.current || hasOpenModal()) return
+      const now = Date.now()
+      if (now - lastProactiveToastAtRef.current < PROACTIVE_TOAST_COOLDOWN_MS) return
+      for (const item of sortAssignments(readAssignments(), 'due')) {
+        const due = Date.parse(item.due) - now
+        const check = item.delivery
+        if (item.done || !check?.materials.length || due <= 0 || due > DAY_MS) continue
+        if (check.receipt && check.materials.every(row => row.confirmed)) continue
+        const key = [item.id, item.due, due <= 60 * MINUTE_MS].join('/')
+        if (notified.has(key)) continue
+        notified.add(key)
+        showProactiveToast({ className: 'goal-toast', title: '提交前核对 · ' + item.title,
+          text: deliverySummary(check),
+          actionLabel: '回到今天', target: 'home' })
+        break
+      }
+    }
+    const deliveryInterval = window.setInterval(checkDeliveries, MINUTE_MS)
+    document.addEventListener('visibilitychange', checkDeliveries)
     const offGoal = window.pa.goal.onChanged((notice) => {
       useGoalStore.getState().applyNotice(notice)
       if (notice.message) useAgentStore.getState().appendMessage(notice.message)
@@ -267,6 +322,8 @@ export default function App(): React.ReactElement {
       offSummary()
       offAi()
       offGoal()
+      window.clearInterval(deliveryInterval)
+      document.removeEventListener('visibilitychange', checkDeliveries)
       offMemory()
       offCare()
       offConversation()
@@ -360,6 +417,7 @@ export default function App(): React.ReactElement {
         <div className="app-body" ref={bodyRef}>
           <Sidebar
             page={page}
+            stationUnread={!!stationUnread}
             aiStatus={aiStatus}
             theme={theme}
             onNavigate={navigate}
@@ -379,6 +437,7 @@ export default function App(): React.ReactElement {
               {page === 'week' && <WeekPage />}
               {page === 'goals' && <GoalsPage />}
               {page === 'friends' && <FriendsPage />}
+              {page === 'station' && <MonitorPage />}
               {page === 'community' && <CommunityPage />}
               {page === 'more' && <MorePage />}
               {page === 'context' && <React.Suspense fallback={<main className="page">正在打开情境助手…</main>}>

@@ -1,7 +1,8 @@
 import { extractDocument } from '../providers/local-media'
 import { modelExcerpt } from '@shared/privacy'
 import { registerTravelHandlers } from './travel'
-import { ipcMain, Notification, shell } from 'electron'
+import { deliveryExcerpts } from '../providers/delivery-model'
+import { dialog, ipcMain, Notification, shell } from 'electron'
 import type {
 
   AgentStreamEvent,
@@ -47,6 +48,7 @@ import {
   resolutionCommandSchema,
   scheduleCancelInputSchema,
   scheduleCreateInputSchema,
+  scheduleFeedbackSchema,
   scheduleUpdateInputSchema,
   stageTempFileSchema,
   submitEnvelopeSchema,
@@ -57,7 +59,7 @@ import { z } from 'zod'
 import { FOCUS_WINDOW_MS } from '@shared/focus-words'
 import { keywordSchema } from '@shared/forum'
 import { dailyReviewRequestSchema } from '@shared/daily-review'
-import type { ITextUnderstandingProvider } from '../providers/types'
+import type { ISpeechToTextProvider, ITextUnderstandingProvider } from '../providers/types'
 import { getWeekStart } from '@shared/time-kit'
 import type { AppContext } from '../app-context'
 import { resetLocalRecords } from '../services/reset-local-records'
@@ -80,6 +82,49 @@ export function registerIpcHandlers(ctx: AppContext): void {
     const parsed = dailyReviewRequestSchema.safeParse(request)
     if (!parsed.success) return throwWith('复盘日期或记录无效，请重新打开日记书。')
     return generateDailyReview(ctx, parsed.data)
+  })
+
+  ipcMain.handle(IPC_CHANNELS.pickResource, async () => {
+    const picked = await dialog.showOpenDialog({ properties: ['openFile'] })
+    return picked.filePaths[0]
+  })
+
+  ipcMain.handle(IPC_CHANNELS.progressVoice, async (_event, bytes: unknown, duration: unknown) => {
+    if (!(bytes instanceof ArrayBuffer) || !bytes.byteLength || bytes.byteLength > LIMITS.voiceBytes ||
+      typeof duration !== 'number' || !Number.isFinite(duration) || duration <= 0) return throwWith('录音无效或过长')
+    const channel = ctx.aiRegistry.current().asr
+    if (channel.kind !== 'ready') return throwWith('请先配置语音识别')
+    const path = ctx.tempFiles.stageBytes('progress.wav', new Uint8Array(bytes), 'voice')
+    try {
+      const result = await (channel.provider as ISpeechToTextProvider).transcribe(path, duration)
+      if (!result.ok) return throwWith(errorText(result.error.code))
+      return result.data.text.trim()
+    } finally {
+      ctx.tempFiles.release(path)
+    }
+  })
+
+  const documentText = z.string().max(LIMITS.attachmentChars)
+  const deliveryInput = z.union([documentText, z.object({ source: documentText, draft: documentText })])
+  ipcMain.handle(IPC_CHANNELS.deliveries, async (_event, request: unknown) => {
+    const parsed = deliveryInput.safeParse(request)
+    if (!parsed.success) return throwWith('要求原文或提交稿无效或过长')
+    const review = typeof parsed.data === 'object' ? parsed.data : undefined
+    const source = typeof parsed.data === 'string' ? parsed.data : parsed.data.source
+    if (!source.trim()) return throwWith('要求文本无效或过长')
+    const channel = ctx.aiRegistry.current().text
+    if (channel.kind !== 'ready') return throwWith('请先配置文字 AI')
+    const provider = channel.provider as ITextUnderstandingProvider
+    if (!provider.extractDeliveries) return throwWith('当前文字模型不支持拆分清单。')
+    const result = await provider.extractDeliveries(parsed.data)
+    if (!result.ok) {
+      const name = (channel.actualPresetId ?? channel.presetId) === 'deepseek' ? 'DeepSeek' : '文字模型'
+      if (result.error.failureCategory === 'unparsable') {
+        return throwWith(name + (review ? ' 未返回可用的查漏结果，请重试。' : ' 未返回可用清单。可重试或选中原文后点「添加选段」。'))
+      }
+      return throwWith(name + ' · ' + errorText(result.error.code))
+    }
+    return deliveryExcerpts(source, result.data, review?.draft)
   })
 
   ipcMain.handle(IPC_CHANNELS.generateFocusGraph, async (_event, request: unknown) => {
@@ -287,6 +332,13 @@ export function registerIpcHandlers(ctx: AppContext): void {
     const result = ctx.scheduleService.cancelEvent(parsed.data.eventId)
     if (!result.ok) throwWith(errorText(result.error.code))
     return { eventId: parsed.data.eventId }
+  })
+
+  ipcMain.handle(IPC_CHANNELS.scheduleFeedback, (_event, input: unknown) => {
+    const parsed = scheduleFeedbackSchema.safeParse(input)
+    if (!parsed.success) throwWith('请求参数有误')
+    const result = ctx.scheduleService.setFeedback(parsed.data.eventId, parsed.data.feedback)
+    if (!result.ok) throwWith(errorText(result.error.code))
   })
 
   ipcMain.handle(IPC_CHANNELS.scheduleRecommendations, () => ctx.recommendations.list())
@@ -674,7 +726,12 @@ export function registerIpcHandlers(ctx: AppContext): void {
     ctx.connectors.removeFeed(feedId)
   )
 
-  ipcMain.handle(IPC_CHANNELS.connectorsCheckFeeds, () => ctx.connectors.checkFeeds())
+  ipcMain.handle(IPC_CHANNELS.connectorsReadPull, (_event, id, link, time) => ctx.connectors.readPull(id, link, time))
+  ipcMain.handle(IPC_CHANNELS.connectorsLatestWechat, (_event, target: unknown) => ctx.connectors.latestWechat(target))
+  ipcMain.handle(IPC_CHANNELS.connectorsWeRead, (_event, action: unknown) => ctx.connectors.weRead.action(action))
+  ipcMain.handle(IPC_CHANNELS.connectorsCheckFeeds, (_event, id: unknown) => ctx.connectors.checkFeeds(id))
+  ipcMain.handle(IPC_CHANNELS.connectorsSetStation, (_event, input: unknown) => ctx.connectors.setStation(input))
+  ipcMain.handle(IPC_CHANNELS.connectorsSeen, (_event, id: unknown) => ctx.connectors.markStationSeen(id))
 
   ipcMain.handle(IPC_CHANNELS.connectorsDisconnect, (_event, id: unknown) => {
     if (typeof id !== 'string' || !['email', 'feishu', 'wechat', 'qq'].includes(id)) {

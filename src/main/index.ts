@@ -2220,6 +2220,11 @@ function bootstrapApp(): void {
     }
   })
 
+  ctx.events.on('station-update', (channel: 'desktop' | 'app', message: string) => {
+    if (channel === 'desktop') notifier?.presentStation(message)
+    else if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC_CHANNELS.stationPopup, message)
+  })
+
   reportStartupProgress(58, '装配本地服务', '正在启动提醒、监听与消息接入…', 'running', 2)
   registerIpcHandlers(ctx)
   focusTimer = registerFocusTimer(ctx, () => mainWindow, timer => {
