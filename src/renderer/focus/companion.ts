@@ -1,5 +1,5 @@
 import type { FocusScene } from './scenes'
-import { ease, gesture, mix } from './gesture'
+import { brushStroke, ease, gesture, mix } from './gesture'
 
 // Palette-indexed sprites use one canvas pixel per character. Batch adjacent
 // pixels of the same colour once, outside the animation loop.
@@ -144,13 +144,21 @@ export function drawCompanion(ctx: CanvasRenderingContext2D, activity: FocusScen
     }
   }
   const painting = activity === 'studio'
+  const typing = activity === 'code'
+  const cafe = activity === 'cafe'
   const nod = Math.round(g.breath * .6 + g.nod * 4)
   const held = ease(.26, 1, g.write)
   const grab = ease(0, .26, g.write) - held
-  const lean = Math.round(5 * g.reach * (1 - g.cup)
+  const sweep = painting ? g.sweep * (1 - g.settle) : 0
+  const lean = Math.round(5 * g.reach * (1 - g.cup) + 2 * sweep
     + g.grip * (2 + 3 * Math.cos(g.leaf * Math.PI)) + 3 * grab + 2 * held)
-  const x = resting ? 22 : 13 + lean
+  const relax = resting ? ease(1, 3, time % 18) - ease(6, 9, time % 18) : 0
+  const x = resting ? 22 - Math.round(relax) : 13 + lean
   const y = resting ? 44 : 30 + Math.round(g.breath * .6) - Math.round(g.stretch * 2)
+  const hx = x + (resting ? -5 - Math.round(2 * relax) : 1 + Math.round(g.grip * 2 - 2 * g.look))
+  const hy = y - 23 + nod - Math.round(2 * relax)
+  const mugX = Math.round(mix(cafe ? 65 : 63, hx + 25, g.cup))
+  const mugY = Math.round(mix(32, hy + 21, g.cup) - Math.sin(g.cup * Math.PI) * 3)
 
   if (resting) {
     // The hips stay on the roots and both heels stay on the slope.
@@ -179,12 +187,16 @@ export function drawCompanion(ctx: CanvasRenderingContext2D, activity: FocusScen
     // Far-side fingers rest on the other row of keys or on the book.
     // They pass behind the shoulder and hair on their way up and back.
     const u = g.stretch
-    const typing = activity === 'code'
-    const farX = Math.round(mix(typing ? 49 : painting ? 31 : 44 - 7 * g.grip, 5, u))
-    const farY = Math.round(mix(typing ? 37 + g.tap : painting ? 43 : 34, 7, u))
+    const support = cafe ? ease(.6, 1, g.cup) : 0
+    const farX = Math.round(mix(typing ? 50 + g.farTap : painting ? 31 : mix(44 - 7 * g.grip, mugX + 6, support), 5, u))
+    const farY = Math.round(mix(typing ? 36 + g.farTap : painting ? 43 : mix(34, mugY + 8, support), 7, u))
     limb('o', x + 10, y + 5, Math.round(mix(x + 20, 5, u)),
       Math.round(mix(39, 21, u)), farX - 1, farY)
     hand(farX, farY)
+    if (typing && !u) {
+      box('a', farX + 3, farY, 1, 2)
+      box('f', farX + 2, farY + 1, 1, 2)
+    }
   }
 
   stamp(hoodie, x, y)
@@ -196,15 +208,13 @@ export function drawCompanion(ctx: CanvasRenderingContext2D, activity: FocusScen
   box('o', x + 7, y + 11, 3)
   box('t', x + 11, y + 7, 4)
   box('l', x + 2, y + 1, 4)
-  const hx = x + (resting ? -5 : 1 + Math.round(g.grip * 2 - 3 * g.look))
-  const hy = y - 23 + nod
   stamp(head, hx, hy)
   const lock = Math.round(g.flutter)
   stamp(locks, hx, hy + 5)
   line('h', hx + 18, hy + 16, hx + 20 + lock, hy + 21)
   box('r', hx + 18 + lock, hy + 18, 1, 3)
   const eye = hx + 24
-  if (resting || g.blink > .35) box('#', eye - 1, hy + 18, 3)
+  if ((resting && relax > .2) || g.blink > .35) box('#', eye - 1, hy + 18, 3)
   else {
     box('#', eye, hy + 16 - Math.round(g.look * 2), 2, 4)
     box('w', eye, hy + 16 - Math.round(g.look * 2))
@@ -221,13 +231,13 @@ export function drawCompanion(ctx: CanvasRenderingContext2D, activity: FocusScen
     line('t', hx + 20, hy + 6, hx + 25, hy + 9)
     box('l', hx + 26, hy + 10, 1, 2 + Math.round(3 * progress))
     box('w', hx + 26, hy + 16, 1, 2)
-    limb('y', 31, 48, 38, 54, 46, 47)
+    limb('y', x + 9, 48 - Math.round(g.breath * .6), 38, 54, 46, 47)
     box('l', 44, 46, 1, 4)
     hand(49, 46)
     box('a', 51, 47, 1, 2)
     return
   }
-  if (activity === 'code') {
+  if (typing) {
     line('#', hx + 10, hy + 6, hx + 14, hy + 16, 1)
     line('v', hx + 11, hy + 6, hx + 15, hy + 16)
     frame('b', hx + 11, hy + 14, 10, 9)
@@ -253,6 +263,10 @@ export function drawCompanion(ctx: CanvasRenderingContext2D, activity: FocusScen
     box('l', w - 5, h - 1, 2, 4)
     hand(w, h)
     if (g.grip > .7) box('f', w + 2, h - 1, 2)
+    if (typing && !u && !g.reach) {
+      box('f', w + 3, h, 1, 2)
+      box('a', w + 2, h + 2)
+    }
   }
 
   if (painting) {
@@ -274,11 +288,25 @@ export function drawCompanion(ctx: CanvasRenderingContext2D, activity: FocusScen
     line('d', 16, 33, 29, 44, 1)
     line('d', 27, 33, 16, 44, 1)
     const down = ease(0, .72, g.settle)
-    const brush = Math.round(mix(28 + g.stroke * 5, 39, down))
-    const wrist = Math.round(mix(34 + g.stroke * 3, 39, down))
-    const grip = Math.round(mix(43, 51, down))
-    line('h', grip - 1, wrist, grip + 13, brush)
+    const brush = Math.round(mix(26 + g.stroke * 6, 39, down))
+    const wrist = Math.round(mix(33 + g.stroke * 4, 39, down))
+    const grip = Math.round(mix(45 + sweep * 4, 51, down))
+    // Build a fan of leaves, following the tip over several short strokes.
+    // The paint stays on the canvas as the wrist lifts and changes direction.
+    const stem = 57
+    line('d', stem, 34, stem + 3, 24)
+    for (let i = 0; i < 10; i++) {
+      const dy = 32 - i
+      const dx = stem + Math.round(i / 3)
+      line(i % 3 ? 'm' : 'g', dx, dy, dx + (i % 2 ? 1 : -1) * (3 + i % 3), dy - 2)
+    }
+    for (let i = 24; i >= 0; i--) {
+      const wet = brushStroke(time - i / 15)
+      box(i < 5 ? 'g' : 'm', 59 + Math.round(wet.sweep * 4), 26 + Math.round(wet.stroke * 6), 2)
+    }
+    line('t', grip - 1, wrist, grip + 13, brush)
     line('h', grip - 1, wrist + 1, grip + 13, brush + 1)
+    box('w', grip + 11, brush + 1, 2)
     box('m', grip + 12, brush, 4, 2)
     arms(Math.round(mix(grip, 35, g.releaseBrush)), Math.round(mix(wrist, 44, g.releaseBrush)))
     return
@@ -301,7 +329,7 @@ export function drawCompanion(ctx: CanvasRenderingContext2D, activity: FocusScen
   box('h', 77, 48, 4, 2)
   let reach = 42
   let height = 39
-  if (activity === 'code') {
+  if (typing) {
     frame('v', 65, 33, 6, 8)
     frame('b', 56, 14, 26, 22)
     box('#', 58, 16, 22, 17)
@@ -312,22 +340,8 @@ export function drawCompanion(ctx: CanvasRenderingContext2D, activity: FocusScen
     }
     frame('e', 39, 39, 20, 3)
     for (let key = 41; key < 58; key += 3) box('b', key, 39, 2)
-    const tap = Math.round(g.tap)
-    const mugX = Math.round(mix(63, hx + 25, g.cup))
-    const mugY = Math.round(mix(32, hy + 21, g.cup) - Math.sin(g.cup * Math.PI) * 3)
-    frame('d', mugX - 3, mugY + 2, 6, 5)
-    // Pivot at the lip. The far rim rises only once the cup reaches it.
-    for (let i = 0; i < 10; i++) {
-      const top = mugY - Math.round(i / 4.5 * g.sip)
-      box('#', mugX + i, top, 1, 9)
-      if (i > 0 && i < 9) {
-        box('b', mugX + i, top + 1, 1, 7)
-        box('w', mugX + i, top + 1)
-      }
-    }
-    box('m', mugX + 3, mugY + 4 - Math.round(g.sip), 4, 2)
-    reach = Math.round(mix(42, mugX - 1, g.reach))
-    height = Math.round(mix(37 - tap, mugY + 5, g.reach) - 4 * Math.sin(Math.PI * g.reach))
+    reach = 42 + Math.round(g.tap)
+    height = 36 - Math.round(g.tap)
   } else if (activity === 'library' || activity === 'study') {
     const turn = g.leaf * Math.PI
     if (activity === 'study') {
@@ -351,46 +365,76 @@ export function drawCompanion(ctx: CanvasRenderingContext2D, activity: FocusScen
     if (g.grip > 0) {
       const tipX = 52 + Math.round(Math.cos(turn) * 11)
       const tipY = 33 - Math.round(Math.sin(turn) * 12)
-      // Keep the spine fixed and pull the front corner with the fingers.
-      // The back of the sheet lags slightly, exposing its reverse.
+      // Draw the leaf as a ribbon of paper around the spine. The back
+      // corner trails the fingers until the paper flattens on the left.
       const curl = Math.round(Math.sin(turn) * 5)
       if (curl) {
-        for (let j = 6; j >= 0; j--) {
-          const edge = tipX + Math.round(j * curl / 6)
-          const top = tipY - Math.round(j * .66)
-          line(j === 6 ? 'h' : j === 5 ? 'a' : 'w', 52, 36 - j, edge, top)
-          box(j < 2 ? 'w' : 'e', edge, top)
+        for (let i = 0; i <= 16; i++) {
+          const p = i / 16
+          const frontX = Math.round(mix(52, tipX, p) + .45 * curl * Math.sin(p * Math.PI))
+          const frontY = Math.round(mix(36, tipY, p) - .45 * curl * Math.sin(p * Math.PI))
+          const backX = frontX + Math.round(p * curl)
+          const backY = frontY - 6 + Math.round(2 * p)
+          line(i === 16 ? 'a' : 'w', frontX, frontY, backX, backY)
+          box('h', backX, backY)
+          if (i > 2 && i < 14) box('e', Math.round(mix(frontX, backX, .6)), frontY - 3)
         }
       }
       reach = Math.round(mix(43, tipX - 2, g.grip))
       height = Math.round(mix(38, tipY, g.grip) - 3 * Math.sin(Math.PI * g.grip))
     } else {
-      reach = 43 + Math.round(g.write * (4 + g.scribble * .3))
+      reach = 43 + Math.round(g.write * (1 + g.scribble * .48))
       height = 38 + Math.round(g.write * Math.sin(time * 10))
     }
   } else {
-    frame('w', 77, 32, 6, 7)
-    frame('r', 68, 31, 11, 10)
-    box('w', 69, 32, 9)
-    for (let i = 0; i < 9; i++) box('w', 73 + Math.round(Math.sin(i * .6 + time * 2)), 21 + i)
     frame('w', 36, 36, 27, 7)
-    for (let row = 0; row < 3; row++) {
-      const width = Math.min(21, Math.floor(progress * 63) - 21 * row)
-      if (width > 0) box('v', 39, 37 + row * 2, width)
-    }
-    reach = 46 + Math.round(g.scribble * .38 * g.write)
+    box('v', 39, 37, 6 + Math.round(14 * progress))
+    box('e', 39, 41, 14)
+    reach = 43 + Math.round(g.scribble * .62 * g.write)
     height = 36 + Math.round(g.write * Math.sin(time * 12)) - Math.round(g.look * 2)
   }
-  if (activity !== 'code') {
+  if (!typing) {
     reach = Math.round(mix(reach, 56, grab))
     height = Math.round(mix(height, 43, grab))
     const start = Math.round(mix(54, reach - 2, held))
     const top = Math.round(mix(43, height - 8, held))
     const end = Math.round(mix(65, reach + 3, held))
-    const nib = Math.round(mix(43, activity === 'cafe' ? 39 : 41, held))
+    const lift = ease(2.88, 3.1, time % 3.6) - ease(3.38, 3.6, time % 3.6)
+    const baseline = cafe ? 39 : 41
+    const nib = Math.round(mix(43, baseline - lift * 3, held))
+    if (held === 1) {
+      const width = Math.max(0, (lift > .1 ? 14 : end - 44))
+      for (let i = 0; i < width; i++) {
+        if (i % 5 !== 4) box('d', 44 + i, baseline - Math.round(Math.sin(i * 2) * .51))
+      }
+    }
     line('#', start - 1, top - 1, end - 1, nib - 1, 1)
     line(activity === 'study' ? 'l' : 'm', start, top, end, nib)
     box('p', start, top, 2, 2)
+  }
+  if (typing || cafe) {
+    const tilt = Math.round(3 * g.sip)
+    frame('d', mugX - 3, mugY + 2, 6, 5)
+    // Rotate the entire cup around the lip, including its base. The steam
+    // rises vertically even as the rim tilts towards the face.
+    for (let row = 8; row >= 0; row--) {
+      const x0 = mugX + Math.round(row * tilt / 9)
+      const y0 = mugY + row
+      line('#', x0, y0, x0 + 9, y0 - tilt)
+      if (row > 0 && row < 8) {
+        line(row === 1 ? 'w' : cafe ? 'c' : 'b', x0 + 1, y0, x0 + 8, y0 - tilt)
+      }
+    }
+    box('m', mugX + 3 + Math.round(tilt / 2), mugY + 4 - Math.round(g.sip), 4, 2)
+    if (cafe) {
+      for (let i = 0; i < 8; i++) {
+        if ((i + Math.floor(time * 4)) % 4) {
+          box('w', mugX + 5 + Math.round(Math.sin(i * .6 + time * 2)), mugY - tilt - 2 - i)
+        }
+      }
+    }
+    reach = Math.round(mix(reach, mugX - 1, g.reach))
+    height = Math.round(mix(height, mugY + 5, g.reach) - 4 * Math.sin(Math.PI * g.reach))
   }
   arms(reach, height)
 }

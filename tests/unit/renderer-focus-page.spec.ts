@@ -213,6 +213,7 @@ it('preserves the plain view in the floating timer', async () => {
 
 it.each([
   ['背英语单词', 'library'], ['写代码', 'code'], ['准备考研', 'study'],
+  ['翻书', 'library'], ['打字', 'code'], ['写字', 'study'], ['休息', 'trail'], ['喝茶', 'cafe'],
   ['学习高等数学', 'study'], ['健身', 'trail'], ['树下休息', 'trail'], ['写小说', 'cafe'], ['画画', 'studio'],
   ['读小说', 'library'], ['学习 Python', 'code'], ['整理资料', 'library']
 ])('previews %s using the local %s illustration', async (task, scene) => {

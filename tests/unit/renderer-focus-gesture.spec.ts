@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { gesture, restAfter } from '@renderer/focus/gesture'
+import { gesture, pixelSeed, restAfter } from '@renderer/focus/gesture'
 
 it('samples repeatable poses at pause, with different pauses, blinks and turn lengths over time', () => {
   const turns = (seed: number) => {
@@ -46,6 +46,28 @@ it('reaches before lifting a cup, sets it down before letting go, and pauses wri
   expect(gesture('cafe', 6).look).toBe(1)
   expect(gesture('cafe', 6).write).toBe(0)
   expect(gesture('cafe', 9).write).toBe(1)
+})
+
+it('frees the writing hand before taking tea, including when the timer ends mid-sip', () => {
+  expect(gesture('cafe', 2.6)).toMatchObject({ write: 0, reach: 0 })
+  expect(gesture('cafe', 5.3)).toMatchObject({ sip: 1, cup: 1, reach: 1, blink: 1 })
+  expect(gesture('cafe', 7.4)).toMatchObject({ cup: 0, write: 0 })
+  for (let i = 0; i <= 200; i++) {
+    for (const g of [gesture('cafe', i / 20), gesture('cafe', 5.3, .27, i / 100)]) {
+      if (g.reach > 0) expect(g.write).toBe(0)
+      if (g.cup > 0) expect(g.reach).toBe(1)
+      if (g.sip > 0) expect(g.cup).toBe(1)
+      if (g.stretch > 0) expect(g.reach).toBe(0)
+    }
+  }
+})
+
+it('taps different keys with the two hands and stops both while taking a drink', () => {
+  const strokes = Array.from({ length: 300 }, (_, i) => gesture('code', i / 15, pixelSeed))
+  expect(strokes.some(({ tap, farTap }) => tap > .5 && farTap > .5)).toBe(true)
+  expect(strokes.some(({ tap, farTap }) => tap < -.5 && farTap > .5)).toBe(true)
+  const g = gesture('code', 6)
+  expect(Math.abs(g.tap) + Math.abs(g.farTap)).toBe(0)
 })
 
 it('leaves unbroken, varied stretches of typing between sips in a full session', () => {
