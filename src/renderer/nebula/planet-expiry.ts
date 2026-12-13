@@ -39,17 +39,41 @@ function easeIn(t: number): number {
   return u * u * (3 - 2 * u)
 }
 
+function smoothstep(from: number, to: number, time: number): number {
+  const t = clamp((time - from) / (to - from), 0, 1)
+  return t * t * (3 - 2 * t)
+}
+
 export function expiryFrame(elapsed: number) {
   const charge = clamp(elapsed / COLLAPSE_MS, 0, 1)
   const collapse = easeIn(charge)
-  const pulse = clamp((elapsed - COLLAPSE_MS) / (EXPIRY_MS - COLLAPSE_MS), 0, 1)
+  const sinceRelease = elapsed - COLLAPSE_MS
+  const pulse = clamp(sinceRelease / (EXPIRY_MS - COLLAPSE_MS), 0, 1)
   return {
     collapse,
     scale: lerp(1, 0.82, collapse),
-    absorb: charge * charge * (3 - 2 * charge),
-    bodyAlpha: 1 - easeOutCubic(clamp((elapsed - COLLAPSE_MS) / 115, 0, 1)),
+    absorb: smoothstep(0, COLLAPSE_MS, elapsed),
+    bodyAlpha: 1 - easeOutCubic(clamp(sinceRelease / 115, 0, 1)),
+    // The core ignites just before release. The long flare peaks as the surface breaks up.
+    core: collapse * collapse * (1 - smoothstep(0, 260, sinceRelease)),
+    flare: smoothstep(-45, 36, sinceRelease) * (1 - smoothstep(36, 240, sinceRelease)),
+    ringAlpha: smoothstep(-10, 50, sinceRelease) * (1 - smoothstep(95, EXPIRY_MS - COLLAPSE_MS, sinceRelease)),
     pulse,
     ringScale: lerp(0.82, 2.2, easeOutCubic(pulse))
+  }
+}
+
+/** Stagger the glints without accumulating frame-to-frame randomness. */
+export function dustLight(pulse: number, index: number) {
+  const bright = index % 6 === 0
+  const delay = ((index * 7) % 16) * 0.006
+  const end = bright ? 1 : 0.69 + ((index * 5) % 13) * 0.022
+  const life = clamp((pulse - delay) / (end - delay), 0, 1)
+  const glint = Math.sin(Math.PI * life) ** 2
+  return {
+    bright,
+    opacity: smoothstep(0, 0.12, life) * (1 - smoothstep(0.54, 1, life)),
+    glint: glint * (0.65 + 0.35 * Math.cos(life * 14 + index * 2.4))
   }
 }
 
