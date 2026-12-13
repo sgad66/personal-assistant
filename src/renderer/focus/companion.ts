@@ -1,5 +1,4 @@
 import type { FocusScene } from './scenes'
-import { gait, type Step } from './gait'
 import { ease, gesture, mix } from './gesture'
 
 // Palette-indexed sprites use one canvas pixel per character. Batch adjacent
@@ -99,17 +98,16 @@ const shoe = sprite([
   ' #########'
 ])
 
-const planted = sprite([' #######', '#dmmgmmd#', '#dmgggmd#', '#wwwwwww#', ' #######'])
-const kicking = sprite([' #######', '#dmgmgmd#', '#mmgwmmm#', '#wwwwwww#', '#d#bbb#d#', ' #d###d#', '  #####'])
-
 /** Render at the bottom centre of an 88 × 64 tile. Only the caller advances time (seconds). */
 export function drawCompanion(ctx: CanvasRenderingContext2D, activity: FocusScene, time: number, progress: number,
   g = gesture(activity, time), scene = activity): void {
+  const resting = activity === 'trail'
   const colors: Record<string, string> = scene === 'code' ? neon
     : scene === 'library' || scene === 'cafe' || scene === 'trail' ? twilight : palette
   const box = (color: string, x: number, y: number, w = 1, h = 1): void => {
     ctx.fillStyle = colors[color]
-    ctx.fillRect(x - 44, y - 64, w, h)
+    // At the pine, face the setting sun on the left of the painting.
+    ctx.fillRect(resting ? 44 - x - w : x - 44, y - 64, w, h)
   }
   const stamp = (image: typeof head, x: number, y: number): void => {
     for (const run of image) box(run.color, x + run.x, y + run.y, run.width)
@@ -139,49 +137,27 @@ export function drawCompanion(ctx: CanvasRenderingContext2D, activity: FocusScen
   const hand = (x: number, y: number): void => {
     frame('a', x - 2, y - 2, 6, 5)
     box('f', x - 1, y - 1, 4, 2)
-    if (g.stretch > .45) {
+    if (!resting && g.stretch > .45) {
       box('f', x - 1, y - 3, 1, 3)
       box('f', x + 1, y - 4, 1, 3)
       box('f', x + 3, y - 3, 1, 3)
     }
   }
-  const running = activity === 'trail'
   const painting = activity === 'studio'
-  const pace = running ? gait(g) : null
-  const lift = Math.round((pace?.rise ?? 0) * 2)
   const nod = Math.round(g.breath * .6 + g.nod * 4)
   const held = ease(.26, 1, g.write)
   const grab = ease(0, .26, g.write) - held
   const lean = Math.round(5 * g.reach * (1 - g.cup)
     + g.grip * (2 + 3 * Math.cos(g.leaf * Math.PI)) + 3 * grab + 2 * held)
-  const x = pace ? 30 + Math.round(pace.sway) : 13 + lean
-  const y = running ? 26 - lift : 30 + Math.round(g.breath * .6) - Math.round(g.stretch * 2)
+  const x = resting ? 22 : 13 + lean
+  const y = resting ? 44 : 30 + Math.round(g.breath * .6) - Math.round(g.stretch * 2)
 
-  function jog(step: Step): void {
-    const { side, knee, heel, lift, arm } = step
-    const ankle = 40 + side * (5 + Math.round(2 * heel))
-    const foot = 59 - Math.round(lift * 10)
-    limb(side < 0 ? 'b' : 'v', x + 10 + side * 4, y + 13,
-      40 + side * 5, y + 23 - Math.round(knee * 4 + heel * 2), ankle, foot)
-    if (heel > .25) stamp(kicking, ankle - 4, foot - 2)
-    else stamp(planted, ankle - 4, foot)
-    const u = g.stretch
-    const arc = Math.sin(Math.PI * u)
-    const w = x + 10 + side * Math.round(15 + arm * 2 + u + 9 * arc)
-    const h = Math.round(mix(y + 8 - arm * 5 + 9 * g.settle, 6, u))
-    const elbow = x + 10 + side * Math.round(16 - arm * 2 + 4 * arc)
-    limb(side < 0 ? 'o' : 'y', x + 10 + 6 * side, y + 6,
-      elbow, Math.round(mix(y + 12 + arm * 2, 19, u)), w, h)
-    hand(w, h)
-  }
-
-  if (pace) {
-    jog(pace.left)
-    jog(pace.right)
-    const tail = Math.round(Math.sin(time * 9) * 2 * (1 - g.settle))
-    line('d', 13, 32 + tail, x + 5, y + 3, 2)
-    line('m', 14, 33 + tail, x + 5, y + 4, 1)
-    box('g', 15, 33 + tail, 1 + Math.floor(progress * 4), 3)
+  if (resting) {
+    // The hips stay on the roots and both heels stay on the slope.
+    limb('b', 35, 56, 49, 46, 59, 57)
+    line('v', 51, 44, 61, 55)
+    line('t', 51, 44, 56, 49)
+    stamp(shoe, 57, 56)
   } else {
     // Upholstered chair and dangling feet behind the table.
     frame('r', 8, 28, 6, 22)
@@ -220,37 +196,37 @@ export function drawCompanion(ctx: CanvasRenderingContext2D, activity: FocusScen
   box('o', x + 7, y + 11, 3)
   box('t', x + 11, y + 7, 4)
   box('l', x + 2, y + 1, 4)
-  const hx = x + (running ? -3 : 1 + Math.round(g.grip * 2 - 3 * g.look))
-  const hy = y - 23 + (running ? 0 : nod)
+  const hx = x + (resting ? -5 : 1 + Math.round(g.grip * 2 - 3 * g.look))
+  const hy = y - 23 + nod
   stamp(head, hx, hy)
-  // The same leaf and hoodie, seen from behind on the trail and in
-  // three-quarter view when seated. Keep every mark on the room's pixel grid.
   const lock = Math.round(g.flutter)
   stamp(locks, hx, hy + 5)
   line('h', hx + 18, hy + 16, hx + 20 + lock, hy + 21)
   box('r', hx + 18 + lock, hy + 18, 1, 3)
-  if (running) {
-    box('r', hx + 19, hy + 14, 7, 7)
-    for (let j = 0; j < 4; j++) line('h', hx + 20 + 2 * j, hy + 16, hx + 17 + 2 * j, hy + 21)
-    box('h', hx + 13, hy + 21, 11, 2)
-    box('h', hx + 12, hy + 23, 9)
-    frame('d', x + 2, y + 3, 15, 14)
-    frame('m', x + 3, y + 9, 13, 7)
-    box('d', x + 4, y + 12, 11, 3)
-    box('v', x + 4, y + 4, 10)
-    box('m', x + 3, y + 4, 1, 4)
-    box('g', x + 5, y + 6, 4, 2)
-    box('g', x + 10, y + 5, 3, 2)
-    return
-  }
   const eye = hx + 24
-  if (g.blink > .35) box('#', eye - 1, hy + 18, 3)
+  if (resting || g.blink > .35) box('#', eye - 1, hy + 18, 3)
   else {
     box('#', eye, hy + 16 - Math.round(g.look * 2), 2, 4)
     box('w', eye, hy + 16 - Math.round(g.look * 2))
   }
   box('h', hx + 23, hy + 21, 2)
   box('p', hx + 21, hy + 19, 2)
+  if (resting) {
+    limb('v', 32, 58, 45, 50, 51, 60)
+    line('b', 32, 60, 43, 53)
+    line('b', 44, 52, 49, 59)
+    line('e', 48, 50, 53, 58)
+    stamp(shoe, 49, 59)
+    // Warm light creeps along the fringe while the forearm rests on the knee.
+    line('t', hx + 20, hy + 6, hx + 25, hy + 9)
+    box('l', hx + 26, hy + 10, 1, 2 + Math.round(3 * progress))
+    box('w', hx + 26, hy + 16, 1, 2)
+    limb('y', 31, 48, 38, 54, 46, 47)
+    box('l', 44, 46, 1, 4)
+    hand(49, 46)
+    box('a', 51, 47, 1, 2)
+    return
+  }
   if (activity === 'code') {
     line('#', hx + 10, hy + 6, hx + 14, hy + 16, 1)
     line('v', hx + 11, hy + 6, hx + 15, hy + 16)
