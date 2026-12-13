@@ -1,0 +1,18 @@
+# 有效技术决策
+
+## D1 · 开发交接（2026-12-13）
+
+用户要求跨会话恢复且应用行为不变。使用项目根目录的 Markdown 和 [AGENTS.md](AGENTS.md) 阶段写回规则，不引入运行时代码、依赖、钩子或定时任务。Git 提交与工作树状态用于校准记录。突然断电或无预警中止只能恢复到已落盘的工作。
+
+## 现有实现约束
+
+以下是从当前源码核实的选择和影响，未推定历史讨论过程。路径从 `src/` 起算。
+
+| 编号 | 选择与影响 | 核对入口 |
+| --- | --- | --- |
+| D2 | 窗口开启上下文隔离、禁用 Node 集成。通过 preload 暴露有限 API，扩展跨进程能力时同步核对通道、桥接、主进程校验与测试。 | `main/index.ts`、`preload/index.ts`、`shared/ipc-contracts.ts` |
+| D3 | 默认复用桌面“个人助理共享”下的 `data/`，方便跨源码目录保留资料。主数据由 DataStore 以临时文件替换 `data.json`，好友节点独用 sql.js 的 `social.sqlite`，部分界面状态存 localStorage。迁移、备份和清理要分别核对。 | `main/shared-storage.ts`、`main/storage/data-store.ts`、`main/social/runtime.ts` |
+| D4 | 应用对话组合滚动摘要、近期消息、相关记忆、目标及后续日程，按预算裁剪。删除消息等操作需检查旧摘要是否失效。 | `main/services/context-assembler.ts`、`conversation-summary-service.ts`，回归见 `tests/integration/context.spec.ts` |
+| D5 | 主进程维护专注计时，并向主窗口和浮窗广播同一状态，避免两套倒计时漂移。支持正在进行的日程或自定义任务，时长上限由共享常量控制。 | `main/focus-timer.ts`、`shared/focus-timer.ts` |
+| D6 | 经典与星云复用部分组件，像素风格有独立分支。通用组件用 `usesClassicComponents` 判断，星云场景仍有独立渲染。引导定位使用可见性检查，避免固定定位元素被 `offsetParent` 误判。 | `renderer/stores/preferences-store.ts`、`renderer/components/onboarding/OnboardingTour.tsx` |
+| D7 | AI 凭据优先使用 Electron safeStorage，不可用时可能回退到仅作 Base64 包装的 PlainFileVault。好友私钥在系统加密不可用时会报错。两条路径的保密保证不同。 | `main/index.ts`、`main/ai/credential-vault.ts`、`main/social/runtime.ts` |
