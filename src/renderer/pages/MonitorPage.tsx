@@ -1,12 +1,14 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useMemo, useState } from 'react'
 import {
   STATION_INTERVALS, STATION_NOTIFICATIONS, type ConnectorActionResult, type ConnectorsView,
-  type FeedStatusView, type WechatLatest, type WeReadAccount
+  type EmailUpdate, type FeedStatusView, type WechatLatest, type WeReadAccount
 } from '@shared/connectors'
-import { events, isGithubSource, repoEvent, repositoryFeed, type RepoEvent } from '@shared/monitor-source'
+import { events, repoEvent, repositoryFeed, type RepoEvent } from '@shared/monitor-source'
 import Icon from '../components/Icon'
 import EmailConnectForm from '../components/EmailConnectForm'
 import WebsiteMonitor from '../components/WebsiteMonitor'
+import { StationAdd, StationHeading, StationToolbar, type StationSection } from '../components/StationControls'
+import { searchStation } from './station-search'
 import MonitorPluginImport from './MonitorPluginImport'
 import { PluginTools } from '../components/PluginTools'
 import { useNavigationStore } from '../stores/navigation-store'
@@ -26,16 +28,13 @@ function SourceHeader({ wechat, count, kind, disabled, onChange }: {
   onChange: (kind?: AddKind) => void
 }): React.ReactElement {
   const kinds = wechat ? wechatKinds : repoKinds
-  const label = (kind ? '收起添加' : '添加') + (wechat ? '公众号' : '仓库或订阅')
   return <>
     <div className="station-foot">
-      <h2><Icon name={wechat ? 'community' : 'code'} size={19}/>
-        {wechat ? '微信公众号' : 'GitHub 仓库与订阅'} <span>{count}</span>
-      </h2>
-      <button type="button" className="icon-button station-add" title={label} aria-label={label}
-        aria-expanded={!!kind} disabled={disabled} onClick={() => onChange(kind ? undefined : kinds[0])}>
-        <Icon name={kind ? 'close' : 'plus'} size={18}/>
-      </button>
+      <StationHeading icon={wechat ? 'bubble' : 'code'} count={count}>
+        {wechat ? '微信公众号' : 'GitHub 仓库与订阅'}
+      </StationHeading>
+      <StationAdd label={wechat ? '公众号' : '仓库或订阅'} open={!!kind} disabled={disabled}
+        toggle={() => onChange(kind ? undefined : kinds[0])}/>
     </div>
     {kind && <div className="station-actions station-kinds">
       {kinds.map(k => <button type="button" key={k} className="btn btn-sm"
@@ -44,8 +43,11 @@ function SourceHeader({ wechat, count, kind, disabled, onChange }: {
   </>
 }
 
-function EmailMonitor({ view, disabled, onView }: {
+function EmailMonitor({ view, disabled, onView, hidden, updates, searching }: {
   view: ConnectorsView
+  hidden: boolean
+  updates: readonly EmailUpdate[]
+  searching: boolean
   disabled: boolean
   onView: (view: ConnectorsView) => void
 }): React.ReactElement {
@@ -55,7 +57,6 @@ function EmailMonitor({ view, disabled, onView }: {
   const [pending, setPending] = useState(false)
   const [notice, setNotice] = useState<{ ok: boolean; message: string; checkedAt?: number }>()
   const mail = view.items.find(item => item.id === 'email')
-  const updates = view.emailUpdates ?? []
   const busy = pending || disabled
   const api = window.pa.connectors
 
@@ -79,14 +80,16 @@ function EmailMonitor({ view, disabled, onView }: {
     }
   }
 
-  const label = adding ? '收起添加邮箱' : '添加邮箱'
-  return <section className="station-box station-email" aria-label="邮件监测">
+  return <section className="station-box station-email" aria-label="邮件监测" hidden={hidden}>
     <div className="station-foot">
-      <h2><Icon name="mail" size={19}/>邮件监测 <span>{mail?.account ? 1 : 0}</span></h2>
-      {!mail?.account ? <button type="button" className="icon-button station-add" title={label} aria-label={label}
-        aria-expanded={adding} disabled={busy} onClick={() => { setAdding(!adding); setNotice(undefined) }}>
-        <Icon name={adding ? 'close' : 'plus'} size={18}/>
-      </button> : <div className="station-actions">
+      <StationHeading icon="mail" count={mail?.account ? 1 : 0}>邮件监测</StationHeading>
+      {!mail?.account && <StationAdd label="邮箱" open={adding} disabled={busy}
+        toggle={() => { setAdding(!adding); setNotice(undefined) }}/>}
+    </div>
+    {mail?.account && <div className="station-account">
+      <div className="station-foot">
+        <h3>{mail.account}<small className={mail.lastError ? 'is-error' : 'is-on'}>{mail.lastError ? '检查失败' : '已连接'}</small></h3>
+        <div className="station-actions">
         {removing ? <>
           <button className="btn btn-quiet btn-sm" disabled={busy} onClick={() => setRemoving(false)}>取消</button>
           <button className="btn btn-quiet btn-sm" disabled={busy} onClick={() => void run(() => api.disconnect('email'))}>确认断开邮箱</button>
@@ -97,9 +100,14 @@ function EmailMonitor({ view, disabled, onView }: {
           <button className="icon-button" title="断开邮箱" aria-label="断开邮箱" disabled={busy}
             onClick={() => { setRemoving(true); setNotice(undefined) }}><Icon name="trash" size={16}/></button>
         </>}
-      </div>}
-    </div>
-    {!mail?.account && !adding && <p>点击右上角的「＋」连接邮箱，查看新邮件的主题、发件人和时间。</p>}
+        </div>
+      </div>
+      <p>{mail.detail}</p>
+      <p>{mail.lastSyncAt ? '最近检查 ' + date(mail.lastSyncAt) : '尚未检查'} · 已收 {mail.received} 封</p>
+      {mail.lastError && <p role="alert">{mail.lastError}</p>}
+      {removing && <p>断开后会停止收信并清除本站的邮件摘要，原邮箱中的邮件会保留。</p>}
+    </div>}
+    {!mail?.account && !adding && <p className="station-empty">连接邮箱，查看新邮件的主题、发件人和时间。</p>}
     {!mail?.account && adding && <div className="station-account">
       <p>按监控站设置检查连接后的新邮件。显示最近 20 封的主题、发件人和时间，不下载正文和附件。</p>
       <EmailConnectForm presets={view.emailPresets} disabled={busy}
@@ -107,34 +115,27 @@ function EmailMonitor({ view, disabled, onView }: {
         <button className="btn btn-primary" disabled={busy}>{pending ? '正在连接…' : '连接邮箱'}</button>
       </EmailConnectForm>
     </div>}
-    {mail?.account && <div className="station-account">
-      <h3>{mail.account}<small>{mail.lastError ? '检查失败' : '已连接'}</small></h3>
-      <p>{mail.detail}</p>
-      <p>{mail.lastSyncAt ? '最近检查 ' + date(mail.lastSyncAt) : '尚未检查'} · 已收 {mail.received} 封</p>
-      {mail.lastError && <p role="alert">{mail.lastError}</p>}
-      {removing && <p>断开后会停止收信并清除本站的邮件摘要，原邮箱中的邮件会保留。</p>}
-    </div>}
     {notice && notice.checkedAt === mail?.lastSyncAt && (!mail?.lastError || removing) &&
       <p role={notice.ok ? 'status' : 'alert'}>{notice.message}</p>}
     {!!updates.length && <div className="station-mail-list">
-      {(expanded ? updates : updates.slice(0, 3)).map(({ subject, sender, time }, i) =>
+      {(searching || expanded ? updates : updates.slice(0, 3)).map(({ subject, sender, time }, i) =>
         <article key={i}>
-          <strong>{subject}</strong>
-          <p>{sender} · {date(time)}</p>
+          <div><strong>{subject}</strong><p>{sender}</p></div>
+          <time>{date(time)}</time>
         </article>)}
-      {updates.length > 3 && <button className="btn btn-quiet btn-sm" aria-expanded={expanded}
+      {!searching && updates.length > 3 && <button className="btn btn-quiet btn-sm" aria-expanded={expanded}
         onClick={() => setExpanded(!expanded)}>{expanded ? '收起' : '查看最近 ' + updates.length + ' 封'}</button>}
     </div>}
   </section>
 }
 
-function WechatQuery({ accounts, rss, articles }: {
+function WechatQuery({ accounts, publishers, articles, hidden }: {
   accounts?: readonly WeReadAccount[]
-  rss: readonly FeedStatusView[]
+  publishers: (WeReadAccount | FeedStatusView)[]
+  hidden: boolean
   articles: ConnectorsView['articles']
 }): React.ReactElement {
   const [kind, setKind] = useState<AddKind>()
-  const publishers = [...(accounts ?? []), ...rss]
   const [results, setResults] = useState<Record<string, WechatLatest | undefined>>({})
   const [loading, setLoading] = useState<string>()
   const [name, setName] = useState('')
@@ -234,7 +235,7 @@ function WechatQuery({ accounts, rss, articles }: {
     }
   }
 
-  return <section className="station-box station-wechat" aria-label="微信公众号" aria-live="polite">
+  return <section className="station-box station-wechat" aria-label="微信公众号" aria-live="polite" hidden={hidden}>
     <SourceHeader wechat count={publishers.length} kind={kind} disabled={!!loading} onChange={next => {
       setKind(next)
       setResults(prev => ({ ...prev, add: undefined }))
@@ -255,7 +256,7 @@ function WechatQuery({ accounts, rss, articles }: {
     </form>}
     {results.add && <WechatResult result={results.add}/>}
     {panelError && <p role="alert">{panelError}</p>}
-    {!publishers.length && !kind && <p>点击右上角的「＋」添加公众号。</p>}
+    {!publishers.length && !kind && <p className="station-empty">输入公众号全称或 RSS 桥地址，跟踪最新推文。</p>}
     {publishers.map(item => {
       const { id, name } = item
       const bridge = 'url' in item
@@ -319,7 +320,9 @@ function WechatResult({ result }: { result: WechatLatest }): React.ReactElement 
 
 export default function MonitorPage(): React.ReactElement {
   const [view, setView] = useState<ConnectorsView>()
-  const feeds = view?.feeds
+  const [section, setSection] = useState<StationSection>('all')
+  const [query, setQuery] = useState('')
+  const [showAllUpdates, setShowAllUpdates] = useState(false)
   const [kind, setKind] = useState<AddKind>()
   const [event, setEvent] = useState<RepoEvent>('commits')
   const openSettings = useNavigationStore(state => state.openSettings)
@@ -383,15 +386,36 @@ export default function MonitorPage(): React.ReactElement {
       .then(result => { if (!result.opened) setNotice('无法打开链接') }).catch(() => setNotice('无法打开链接'))
   }
 
-  const plugins = view?.plugins ?? []
-  const list = feeds ?? []
-  const sources = list.filter(feed => !feed.wechat)
+  const results = useMemo(() => view && searchStation(view, query), [view, query])
+  const searching = !!query.trim()
+  const sources = results?.sources ?? []
+  const plugins = results?.plugins ?? []
+  const hasPlugins = !!view?.plugins?.length
+  const active = !hasPlugins && section === 'plugins' ? 'all' : section
+  const visible = (key: StationSection, matches: boolean) =>
+    (active === 'all' || active === key) && (!searching || matches)
+  const sitesVisible = visible('sites', !!results?.sites.size)
+  const sourcesVisible = visible('sources', !!sources.length)
+  const publishersVisible = visible('publishers', !!results?.publishers.length)
+  const messagesVisible = visible('messages', !!results?.messages)
+  const pluginsVisible = !!plugins.length && visible('plugins', true)
+  const count = [sitesVisible, sourcesVisible, publishersVisible, messagesVisible].filter(Boolean).length
   const selectedSource = sources.find(feed => feed.id === selected)
   const filtered = selectedSource ? [selectedSource] : sources
   const updates = filtered
     .flatMap(feed => (feed.updates ?? []).map(update => ({ feed, ...update })))
     .sort((a, b) => b.time - a.time)
   const settings = view?.station
+  function search(text: string) {
+    setQuery(text)
+    setSelected('')
+    setShowAllUpdates(false)
+  }
+  function reveal(next: ConnectorsView) {
+    setView(next)
+    setNotice('')
+  }
+  const previewUpdates = !searching && active === 'all' && updates.length > 3
   return <main className="page station">
     <header className="page-top">
       <div className="page-top-copy"><h1>监控站</h1>
@@ -401,9 +425,11 @@ export default function MonitorPage(): React.ReactElement {
         <button className="btn btn-quiet" data-guide="market" onClick={() => useNavigationStore.getState().navigate('plugins')}>
           <Icon name="panel" size={16}/>插件市场
         </button>
-        <MonitorPluginImport plugins={plugins} disabled={busy || !view} onInstalled={result => {
+        <MonitorPluginImport plugins={view?.plugins} disabled={busy || !view} onInstalled={result => {
           setView(result.view)
           setNotice(result.message)
+          setSection('plugins')
+          search('')
         }}/>
         <button className="btn btn-quiet" data-guide="interval" onClick={() => openSettings('notify')}>
           <Icon name="settings" size={16}/>监控设置
@@ -413,10 +439,96 @@ export default function MonitorPage(): React.ReactElement {
         </button>
       </div>
     </header>
+    <StationToolbar section={active} select={setSection} plugins={hasPlugins} query={query} search={search}/>
     {notice && <p role="status">{notice}</p>}
-    <PluginTools type="workflow"/>
-    {!!plugins.length && <section className="station-box" aria-label="我的插件">
-      <h2><Icon name="panel" size={19}/>我的插件 <span>{plugins.length}</span></h2>
+    {searching && !count && !pluginsVisible && <div className="station-no-match">
+      <p role="status">没有找到匹配的来源或动态</p>
+      {active !== 'all' && <button className="btn btn-quiet btn-sm" onClick={() => setSection('all')}>搜索全部分类</button>}
+      <button className="btn btn-quiet btn-sm" onClick={() => search('')}>清空搜索</button>
+    </div>}
+    {view && results && <div className="station-grid" data-split={count > 1}>
+      <WebsiteMonitor view={view} hidden={!sitesVisible} matches={results.sites} searching={searching}
+        disabled={busy} onView={reveal}/>
+      <section className="station-box station-feeds" aria-label="仓库与订阅" hidden={!sourcesVisible}>
+        <SourceHeader kind={kind} count={sources.length} disabled={busy} onChange={next => {
+          setKind(next)
+          setNotice('')
+        }}/>
+        {kind && <form onSubmit={e => { e.preventDefault(); submit(e.currentTarget) }}>
+          <div className="station-fields" key={kind}>
+            <label>{kind === 'GitHub' ? 'GitHub 仓库全称' : '订阅地址'}
+              <input required autoFocus name="address" disabled={busy} placeholder={kind === 'GitHub' ? '所有者/仓库名，如 microsoft/vscode' : 'https://example.org/feed.xml'}/>
+            </label>
+            {kind === 'GitHub' ? <label>监控事件<select disabled={busy} value={event} onChange={e => setEvent(e.target.value as RepoEvent)}>
+              {Object.entries(events).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+            </select></label> : <label>名称<input name="name" disabled={busy} placeholder="默认使用域名"/></label>}
+            {!(kind === 'GitHub' && (event === 'pulls' || event === 'commits')) &&
+              <label>关键词（可选）<input name="keywords" disabled={busy} placeholder="逗号分隔，匹配任一词"/></label>}
+            <button className="btn btn-primary" disabled={busy}>开启监控</button>
+          </div>
+          <p>{kind === 'GitHub' ? '支持公开仓库全称或 GitHub 链接。提交只看默认分支最新一条，PR 显示所有未读的开放请求。' :
+            '支持公共网络的 RSS、Atom 和 JSON Feed。'}</p>
+        </form>}
+        {!sources.length && !kind && <p className="station-empty">添加 GitHub 仓库或 RSS 订阅，跟踪提交、PR 和新文章。</p>}
+        {!!sources.length && <div className="station-columns">
+          <div>
+            {sources.map(feed => <article key={feed.id}>
+              <div className="station-foot">
+                <strong>{feed.name}</strong>
+                <div className="station-actions">
+                  <button className="btn btn-quiet btn-sm" disabled={busy}
+                    onClick={() => void run(() => api.checkFeeds(feed.id), () => setSelected(feed.id))}>
+                    <Icon name="search" size={16}/>查询
+                  </button>
+                  <button className="icon-button" aria-label={'移除 ' + feed.name} disabled={busy}
+                    onClick={() => setRemoving(removing === feed.id ? '' : feed.id)}><Icon name="trash" size={16}/></button>
+                </div>
+              </div>
+              <p>{feed.lastSyncAt ? date(feed.lastSyncAt) + ' 检查' : '尚未查询'} · {repoEvent(feed.url) === 'pulls'
+                ? '本站未读 ' + (feed.updates?.length ?? 0) : repoEvent(feed.url) === 'commits' ? '仅最新提交' : '已收 ' + feed.received + ' 条'}</p>
+              {!!feed.keywords.length && <p>关键词 · {feed.keywords.join('、')}</p>}
+              {feed.lastError && <p role="alert">拉取失败 · {feed.lastError}</p>}
+              {removing === feed.id && <div className="station-actions">
+                <button className="btn btn-quiet btn-sm" onClick={() => setRemoving('')}>取消</button>
+                <button className="btn btn-primary btn-sm" disabled={busy} onClick={() => void run(() => api.removeFeed(feed.id), () => {
+                  setRemoving('')
+                  if (selected === feed.id) setSelected('')
+                })}>确认移除订阅</button>
+              </div>}
+            </article>)}
+          </div>
+          <div>
+            <div className="station-foot">
+              <h3>最新动态</h3>
+              {sources.length > 1 && <select aria-label="筛选监控源" value={selectedSource?.id ?? ''} onChange={e => setSelected(e.target.value)}>
+                <option value="">全部来源</option>{sources.map(feed => <option key={feed.id} value={feed.id}>{feed.name}</option>)}
+              </select>}
+            </div>
+            {!updates.length && <p>{filtered.every(feed => repoEvent(feed.url) === 'pulls' && feed.lastSyncAt)
+              ? '暂无未读的开放 PR。' : '暂无匹配的更新。'}</p>}
+            {(previewUpdates && !showAllUpdates ? updates.slice(0, 3) : updates).map(({feed, title, time, link}, i) => <article key={feed.id + ':' + i}>
+              {link ? <button className="station-link" onClick={() => openLink(link)}>
+                {title} ↗</button> : <strong>{title}</strong>}
+              <div className="station-foot">
+                {sources.length > 1 && <p>{feed.name}</p>}
+                {!!time && <time>{date(time)}</time>}
+                {link && repoEvent(feed.url) === 'pulls' && <button className="btn btn-quiet btn-sm" disabled={busy}
+                  onClick={() => void run(() => api.readPull(feed.id, link, time))}>标为已读</button>}
+              </div>
+            </article>)}
+            {previewUpdates && <button className="btn btn-quiet btn-sm" aria-expanded={showAllUpdates}
+              onClick={() => setShowAllUpdates(!showAllUpdates)}>{showAllUpdates ? '收起动态' : '查看全部 ' + updates.length + ' 条动态'}</button>}
+          </div>
+        </div>}
+      </section>
+      <WechatQuery accounts={view.weReadAccounts} publishers={results.publishers} articles={view.articles}
+        hidden={!publishersVisible}/>
+      <EmailMonitor view={view} disabled={busy} onView={reveal} updates={results.messages ?? []}
+        hidden={!messagesVisible} searching={searching}/>
+    </div>}
+    <div hidden={searching || (active !== 'all' && active !== 'plugins')}><PluginTools type="workflow"/></div>
+    {pluginsVisible && <section className="station-box station-plugins" aria-label="我的插件">
+      <StationHeading icon="panel" count={plugins.length}>我的插件</StationHeading>
       {plugins.map(plugin => {
         const key = 'plugin:' + plugin.id
         return <section key={key} className="station-account" aria-label={plugin.name}>
@@ -454,80 +566,5 @@ export default function MonitorPage(): React.ReactElement {
         </section>
       })}
     </section>}
-    {feeds && <>
-      <WebsiteMonitor view={view} disabled={busy} onView={next => { setView(next); setNotice('') }}/>
-      <section className="station-box" aria-label="仓库与订阅">
-        <SourceHeader kind={kind} count={sources.length} disabled={busy} onChange={next => {
-          setKind(next)
-          setNotice('')
-        }}/>
-        {kind && <form onSubmit={e => { e.preventDefault(); submit(e.currentTarget) }}>
-          <div className="station-fields" key={kind}>
-            <label>{kind === 'GitHub' ? 'GitHub 仓库全称' : '订阅地址'}
-              <input required autoFocus name="address" disabled={busy} placeholder={kind === 'GitHub' ? '所有者/仓库名，如 microsoft/vscode' : 'https://example.org/feed.xml'}/>
-            </label>
-            {kind === 'GitHub' ? <label>监控事件<select disabled={busy} value={event} onChange={e => setEvent(e.target.value as RepoEvent)}>
-              {Object.entries(events).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-            </select></label> : <label>名称<input name="name" disabled={busy} placeholder="默认使用域名"/></label>}
-            {!(kind === 'GitHub' && (event === 'pulls' || event === 'commits')) &&
-              <label>关键词（可选）<input name="keywords" disabled={busy} placeholder="逗号分隔，匹配任一词"/></label>}
-            <button className="btn btn-primary" disabled={busy}>开启监控</button>
-          </div>
-          <p>{kind === 'GitHub' ? '支持公开仓库全称或 GitHub 链接。提交只看默认分支最新一条，PR 显示所有未读的开放请求。' :
-            '支持公共网络的 RSS、Atom 和 JSON Feed。'}</p>
-        </form>}
-        {!sources.length && !kind && <p>点击右上角的「＋」添加 GitHub 仓库或 RSS 订阅。</p>}
-        {!!sources.length && <div className="station-columns">
-          <div>
-            <h3>监控源</h3>
-            {sources.map(feed => <article key={feed.id}>
-              <div className="station-foot">
-                <strong>{feed.name}</strong>
-                <div className="station-actions">
-                  {isGithubSource(feed.url) && <button className="btn btn-quiet btn-sm" disabled={busy}
-                    onClick={() => void run(() => api.checkFeeds(feed.id), () => setSelected(feed.id))}>
-                    <Icon name="search" size={16}/>查询
-                  </button>}
-                  <button className="icon-button" aria-label={'移除 ' + feed.name} disabled={busy}
-                    onClick={() => setRemoving(removing === feed.id ? '' : feed.id)}><Icon name="trash" size={16}/></button>
-                </div>
-              </div>
-              <p>{feed.lastSyncAt ? date(feed.lastSyncAt) + ' 检查' : '尚未查询'} · {repoEvent(feed.url) === 'pulls'
-                ? '本站未读 ' + (feed.updates?.length ?? 0) : repoEvent(feed.url) === 'commits' ? '仅最新提交' : '已收 ' + feed.received + ' 条'}</p>
-              {!!feed.keywords.length && <p>关键词 · {feed.keywords.join('、')}</p>}
-              {feed.lastError && <p role="alert">拉取失败 · {feed.lastError}</p>}
-              {removing === feed.id && <div className="station-actions">
-                <button className="btn btn-quiet btn-sm" onClick={() => setRemoving('')}>取消</button>
-                <button className="btn btn-primary btn-sm" disabled={busy} onClick={() => void run(() => api.removeFeed(feed.id), () => {
-                  setRemoving('')
-                  if (selected === feed.id) setSelected('')
-                })}>确认移除订阅</button>
-              </div>}
-            </article>)}
-          </div>
-          <div>
-            <div className="station-foot">
-              <h3>最新动态</h3>
-              {sources.length > 1 && <select aria-label="筛选监控源" value={selectedSource?.id ?? ''} onChange={e => setSelected(e.target.value)}>
-                <option value="">全部来源</option>{sources.map(feed => <option key={feed.id} value={feed.id}>{feed.name}</option>)}
-              </select>}
-            </div>
-            {!updates.length && <p>{filtered.every(feed => repoEvent(feed.url) === 'pulls' && feed.lastSyncAt)
-              ? '暂无未读的开放 PR。' : '暂无匹配的更新。'}</p>}
-            {updates.map(({feed, title, time, link}, i) => <article key={feed.id + ':' + i}>
-              {link ? <button className="station-link" onClick={() => openLink(link)}>
-                {title} ↗</button> : <strong>{title}</strong>}
-              <div className="station-foot">
-                <p>{feed.name}{time ? ' · ' + date(time) : ''}</p>
-                {link && repoEvent(feed.url) === 'pulls' && <button className="btn btn-quiet btn-sm" disabled={busy}
-                  onClick={() => void run(() => api.readPull(feed.id, link, time))}>标为已读</button>}
-              </div>
-            </article>)}
-          </div>
-        </div>}
-      </section>
-      <WechatQuery accounts={view.weReadAccounts} rss={list.filter(feed => feed.wechat)} articles={view.articles}/>
-      <EmailMonitor view={view} disabled={busy} onView={next => { setView(next); setNotice('') }}/>
-    </>}
   </main>
 }

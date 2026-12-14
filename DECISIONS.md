@@ -42,6 +42,7 @@
 | WS-AI | 默认仍在本机处理。每站主动开启后，按调用读取助手当前文字连接。先脱敏，只传关注词与候选标题，摘要只传必要文本节选，疑似登录内容留在本机。语义筛选只能补充已有匹配，按通知标识缓存判断，切换开关或关键词时重筛。单条摘要不发布提醒，不进对话，不接受模型提供的链接或操作。模型异常回退本地。 | `website-ai.ts`、`website-model.ts`、`privacy-sandbox.ts` |
 | WS 认证 | 北邮内嵌登录页或扫码脚本携带临时 Cookie 会返回 400。仅对认证域登录框、同目录静态文件及两个扫码脚本的 GET 隔离 Cookie，保留提交、动态接口与回调的会话。扫码连接仅限前台北邮认证页和指定加密地址。取消后重试使用新分区，恢复已加密的门户 Cookie，保留仅存于内存的登录。验收须验证扫码和密码入口及重开。 | `website-browser.ts`、`website-rules.ts` |
 | WS 筛选 | 关键词匹配统一全半角和空白，兼容标题中年份后省略的「年」与「的通知」写法。每次读取重算已见标题的匹配，改关键词时立即检查。已见标题可显示为已有通知，只有新增命中触发提醒。登录后的列表读取数量与最近 3 条标题随加密站点记录保存。 | `website-monitor.ts`、`website-notices.ts`、`WebsiteMonitor.tsx` |
+| MON | 四类内置监控在宽窗双列概览，可选单类放大，插件另列。检索只筛本机已有来源和内容，先匹配来源再匹配同一条动态，不触发请求，切换分类保留表单。用 Ctrl+F 进入搜索，保留 Ctrl+K 打开对话。 | `MonitorPage.tsx`、`monitor-page.css`、`station-search.ts` |
 | D17 | 字体偏好独立于主题，默认继承每个主题原有字族。四种可选方案组合本机中西文字体，样本和实际界面复用相同字族。代码与配置编辑保留等宽。 | `shared/ui/font-presets.css`、`renderer/font-presets.ts` |
 | D18 | 专注预览以时间与事项为主，自定义分钟和步骤按需显示。待办、续做和日程用原生对话框，避免列表把计时挤出画面。计时中以暂停和继续为主，浮窗入口移到左上，星云以轨道表达进度，保留无障碍进度值。 | `renderer/pages/FocusPage.tsx`、`renderer/styles/focus-*.css` |
 | D19 | 监控插件 v1 用带 JSON 清单的单个 .monitor.js。宿主只请求声明的公开 HTTPS 地址，拒绝跳转。QuickJS WASM 在独立 worker 中编译与运行，限制内存和时间，只传入响应文本和 URL，输出按记录契约校验。插件独立保存在 connectors.json，共用 D16 的调度、未读和通知。首轮建立基线，按 ID 比较标题和链接，失败保留旧结果。 | monitor-plugin、monitor-worker、connector-service |

@@ -3,6 +3,7 @@ import type { ConnectorActionResult, ConnectorsView } from '@shared/connectors'
 import { BUPT_AUTH, BUPT_NOTICES, WEBSITE_INTERVALS, buptListAddress, type WebsiteAction, type WebsiteNotice, type WebsiteView } from '@shared/website'
 import { addWebsiteAssignment, readAssignments } from './home/AssignmentTodos'
 import Icon from './Icon'
+import { StationAdd, StationHeading } from './StationControls'
 
 type Submit = (action: WebsiteAction) => Promise<boolean>
 const stamp = new Intl.DateTimeFormat('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
@@ -129,8 +130,9 @@ function Notice({ item, open, summarize, disabled }: {
   </article>
 }
 
-function Site({ site, disabled, submit, check }: {
+function Site({ site, disabled, submit, check, notices, searching }: {
   site: WebsiteView; disabled: boolean; submit: Submit; check: () => void
+  notices?: readonly WebsiteNotice[]; searching: boolean
 }) {
   const { id, browsing, checking, updates, recent, session } = site
   const [panel, setPanel] = useState<'edit' | 'campus' | 'clear' | 'remove'>()
@@ -146,9 +148,9 @@ function Site({ site, disabled, submit, check }: {
       ? () => submit({ action: 'summarize', id, itemId: item.id }) : undefined}/>
   const status = browsing ? '窗口已打开' : checking ? '正在检查…' : site.requiresLogin ? '待登录' :
     site.lastError ? '检查失败' : site.intervalMinutes ? '监听中' : ''
-  return <section className="station-account website-source" aria-label={site.name}>
+  return <section className="station-account website-source" aria-label={site.name} hidden={!notices}>
     <div className="station-foot">
-      <h3>{site.name}{status && <small>{status}</small>}</h3>
+      <h3>{site.name}{status && <small className={site.lastError || site.requiresLogin ? 'is-error' : 'is-on'}>{status}</small>}</h3>
       <div className="station-actions">
         <button className={'btn btn-sm ' + (site.requiresLogin ? 'btn-primary' : 'btn-quiet')} disabled={busy}
           onClick={() => submit({ action: 'login', id })}>
@@ -190,25 +192,22 @@ function Site({ site, disabled, submit, check }: {
       }}>{panel === 'remove' ? '确认移除网站' : '确认清除登录'}</button>
     </div>}
     {!updates.length && site.lastSyncAt && <p>暂无匹配的通知。</p>}
-    {!updates.length && !!recent?.notices.length && <>
-      <p>最近读取的通知</p>
-      {recent.notices.map(renderNotice)}
-    </>}
-    {(expanded ? updates : updates.slice(0, 3)).map(renderNotice)}
-    {updates.length > 3 && <button className="btn btn-sm btn-quiet" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+    {!updates.length && !!recent?.notices.length && <p>最近读取的通知</p>}
+    {(searching || expanded ? notices : notices?.slice(0, 3))?.map(renderNotice)}
+    {!searching && updates.length > 3 && <button className="btn btn-sm btn-quiet" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
       {expanded ? '收起通知' : '查看最近 ' + updates.length + ' 条通知'}</button>}
   </section>
 }
 
-export default function WebsiteMonitor({ view, disabled, onView }: {
+export default function WebsiteMonitor({ view, disabled, onView, hidden, matches, searching }: {
   view: ConnectorsView; disabled: boolean; onView: (view: ConnectorsView) => void
+  hidden: boolean; matches: ReadonlyMap<string, readonly WebsiteNotice[]>; searching: boolean
 }): React.ReactElement {
   const [adding, setAdding] = useState(false)
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
   const sites = view.websites ?? []
   const busy = pending || disabled
-  const label = adding ? '收起添加网站' : '添加网站'
   async function run(action: () => Promise<ConnectorActionResult>, added = false, checkedId?: string) {
     setPending(true)
     setError('')
@@ -222,19 +221,16 @@ export default function WebsiteMonitor({ view, disabled, onView }: {
     finally { setPending(false) }
   }
   const submit: Submit = action => run(() => window.pa.connectors.website(action), action.action === 'add')
-  return <section className="station-box station-websites" aria-label="网站监听">
+  return <section className="station-box station-websites" aria-label="网站监听" hidden={hidden}>
     <div className="station-foot">
-      <h2><Icon name="globe" size={19}/>网站监听 <span>{sites.length}</span></h2>
-      <button className="icon-button station-add" title={label} aria-label={label} disabled={busy}
-        aria-expanded={adding} onClick={() => { setAdding(!adding); setError('') }}>
-        <Icon name={adding ? 'close' : 'plus'} size={18}/>
-      </button>
+      <StationHeading icon="globe" count={matches.size}>网站监听</StationHeading>
+      <StationAdd label="网站" open={adding} disabled={busy} toggle={() => { setAdding(!adding); setError('') }}/>
     </div>
-    {!sites.length && !adding && <p>点击右上角的「＋」添加北邮校园门户或其他网站，跟踪通知列表的更新。</p>}
+    {!sites.length && !adding && <p className="station-empty">添加北邮校园门户或其他网站，跟踪通知列表的更新。</p>}
     {view.websiteWarning && <p role="alert">{view.websiteWarning}</p>}
     {adding && <SiteForm disabled={busy} cancel={() => { setAdding(false); setError('') }} submit={submit}/>}
     {error && <p role="alert">{error}</p>}
-    {sites.map(site => <Site key={site.id} site={site} disabled={busy} submit={submit}
+    {sites.map(site => <Site key={site.id} site={site} disabled={busy} submit={submit} searching={searching} notices={matches.get(site.id)}
       check={() => void run(() => window.pa.connectors.checkFeeds(site.id), false, site.id)}/>)}
   </section>
 }
