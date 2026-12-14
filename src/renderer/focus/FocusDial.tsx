@@ -95,12 +95,12 @@ const symbols = {
 
 export function FocusIcon({ name, style, size = 18 }: { name: IconName; style: UiStyle; size?: number }): React.ReactElement {
   if (style === 'pixel16' && name in symbols) {
-    return <svg viewBox="0 0 22 22" width={size} height={size} aria-hidden="true" fill="currentColor" shapeRendering="crispEdges">
+    return <svg data-icon={name} viewBox="0 0 22 22" width={size} height={size} aria-hidden="true" fill="currentColor" shapeRendering="crispEdges">
       <path d={symbols[name as keyof typeof symbols]} fillRule="evenodd" />
     </svg>
   }
   if (name === 'close') {
-    return <svg width={size} height={size} viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.7">
+    return <svg data-icon={name} width={size} height={size} viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.7">
       <rect x="3" y="3" width="14" height="14" rx="2" />
     </svg>
   }

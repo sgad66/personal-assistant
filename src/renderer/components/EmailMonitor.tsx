@@ -219,7 +219,7 @@ export default function EmailMonitor({ view, disabled, onView, hidden, updates, 
           <label>新授权码 / 应用密码<input autoFocus required name="password" type="password" maxLength={1024}
             disabled={busy} autoComplete="new-password" placeholder="验证成功后替换，保留已收记录"/></label>
           <div className="station-actions">
-            <button className="btn btn-primary btn-sm" disabled={busy}>{pending ? '验证中…' : '验证并保存'}</button>
+            <button className="btn btn-primary btn-sm" disabled={busy}><Icon name="check" size={15}/>{pending ? '验证中…' : '验证并保存'}</button>
             {cancel}
           </div>
         </div>
@@ -232,7 +232,7 @@ export default function EmailMonitor({ view, disabled, onView, hidden, updates, 
         </div>
         <p>留空监测全部。也可从下方邮件或检索结果中选择。此设置只影响监控站。</p>
         <div className="station-actions">
-          <button className="btn btn-primary btn-sm" disabled={busy}>保存发件人</button>
+          <button className="btn btn-primary btn-sm" disabled={busy}><Icon name="check" size={15}/>保存发件人</button>
           {!!draft && <button type="button" className="btn btn-quiet btn-sm" disabled={busy}
             onClick={() => { setDraft(''); setNotice(undefined) }}>清空名单</button>}
           {cancel}
@@ -242,7 +242,7 @@ export default function EmailMonitor({ view, disabled, onView, hidden, updates, 
         <p><StationTextModel/>{ai ? '关闭后停止整理后续新邮件，已生成的摘要会保留。' : aiNote}</p>
         <div className="station-actions">
           <button className="btn btn-primary btn-sm" disabled={busy} onClick={() => save(senders, !ai)}>
-            {ai ? '关闭 AI 整理' : '开启 AI 整理'}
+            <Icon name="spark" size={15}/>{ai ? '关闭 AI 整理' : '开启 AI 整理'}
           </button>
           {cancel}
         </div>
@@ -278,7 +278,7 @@ export default function EmailMonitor({ view, disabled, onView, hidden, updates, 
     {!!updates.length && <>
       <MailList updates={searching || expanded ? updates : updates.slice(0, 2)} {...list}/>
       {!searching && updates.length > 2 && <button className="btn btn-quiet btn-sm mail-expand" aria-expanded={expanded}
-        onClick={() => setExpanded(!expanded)}>{expanded ? '收起' : '查看最近 ' + updates.length + ' 封'}</button>}
+        onClick={() => setExpanded(!expanded)}><Icon name={expanded ? 'arrowUp' : 'arrowDown'} size={15}/>{expanded ? '收起' : '查看最近 ' + updates.length + ' 封'}</button>}
     </>}
     {!!senders.length && !updates.length && !lookup && <p>暂无所选发件人的监测记录，可用「检索邮件」查找历史邮件。</p>}
   </section>

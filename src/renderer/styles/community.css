@@ -60,11 +60,11 @@ html[data-ui-theme] .fw-search input:focus-visible { outline: none; }
 .fw-toolbar-head { margin-bottom: 18px; }
 .fw-filter-row { border-bottom: 1px solid var(--fw-line); justify-content: space-between; }
 .fw-sort { display: flex; flex: none; align-items: center; }
-.fw-sort button { padding: 0 12px; height: 28px; font-size: 13px; color: var(--fw-soft); }
+.fw-sort button { padding: 0 10px; height: 34px; font-size: 13px; color: var(--fw-soft); }
 .fw-sort button:last-child { padding-right: 2px; }
 .fw-sort button + button::before { content: ""; width: 1px; height: 12px; margin-right: 6px; background: var(--line-strong); }
 .fw-sort [aria-pressed=true] { color: var(--ink); font-weight: 600; }
-.fw-filters { display: flex; align-items: center; flex-wrap: wrap; column-gap: clamp(15px, 2.6cqw, 27px); }
+.fw-filters { display: flex; align-items: center; flex-wrap: wrap; column-gap: clamp(14px, 1.8cqw, 20px); }
 .fw-filters button { color: var(--fw-soft); padding: 11px 1px 13px; font-size: 14px; white-space: nowrap; }
 .fw-filters button[aria-pressed=true] { box-shadow: inset 0 -2px var(--accent); color: var(--fw-brand); font-weight: 650; }
 .fw-filters button:hover, .fw-sort button:hover { color: var(--fw-brand); }

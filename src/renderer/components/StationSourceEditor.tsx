@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import Icon from './Icon'
 import type { ConnectorActionResult, FeedStatusView, WeReadAccount } from '@shared/connectors'
 import { events, repoEvent, repositoryFeed, type RepoEvent } from '@shared/monitor-source'
 
@@ -67,7 +68,7 @@ export default function StationSourceEditor({ source, disabled, onSaved, cancel 
       确认更换来源或事件，清空此订阅的旧记录</label>}
     {error && <p role="alert">{error}</p>}
     <div className="station-actions">
-      <button className="btn btn-primary btn-sm" disabled={busy}>{pending ? '保存中…' : '保存修改'}</button>
+      <button className="btn btn-primary btn-sm" disabled={busy}><Icon name="check" size={15}/>{pending ? '保存中…' : '保存修改'}</button>
       <button type="button" className="btn btn-quiet btn-sm" disabled={busy} onClick={cancel}>取消</button>
     </div>
   </form>

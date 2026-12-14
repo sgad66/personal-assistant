@@ -52,6 +52,26 @@ html[data-nav-pos="left"][data-ui-theme="nebula"] .app-shell .page.agent-page { 
   min-height: clamp(36px, 5.6vh, 52px);
   font-weight: 500;
 }
+@media (min-width: 1061px) {
+  .side-dock .side-entry {
+    display: grid;
+    grid-template-columns: 20px 3em;
+    gap: clamp(8px, 1vw, 14px);
+    text-align: left;
+  }
+  .side-entry > :is(svg, .station-nav-icon) { justify-self: center; }
+}
+.side-dock .side-entry[aria-current] { position: relative; }
+html:not([data-ui-theme="pixel16"]) .side-entry[aria-current]::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  width: 3px;
+  top: 26%;
+  bottom: 26%;
+  border-radius: 0 3px 3px 0;
+  background: currentColor;
+}
 .station-nav-icon { display: inline-flex; position: relative; }
 .station-dot {
   position: absolute;

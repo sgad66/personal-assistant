@@ -6,7 +6,7 @@ import {
 } from '@shared/website'
 import { addWebsiteAssignment, readAssignments } from './home/AssignmentTodos'
 import Icon from './Icon'
-import { StationAdd, StationHeading, StationTextModel } from './StationControls'
+import { StationAdd, StationConfirm, StationHeading, StationManage, StationTextModel } from './StationControls'
 
 type Submit = (action: WebsiteAction, onError?: (message: string) => void) => Promise<ConnectorsView | undefined>
 const stamp = new Intl.DateTimeFormat('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
@@ -37,7 +37,7 @@ function TopicForm({ site, topic, disabled, submit, cancel, saved, children }: {
     {site.useAssistant && <p>本站已开启助手 AI。使用云端模型时会发送脱敏后的关键词、候选标题和摘要所需的内容节选。</p>}
     {error && <p role="alert">{error}</p>}
     <div className="station-actions website-submit">
-      <button type="submit" className="btn btn-primary btn-sm" disabled={disabled}>保存主题</button>
+      <button type="submit" className="btn btn-primary btn-sm" disabled={disabled}><Icon name="check" size={15}/>保存主题</button>
       <button type="button" className="btn btn-quiet btn-sm" onClick={cancel} disabled={disabled}>取消</button>
     </div>
   </form>
@@ -105,7 +105,9 @@ function SiteForm({ site, sites, initialUrl, disabled, submit, cancel }: {
     {changing && !!site.updates.length && <label className="website-details"><input type="checkbox" required/>
       更换网址后清空此来源的通知记录，重新记录当前列表</label>}
     <div className="station-actions website-submit">
-      <button type="submit" className="btn btn-primary btn-sm" disabled={disabled}>{campusLogin ? '保存并登录' : site ? '保存设置' : '添加并检查'}</button>
+      <button type="submit" className="btn btn-primary btn-sm" disabled={disabled}>
+        <Icon name={campusLogin ? 'shield' : 'check'} size={15}/>{campusLogin ? '保存并登录' : site ? '保存设置' : '添加并检查'}
+      </button>
       <button type="button" className="btn btn-quiet btn-sm" onClick={cancel} disabled={disabled}>取消</button>
     </div>
   </form>
@@ -163,7 +165,7 @@ function Notice({ item, topics, selected, open, summarize, disabled }: {
       <label>待办标题<input required autoFocus name="title" maxLength={120} defaultValue={item.title.slice(0, 120)}/></label>
       <label>截止时间（可选）<input type="datetime-local" name="due" defaultValue={deadlineInput(item.deadline)}/></label>
       <div className="station-actions">
-        <button className="btn btn-primary btn-sm">确认加入待办</button>
+        <button className="btn btn-primary btn-sm"><Icon name="check" size={15}/>确认加入待办</button>
         <button type="button" className="btn btn-quiet btn-sm" onClick={() => setEditing(false)}>取消</button>
       </div>
       {failed && <p role="alert">待办未能保存，请重试。</p>}
@@ -205,32 +207,35 @@ function Site({ site, disabled, submit, check, notices, searching }: {
   const status = browsing ? '窗口已打开' : checking ? '正在检查…' : site.requiresLogin ? '待登录' :
     site.lastError ? '检查失败' : site.intervalMinutes ? '监听中' : ''
   return <section className="station-account website-source" aria-label={site.name} hidden={!notices}>
-    <div className="station-foot">
+    <div className="station-foot station-source-row">
       <h3>{site.name}{status && <small className={site.lastError || site.requiresLogin ? 'is-error' : 'is-on'}>{status}</small>}</h3>
-      <div className="station-actions">
-        <button className={'btn btn-sm ' + (site.requiresLogin ? 'btn-primary' : 'btn-quiet')} disabled={busy}
-          onClick={() => submit({ action: 'login', id })}>
-          <Icon name="shield" size={16}/>{session === 'none' ? '打开网站登录' : site.requiresLogin ? '重新登录' : '打开网站'}
+      <div className="station-actions station-source-actions">
+        <button className="btn btn-sm station-query" disabled={busy} aria-busy={checking} onClick={check}>
+          <Icon name="refresh" size={16}/>{checking ? '检查中…' : '检查网站'}
         </button>
-        <button className="btn btn-quiet btn-sm" disabled={busy} onClick={check}><Icon name="refresh" size={16}/>检查网站</button>
-        <button className="icon-button" title="编辑网站" aria-label={'编辑网站 ' + site.name} disabled={busy}
-          onClick={toggleForm}><Icon name="pencil" size={16}/></button>
-        <button className="icon-button" title="移除网站" aria-label={'移除网站 ' + site.name} disabled={disabled}
-          onClick={() => setPanel('remove')}><Icon name="trash" size={16}/></button>
+        <StationManage name={site.name} editLabel="编辑网站" removeLabel="移除网站"
+          editing={panel === 'edit' || panel === 'campus'} removing={panel === 'remove'} disabled={busy} removeDisabled={disabled}
+          edit={toggleForm} remove={() => setPanel(panel === 'remove' ? undefined : 'remove')}/>
       </div>
     </div>
     <p>{new URL(site.url).hostname} · {WEBSITE_INTERVALS[site.intervalMinutes]}
       {site.lastSyncAt ? ' · 最近检查 ' + stamp.format(site.lastSyncAt) : ''}
       {recent ? ' · 读取 ' + recent.count + ' 条通知' : ''}
       {topics.length > 1 ? ' · ' + topics.length + ' 个主题' : site.keywords.length ? ' · 关注关键词 ' + site.keywords.join('、') : ''}</p>
-    <div className="station-actions">
-      {session !== 'none' && <p>{session === 'saved' ? '登录状态已在本机加密保存' : '登录仅在此次运行期间保留，重启后可能需要重新登录'}</p>}
-      {(session !== 'none' || site.requiresLogin || browsing) && <button className="btn btn-sm btn-quiet" disabled={disabled}
-        onClick={() => setPanel('clear')}>清除本机登录</button>}
+    <div className="station-actions website-tools">
+      <button className={'btn btn-sm ' + (site.requiresLogin ? 'btn-primary' : 'btn-ghost')} disabled={busy}
+        onClick={() => submit({ action: 'login', id })}>
+        <Icon name="shield" size={16}/>{session === 'none' ? '打开网站登录' : site.requiresLogin ? '重新登录' : '打开网站'}
+      </button>
       <button className="btn btn-sm btn-quiet" disabled={busy} onClick={toggleForm} aria-expanded={panel === 'edit' || panel === 'campus'}>
         <Icon name="spark" size={15}/>{site.useAssistant ? '助手 AI 已开启' : '设置助手 AI'}
       </button>
     </div>
+    {(session !== 'none' || site.requiresLogin || browsing) && <div className="station-foot website-session">
+      {session !== 'none' && <p>{session === 'saved' ? '登录状态已在本机加密保存' : '登录仅在此次运行期间保留，重启后可能需要重新登录'}</p>}
+      <button className="btn btn-sm btn-quiet" disabled={disabled} aria-expanded={panel === 'clear'}
+        onClick={() => setPanel(panel === 'clear' ? undefined : 'clear')}>清除本机登录</button>
+    </div>}
     {site.useAssistant && site.aiWarning && !checking && !browsing && <p role="status">{site.aiWarning}</p>}
     {browsing ? <p role="status">{session !== 'none' && !site.requiresLogin ? '网站窗口打开期间暂停监听，请关闭网站窗口以继续。' :
       '请核对窗口顶部的域名。登录完成后关闭网站窗口，助手会重新检查列表。'}</p>
@@ -239,14 +244,12 @@ function Site({ site, disabled, submit, check, notices, searching }: {
       onClick={() => setPanel('campus')}>改用北邮原网址</button>}
     {(panel === 'edit' || panel === 'campus') && <SiteForm key={panel} site={site}
       initialUrl={panel === 'campus' ? campusAddress : undefined} disabled={busy} cancel={() => setPanel(undefined)} submit={submit}/>}
-    {(panel === 'remove' || panel === 'clear') && <div className="station-actions">
-      <p>{panel === 'remove' ? '将删除本站的登录、设置和通知记录。' : '将清除本站登录并暂停自动检查，保留已收通知。'}</p>
-      <button className="btn btn-quiet btn-sm" disabled={disabled} onClick={() => setPanel(undefined)}>取消</button>
-      <button className="btn btn-primary btn-sm" disabled={disabled} onClick={() => {
-        submit({ action: panel, id })
-        setPanel(undefined)
-      }}>{panel === 'remove' ? '确认移除网站' : '确认清除登录'}</button>
-    </div>}
+    {(panel === 'remove' || panel === 'clear') && <StationConfirm label={panel === 'remove' ? '确认移除网站' : '确认清除登录'}
+      disabled={disabled} cancel={() => setPanel(undefined)} confirm={async () => {
+        if (await submit({ action: panel, id })) setPanel(undefined)
+      }}>
+      {panel === 'remove' ? '将删除本站的登录、设置和通知记录。' : '将清除本站登录并暂停自动检查，保留已收通知。'}
+    </StationConfirm>}
     <div className="website-topics" role="group" aria-label="监听主题">
       {(topics.length > 1 || selected) && <button aria-pressed={!selected} onClick={() => selectTopic('')}>全部主题</button>}
       {topics.map(topic => <button key={topic.id} aria-pressed={topic === selected} aria-label={topicLabel(topic)}
@@ -270,18 +273,15 @@ function Site({ site, disabled, submit, check, notices, searching }: {
     {(panel === 'addTopic' || (panel === 'editTopic' && selected)) && <TopicForm key={panel} site={site}
       topic={panel === 'editTopic' ? selected : undefined} disabled={busy} submit={submit}
       cancel={() => setPanel(undefined)} saved={selectTopic}/>}
-    {panel === 'removeTopic' && selected && <div className="station-actions">
-      <p>移除「{topicLabel(selected)}」及仅属于它的记录？其他主题和本机登录会保留。</p>
-      <button className="btn btn-quiet btn-sm" disabled={busy} onClick={() => setPanel(undefined)}>取消</button>
-      <button className="btn btn-primary btn-sm" disabled={busy} onClick={async () => {
+    {panel === 'removeTopic' && selected && <StationConfirm label="确认移除主题" disabled={busy}
+      cancel={() => setPanel(undefined)} confirm={async () => {
         if (await submit({ action: 'removeTopic', id, topicId: selected.id })) selectTopic('')
-      }}>确认移除主题</button>
-    </div>}
+      }}>移除「{topicLabel(selected)}」及仅属于它的记录？其他主题和本机登录会保留。</StationConfirm>}
     {!checking && site.lastSyncAt && (!updates.length || !filtered?.length) && <p>暂无匹配的通知。</p>}
     {!selected && !updates.length && !!filtered?.length && <p>最近读取的通知</p>}
     {(searching || expanded ? filtered : filtered?.slice(0, 3))?.map(renderNotice)}
     {!searching && filtered && filtered.length > 3 && <button className="btn btn-sm btn-quiet" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
-      {expanded ? '收起通知' : '查看最近 ' + filtered.length + ' 条通知'}</button>}
+      <Icon name={expanded ? 'arrowUp' : 'arrowDown'} size={15}/>{expanded ? '收起通知' : '查看最近 ' + filtered.length + ' 条通知'}</button>}
   </section>
 }
 

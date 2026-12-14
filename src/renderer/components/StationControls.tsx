@@ -3,8 +3,9 @@ import { hasOpenModal } from '../modal'
 import Icon, { type IconName } from './Icon'
 
 const sections = {
-  all: '全部', sites: '网站', sources: '仓库与订阅', publishers: '公众号', messages: '邮件', plugins: '插件'
-}
+  all: ['全部', 'more'], sites: ['网站', 'globe'], sources: ['仓库与订阅', 'code'],
+  publishers: ['公众号', 'bubble'], messages: ['邮件', 'mail'], plugins: ['插件', 'panel']
+} as const
 export type StationSection = keyof typeof sections
 
 export function StationTextModel() {
@@ -41,11 +42,13 @@ export function StationToolbar({ section, select, plugins, query, search }: {
   return <div className="station-toolbar">
     <div className="station-filters" role="group" aria-label="监控分类">
       {(Object.keys(sections) as StationSection[]).map(key => (key !== 'plugins' || plugins) &&
-        <button key={key} aria-pressed={key === section} onClick={() => select(key)}>{sections[key]}</button>)}
+        <button key={key} aria-pressed={key === section} onClick={() => select(key)}>
+          <Icon name={sections[key][1]} size={16}/>{sections[key][0]}
+        </button>)}
     </div>
     <div className="station-search" role="search">
       <Icon name="search" size={17}/>
-      <input ref={input} type="search" aria-label="搜索监控" placeholder="搜索来源、标题、关键词、发件人"
+      <input ref={input} type="search" aria-label="搜索监控" placeholder="搜索来源、标题或发件人"
         aria-keyshortcuts="Control+f Meta+f" autoComplete="off" value={query} onChange={e => search(e.target.value)}
         onKeyDown={e => {
           if (e.key === 'Escape' && !e.nativeEvent.isComposing) { e.preventDefault(); clear() }
@@ -58,7 +61,7 @@ export function StationToolbar({ section, select, plugins, query, search }: {
 export function StationHeading({ icon, children, count }: {
   icon: IconName; children: React.ReactNode; count: number
 }) {
-  return <h2><i><Icon name={icon} size={21}/></i>{children}<span>{count}<span> 个来源</span></span></h2>
+  return <h2><i><Icon name={icon} size={21}/></i>{children}<span className="station-count">{count}<span className="sr-only"> 个来源</span></span></h2>
 }
 
 export function StationAdd({ label, open, disabled, toggle }: {
@@ -67,6 +70,31 @@ export function StationAdd({ label, open, disabled, toggle }: {
   const title = (open ? '收起添加' : '添加') + label
   return <button type="button" className="icon-button station-add" title={title} aria-label={title}
     aria-expanded={open} disabled={disabled} onClick={toggle}>
-    <Icon name={open ? 'close' : 'plus'} size={20}/>
+    <Icon name={open ? 'close' : 'plus'} size={17}/>{open ? '收起' : '添加'}
   </button>
+}
+
+export function StationManage({ name, editLabel, editTitle, removeLabel = '移除', editing, removing, disabled, removeDisabled = disabled, edit, remove }: {
+  name: string; editLabel: string; editTitle?: string; removeLabel?: string; editing: boolean; removing: boolean
+  disabled: boolean; removeDisabled?: boolean; edit: () => void; remove: () => void
+}) {
+  return <div className="station-manage" role="group" aria-label={'管理 ' + name}>
+    <button type="button" className="icon-button" title={editTitle ?? editLabel} aria-label={editLabel + ' ' + name}
+      aria-expanded={editing} disabled={disabled} onClick={edit}><Icon name="pencil" size={16}/></button>
+    <button type="button" className="icon-button" title={'移除 ' + name}
+      aria-label={removeLabel + ' ' + name}
+      aria-expanded={removing} disabled={removeDisabled} onClick={remove}><Icon name="trash" size={16}/></button>
+  </div>
+}
+
+export function StationConfirm({ children, label, disabled, cancel, confirm }: {
+  children: React.ReactNode; label: string; disabled: boolean; cancel: () => void; confirm: () => void
+}) {
+  return <div className="station-confirm-action" role="group" aria-label={label}>
+    <p>{children}</p>
+    <div className="station-actions">
+      <button type="button" className="btn btn-quiet btn-sm" disabled={disabled} onClick={cancel}>取消</button>
+      <button type="button" className="btn btn-danger btn-sm" disabled={disabled} onClick={confirm}>{label}</button>
+    </div>
+  </div>
 }

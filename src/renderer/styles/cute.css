@@ -223,6 +223,20 @@ body { font-family: var(--interface-font, var(--font-theme-preview)); }
   box-shadow: inset 0 0 0 99px #0000000f;
 }
 
+/* Keep the hit area steady while the glyph responds to the click. */
+:is(.btn, .icon-button, .tool-button, .side-entry, .dock-tab) svg[data-icon] {
+  flex: none;
+  pointer-events: none;
+}
+html:not([data-ui-theme="pixel16"]) :is(.btn, .icon-button, .tool-button, .more-row, .side-tool):enabled:active {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 24%, transparent),
+              inset 0 0 0 100vmax color-mix(in srgb, currentColor 7%, transparent);
+}
+html:not([data-ui-theme="pixel16"]) :is(.btn, .icon-button, .tool-button, .side-entry, .dock-tab, .side-tool):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 .btn-primary {
   background: var(--button-fill, var(--accent));
   color: var(--accent-text);

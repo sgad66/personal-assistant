@@ -94,9 +94,9 @@ export default function Icon({ name, size = 20, strokeWidth = 1.7, className }: 
     case 'copy':
       return <svg {...common}><rect x="8" y="8" width="13" height="13" rx="3"/><path d="M4 16a2 2 0 0 1-2-2V5a3 3 0 0 1 3-3h9a2 2 0 0 1 2 2"/></svg>
     case 'code':
-      return <svg {...common}><path d="m7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16"/></svg>
+      return <svg {...common}><path d="m7 7-5 5 5 5"/><path d="m17 7 5 5-5 5"/><path d="M14 4l-4 16"/></svg>
     case 'download':
-      return <svg {...common}><path d="M12 3v12m-5-5 5 5 5-5M3 15v4a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-4"/></svg>
+      return <svg {...common}><path d="M12 3v12m-5-5 5 5 5-5"/><path d="M3 15v4a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-4"/></svg>
     case 'thumbtack':
       return <svg {...common}><path d="M6 3h12M8 3v6l-3 4v2h14v-2l-3-4V3M12 15v6"/></svg>
     case 'friends':
@@ -131,6 +131,11 @@ export default function Icon({ name, size = 20, strokeWidth = 1.7, className }: 
       return (
         <svg {...common}>
           <path d="M9.5 18.5 4 22l1-5.5A7.5 7.5 0 0 1 10 3h4a7.75 7.75 0 0 1 0 15.5H9.5Z" />
+          <g fill="currentColor" stroke="none">
+            <circle cx="8" cy="11" r="1.3" opacity="0"/>
+            <circle cx="12" cy="11" r="1.3" opacity="0"/>
+            <circle cx="16" cy="11" r="1.3" opacity="0"/>
+          </g>
         </svg>
       )
     case 'globe':
@@ -159,7 +164,8 @@ export default function Icon({ name, size = 20, strokeWidth = 1.7, className }: 
     case 'settings':
       return (
         <svg {...common}>
-          <path d="M4 7h6M14 7h6M4 17h10M18 17h2" />
+          <path d="M4 7h16" strokeDasharray="10 4 16" strokeDashoffset="4" />
+          <path d="M4 17h16" strokeDasharray="10 4 16" />
           <circle cx="12" cy="7" r="2.2" />
           <circle cx="16" cy="17" r="2.2" />
         </svg>
@@ -355,7 +361,7 @@ export default function Icon({ name, size = 20, strokeWidth = 1.7, className }: 
     case 'pause':
       return (
         <svg {...common}>
-          <path d="M8.5 5.5v13M15.5 5.5v13" />
+          <path d="M8.5 5.5v13"/><path d="M15.5 5.5v13" />
         </svg>
       )
     case 'history':

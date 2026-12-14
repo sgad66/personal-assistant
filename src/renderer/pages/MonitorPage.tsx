@@ -7,7 +7,7 @@ import { events, repoEvent, repositoryFeed, type RepoEvent } from '@shared/monit
 import Icon from '../components/Icon'
 import EmailMonitor from '../components/EmailMonitor'
 import WebsiteMonitor from '../components/WebsiteMonitor'
-import { StationAdd, StationHeading, StationToolbar, type StationSection } from '../components/StationControls'
+import { StationAdd, StationConfirm, StationHeading, StationManage, StationToolbar, type StationSection } from '../components/StationControls'
 import StationSourceEditor from '../components/StationSourceEditor'
 import { searchStation } from './station-search'
 import MonitorPluginImport from './MonitorPluginImport'
@@ -37,9 +37,11 @@ function SourceHeader({ wechat, count, kind, disabled, onChange }: {
       <StationAdd label={wechat ? '公众号' : '仓库或订阅'} open={!!kind} disabled={disabled}
         toggle={() => onChange(kind ? undefined : kinds[0])}/>
     </div>
-    {kind && <div className="station-actions station-kinds">
+    {kind && <div className="station-actions station-kinds" role="group" aria-label="添加方式">
       {kinds.map(k => <button type="button" key={k} className="btn btn-sm"
-        aria-pressed={kind === k} disabled={disabled} onClick={() => onChange(k)}>{k}</button>)}
+        aria-pressed={kind === k} disabled={disabled} onClick={() => onChange(k)}>
+        <Icon name={k === 'GitHub' ? 'code' : k === '公众号全称' ? 'bubble' : 'globe'} size={16}/>{k}
+      </button>)}
     </div>}
   </>
 }
@@ -163,13 +165,13 @@ function WechatQuery({ accounts, publishers, articles, hidden, onSaved }: {
       <input aria-label="公众号全称" placeholder="输入微信公众号全称" autoFocus required maxLength={100} value={name}
         disabled={!!loading} onChange={event => { setName(event.target.value); setResults(prev => ({ ...prev, add: undefined })) }}/>
       <button className="btn btn-primary" disabled={!!loading || !name.trim()}>
-        {loading === 'add' ? '正在查找…' : '添加并查询'}
+        <Icon name="search" size={16}/>{loading === 'add' ? '正在查找…' : '添加并查询'}
       </button>
     </form>}
     {kind === '公众号 RSS' && <form className="station-fields" onSubmit={e => { e.preventDefault(); void saveRss(e.currentTarget) }}>
       <label>公众号 RSS 桥地址<input autoFocus required name="address" disabled={!!loading} placeholder="https://example.org/feed.xml"/></label>
       <label>名称<input name="name" disabled={!!loading} placeholder="默认使用域名"/></label>
-      <button className="btn btn-primary" disabled={!!loading}>保存公众号</button>
+      <button className="btn btn-primary" disabled={!!loading}><Icon name="check" size={16}/>保存公众号</button>
     </form>}
     {results.add && <WechatResult result={results.add}/>}
     {panelError && <p role="alert">{panelError}</p>}
@@ -180,25 +182,20 @@ function WechatQuery({ accounts, publishers, articles, hidden, onSaved }: {
       const current = results[id]
       const article = articles?.[id] ?? (current?.ok ? current : undefined)
       return <section key={id} aria-label={name} className="station-account" data-account={id}>
-        <div className="station-foot">
+        <div className="station-foot station-source-row">
           <h3>{name}{bridge ? <small>公众号 RSS</small> : item.alias && <small>{item.alias}</small>}</h3>
-          <div className="station-actions">
-            {removing === id ? <>
-              <button className="btn btn-quiet btn-sm" onClick={() => setRemoving('')}>取消</button>
-              <button className="btn btn-quiet btn-sm" disabled={!!loading} onClick={() => void remove(id)}>确认移除公众号</button>
-            </> : <>
-              <button className="btn btn-quiet btn-sm" disabled={!!loading} onClick={() => void query(id)}>
-                <Icon name="search" size={16}/>{loading === id ? '查询中…' : '查询最新推文'}
-              </button>
-              <button className="icon-button" title={bridge ? '编辑公众号订阅' : '编辑公众号备注'} aria-label={'编辑公众号 ' + name}
-                disabled={!!loading} aria-expanded={editing === id} onClick={() => setEditing(editing === id ? '' : id)}>
-                <Icon name="pencil" size={16}/>
-              </button>
-              <button className="icon-button" aria-label={'移除 ' + name}
-                disabled={!!loading} onClick={() => { setEditing(''); setRemoving(id) }}><Icon name="trash" size={16}/></button>
-            </>}
+          <div className="station-actions station-source-actions">
+            <button className="btn btn-sm station-query" disabled={!!loading} aria-busy={loading === id} onClick={() => void query(id)}>
+              <Icon name="search" size={16}/>{loading === id ? '查询中…' : '查询最新推文'}
+            </button>
+            <StationManage name={name} editLabel="编辑公众号" editTitle={bridge ? '编辑公众号订阅' : '编辑公众号备注'}
+              disabled={!!loading} editing={editing === id} removing={removing === id}
+              edit={() => { setRemoving(''); setEditing(editing === id ? '' : id) }}
+              remove={() => { setEditing(''); setRemoving(removing === id ? '' : id) }}/>
           </div>
         </div>
+        {removing === id && <StationConfirm label="确认移除公众号" disabled={!!loading}
+          cancel={() => setRemoving('')} confirm={() => void remove(id)}>移除「{name}」并停止跟踪推文？</StationConfirm>}
         {editing === id && <StationSourceEditor source={item} disabled={!!loading} cancel={() => setEditing('')} onSaved={onSaved}/>}
         {bridge && !!item.keywords.length && <p>关键词 · {item.keywords.join('、')}</p>}
         {bridge && item.lastError && <p role="alert">拉取失败 · {item.lastError}</p>}
@@ -213,10 +210,8 @@ function WechatQuery({ accounts, publishers, articles, hidden, onSaved }: {
       <p>{login === 'saved' ? '微信读书 · 登录已在本机加密保存 · 目录收录可能延迟' : login === 'session'
         ? '微信读书已连接 · 无法加密保存，退出后需重新扫码' : '首次查询用手机微信扫码，所有公众号共用登录。'}</p>
       {login !== 'offline' && (removing === 'disconnect'
-        ? <div className="station-actions">
-          <button className="btn btn-quiet btn-sm" onClick={() => setRemoving('')}>取消</button>
-          <button className="btn btn-quiet btn-sm" disabled={!!loading} onClick={() => void remove('disconnect')}>确认清除本机登录</button>
-        </div>
+        ? <StationConfirm label="确认清除本机登录" disabled={!!loading}
+          cancel={() => setRemoving('')} confirm={() => void remove('disconnect')}>下次查询公众号时需要重新扫码。</StationConfirm>
         : <button className="btn btn-quiet btn-sm" disabled={!!loading} onClick={() => setRemoving('disconnect')}>断开登录</button>)}
     </div>
   </section>
@@ -230,8 +225,8 @@ function WechatResult({ result }: { result: WechatLatest }): React.ReactElement 
         {result.directoryTime && <p>微信读书目录时间 · {beijingTime(result.directoryTime)}（北京时间）</p>}
         <p>原文发布时间暂未核实，可打开原文查看或稍后重新查询。</p>
       </>}
-      <button className="station-link" onClick={() => void window.pa.desktop.openExternal(result.link)
-        .then(r => setFailed(!r.opened)).catch(() => setFailed(true))}>{result.link} ↗</button>
+      <button className="station-link station-article-link" title={result.link} onClick={() => void window.pa.desktop.openExternal(result.link)
+        .then(r => setFailed(!r.opened)).catch(() => setFailed(true))}>查看原文 ↗ <span>{result.link}</span></button>
       {failed && <p role="alert">未能打开原文，请复制链接。</p>}
     </article> : result.qr ? <div className="station-qr">
       <img width="180" height="180" src={result.qr} alt="微信读书登录二维码"/>
@@ -249,7 +244,8 @@ export default function MonitorPage(): React.ReactElement {
   const [kind, setKind] = useState<AddKind>()
   const [event, setEvent] = useState<RepoEvent>('commits')
   const openSettings = useNavigationStore(state => state.openSettings)
-  const [busy, setBusy] = useState(false)
+  const [pending, setPending] = useState<string>()
+  const busy = pending !== undefined
   const [notice, setNotice] = useState('')
   const [selected, setSelected] = useState('')
   const [editing, setEditing] = useState('')
@@ -271,8 +267,8 @@ export default function MonitorPage(): React.ReactElement {
     return () => document.removeEventListener('visibilitychange', markSeen)
   }, [api, unread])
 
-  async function run(action: () => Promise<ConnectorActionResult>, done?: () => void) {
-    setBusy(true)
+  async function run(action: () => Promise<ConnectorActionResult>, done?: () => void, operation = 'edit') {
+    setPending(operation)
     setNotice('')
     try {
       const result = await action()
@@ -282,7 +278,7 @@ export default function MonitorPage(): React.ReactElement {
     } catch (error) {
       setNotice(error instanceof Error ? error.message : '操作失败，请重试')
     } finally {
-      setBusy(false)
+      setPending(undefined)
     }
   }
 
@@ -354,27 +350,35 @@ export default function MonitorPage(): React.ReactElement {
   return <main className="page station" ref={page}>
     <header className="page-top">
       <div className="page-top-copy"><h1>监控站</h1>
-        {settings && <p>{STATION_INTERVALS[settings.intervalMinutes]}{view?.websites?.length ? '（网站单独设置）' : ''} · {STATION_NOTIFICATIONS[settings.notification]}</p>}
+        {settings && <p className="station-summary">
+          <Icon name="clock" size={14}/>{STATION_INTERVALS[settings.intervalMinutes]}{view?.websites?.length ? '（网站单独设置）' : ''} · {STATION_NOTIFICATIONS[settings.notification]}
+        </p>}
       </div>
-      <div className="station-actions">
-        <button className="btn btn-quiet" data-guide="market" onClick={() => useNavigationStore.getState().navigate('plugins')}>
-          <Icon name="panel" size={16}/>插件市场
-        </button>
-        <MonitorPluginImport plugins={view?.plugins} disabled={busy || !view} onInstalled={result => {
-          setSection('plugins')
-          search('')
-          savedSource(result)
-        }}/>
-        <button className="btn btn-quiet" data-guide="interval" onClick={() => openSettings('notify')}>
+      <div className="station-actions station-global">
+        <div className="station-plugin-actions" role="group" aria-label="插件工具">
+          <button className="btn btn-quiet" data-guide="market" onClick={() => useNavigationStore.getState().navigate('plugins')}>
+            <Icon name="panel" size={16}/>插件市场
+          </button>
+          <MonitorPluginImport plugins={view?.plugins} disabled={busy || !view} onInstalled={result => {
+            setSection('plugins')
+            search('')
+            savedSource(result)
+          }}/>
+        </div>
+        <button className="btn btn-ghost" data-guide="interval" onClick={() => openSettings('notify')}>
           <Icon name="settings" size={16}/>监控设置
         </button>
-        <button className="btn btn-primary" disabled={busy || !view} onClick={() => void run(() => api.checkFeeds(), () => setSelected(''))}>
-          <Icon name="refresh" size={16}/>{busy ? '处理中…' : '立即监测'}
+        <button className="btn btn-primary" title="检查全站已启用的来源" disabled={busy || !view} aria-busy={pending === 'all'}
+          onClick={() => void run(() => api.checkFeeds(), () => setSelected(''), 'all')}>
+          <Icon name="refresh" size={17}/>{pending === 'all' ? '监测中…' : '立即监测'}
         </button>
       </div>
     </header>
     <StationToolbar section={active} select={select} plugins={hasPlugins} query={query} search={search}/>
-    {notice && <p role="status">{notice}</p>}
+    {notice && <div className="station-feedback" role="status">
+      <span>{notice}</span>
+      <button className="icon-button" aria-label="关闭操作提示" onClick={() => setNotice('')}><Icon name="close" size={16}/></button>
+    </div>}
     {searching && !count && !pluginsVisible && <div className="station-no-match">
       <p role="status">没有找到匹配的来源或动态</p>
       {active !== 'all' && <button className="btn btn-quiet btn-sm" onClick={() => select('all')}>搜索全部分类</button>}
@@ -398,7 +402,7 @@ export default function MonitorPage(): React.ReactElement {
             </select></label> : <label>名称<input name="name" disabled={busy} placeholder="默认使用域名"/></label>}
             {!(kind === 'GitHub' && (event === 'pulls' || event === 'commits')) &&
               <label>关键词（可选）<input name="keywords" disabled={busy} placeholder="逗号分隔，匹配任一词"/></label>}
-            <button className="btn btn-primary" disabled={busy}>开启监控</button>
+            <button className="btn btn-primary" disabled={busy}><Icon name="check" size={16}/>开启监控</button>
           </div>
           <p>{kind === 'GitHub' ? '支持公开仓库全称或 GitHub 链接。提交只看默认分支最新一条，PR 显示所有未读的开放请求。' :
             '支持公共网络的 RSS、Atom 和 JSON Feed。'}</p>
@@ -407,34 +411,31 @@ export default function MonitorPage(): React.ReactElement {
         {!!sources.length && <div className="station-columns">
           <div>
             {sources.map(feed => <article key={feed.id}>
-              <div className="station-foot">
-                <strong>{feed.name}</strong>
-                <div className="station-actions">
-                  <button className="btn btn-quiet btn-sm" disabled={busy}
-                    onClick={() => void run(() => api.checkFeeds(feed.id), () => setSelected(feed.id))}>
-                    <Icon name="search" size={16}/>查询
+              <div className="station-foot station-source-row">
+                <div>
+                  <strong>{feed.name}</strong>
+                  <p>{feed.lastSyncAt ? date(feed.lastSyncAt) + ' 检查' : '尚未查询'} · {repoEvent(feed.url) === 'pulls'
+                    ? (searching ? '匹配未读 ' : '本站未读 ') + (feed.updates?.length ?? 0) : repoEvent(feed.url) === 'commits' ? '仅最新提交' : '已收 ' + feed.received + ' 条'}</p>
+                </div>
+                <div className="station-actions station-source-actions">
+                  <button className="btn btn-sm station-query" disabled={busy} aria-busy={pending === 'feed:' + feed.id}
+                    onClick={() => void run(() => api.checkFeeds(feed.id), () => setSelected(feed.id), 'feed:' + feed.id)}>
+                    <Icon name="search" size={16}/>{pending === 'feed:' + feed.id ? '查询中…' : '查询'}
                   </button>
-                  <button className="icon-button" title="编辑订阅" aria-label={'编辑订阅 ' + feed.name} disabled={busy}
-                    aria-expanded={editing === feed.id} onClick={() => { setRemoving(''); setEditing(editing === feed.id ? '' : feed.id) }}>
-                    <Icon name="pencil" size={16}/>
-                  </button>
-                  <button className="icon-button" aria-label={'移除 ' + feed.name} disabled={busy}
-                    onClick={() => { setEditing(''); setRemoving(removing === feed.id ? '' : feed.id) }}><Icon name="trash" size={16}/></button>
+                  <StationManage name={feed.name} editLabel="编辑订阅" disabled={busy} editing={editing === feed.id} removing={removing === feed.id}
+                    edit={() => { setRemoving(''); setEditing(editing === feed.id ? '' : feed.id) }}
+                    remove={() => { setEditing(''); setRemoving(removing === feed.id ? '' : feed.id) }}/>
                 </div>
               </div>
-              <p>{feed.lastSyncAt ? date(feed.lastSyncAt) + ' 检查' : '尚未查询'} · {repoEvent(feed.url) === 'pulls'
-                ? (searching ? '匹配未读 ' : '本站未读 ') + (feed.updates?.length ?? 0) : repoEvent(feed.url) === 'commits' ? '仅最新提交' : '已收 ' + feed.received + ' 条'}</p>
               {!!feed.keywords.length && <p>关键词 · {feed.keywords.join('、')}</p>}
               {feed.lastError && <p role="alert">拉取失败 · {feed.lastError}</p>}
               {editing === feed.id && <StationSourceEditor source={feed} disabled={busy}
                 cancel={() => setEditing('')} onSaved={savedSource}/>}
-              {removing === feed.id && <div className="station-actions">
-                <button className="btn btn-quiet btn-sm" onClick={() => setRemoving('')}>取消</button>
-                <button className="btn btn-primary btn-sm" disabled={busy} onClick={() => void run(() => api.removeFeed(feed.id), () => {
+              {removing === feed.id && <StationConfirm label="确认移除订阅" disabled={busy}
+                cancel={() => setRemoving('')} confirm={() => void run(() => api.removeFeed(feed.id), () => {
                   setRemoving('')
                   if (selected === feed.id) setSelected('')
-                })}>确认移除订阅</button>
-              </div>}
+                })}>停止监测「{feed.name}」并移除订阅？</StationConfirm>}
             </article>)}
           </div>
           <div className="station-latest">
@@ -453,11 +454,11 @@ export default function MonitorPage(): React.ReactElement {
                 {sources.length > 1 && <p>{feed.name}</p>}
                 {!!time && <time>{date(time)}</time>}
                 {link && repoEvent(feed.url) === 'pulls' && <button className="btn btn-quiet btn-sm" disabled={busy}
-                  onClick={() => void run(() => api.readPull(feed.id, link, time))}>标为已读</button>}
+                  onClick={() => void run(() => api.readPull(feed.id, link, time))}><Icon name="check" size={15}/>标为已读</button>}
               </div>
             </article>)}
             {previewUpdates && <button className="btn btn-quiet btn-sm" aria-expanded={showAllUpdates}
-              onClick={() => setShowAllUpdates(!showAllUpdates)}>{showAllUpdates ? '收起动态' : '查看全部 ' + updates.length + ' 条动态'}</button>}
+              onClick={() => setShowAllUpdates(!showAllUpdates)}><Icon name={showAllUpdates ? 'arrowUp' : 'arrowDown'} size={15}/>{showAllUpdates ? '收起动态' : '查看全部 ' + updates.length + ' 条动态'}</button>}
           </div>
         </div>}
       </section>
@@ -473,29 +474,27 @@ export default function MonitorPage(): React.ReactElement {
       {plugins.map(plugin => {
         const key = 'plugin:' + plugin.id
         return <section key={key} className="station-account" aria-label={plugin.name}>
-          <div className="station-foot">
+          <div className="station-foot station-source-row">
             <div>
               <h3>{plugin.name}<small>v{plugin.version}</small></h3>
               <p title={plugin.url}>{new URL(plugin.url).hostname} · {!plugin.enabled ? '已暂停' :
                 plugin.lastSyncAt ? date(plugin.lastSyncAt) + ' 检查' : '尚未监测'}</p>
             </div>
-            <div className="station-actions">
-              {removing === key ? <>
-                <button className="btn btn-quiet btn-sm" onClick={() => setRemoving('')}>取消</button>
-                <button className="btn btn-primary btn-sm" disabled={busy}
-                  onClick={() => void run(() => api.managePlugin(plugin.id, 'remove'), () => setRemoving(''))}>确认卸载</button>
-              </> : <>
-                {plugin.enabled && <button className="btn btn-quiet btn-sm" disabled={busy}
-                  onClick={() => void run(() => api.checkFeeds(key))}><Icon name="refresh" size={16}/>监测</button>}
-                <button className="btn btn-quiet btn-sm" disabled={busy}
-                  onClick={() => void run(() => api.managePlugin(plugin.id, plugin.enabled ? 'pause' : 'resume'))}>
-                  {plugin.enabled ? '暂停' : '启用'}
-                </button>
-                <button className="icon-button" aria-label={'卸载 ' + plugin.name} disabled={busy}
-                  onClick={() => setRemoving(key)}><Icon name="trash" size={16}/></button>
-              </>}
+            <div className="station-actions station-source-actions">
+              {plugin.enabled && <button className="btn station-query btn-sm" disabled={busy} aria-busy={pending === key}
+                onClick={() => void run(() => api.checkFeeds(key), undefined, key)}><Icon name="refresh" size={16}/>监测</button>}
+              <button className="btn btn-quiet btn-sm" disabled={busy}
+                onClick={() => void run(() => api.managePlugin(plugin.id, plugin.enabled ? 'pause' : 'resume'))}>
+                <Icon name={plugin.enabled ? 'pause' : 'play'} size={16}/>{plugin.enabled ? '暂停' : '启用'}
+              </button>
+              <button className="icon-button" aria-label={'卸载 ' + plugin.name} title="卸载插件" disabled={busy} aria-expanded={removing === key}
+                onClick={() => setRemoving(removing === key ? '' : key)}><Icon name="trash" size={16}/></button>
             </div>
           </div>
+          {removing === key && <StationConfirm label="确认卸载" disabled={busy} cancel={() => setRemoving('')}
+            confirm={() => void run(() => api.managePlugin(plugin.id, 'remove'), () => setRemoving(''))}>
+            卸载「{plugin.name}」并移除它的监测记录？
+          </StationConfirm>}
           {plugin.lastError && <p role="alert">{plugin.lastError}{!!plugin.items.length && ' · 下方为上次结果'}</p>}
           {!plugin.items.length && !!plugin.lastSyncAt && !plugin.lastError && <p>暂无匹配的内容。</p>}
           {plugin.items.map(({ id, title, link, time }) => <article className="station-foot" key={id}>

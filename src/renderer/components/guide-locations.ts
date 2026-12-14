@@ -116,10 +116,10 @@ export const locations: Record<Topic, Location[]> = {
     ['.station-wechat .station-add', '微信公众号', '点加号输入公众号全称，在账号旁查询最新推文。'],
     ['.station-email > .station-foot', '邮件监测', '连接邮箱后可指定发件人、检索收件箱，并开启 AI 整理新邮件。'],
     ['[data-guide="market"]', '插件市场', '查找和管理监控插件，也可复制开发文档交给 AI。'],
-    ['.page-top .station-actions .btn-ghost', '导入监控插件', '选择 .monitor.js 文件，核对来源和权限后确认。'],
+    ['.station-plugin-actions > .btn-ghost', '导入监控插件', '选择 .monitor.js 文件，核对来源和权限后确认。'],
     ['.station-box[aria-label="我的插件"] h2', '我的插件', '第一次监测会建立对照结果。以后可在这里查看新动态。'],
     ['[data-guide="interval"]', '监控设置', '选择检查频率与提醒方式。手动模式只在点击时查询。'],
-    ['.page-top .station-actions .btn-primary', '立即监测', '手动检查已启用的来源，结果显示在各自板块。'],
+    ['.station-global > .btn-primary', '立即监测', '手动检查已启用的来源，结果显示在各自板块。'],
     ['[data-plugin="workflow"]', '自动化', '查看监控插件新动态带来的日程草稿，逐条确认或忽略。']
   ],
   more: [

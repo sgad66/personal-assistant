@@ -13,7 +13,7 @@
 - `main/index.ts` 管理进程、窗口、托盘和全局快捷键。`main/app-context.ts` 的 `createAppContext` 装配数据仓库、服务、模型和调度器。
 - `renderer/main.tsx` 加载样式并启动 React，`renderer/App.tsx`、`renderer/stores/navigation-store.ts` 负责界面与导航。页面在 `renderer/pages/`，状态在 `renderer/stores/`。「更多」入口见 `pages/MorePage.tsx`，工具和设置共用 `components/MorePageTitle.tsx`，重看教程由 `components/onboarding/OnboardingTour.tsx` 按入口返回。
 - 右上角使用指南由 `renderer/components/PageHelp.tsx` 展示，`page-guides.ts` 按页面、设置分区和工具维护内容，`guide-locations.ts` 将可见模块关联到引导，`onboarding/Spotlight.tsx` 与新手教程共用高亮和卡片布局，样式见 `styles/page-help.css` 和 `styles/onboarding.css`。常规入口在 Sidebar，专注、工具和独立弹窗使用各自的标题栏。
-- 工作区按钮在 `renderer/App.tsx` 捕获点击，通过 `renderer/components/Icon.tsx` 的 `data-icon` 和同目录 `button-motion.ts` 播放图标动作。回归见 `tests/e2e/desktop.spec.ts`。
+- 工作区在 `renderer/App.tsx`，专注和计时浮窗在 `renderer/pages/FocusPage.tsx` 捕获点击。图标结构见 `renderer/components/Icon.tsx` 与 `renderer/focus/FocusDial.tsx`，按 `data-icon` 在 `renderer/components/button-motion.ts` 驱动 SVG 部件。回归见 `tests/unit/button-motion.spec.ts`、`tests/e2e/desktop.spec.ts`。
 - 桌面字体从 `renderer/components/settings/FontSettings.tsx` 选择，`renderer/stores/preferences-store.ts` 恢复并同步。字族和预设标识在 `shared/ui/font-presets.css` 与同名 TS 模块，主进程小窗复用同一份样式。回归见 `tests/e2e/font-presets.spec.ts`。
 - 页面或 store → `window.pa` → `preload/index.ts` → `main/ipc/handlers.ts` 或专用注册点 → 服务与存储。先查 `shared/ipc-contracts.ts` 的通道和类型，再查对应两端。共享数据校验见 `shared/schemas.ts` 与各领域的 Zod 定义。
 

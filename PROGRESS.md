@@ -2,7 +2,9 @@
 
 ## 最新检查点
 
-- 2026-12-14 21:24 北京时间 · 桌面交互 UI-M1–3 / personal-assistant-main / main / a0f9cde。复核 git 状态、记录和界面入口。原工作树 PROGRESS、TODO 及 SYNC-W 等未跟踪内容保留，无相关暂存。当前仅更新 MEMORY、TODO 和本检查点，未手动提交推送。下一步用现有构建及隔离 Chrome 模拟数据复核主要页面和监控站，再修改图标及页面。脚本与日志在 Local/Temp/pa-station-motion-a0f9cde/。尚未验证本次改动，无在途构建。
+- 2026-12-14 21:31 北京时间 · 桌面交互 UI-M1–3 / personal-assistant-main / main / 5f3e0db（起点 a0f9cde）。自动提交包含本轮首份记录和既有 SYNC-W 文件，已核对差异。保留并行安卓编辑、原邮件交接，无手动提交或推送。
+- UI-M1 已落盘，见 D13。修改 Icon、button-motion、FocusDial、FocusPage、导航和按钮样式，新增 button-motion 单测。用隔离 Chrome 加载原构建，观察主要导航、三主题监控、空数据与小窗。npm test -- --no-cache button-motion 首轮 3/3。
+- UI-M2 监控站组件分组和提示已改，下一步 monitor-page.css 响应式样式。准备 npm run typecheck、渲染端 tsc 和模块回归，先查 Local/Temp/pa-station-motion-a0f9cde/ 下 types、web、target 日志，仍待 UI-M3 整体验证。
 
 ## 近期里程碑
 

@@ -4,8 +4,7 @@
 
 | 编号 | 状态与依据 | 下次处理入口及验收条件 |
 | --- | --- | --- |
-| UI-M1 | 桌面交互会话 · 进行中 | 复核主要页面、导航与图标，修改 renderer/components/button-motion.ts 等。鼠标、键盘、连点可见不同动作，禁用及减弱动态时不播放。 |
-| UI-M2 | 桌面交互会话 · 与 M1 共用图标 | MonitorPage、StationControls、WebsiteMonitor、monitor-page.css 等。区分全局和单源操作，各分区易读、常用操作直接可达，保留搜索和草稿。 |
+| UI-M2 | 桌面交互会话 · 进行中 | MonitorPage、StationControls、WebsiteMonitor、monitor-page.css 等。区分全局和单源操作，各分区易读、常用操作直接可达，保留搜索和草稿。 |
 | UI-M3 | 桌面交互会话 · 待 M1、M2 | 用隔离数据验证三主题与两种导航下的宽窄窗口、查询与编辑、按钮状态及动效，运行模块测试与构建。 |
 | GH-E | GitHub 查询 · 待可启动 Electron 且能联网的桌面 | 独立资料下运行 `npm run e2e -- tests/e2e/desktop.spec.ts -g "按全称监控 GitHub" --trace=off`，再通过系统代理实查公开仓库默认分支，核对最新一条提交及错误消失。 |
 | MORE-E | 等待 Electron 可启动 | 运行 `npm run e2e -- tests/e2e/desktop.spec.ts -g "更多的工具" --trace=off`，核对原生窗口中各入口返回。 |
