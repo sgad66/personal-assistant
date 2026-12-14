@@ -34,10 +34,10 @@ export class MemoryService {
     return result.ok ? result.data : []
   }
 
-  add(content: string, kind: MemoryKind = 'fact', source: MemorySource = 'user', pinned = false): Result<MemoryItem> {
+  add(content: string, kind: MemoryKind = 'fact', source: MemorySource = 'user', pinned = false, mobileId?: string): Result<MemoryItem> {
     const now = this.deps.clock()
     const item: MemoryItem = {
-      memoryId: makeId(now),
+      memoryId: mobileId ?? makeId(now),
       content: content.trim().slice(0, MAX_CONTENT),
       kind,
       source,
@@ -49,7 +49,7 @@ export class MemoryService {
     if (item.content.length === 0) {
       return fail('E_VALIDATION_FAILED', messageKeyOf('E_VALIDATION_FAILED'))
     }
-    const existing = this.findSimilar(item.content)
+    const existing = mobileId ? undefined : this.findSimilar(item.content)
     if (existing) {
       const merged = this.merge(existing, item)
       const saved = this.deps.repository.update(existing.memoryId, merged)

@@ -123,7 +123,10 @@ fun MainScaffold(viewModel: MainViewModel) {
         FlipFocusController(
             context = context,
             onStarted = { viewModel.onFlipFocusStarted() },
-            onCompleted = { reward -> viewModel.onFlipFocusCompleted(reward) }
+            onCompleted = { reward ->
+                com.personalassistant.mobile.focus.FocusStorage.flipped(context, reward)
+                viewModel.onFlipFocusCompleted(reward)
+            }
         )
     }
     DisposableEffect(flipFocusEnabled, flipFocusController) {
@@ -148,6 +151,7 @@ fun MainScaffold(viewModel: MainViewModel) {
         }
     }
 
+    state.proposal?.let { ProposalDialog(it, viewModel::proposal) }
     MacaronBackground {
         Scaffold(
             containerColor = Color.Transparent,
@@ -200,7 +204,7 @@ fun MainScaffold(viewModel: MainViewModel) {
                 }
             }
         ) { innerPadding ->
-            Box(
+            PageHost(tab,
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
@@ -209,6 +213,9 @@ fun MainScaffold(viewModel: MainViewModel) {
                 when (tab) {
                     0 -> TodayScreen(
                         state = state,
+                        pocketNotes = {
+                            PocketNotes(state, viewModel.phoneAi, viewModel::editNote, viewModel::resolveNote, viewModel::setRecordSync, viewModel::syncNow)
+                        },
                         voiceDumps = voiceDumps,
                         onPrompt = { prompt -> viewModel.sendText(prompt, navigateToChat = true) },
                         onOpenEventTab = { viewModel.selectTab(2) },
@@ -226,6 +233,9 @@ fun MainScaffold(viewModel: MainViewModel) {
                     )
                     2 -> CalendarScreen(
                         state = state,
+                        syncStatus = {
+                            EventSyncStatus(state, viewModel::sharePhoneEvents, viewModel::resolveEvent, viewModel::syncNow)
+                        },
                         onCreateEvent = { t, s, e, l, n, dlOnly, dlAt, iv, cb ->
                             viewModel.createEvent(t, s, e, l, n, dlOnly, dlAt, iv, cb)
                         },
@@ -235,6 +245,7 @@ fun MainScaffold(viewModel: MainViewModel) {
                         onCancelEvent = { id, cb -> viewModel.cancelEvent(id, cb) }
                     )
                     else -> ProfileScreen(
+                        tools = { MobileTools(viewModel, state) },
                         state = state,
                         onCreateGoal = { t, i, c, h, m, w, iv, cb -> viewModel.createGoal(t, i, c, h, m, w, iv, cb) },
                         onSetGoalStatus = { id, act -> viewModel.setGoalStatus(id, act) },
@@ -326,7 +337,7 @@ fun MainScaffold(viewModel: MainViewModel) {
                                         viewModel.sendText(t, navigateToChat = true)
                                     }
                                 },
-                                modifier = Modifier.fillMaxWidth()
+                                modifier = Modifier.fillMaxWidth().guide("composer")
                             )
                             if (activeFoxReward != null) {
                                 PixelRedFoxSleeping(
@@ -406,7 +417,7 @@ private fun FloatingComposer(
                 shape = CircleShape,
                 color = if (recording) MacaronPalette.Accent else MacaronPalette.Surface2,
                 modifier = Modifier
-                    .size(38.dp)
+                    .size(38.dp).guide("voice")
                     .graphicsLayer {
                         scaleX = micScale
                         scaleY = micScale
@@ -441,7 +452,7 @@ private fun FloatingComposer(
                     haptics.play(HapticPattern.SOFT_TAP)
                     onPickImage()
                 },
-                modifier = Modifier.size(38.dp)
+                modifier = Modifier.size(38.dp).guide("image")
             ) {
                 Icon(Icons.Rounded.PhotoCamera, contentDescription = "发图片", tint = MacaronPalette.Ink2)
             }

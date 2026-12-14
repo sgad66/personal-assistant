@@ -9,6 +9,8 @@ import com.personalassistant.mobile.data.CacheStore
 import com.personalassistant.mobile.data.MemoryView
 import com.personalassistant.mobile.data.PairingStore
 import com.personalassistant.mobile.data.ScheduleEvent
+import com.personalassistant.mobile.data.changeEvent
+import com.personalassistant.mobile.data.newMobileEventId
 import com.personalassistant.mobile.reminder.ReminderScheduler
 import com.personalassistant.mobile.widget.TimeWaterlineWidget
 import kotlinx.coroutines.CoroutineScope
@@ -19,8 +21,7 @@ import java.util.UUID
 object IngestHelper {
     fun persistCandidateAndSyncAsync(context: Context, candidate: ParsedScheduleCandidate) {
         val cache = CacheStore(context)
-        val cur = cache.loadSnapshot()
-        val eventId = "loc_${UUID.randomUUID().toString().take(8)}"
+        val eventId = newMobileEventId()
         val newEvent = ScheduleEvent(
             eventId = eventId,
             title = candidate.title,
@@ -32,41 +33,14 @@ object IngestHelper {
             isDeadlineOnly = candidate.isDeadlineOnly,
             deadlineAt = candidate.deadlineAt
         )
-        val nextEvents = (cur.events + newEvent).sortedBy { it.startAt }
-        cache.saveSnapshot(cur.copy(events = nextEvents))
-        ReminderScheduler.rescheduleAll(context, nextEvents)
+        val saved = cache.updateSnapshot { it.changeEvent(eventId, newEvent) }
+        ReminderScheduler.rescheduleAll(context, saved.events)
         TimeWaterlineWidget.updateAll(context)
-
-        CoroutineScope(Dispatchers.IO).launch {
-            runCatching {
-                val cfg = PairingStore(context).current()
-                if (cfg.isPaired) {
-                    val outcome = ApiClient().createEvent(
-                        config = cfg,
-                        title = candidate.title,
-                        startAt = candidate.startAt,
-                        endAt = candidate.endAt,
-                        location = candidate.location,
-                        note = candidate.note,
-                        isDeadlineOnly = candidate.isDeadlineOnly,
-                        deadlineAt = candidate.deadlineAt
-                    )
-                    val refreshed = CacheStore(context).loadSnapshot()
-                    val syncedEvents = refreshed.events.map {
-                        if (it.eventId == eventId) it.copy(eventId = outcome.eventId) else it
-                    }
-                    CacheStore(context).saveSnapshot(refreshed.copy(events = syncedEvents))
-                    ReminderScheduler.rescheduleAll(context, syncedEvents)
-                    TimeWaterlineWidget.updateAll(context)
-                }
-            }
-        }
     }
 
     fun persistFocusKnowledgeAndSyncAsync(context: Context, knowledge: FocusKnowledgeItem) {
         val now = System.currentTimeMillis()
         val cache = CacheStore(context)
-        val cur = cache.loadSnapshot()
         val kwText = knowledge.keywords.joinToString(" / ")
         val content = buildString {
             append("【").append(knowledge.sourceTag).append("】")
@@ -87,14 +61,19 @@ object IngestHelper {
             createdAt = now,
             updatedAt = now
         )
-        val nextMemories = listOf(newMem) + cur.memories.filterNot { it.content == content }
-        cache.saveSnapshot(cur.copy(memories = nextMemories))
+        cache.updateSnapshot { cur ->
+            cur.copy(
+                memories = listOf(newMem) + cur.memories.filterNot { it.content == content },
+                phoneOnly = cur.phoneOnly + memId
+            )
+        }
 
         CoroutineScope(Dispatchers.IO).launch {
             runCatching {
                 val cfg = PairingStore(context).current()
                 if (cfg.isPaired) {
                     ApiClient().createMemory(cfg, content, "fact")
+                    cache.updateSnapshot { it.copy(phoneOnly = it.phoneOnly - memId) }
                 }
             }
         }

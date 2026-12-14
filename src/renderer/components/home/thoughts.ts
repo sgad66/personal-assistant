@@ -1,3 +1,5 @@
+import { useEffect, useState } from 'react'
+
 export interface Thought {
   readonly id: string
   readonly text: string
@@ -6,6 +8,16 @@ export interface Thought {
 }
 
 export const THOUGHTS_STORAGE_KEY = 'pa-home-thoughts-v1'
+
+export function useHomeThoughts() {
+  const [items, setItems] = useState(readThoughts)
+  useEffect(() => {
+    const reload = (): void => setItems(readThoughts())
+    window.addEventListener('pa:records', reload)
+    return () => window.removeEventListener('pa:records', reload)
+  }, [])
+  return [items, setItems] as const
+}
 
 const FORMATTING_TAGS = new Set(['b', 'strong', 'u', 's', 'strike', 'br', 'div', 'p', 'ul', 'li'])
 

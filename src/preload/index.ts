@@ -323,6 +323,21 @@ const api: PaBridge = {
       subscribe<MindEventNotice>(IPC_CHANNELS.mindEvent, callback)
   },
   sync: {
+    onRecords: callback => {
+      const receive = async (event: Electron.IpcRendererEvent, request: Parameters<typeof callback>[0]): Promise<void> => {
+        const port = event.ports[0]
+        if (!port) return
+        try {
+          port.postMessage(await callback(request))
+        } catch {
+          port.postMessage(null)
+        } finally {
+          port.close()
+        }
+      }
+      ipcRenderer.on(IPC_CHANNELS.syncRecords, receive)
+      return () => { ipcRenderer.off(IPC_CHANNELS.syncRecords, receive) }
+    },
     getState: () => ipcRenderer.invoke(IPC_CHANNELS.syncGetState) as Promise<SyncStateView>,
     setEnabled: (enabled: boolean) =>
       ipcRenderer.invoke(IPC_CHANNELS.syncSetEnabled, enabled) as Promise<SyncStateView>,

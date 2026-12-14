@@ -35,6 +35,71 @@ async function withDesktop(run: (page: Page, app: ElectronApplication) => Promis
   }
 }
 
+test('配对手机同步首页三类记录，重试与冲突不会重复写入', async () => {
+  await withDesktop(async page => {
+    await page.evaluate(() => localStorage.setItem('pa-ui-style-v1', 'classic'))
+    await page.reload()
+    await page.locator('.tile-assignments').waitFor()
+    const { port, code } = await page.evaluate(async () => {
+      const { sync } = (globalThis as typeof globalThis & { pa: PaBridge }).pa
+      const { port } = await sync.setEnabled(true)
+      const { code } = await sync.beginPairing()
+      return { port, code }
+    })
+    const base = 'http://127.0.0.1:' + port
+    const deviceId = 'android-records-test'
+    const pairing = await fetch(base + '/sync/v1/pair/complete', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ pairingCode: code, deviceId, deviceName: 'Test phone', fingerprintConfirm: '' })
+    })
+    expect(pairing.status).toBe(200)
+    const { deviceSecret } = await pairing.json() as { deviceSecret: string }
+    const tool = async (body: unknown) => fetch(base + '/api/v1/tools', {
+      method: 'POST',
+      headers: { 'x-pa-device': deviceId, authorization: 'Bearer ' + deviceSecret, 'content-type': 'application/json' },
+      body: JSON.stringify(body)
+    })
+    const draft = { op: 'publish', id: '日程 Prompt', option: '手机发布测试', text: '临时本地社群正文' }
+    expect((await tool(draft)).status).toBe(400)
+    const published = await (await tool({ ...draft, confirmed: true })).json() as { posts: { id: string; title: string }[] }
+    const post = published.posts.find(p => p.title === draft.option)!
+    expect(post).toMatchObject({ category: draft.id })
+    const commented = await tool({ op: 'comment', id: post.id, text: '本地回复', confirmed: true })
+    expect(JSON.stringify(await commented.json())).toContain('本地回复')
+    expect((await tool({ op: 'chat', text: '未确认' })).status).toBe(400)
+    const exchange = async (request: unknown) => {
+      const reply = await fetch(base + '/api/v1/records/sync', {
+        method: 'POST',
+        headers: { 'x-pa-device': deviceId, authorization: 'Bearer ' + deviceSecret, 'content-type': 'application/json' },
+        body: JSON.stringify(request)
+      })
+      expect(reply.status).toBe(200)
+      return await reply.json() as import('@shared/record-sync').RecordReply
+    }
+    const changes = [
+      { key: 'todo:a', after: { text: '整理课堂记录' } },
+      { key: 'thought:b', after: { text: '考虑周末去图书馆' } },
+      { key: 'review:review-2026-12-01', after: { text: '第一天' } }
+    ]
+    const first = await exchange({ changes })
+    expect(first.entries).toHaveLength(3)
+    await expect(page.locator('.tile-assignments')).toContainText('整理课堂记录')
+    await expect(page.locator('.tile-thoughts')).toContainText('考虑周末去图书馆')
+    await page.locator('.tile-assignments').click()
+    await exchange({ changes })
+    expect(await exchange({ cursor: first.cursor })).toMatchObject({ full: false, entries: [] })
+    await page.getByLabel('完成：整理课堂记录').click()
+    const conflict = await exchange({ cursor: first.cursor, changes: [
+      { key: 'todo:a', before: { text: '整理课堂记录' }, after: { text: '手机修改' } }
+    ] })
+    expect(conflict.entries).toMatchObject([{ key: 'todo:a', value: { done: true }, issue: '两端内容不同' }])
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('pa-home-review-book-v1')!)))
+      .toMatchObject({ '2026-12-01': { note: '第一天' } })
+    await exchange({ changes: [{ key: 'thought:b', before: { text: '考虑周末去图书馆' } }] })
+    await expect(page.getByText('考虑周末去图书馆', { exact: true })).toHaveCount(0)
+  })
+})
+
 test('使用指南跟随当前页面和设置，关闭后保留原窗口与草稿', async () => {
   await withDesktop(async page => {
     await page.setViewportSize({ width: 1240, height: 820 })

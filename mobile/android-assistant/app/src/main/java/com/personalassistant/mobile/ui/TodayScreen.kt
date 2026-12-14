@@ -95,6 +95,7 @@ private data class FeedEntry(
 @Composable
 fun TodayScreen(
     state: AppUiState,
+    pocketNotes: @Composable () -> Unit,
     voiceDumps: List<VoiceDumpEntry> = emptyList(),
     onPrompt: (String) -> Unit,
     onOpenEventTab: () -> Unit,
@@ -226,86 +227,98 @@ fun TodayScreen(
             }
         }
 
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("今日安排 (${todayEvents.size})", style = MaterialTheme.typography.titleMedium, color = MacaronPalette.Ink)
-                Text(
-                    text = "查看周视图 →",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MacaronPalette.Accent,
-                    modifier = Modifier.tactileClickable(HapticPattern.SOFT_TAP) { onOpenEventTab() }
-                )
-            }
-            Spacer(Modifier.height(8.dp))
-            if (todayEvents.isEmpty()) {
-                Card(
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = MacaronPalette.Surface),
-                    border = BorderStroke(1.dp, MacaronPalette.Line),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = "今天还没有日程，问问下方团子或者去日程页添一件吧。",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MacaronPalette.Muted,
-                        modifier = Modifier.padding(18.dp)
-                    )
+        for (module in Appearance.order) {
+            if (module in Appearance.hidden) continue
+            when (module) {
+                "notes" -> {
+                    item(key = "pocket-notes") { Box(Modifier.guide("notes")) { pocketNotes() } }
                 }
-            } else {
-                val eventRowState = rememberLazyListState()
-                LazyRowScrollDetent(eventRowState)
-                LazyRow(
-                    state = eventRowState,
-                    flingBehavior = rememberSnapFlingBehavior(eventRowState),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    items(todayEvents, key = { it.eventId }) { event ->
-                        TodayEventCard(event = event, onClick = onOpenEventTab)
+                "calendar" -> {
+                    item(key = "calendar") {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().guide("calendar"),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("今日安排 (${todayEvents.size})", style = MaterialTheme.typography.titleMedium, color = MacaronPalette.Ink)
+                            Text(
+                                text = "查看周视图 →",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MacaronPalette.Accent,
+                                modifier = Modifier.tactileClickable(HapticPattern.SOFT_TAP) { onOpenEventTab() }
+                            )
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        if (todayEvents.isEmpty()) {
+                            Card(
+                                shape = RoundedCornerShape(16.dp),
+                                colors = CardDefaults.cardColors(containerColor = MacaronPalette.Surface),
+                                border = BorderStroke(1.dp, MacaronPalette.Line),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = "今天还没有日程，问问下方团子或者去日程页添一件吧。",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MacaronPalette.Muted,
+                                    modifier = Modifier.padding(18.dp)
+                                )
+                            }
+                        } else {
+                            val eventRowState = rememberLazyListState()
+                            LazyRowScrollDetent(eventRowState)
+                            LazyRow(
+                                state = eventRowState,
+                                flingBehavior = rememberSnapFlingBehavior(eventRowState),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                items(todayEvents, key = { it.eventId }) { event ->
+                                    TodayEventCard(event = event, onClick = onOpenEventTab)
+                                }
+                            }
+                        }
                     }
                 }
-            }
-        }
-
-        item {
-            RecentFocusCloudCard(
-                words = focusWords,
-                onPickWord = { word -> onPrompt("聊聊我最近关注的「$word」") }
-            )
-        }
-
-        item {
-            Text("动态流", style = MaterialTheme.typography.titleMedium, color = MacaronPalette.Ink)
-        }
-
-        if (feedEntries.isEmpty()) {
-            item {
-                Card(
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = Color.White),
-                    border = BorderStroke(1.dp, MacaronPalette.Line),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier.padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Mascot(mood = MascotMood.LOVE, size = 44.dp)
-                        Text(
-                            text = "这里会记录团子帮你的安排、目标跟进进度和早晚回顾。",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MacaronPalette.Muted
+                "cloud" -> {
+                    item(key = "cloud") {
+                        RecentFocusCloudCard(
+                            words = focusWords,
+                            onPickWord = { word -> onPrompt("聊聊我最近关注的「$word」") }
                         )
                     }
                 }
-            }
-        } else {
-            items(feedEntries, key = { it.id }) { entry ->
-                FeedCard(entry = entry, onClick = { onOpenTab(entry.openTab) })
+                "feed" -> {
+                    item {
+                        Text("动态流", style = MaterialTheme.typography.titleMedium, color = MacaronPalette.Ink)
+                    }
+
+                    if (feedEntries.isEmpty()) {
+                        item {
+                            Card(
+                                shape = RoundedCornerShape(16.dp),
+                                colors = CardDefaults.cardColors(containerColor = Color.White),
+                                border = BorderStroke(1.dp, MacaronPalette.Line),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(16.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    Mascot(mood = MascotMood.LOVE, size = 44.dp)
+                                    Text(
+                                        text = "这里会记录团子帮你的安排、目标跟进进度和早晚回顾。",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MacaronPalette.Muted
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        items(feedEntries, key = { it.id }) { entry ->
+                            FeedCard(entry = entry, onClick = { onOpenTab(entry.openTab) })
+                        }
+                    }
+                }
             }
         }
     }

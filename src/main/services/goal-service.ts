@@ -77,11 +77,11 @@ export class GoalService {
     return this.deps.runner.plan(input)
   }
 
-  create(input: GoalCreateInput): Result<GoalView> {
+  create(input: GoalCreateInput, mobile?: { goalId: string; progress: number; status: 'active' | 'paused' | 'completed' }): Result<GoalView> {
     const now = this.deps.clock()
     const draft = normalizeGoalDraft(input, now)
     if (input.steps === undefined && input.draftId === undefined) {
-      return this.insertGoal(draft, now, { createdBy: 'user', status: 'active' })
+      return this.insertGoal(draft, now, { createdBy: 'user', status: mobile?.status ?? 'active' }, mobile)
     }
 
     const parsed = goalStepsSchema.safeParse(input.steps)
@@ -307,13 +307,14 @@ export class GoalService {
   private insertGoal(
     draft: GoalDraft,
     now: number,
-    details: Pick<Goal, 'createdBy' | 'status' | 'steps' | 'planSource' | 'nextStep'>
+    details: Pick<Goal, 'createdBy' | 'status' | 'steps' | 'planSource' | 'nextStep'>,
+    mobile?: { goalId: string; progress: number }
   ): Result<GoalView> {
     const goal: Goal = {
-      goalId: `goal_${now.toString(36)}_${Math.random().toString(36).slice(2, 8)}`,
+      goalId: mobile?.goalId ?? `goal_${now.toString(36)}_${Math.random().toString(36).slice(2, 8)}`,
       ...draft,
       ...details,
-      progress: 0,
+      progress: mobile?.progress ?? 0,
       createdAt: now,
       updatedAt: now,
       nextRunAt: details.status === 'draft' ? 0 : initialGoalNextRun(draft, now),

@@ -9,6 +9,7 @@ import { createAppContext } from './app-context'
 import { registerIpcHandlers } from './ipc/handlers'
 import { registerFocusTimer } from './focus-timer'
 import { createSyncRuntime } from './sync/runtime'
+import { recordBridge } from './sync/record-bridge'
 import { registerSocial } from './social/runtime'
 import { GatherService } from './gather/service'
 import { skinSchema, type OrbSkin } from '@shared/forum'
@@ -2175,7 +2176,7 @@ function bootstrapApp(): void {
     'running',
     1
   )
-  const syncRuntime = createSyncRuntime(baseContext, userDataDir)
+  const syncRuntime = createSyncRuntime(baseContext, userDataDir, recordBridge(() => mainWindow))
   let notifier: Notifier | null = null
   const { shield, stop: stopShield } = registerShield(baseContext, userDataDir, () => mainWindow, digest => {
     if (!baseContext.proactive.isQuietHours()) notifier?.presentDigest(digest)

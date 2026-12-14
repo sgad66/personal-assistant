@@ -268,6 +268,7 @@ export const IPC_CHANNELS = {
   careRunNow: 'care:run-now',
   careRan: 'event:care-ran',
   syncGetState: 'sync:get-state',
+  syncRecords: 'sync:records',
   socialAction: 'social:action',
   gatherAction: 'gather:action',
   communitySettings: 'community:settings',
@@ -1081,6 +1082,7 @@ export interface PaBridge {
     onEvent(callback: (notice: MindEventNotice) => void): () => void
   }
   sync: {
+    onRecords(callback: import('./record-sync').WindowExchange): () => void
     getState(): Promise<SyncStateView>
     setEnabled(enabled: boolean): Promise<SyncStateView>
     beginPairing(): Promise<SyncPairingChallengeView>

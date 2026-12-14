@@ -47,6 +47,8 @@ export interface ConfirmedIntent {
 }
 
 export interface CreateOptions {
+  /** Stable ID for an authenticated phone's retried offline creation. */
+  readonly mobileEventId?: string
   readonly allowConflict?: boolean
   readonly allowPast?: boolean
   readonly now?: number
@@ -144,7 +146,7 @@ export class ScheduleService {
       })
     }
 
-    const eventId = `evt_${now.toString(36)}_${Math.random().toString(36).slice(2, 8)}`
+    const eventId = options.mobileEventId ?? `evt_${now.toString(36)}_${Math.random().toString(36).slice(2, 8)}`
     const isDeadlineOnly = intent.isDeadlineOnly === true
     const deadlineAt = isDeadlineOnly ? truncateToMinute(intent.deadlineAt ?? endAt) : undefined
     const event: ScheduleEvent = {

@@ -95,6 +95,7 @@ private val PillShape = RoundedCornerShape(999.dp)
 
 @Composable
 fun ProfileScreen(
+    tools: @Composable () -> Unit,
     state: AppUiState,
     onCreateGoal: (String, String, String, Int, Int, Int, Int, (Boolean) -> Unit) -> Unit,
     onSetGoalStatus: (String, String) -> Unit,
@@ -129,7 +130,7 @@ fun ProfileScreen(
     onTestContextTrigger: (String) -> Unit = {},
     onShowToast: (String) -> Unit = {}
 ) {
-    val online = state.conn == ConnectionStatus.Online || state.conn == ConnectionStatus.Standalone
+    val online = state.pairing.isPaired || state.conn == ConnectionStatus.Standalone
 
     Column(
         modifier = Modifier
@@ -140,11 +141,12 @@ fun ProfileScreen(
     ) {
         Text("我的", style = MaterialTheme.typography.headlineMedium, color = MacaronPalette.Ink)
         Text(
-            text = "目标、长期记忆、录入方式、情境提醒、电脑连接与设置都在这一页。",
+            text = "常用工具在这里，向下滚动可管理目标、记忆、提醒和电脑连接。",
             style = MaterialTheme.typography.bodyMedium,
             color = MacaronPalette.Muted
         )
 
+        tools()
         GoalsSection(
             state = state,
             online = online,
@@ -313,7 +315,8 @@ private fun GoalsSection(
         state.snapshot.goals.forEach { goal ->
             GoalCard(
                 goal = goal,
-                online = online,
+                local = !state.pairing.isPaired || goal.goalId in state.snapshot.phoneOnly,
+                online = online || goal.goalId in state.snapshot.phoneOnly,
                 onSetGoalStatus = onSetGoalStatus,
                 onDeleteGoal = onDeleteGoal,
                 onRunGoal = onRunGoal
@@ -325,6 +328,7 @@ private fun GoalsSection(
 @Composable
 private fun GoalCard(
     goal: GoalView,
+    local: Boolean,
     online: Boolean,
     onSetGoalStatus: (String, String) -> Unit,
     onDeleteGoal: (String) -> Unit,
@@ -369,7 +373,7 @@ private fun GoalCard(
                         Text("${goal.progress}%", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                     }
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(goal.title, style = MaterialTheme.typography.titleMedium, color = MacaronPalette.Ink)
+                        Text(if (local) "仅手机 · ${goal.title}" else goal.title, style = MaterialTheme.typography.titleMedium, color = MacaronPalette.Ink)
                         Text(goal.instruction, style = MaterialTheme.typography.bodyMedium, color = MacaronPalette.Muted)
                     }
                 }
@@ -383,7 +387,7 @@ private fun GoalCard(
                             enabled = online,
                             shape = PillShape,
                             colors = ButtonDefaults.buttonColors(containerColor = MacaronPalette.Accent)
-                        ) { Text("立即跟进") }
+                        ) { Text(if (local) "手动推进 10%" else "立即跟进") }
                         OutlinedButton(
                             onClick = {
                                 haptics.play(HapticPattern.SOFT_TAP)
@@ -465,20 +469,21 @@ private fun MemoriesSection(
                     draft = ""
                 }
             },
-            enabled = online && draft.isNotBlank(),
+            enabled = online && draft.isNotBlank() && draft.trim().length <= 200,
             shape = PillShape,
             colors = ButtonDefaults.buttonColors(containerColor = MacaronPalette.Accent)
         ) { Text("添加") }
     }
 
     state.snapshot.memories.forEach { item ->
+        val editable = online || item.memoryId in state.snapshot.phoneOnly
         val pinScale by animateFloatAsState(
             targetValue = if (item.pinned) 1.15f else 1f,
             animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
             label = "pinScale"
         )
         TactileSwipeCard(
-            enabled = online,
+            enabled = editable,
             startActionLabel = if (item.pinned) "取消置顶" else "置顶记忆",
             startActionColor = MacaronPalette.Accent,
             startActionIcon = Icons.Rounded.PushPin,
@@ -502,14 +507,14 @@ private fun MemoriesSection(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(item.content, color = MacaronPalette.Ink)
-                        Text(item.kind, style = MaterialTheme.typography.labelMedium, color = MacaronPalette.Muted)
+                        Text(if (item.memoryId in state.snapshot.phoneOnly) "仅手机 · ${item.kind}" else item.kind, style = MaterialTheme.typography.labelMedium, color = MacaronPalette.Muted)
                     }
                     IconButton(
                         onClick = {
                             haptics.play(HapticPattern.TICK)
                             onToggleMemoryPin(item.memoryId, !item.pinned)
                         },
-                        enabled = online
+                        enabled = editable
                     ) {
                         Icon(
                             Icons.Rounded.PushPin,
@@ -526,7 +531,7 @@ private fun MemoriesSection(
                             haptics.play(HapticPattern.WARNING)
                             onDeleteMemory(item.memoryId)
                         },
-                        enabled = online
+                        enabled = editable
                     ) {
                         Icon(Icons.Rounded.Delete, contentDescription = "删除", tint = MacaronPalette.Danger)
                     }
@@ -934,7 +939,7 @@ private fun ConnectionSection(
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("当前为本地独立模式", style = MaterialTheme.typography.titleMedium, color = MacaronPalette.Ink)
                 Text(
-                    "无需电脑也能完整记录日程、使用截屏识图、盲操语音与情境提醒。随时配对电脑即可开启双端实时同步。",
+                    "无需电脑也能完整记录日程、使用截屏识图、盲操语音与情境提醒。配对后已有记录仍留在本机，可从日程页选择同步到电脑。",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MacaronPalette.Muted
                 )
@@ -959,6 +964,12 @@ private fun ConnectionSection(
                 )
                 Text("电脑名称：${state.snapshot.desktopName.ifBlank { state.pairing.desktopName }}", color = MacaronPalette.Ink2)
                 Text("局域网地址：${state.pairing.hosts.joinToString(", ")}:${state.pairing.port}", color = MacaronPalette.Muted)
+                if (state.snapshot.pendingEvents.isNotEmpty()) {
+                    Text("日程有待同步的修改，前往「日程」查看详情", color = MacaronPalette.Ink2)
+                }
+                if (confirmUnpair) {
+                    Text("解除后会移除电脑缓存，保留本机记录和未发出的内容。离线删除不会再同步。", color = MacaronPalette.Danger)
+                }
                 if (state.lastSyncAt > 0L) {
                     Text("最近同步：${fmt.format(Date(state.lastSyncAt))}", color = MacaronPalette.Muted)
                 }
@@ -1248,10 +1259,10 @@ private fun SettingsSection(
     SectionCard {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("关于", style = MaterialTheme.typography.titleMedium, color = MacaronPalette.Ink)
-            Text("• 需与电脑连在同一局域网 Wi-Fi 下使用", color = MacaronPalette.Ink2, style = MaterialTheme.typography.bodyMedium)
-            Text("• 电脑端应用需保持运行（可缩到系统托盘）", color = MacaronPalette.Ink2, style = MaterialTheme.typography.bodyMedium)
+            Text("• 日程可离线编辑，联网同步需与电脑在同一局域网", color = MacaronPalette.Ink2, style = MaterialTheme.typography.bodyMedium)
+            Text("• 同步时电脑端应用需保持运行（可缩到系统托盘）", color = MacaronPalette.Ink2, style = MaterialTheme.typography.bodyMedium)
             Text("• 在目标 / 日程 / 记忆列表左右滑动卡片可直接完成或操作", color = MacaronPalette.Ink2, style = MaterialTheme.typography.bodyMedium)
-            Text("• 语音录入依赖电脑端「设置 → 连接设置」中的 ASR 语音识别配置", color = MacaronPalette.Ink2, style = MaterialTheme.typography.bodyMedium)
+            Text("• 可在「手机 AI」设置语音转写模型，或配对电脑使用电脑端语音识别", color = MacaronPalette.Ink2, style = MaterialTheme.typography.bodyMedium)
         }
     }
 }

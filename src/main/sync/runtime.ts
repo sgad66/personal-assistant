@@ -80,7 +80,7 @@ function toDeviceDtos(repo: SyncRepository): TrustedDeviceDto[] {
     }))
 }
 
-export function createSyncRuntime(ctx: AppContext, userDataDir: string): SyncRuntime {
+export function createSyncRuntime(ctx: AppContext, userDataDir: string, records?: import('@shared/record-sync').RecordExchange): SyncRuntime {
   const settingsPath = join(userDataDir, 'sync-settings.json')
   let settings = readSyncSettings(settingsPath)
   let lastError: string | undefined
@@ -93,7 +93,7 @@ export function createSyncRuntime(ctx: AppContext, userDataDir: string): SyncRun
     clock: ctx.clock,
     addresses: listLanAddresses
   })
-  const mobileApi = new MobileApi(ctx)
+  const mobileApi = new MobileApi(ctx, records)
   const router = new SyncRouter({
     enabled: () => settings.enabled,
     pairing,

@@ -1,4 +1,4 @@
-import React, { useId, useRef, useState } from 'react'
+import React, { useEffect, useId, useRef, useState } from 'react'
 import { DAY_MS, HOUR_MS, MINUTE_MS } from '@shared/time-kit'
 import { inferPlace, type Errand } from '@shared/context/travel'
 import { useNavigationStore } from '../../stores/navigation-store'
@@ -14,9 +14,12 @@ interface Assignment extends Errand {
   readonly completedAt?: number
   readonly delivery?: Delivery
   readonly parentId?: string
+  readonly phoneFile?: { name: string; data: string }
+  readonly phoneReport?: string
 }
 
 const STORAGE_KEY = 'pa-home-assignments-v1'
+export { STORAGE_KEY as ASSIGNMENTS_STORAGE_KEY }
 const SORT_STORAGE_KEY = 'pa-home-assignments-sort-v1'
 const deadlineFormat = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'short' })
 
@@ -67,6 +70,11 @@ export default function AssignmentTodos({ now }: { readonly now: number }): Reac
   const titleInput = useRef<HTMLInputElement>(null)
   const headingId = useId()
   const [items, setItems] = useState(readAssignments)
+  useEffect(() => {
+    const reload = (): void => setItems(readAssignments())
+    window.addEventListener('pa:records', reload)
+    return () => window.removeEventListener('pa:records', reload)
+  }, [])
   const [progress] = useState(readProgress)
   const [sort, setSort] = useState(readSort)
   const [title, setTitle] = useState('')
@@ -149,7 +157,7 @@ export default function AssignmentTodos({ now }: { readonly now: number }): Reac
           <option value="added">最新添加优先</option>
         </select>
       </header>
-      <form className="assignment-form" onSubmit={submit}>
+      <form className="assignment-form" data-record-edit={editing && 'todo:' + editing} onSubmit={submit}>
         <label>
           事项
           <input ref={titleInput} value={title} maxLength={120} required placeholder="例如：交高数作业"
@@ -200,6 +208,9 @@ export default function AssignmentTodos({ now }: { readonly now: number }): Reac
                   {item.delivery?.materials.length ? <div className="assignment-date">
                     {remaining <= DAY_MS && !item.done && '提交前核对 · '}{deliverySummary(item.delivery)}
                   </div> : null}
+                  {item.phoneFile && <a href={'data:application/octet-stream;base64,' + item.phoneFile.data}
+                    download={item.phoneFile.name} onClick={e => e.stopPropagation()}>附件 · {item.phoneFile.name}</a>}
+                  {item.phoneReport && <details><summary>手机交付自查</summary><div style={{ whiteSpace: 'pre-wrap' }}>{item.phoneReport}</div></details>}
                   {!item.parentId && <DeliveryCheck initial={item.delivery}
                     save={delivery => save(items.map(row => row.id === item.id ? { ...row, delivery } : row))} />}
                   <div className="assignment-date">

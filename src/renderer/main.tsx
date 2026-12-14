@@ -1,6 +1,8 @@
 import React from 'react'
 import { createRoot } from 'react-dom/client'
 import App from './App'
+import { mobileCommunity } from './services/mobile-community'
+import { createRecordSync } from './components/home/record-sync'
 import { FOCUS_TIMER_HASH } from '@shared/focus-timer'
 import { FloatingFocusTimer } from './pages/FocusPage'
 import { bindFontPreset } from './stores/preferences-store'
@@ -43,6 +45,11 @@ if (import.meta.hot) import.meta.hot.dispose(unbindFontPreset)
 
 const container = document.getElementById('root')
 if (container) {
+  if (window.location.hash !== FOCUS_TIMER_HASH) {
+    const records = createRecordSync()
+    const unsubscribe = window.pa.sync.onRecords(request => 'community' in request ? mobileCommunity(request.community) : records(request))
+    if (import.meta.hot) import.meta.hot.dispose(unsubscribe)
+  }
   createRoot(container).render(
     <React.StrictMode>
       {window.location.hash === FOCUS_TIMER_HASH ? <FloatingFocusTimer /> : <App />}

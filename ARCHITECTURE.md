@@ -35,6 +35,13 @@
 | 社群插件分享 | `shared/forum.ts` 校验帖子，`renderer/components/forum/PostEditor.tsx` 选择文件或已安装插件，`PluginAttachment.tsx` 预览、保存及复用 `MonitorPluginImport.tsx`。导出与语法校验见 D20。 | renderer-forum-service、monitor-plugin、community |
 | 社群正文 | `renderer/components/forum/PostBodyEditor.tsx` 工具栏与快捷键，`PostEditor.tsx` 和 `PostCard.tsx` 复用随想的 `cleanThoughtHtml`。保留纯文本供搜索和旧帖显示。 | community、renderer-home-features |
 | 设备互通 | `main/sync/mobile-api.ts`、`main/sync/`、`shared/sync/`。原生工程在根目录 `mobile/` 下的 `android-assistant/`、`android-konbini/`、`ios-konbini/` | mobile-api、sync-pairing、sync-storage |
+| Android 日程 | `mobile/android-assistant/app/src/main/java/com/personalassistant/mobile/data/` 的 Repository 与 EventSync 保存本机记录和待发送更改。桌面 `src/main/sync/mobile-api.ts` 比较原内容并调用 ScheduleService。 | EventSyncTest、mobile-api |
+| Android 记录同步 | `src/shared/record-sync.ts` 定义协议。`MobileApi` 经 `record-bridge.ts` 到主窗口 `components/home/record-sync.ts`，原待办、随想与复盘保留各自存储。Android `TodayScreen` 通过 `PocketNotes` 展示，`data/PocketBook.kt` 合并增量，`ui/RecordEditor.kt` 管理富文本、附件和 AI 自查。 | renderer-record-sync.spec.ts、PocketBookTest、[功能与验收](docs/android.md) |
+| Android 功能入口 | `ui/MobileTools.kt` 位于「我的」。`data/PhoneAi.kt` 直连用户配置的模型，`Repository.phoneChat` 和 `ProposalDialog` 负责建议与确认。 | PhoneAiTest |
+| Android 资料同步 | `data/Library.kt` 合并可离线修改的目标、记忆与消息，`ui/LibraryPanel.kt` 显式导入和处理冲突，`src/main/sync/library.ts` 校验后调用原服务。 | LibraryTest、mobile-api |
+| Android 监控和市场 | `ui/Station.kt` 通过配对 `POST /api/v1/tools` 到 `main/sync/mobile-tools.ts`，插件只在原桌面沙箱中运行。`ui/PluginRun.kt` 按类型组装授权输入、展示结果与逐条确认日程。`ui/WebWatch.kt` 在手机本地手动比对静态网页。 | mobile-api、WebWatchTest、PluginRunTest |
+| Android 专注与社交 | `focus/FocusClock.kt`、`ui/FocusPanel.kt` 复用通知接收器。`ui/CommunityPanel.kt` 通过配对通道、`renderer/services/mobile-community.ts` 调用桌面好友和本地社群。 | FocusClockTest、desktop.spec |
+| Android 看板与指南 | `ui/Appearance.kt` 保存首页顺序、隐藏项及配色，`ui/PageHelp.kt` 读取当前页面的实际控件位置。 | AppearanceTest、模拟器升级与重启 |
 
 ## 容易混淆的入口
 

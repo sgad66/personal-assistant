@@ -78,7 +78,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.personalassistant.mobile.data.AppUiState
-import com.personalassistant.mobile.data.ConnectionStatus
 import com.personalassistant.mobile.data.ScheduleEvent
 import com.personalassistant.mobile.ui.haptics.HapticPattern
 import com.personalassistant.mobile.ui.haptics.LocalHaptics
@@ -100,12 +99,11 @@ private val FieldShape = RoundedCornerShape(14.dp)
 @Composable
 fun CalendarScreen(
     state: AppUiState,
+    syncStatus: @Composable () -> Unit,
     onCreateEvent: (String, Long, Long, String?, String?, Boolean, Long?, Int?, (Boolean, String?) -> Unit) -> Unit,
     onUpdateEvent: (String, String, Long, Long, String, String, Boolean?, Long?, Int?, Boolean, (Boolean, String?) -> Unit) -> Unit,
     onCancelEvent: (String, (Boolean) -> Unit) -> Unit
 ) {
-    val online = state.conn == ConnectionStatus.Online || state.conn == ConnectionStatus.Standalone
-    val isOfflinePaired = state.conn == ConnectionStatus.Offline
     val haptics = LocalHaptics.current
     val todayStart = remember { startOfDay(System.currentTimeMillis()) }
     var weekOffset by remember { mutableIntStateOf(0) }
@@ -131,7 +129,7 @@ fun CalendarScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                    .padding(start = 16.dp, end = 45.dp, top = 10.dp, bottom = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
@@ -165,7 +163,7 @@ fun CalendarScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 12.dp)
-                    .pointerInput(weekSwipeThresholdPx) {
+                    .guide("week").pointerInput(weekSwipeThresholdPx) {
                         var totalDrag = 0f
                         val tracker = SwipeDetentTracker(weekSwipeThresholdPx)
                         detectHorizontalDragGestures(
@@ -256,23 +254,7 @@ fun CalendarScreen(
                 }
             }
 
-            if (isOfflinePaired) {
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = MacaronPalette.Surface2,
-                    border = BorderStroke(1.dp, MacaronPalette.Line),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 8.dp)
-                ) {
-                    Text(
-                        text = "当前与电脑离线 · 新建会保存在本地（重新连上时以电脑同步为准）",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MacaronPalette.Ink2,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-                    )
-                }
-            }
+            syncStatus()
 
             LazyColumn(
                 modifier = Modifier.weight(1f),
@@ -297,7 +279,7 @@ fun CalendarScreen(
                                 Mascot(mood = MascotMood.HAPPY, size = 56.dp)
                                 Text("这一天还没有安排", style = MaterialTheme.typography.titleMedium, color = MacaronPalette.Ink)
                                 Text(
-                                    text = if (online) "点右下角 ＋ 按钮即可手动新建" else "连上电脑后可随时新建日程",
+                                    text = "点右下角 ＋ 按钮即可手动新建",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MacaronPalette.Muted
                                 )
@@ -307,7 +289,6 @@ fun CalendarScreen(
                 } else {
                     items(dayEvents, key = { it.eventId }) { event ->
                         TactileSwipeCard(
-                            enabled = online,
                             startActionLabel = "编辑",
                             startActionColor = MacaronPalette.Sage,
                             startActionIcon = Icons.Rounded.Edit,
@@ -336,17 +317,13 @@ fun CalendarScreen(
         val fabPressed by fabInteraction.collectIsPressedAsState()
         FloatingActionButton(
             onClick = {
-                if (online) {
-                    haptics.play(HapticPattern.PRIMARY_PRESS)
-                    formMode = null
-                    showForm = true
-                } else {
-                    haptics.play(HapticPattern.WARNING)
-                }
+                haptics.play(HapticPattern.PRIMARY_PRESS)
+                formMode = null
+                showForm = true
             },
             interactionSource = fabInteraction,
-            containerColor = if (online) MacaronPalette.Accent else MacaronPalette.Surface2,
-            contentColor = if (online) Color.White else MacaronPalette.Muted,
+            containerColor = MacaronPalette.Accent,
+            contentColor = Color.White,
             elevation = FloatingActionButtonDefaults.elevation(
                 defaultElevation = 0.dp,
                 pressedElevation = 0.dp,
@@ -356,7 +333,7 @@ fun CalendarScreen(
             shape = CircleShape,
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(end = 20.dp, bottom = 20.dp)
+                .padding(end = 20.dp, bottom = 20.dp).guide("new-event")
                 .tactileScale(fabPressed, pressedScale = 0.92f)
         ) {
             Icon(Icons.Rounded.Add, contentDescription = "新建日程")
@@ -418,26 +395,24 @@ fun CalendarScreen(
                         style = MaterialTheme.typography.bodyMedium,
                         color = MacaronPalette.Ink2
                     )
-                    if (online) {
-                        DeadlineIntervalChipsRow(
-                            selectedHours = evt.deadlineReminderIntervalHours,
-                            onSelect = { hours ->
-                                haptics.play(HapticPattern.TICK)
-                                onUpdateEvent(
-                                    evt.eventId,
-                                    evt.title,
-                                    evt.startAt,
-                                    evt.endAt,
-                                    evt.location.orEmpty(),
-                                    evt.note.orEmpty(),
-                                    true,
-                                    evt.deadlineAt ?: evt.endAt,
-                                    hours,
-                                    true
-                                ) { _, _ -> }
-                            }
-                        )
-                    }
+                    DeadlineIntervalChipsRow(
+                        selectedHours = evt.deadlineReminderIntervalHours,
+                        onSelect = { hours ->
+                            haptics.play(HapticPattern.TICK)
+                            onUpdateEvent(
+                                evt.eventId,
+                                evt.title,
+                                evt.startAt,
+                                evt.endAt,
+                                evt.location.orEmpty(),
+                                evt.note.orEmpty(),
+                                true,
+                                evt.deadlineAt ?: evt.endAt,
+                                hours,
+                                true
+                            ) { _, _ -> }
+                        }
+                    )
                 }
                 if (!evt.location.isNullOrBlank()) {
                     Text("地点：${evt.location}", style = MaterialTheme.typography.bodyMedium, color = MacaronPalette.Ink2)
@@ -446,8 +421,8 @@ fun CalendarScreen(
                 if (noteDetail.isNotEmpty()) {
                     EventDetailContentCard(note = noteDetail)
                 }
-                if (!online) {
-                    Text("连上电脑后可编辑或删除", style = MaterialTheme.typography.labelMedium, color = MacaronPalette.Muted)
+                if (evt.eventId in state.snapshot.phoneOnly && state.pairing.isPaired) {
+                    Text("仅保存在手机", style = MaterialTheme.typography.labelMedium, color = MacaronPalette.Muted)
                 }
                 Spacer(Modifier.height(6.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
@@ -463,11 +438,10 @@ fun CalendarScreen(
                                 }
                             }
                         },
-                        enabled = online,
                         shape = RoundedCornerShape(999.dp),
                         modifier = Modifier.weight(1f)
                     ) {
-                        Text(if (confirmDel) "确认删除" else "删除", color = if (online) MacaronPalette.Danger else MacaronPalette.Muted)
+                        Text(if (confirmDel) "确认删除" else "删除", color = MacaronPalette.Danger)
                     }
                     Button(
                         onClick = {
@@ -476,7 +450,6 @@ fun CalendarScreen(
                             activeDetail = null
                             showForm = true
                         },
-                        enabled = online,
                         shape = RoundedCornerShape(999.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = MacaronPalette.Accent),
                         modifier = Modifier.weight(1f)
@@ -845,6 +818,10 @@ private fun EventFormSheet(
                     if (trimmed.isEmpty()) {
                         haptics.play(HapticPattern.WARNING)
                         errorText = "请填写标题"
+                        return@Button
+                    }
+                    if (trimmed.length > 50 || location.trim().length > 100 || note.trim().length > 2000) {
+                        errorText = "标题、地点和备注最多分别填写 50、100 和 2000 个字符"
                         return@Button
                     }
                     val startAt: Long
