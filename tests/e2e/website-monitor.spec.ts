@@ -50,15 +50,18 @@ test('网站监听 · 旧北邮订阅经确认切换原网址，统一认证后�
     })
     // Both protocols are served locally. No request or credential reaches the actual portal.
     await app.evaluate(({ app }) => {
+      let failLoginFrame = true
       app.on('session-created', partition => {
         if (partition.getStoragePath()) return
         const origin = 'http://my.bupt.edu.cn'
         const auth = 'https://auth.bupt.edu.cn/authserver/login'
         const html = (body: string) => new Response('<!doctype html><meta charset="utf-8">' + body,
           { headers: { 'content-type': 'text/html; charset=utf-8' } })
-        let failLoginFrame = true
+        let attempted = false
         partition.protocol.handle('https', req => {
           if (req.url === auth) {
+            if (attempted) return new Response('', { status: 400 })
+            attempted = true
             return html('<title>统一身份认证</title><iframe src="/authserver/cas/login-normal.html"></iframe>')
           }
           if (req.url === 'https://auth.bupt.edu.cn/authserver/cas/login-normal.html') {
@@ -107,6 +110,12 @@ test('网站监听 · 旧北邮订阅经确认切换原网址，统一认证后�
     await button('保存并登录').click()
     await expect(panel.getByRole('alert')).toContainText('北邮登录框未能加载')
     await expect(panel.getByText('待登录', { exact: true })).toBeVisible()
+    const retry = app.waitForEvent('window')
+    await button('打开网站登录').click()
+    const cancelled = await retry
+    await expect(cancelled.frameLocator('iframe').getByText('密码登录')).toBeVisible()
+    await cancelled.close()
+    await expect(panel.getByText(/登录已过期/)).toBeVisible()
     const opened = app.waitForEvent('window')
     await button('打开网站登录').click()
     const login = await opened

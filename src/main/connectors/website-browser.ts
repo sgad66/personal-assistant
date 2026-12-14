@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
 import { BrowserWindow, session, type Cookie, type Session } from 'electron'
-import { BUPT_AUTH, BUPT_PORTAL } from '@shared/website'
+import { BUPT_AUTH, BUPT_PORTAL, type WebsiteView } from '@shared/website'
 import { captureDesktopScreen } from '../monitor/screen-capture'
 import { extractDocument } from '../providers/local-media'
 import { WEBSITE_DOM } from './website-dom'
@@ -12,11 +12,12 @@ import {
 import type { WebsiteVault } from './website-vault'
 
 interface Site { id: string; url: string }
+type LoginSite = Pick<WebsiteView, 'id' | 'url' | 'session' | 'requiresLogin'>
 
 export interface WebsiteBrowser {
   read(site: Site, link?: string): Promise<WebsitePage>
   attachment(site: Site, link: string, format: 'pdf' | 'docx'): Promise<string>
-  open(site: Site, link?: string): Promise<void>
+  open(site: LoginSite, link?: string): Promise<void>
   remember(site: Site): Promise<'saved' | 'memory'>
   clear(id: string): void
   stop(): void
@@ -164,15 +165,20 @@ export class LocalWebsiteBrowser implements WebsiteBrowser {
     return { ctx, win }
   }
 
-  async open(site: Site, link?: string): Promise<void> {
+  async open(site: LoginSite, link?: string): Promise<void> {
     const url = websiteUrl(link ?? site.url, site.url)
     if (!url) throw new WebsiteError('list')
+    const campus = new URL(site.url).origin === BUPT_PORTAL
+    // An interrupted CAS attempt can also cause a 400 on the next outer page.
+    // Reopen a fresh partition on retry, retaining saved portal cookies in the vault.
+    if (campus && !link && site.requiresLogin && site.session !== 'memory') this.dispose(site.id)
     const { win } = await this.window(site, true)
     return new Promise<void>((resolve, reject) => {
       win.once('closed', resolve)
-      if (new URL(site.url).origin === BUPT_PORTAL) {
+      if (campus) {
         // A successful navigation of the outer page does not mean the login iframe loaded.
         let timer: NodeJS.Timeout | undefined
+        let formLoaded = false
         const failed = () => {
           if (win.isDestroyed()) return
           reject(new WebsiteError('loginFrame'))
@@ -186,9 +192,11 @@ export class LocalWebsiteBrowser implements WebsiteBrowser {
           }
         })
         win.webContents.on('did-frame-navigate', (_event, address, status, _text, main) => {
+          if (main && !formLoaded && status === 400 && address.startsWith(BUPT_AUTH + '/authserver/login')) return failed()
           if (main || address !== BUPT_LOGIN_FRAME) return
           clearTimeout(timer)
-          if (status >= 400) failed()
+          if (status >= 400) return failed()
+          formLoaded = true
         })
         win.webContents.on('did-fail-load', (_event, code, _text, address, main) => {
           if (!main && address === BUPT_LOGIN_FRAME && code !== -3) failed()
@@ -218,7 +226,12 @@ export class LocalWebsiteBrowser implements WebsiteBrowser {
     }, 20_000)
     try {
       await win.loadURL(url)
-      if (status === 401 || status === 403) throw new WebsiteError('login')
+      // A failed authentication redirect is still a sign-in prompt, even if
+      // the identity provider responds with 400 after a user cancels.
+      if (ctx.redirected || status === 401 || status === 403 ||
+        (site.url.startsWith(BUPT_PORTAL + '/') && web.getURL().startsWith(BUPT_AUTH + '/'))) {
+        throw new WebsiteError('login')
+      }
       if (status >= 400) throw new WebsiteError('network')
       for (let attempt = 0; ; attempt++) {
         if (!websiteUrl(web.getURL(), site.url)) throw new WebsiteError('login')
