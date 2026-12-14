@@ -199,6 +199,8 @@ export class WebsiteMonitor {
         if (this.active(site)) {
           site.lastAttempt = this.events.clock()
           this.save()
+        } else if (!this.stopped) {
+          this.events.changed()
         }
       }
     }

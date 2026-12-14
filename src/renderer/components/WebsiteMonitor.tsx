@@ -104,14 +104,14 @@ function Site({ site, disabled, submit, check }: {
   const [expanded, setExpanded] = useState(false)
   const busy = disabled || checking || browsing
   const status = browsing ? '窗口已打开' : checking ? '正在检查…' : site.requiresLogin ? '待登录' :
-    site.lastError ? '检查失败' : site.intervalMinutes ? '监听中' : '手动检查'
+    site.lastError ? '检查失败' : site.intervalMinutes ? '监听中' : ''
   return <section className="station-account website-source" aria-label={site.name}>
     <div className="station-foot">
-      <h3>{site.name}<small>{status}</small></h3>
+      <h3>{site.name}{status && <small>{status}</small>}</h3>
       <div className="station-actions">
         <button className={'btn btn-sm ' + (site.requiresLogin ? 'btn-primary' : 'btn-quiet')} disabled={busy}
           onClick={() => submit({ action: 'login', id })}>
-          <Icon name="shield" size={16}/>{site.requiresLogin && session !== 'none' ? '重新登录' : '打开网站登录'}
+          <Icon name="shield" size={16}/>{session === 'none' ? '打开网站登录' : site.requiresLogin ? '重新登录' : '打开网站'}
         </button>
         <button className="btn btn-quiet btn-sm" disabled={busy} onClick={check}><Icon name="refresh" size={16}/>检查网站</button>
         <button className="icon-button" title="编辑网站" aria-label={'编辑网站 ' + site.name} disabled={busy}
@@ -157,13 +157,13 @@ export default function WebsiteMonitor({ view, disabled, onView }: {
   const sites = view.websites ?? []
   const busy = pending || disabled
   const label = adding ? '收起添加网站' : '添加网站'
-  async function run(action: () => Promise<ConnectorActionResult>, added = false) {
+  async function run(action: () => Promise<ConnectorActionResult>, added = false, checkedId?: string) {
     setPending(true)
     setError('')
     try {
       const result = await action()
       onView(result.view)
-      if (!result.ok && !result.view.websites?.some(site => site.lastError === result.message)) setError(result.message)
+      if (!result.ok && !result.view.websites?.some(site => site.id === checkedId && site.lastError)) setError(result.message)
       if (added && result.ok) setAdding(false)
     } catch { setError('网站操作失败，请稍后重试。') }
     finally { setPending(false) }
@@ -182,6 +182,6 @@ export default function WebsiteMonitor({ view, disabled, onView }: {
     {adding && <SiteForm disabled={busy} cancel={() => { setAdding(false); setError('') }} submit={submit}/>}
     {error && <p role="alert">{error}</p>}
     {sites.map(site => <Site key={site.id} site={site} disabled={busy} submit={submit}
-      check={() => void run(() => window.pa.connectors.checkFeeds(site.id))}/>)}
+      check={() => void run(() => window.pa.connectors.checkFeeds(site.id), false, site.id)}/>)}
   </section>
 }

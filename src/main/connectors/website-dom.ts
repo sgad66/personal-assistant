@@ -1,5 +1,5 @@
 // Static code runs in an isolated world. Do not read input values, storage, cookies or HTML.
-export const WEBSITE_DOM = String.raw`(() => {
+const inspect = String.raw`(detail => {
   const text = (node, limit) => (node?.innerText || node?.textContent || '').trim().slice(0, limit)
   const title = document.title.trim()
   if (document.querySelector('input[type="password"],form[action*="/login"]') ||
@@ -8,7 +8,7 @@ export const WEBSITE_DOM = String.raw`(() => {
     return { login: true, links: [], body: '' }
   }
   const content = document.querySelector('#vsb_content, .v_news_content, .wp_articlecontent, .article-content, .articleContent, .news-content, article, main, #content, .content')
-  const root = document
+  const root = detail && content ? content : document
   const links = []
   for (const a of root.querySelectorAll('a[href]')) {
     if (links.length >= 500) break
@@ -20,7 +20,10 @@ export const WEBSITE_DOM = String.raw`(() => {
     const label = text(a, 220)
     links.push({ href: a.href.slice(0, 2049), title: a.title.trim().slice(0, 220) || label, date, row: !!row })
   }
+  if (!detail) return { login: false, links, body: '' }
   const copy = (content || document.body).cloneNode(true)
   copy.querySelectorAll('input, select, textarea, form, button, script, noscript, style, iframe, nav, header, footer, aside, [hidden], [aria-hidden=true]').forEach(node => node.remove())
   return { login: false, links, body: text(copy, 12000).replace(/\s+/g, ' ') }
-})()`
+})`
+
+export const WEBSITE_DOM = { detail: inspect + '(true)', list: inspect + '(false)' }

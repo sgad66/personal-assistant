@@ -83,7 +83,7 @@ export class LocalWebsiteBrowser implements WebsiteBrowser {
     }
   }
 
-  private async window(site: Site, interactive: boolean): Promise<Context & { win: BrowserWindow }> {
+  private async window(site: Site, interactive: boolean) {
     const ctx = await this.context(site)
     if (ctx.abort.signal.aborted || ctx.win) throw new WebsiteError('busy')
     const win = new BrowserWindow({
@@ -113,7 +113,7 @@ export class LocalWebsiteBrowser implements WebsiteBrowser {
       setTitle(site.url)
       win.webContents.on('did-navigate', (_event, url) => setTitle(url))
     }
-    return ctx as Context & { win: BrowserWindow }
+    return { ctx, win }
   }
 
   async open(site: Site, link?: string): Promise<void> {
@@ -134,8 +134,7 @@ export class LocalWebsiteBrowser implements WebsiteBrowser {
   async read(site: Site, link?: string): Promise<WebsitePage> {
     const url = websiteUrl(link ?? site.url, site.url)
     if (!url) throw new WebsiteError('list')
-    const ctx = await this.window(site, false)
-    const { win } = ctx
+    const { ctx, win } = await this.window(site, false)
     const web = win.webContents
     let status = 0
     web.on('did-navigate', (_event, _url, code) => { status = code })
@@ -146,7 +145,8 @@ export class LocalWebsiteBrowser implements WebsiteBrowser {
       if (status >= 400) throw new WebsiteError('network')
       for (let attempt = 0; ; attempt++) {
         if (!websiteUrl(web.getURL(), site.url)) throw new WebsiteError('login')
-        const data: WebsitePage = await web.executeJavaScriptInIsolatedWorld(1001, [{ code: WEBSITE_DOM }])
+        const code = link ? WEBSITE_DOM.detail : WEBSITE_DOM.list
+        const data: WebsitePage = await web.executeJavaScriptInIsolatedWorld(1001, [{ code }])
         if (data.login || ctx.redirected) throw new WebsiteError('login')
         if (attempt >= 4 || (link ? data.body.length > 60 : data.links.some(row => row.date))) return data
         await delay(400)

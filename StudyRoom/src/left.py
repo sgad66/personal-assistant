@@ -30,7 +30,7 @@ class Left:
         self.ring=np.asarray([sleeve(i,self.u,self.v) for i in range(6)])
         self.ringUV=np.asarray([uv(*p.T,CW,CH) for p in self.ring])
         self.hu,self.hv,self.htri=grid((-.48,-181,2.16,348),48,41)
-        self.bend=np.sin(np.pi*saturate(self.hu))**1.3
+        self.bend=saturate(np.sin(np.pi*saturate(self.hu)))**1.3
         # Palm and middle phalanx are distinct joints. These are the metacarpal
         # displacements from the wrist-index axis, measured on each cel.
         self.deflect=np.float32([-40.,-18.,26.,16.,62.,51.,0.])
@@ -91,7 +91,9 @@ class Left:
         if 140<=s.f<=217:
             i,j,a=interpolate(s.f,[(141,0),(148,0),(157,5),(183,5),(194,0),(201,0)])
             width=1.
-            offset=mix(self.deflect[0],self.deflect[5],ramp(.44,2.55,angle))
+            offset=mix(self.deflect[0],self.deflect[5],ramp(.91,2.18,angle))
+            if i==0 and a<.5 or j==0 and a>.5: offset=min(offset,-22)
+            else: offset=max(21.,offset)
         else:
             offset=mix(self.deflect[i],self.deflect[j],a)
         palm=handplane(self.hu,self.hv+self.bend*offset/width,w,angle,length,width)

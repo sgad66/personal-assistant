@@ -40,6 +40,7 @@ npm run dev
 | 周日程和冲突 | [WeekPage](../src/renderer/pages/WeekPage.tsx)、[周视图组装](../src/main/services/week-view-assembler.ts)、[日程服务](../src/main/services/schedule-service.ts)、[共享时间工具](../src/shared/time-kit.ts) |
 | 待办排期、天气和提醒 | [待办建议](../src/renderer/context/ErrandSuggestion.tsx)、[空档规则](../src/shared/context/errand-slots.ts)、[路线](../src/shared/context/travel.ts)、[天气查询](../src/main/web/weather.ts)、[天气提醒](../src/renderer/context/Weather.tsx)、[临时邀约](../src/main/gather/)、[护盾与节奏](../src/main/reminder/shield.ts)、[隐私与来源](../src/renderer/components/settings/DataSettings.tsx) |
 | AI 对话和模型配置 | [对话编排](../src/main/services/conversation-orchestrator.ts)、[上下文装配](../src/main/services/context-assembler.ts)、[AI 配置及模型解析](../src/main/ai/)和[服务商实现](../src/main/providers/) |
+| 网站监听 | [监控站网站面板](../src/renderer/components/WebsiteMonitor.tsx)、[调度和基线](../src/main/connectors/website-monitor.ts)、[隔离浏览器](../src/main/connectors/website-browser.ts)、[本地加密](../src/main/connectors/website-vault.ts) |
 | 复盘和近期焦点 | [复盘日记书](../src/renderer/components/home/ReviewBook.tsx)、[AI 复盘服务](../src/main/services/daily-review.ts)、[近期焦点](../src/renderer/components/home/FocusCloud.tsx) |
 | 专注模式、小浮窗和提醒 | [FocusPage](../src/renderer/pages/FocusPage.tsx)、[主进程专注计时](../src/main/focus-timer.ts)、[提醒调度和通知](../src/main/reminder/)、[提醒设置](../src/renderer/components/settings/NotifySettings.tsx) |
 | 本地存储、同步和手机端 | [应用服务装配](../src/main/app-context.ts)、[桌面存储](../src/main/storage/)、[同步服务和 Mobile API](../src/main/sync/)、[移动端工程](../mobile/) |
@@ -95,3 +96,5 @@ npm run dev
 日程辅助功能定向验证可运行 `npm test -- context-travel renderer-context web-access renderer-weather privacy-sandbox gather shield`。构建后运行 `npm run e2e -- tests/e2e/context-assistant.spec.ts`，使用独立资料、模拟天气、高德测试响应、手填路线和本机回环邀请，不需要真实密钥或对外发消息。可选的 `PA_TEST_SCREENSHOTS` 指向仓库外的截图目录。地图、个人日历订阅和好友投递的真实联网结果需单独核对。
 
 提交前复核变更，避免暂存 `.launcher/`、`.app-data/`、`out/`、凭据、真实对话与资料、生成的安装包。改变启动方式、模块入口或协作过程时，把本文和相关 README 段落随改动一起更新。
+
+网站监听用 `npm test -- website monitor-station`。构建后在 Windows 上运行 `npm run e2e -- tests/e2e/website-monitor.spec.ts`，测试在独立内存会话里提供模拟校园站点，临时隔离应用资料与本地加密目录。禁止用真实会话录制跟踪文件或提交登录资料。验证实际站点时请由本人手动完成认证，检查记录仅写结果。

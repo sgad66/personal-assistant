@@ -16,9 +16,10 @@ function deadlineOf(text: string): string | undefined {
   for (const line of text.split(/[。！？；\n]/)) {
     const keyword = line.search(/截止|截至|最迟|最后期限|务必于|提交时间|报名时间/)
     if (keyword < 0) continue
-    const after = line.slice(keyword, keyword + 85)
+    const after = line.slice(keyword, keyword + 85).split(/[，,]/)[0]!
     const dates = [...after.matchAll(new RegExp(date, 'g'))]
-    const value = dates.at(-1)?.[0] ?? line.slice(Math.max(0, keyword - 42), keyword).match(date)?.[0]
+    const range = dates.length > 1 && /至|到|[-~—～]/.test(after.slice(dates[0]!.index! + dates[0]![0].length, dates[1]!.index))
+    const value = dates[range ? 1 : 0]?.[0] ?? line.slice(Math.max(0, keyword - 42), keyword).match(date)?.[0]
     if (value) return value.trim()
   }
   return undefined
@@ -53,7 +54,7 @@ export async function readNotice(
           const text = await browser.attachment(source, link, format)
           if (!text) throw new Error()
           body += '\n' + text.slice(0, 6000)
-          ;(notice.attachments ??= []).push(title)
+          notice.attachments = [...(notice.attachments ?? []), title]
         } catch {
           notice.partial = true
         }

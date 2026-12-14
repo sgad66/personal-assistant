@@ -10,6 +10,7 @@
 .station-account-form input { flex: 1 1 186px; min-width: 0; font-size: 14px; }
 .station-account article { margin-top: 6px; font-size: 14px; }
 .website-form .station-fields label:last-child { flex: 0 1 140px; }
+.website-form .station-fields label:first-child { flex-basis: 300px; }
 .website-details { display: flex; gap: 8px; align-items: center; font-size: 13px; margin: 14px 0 6px; line-height: 1.6; }
 .website-details input { flex: none; accent-color: var(--accent); }
 .website-submit { margin-top: 14px; }
@@ -22,7 +23,7 @@
 .website-notice .station-fields { align-items: end; }
 .website-notice .station-fields label { flex-basis: 205px; }
 @container (max-width: 550px) {
-  .website-form .station-fields label, .website-form .station-fields label:last-child { flex: 1 1 100%; }
+  .website-form .station-fields label:nth-child(n) { flex: 1 1 100%; }
   .website-notice { padding-left: 10px; }
 }
 .station-email .connector-form {

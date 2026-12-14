@@ -6,27 +6,33 @@ import { tmpdir } from 'node:os'
 import type { PaBridge } from '@shared/ipc-contracts'
 
 // Serve a synthetic site entirely inside the isolated Electron session.
-async function fakeCampus(desktop: ElectronApplication) {
-  await desktop.evaluate(({ app }) => {
-    const fixture = { updated: false, expire: false }
+async function fakeCampus(desktop: ElectronApplication, attachment: string) {
+  await desktop.evaluate(({ app }, document) => {
+    const fixture = { updated: false, downloads: 0 }
     Object.assign(globalThis, { campusFixture: fixture })
     app.on('session-created', partition => {
       if (partition.getStoragePath()) return
       partition.protocol.handle('https', async req => {
         const url = new URL(req.url)
-        if (url.hostname !== 'campus.example') return new Response('', { status: 404 })
+        if (!['campus.example', 'auth.campus.example'].includes(url.hostname)) return new Response('', { status: 404 })
         const loggedIn = (await partition.cookies.get({ url: url.href })).some(c => c.name === 'session' && c.value === 'fixture-on-device')
-        const signIn = '<title>登录</title><input type="password"><button onclick="document.cookie=\'session=fixture-on-device; Path=/; Secure; SameSite=Lax\'; location.reload()">测试登录</button>'
+        const signIn = url.hostname === 'auth.campus.example'
+          ? '<title>登录</title><input type="password"><button onclick="document.cookie=\'session=fixture-on-device; Domain=campus.example; Path=/; Secure; SameSite=Lax\'; location.replace(\'https://campus.example/list.jsp\')">测试登录</button>'
+          : '<title>统一身份认证</title><script>location.replace("https://auth.campus.example/login")</script>'
+        if (url.pathname === '/notice.docx' && loggedIn) {
+          fixture.downloads++
+          return new Response(Buffer.from(document, 'base64'))
+        }
         const first = '<li><a href="/info/1.html">上期竞赛通知</a><span>2026-11-11</span></li>'
         const second = '<li><a href="/info/2.html">新一期竞赛通知</a><span>2026-12-14</span></li>'
         const list = '<ul>' + (fixture.updated ? second : '') + first + '</ul>'
-        const detail = '<article>通信竞赛报名截止时间：2026年12月20日 16:30。请认真阅读相关要求，准备好参赛材料后按通知指定的方式提交报名信息，逾期不再受理。</article>'
-        const html = !loggedIn || fixture.expire ? signIn : url.pathname.startsWith('/info/') ? detail : list
+        const detail = '<article>通信竞赛报名截止时间：2026年12月20日 16:30，结果于2026年12月25日公示。请认真阅读相关要求，准备好参赛材料后按通知指定的方式提交报名信息，逾期不再受理。<a href="/notice.docx">细则.docx</a></article>'
+        const html = !loggedIn ? signIn : url.pathname.startsWith('/info/') ? detail : list
         return new Response('<!doctype html><html><meta charset="utf-8">' + html + '</html>',
           { headers: { 'content-type': 'text/html; charset=utf-8' } })
       })
     })
-  })
+  }, attachment)
 }
 
 test('网站监听 · 手动认证、加密恢复、列表变化、待办和清除', async () => {
@@ -34,6 +40,8 @@ test('网站监听 · 手动认证、加密恢复、列表变化、待办和清�
   const root = mkdtempSync(join(tmpdir(), 'pa-campus-'))
   const profile = join(root, 'profile')
   const local = join(root, 'local')
+  const mediaTest = process.env.PA_TEST_WEBSITE_MEDIA
+  const attachment = mediaTest ? readFileSync(join(mediaTest, 'notice.docx')).toString('base64') : ''
   mkdirSync(profile)
   mkdirSync(local)
   writeFileSync(join(profile, 'monitor-state.json'), JSON.stringify({ settings: { checkinEnabled: false } }))
@@ -42,10 +50,10 @@ test('网站监听 · 手动认证、加密恢复、列表变化、待办和清�
     for (const restart of [false, true]) {
       const app = await electron.launch({
         args: ['--disable-backgrounding-occluded-windows', '--disable-features=CalculateNativeWinOcclusion', '.'],
-        env: { ...process.env, LOCALAPPDATA: local, PA_USER_DATA: profile, PA_SHARED_DIR: join(root, 'shared'), PA_SPLASH_MS: '100' }
+        env: { ...process.env, LOCALAPPDATA: local, PA_USER_DATA: profile, PA_SHARED_DIR: mediaTest || join(root, 'shared'), PA_SPLASH_MS: '100' }
       })
       try {
-        await fakeCampus(app)
+        await fakeCampus(app, attachment)
         const page = app.windows().find(w => w.url().startsWith('file:')) ??
           await app.waitForEvent('window', { predicate: w => w.url().startsWith('file:') })
         page.on('pageerror', err => failures.push(err.message))
@@ -80,9 +88,10 @@ test('网站监听 · 手动认证、加密恢复、列表变化、待办和清�
           await button('打开网站登录').click()
           const login = await opened
           await expect(login.getByText('测试登录')).toBeVisible()
+          expect(login.url()).toBe('https://auth.campus.example/login')
           expect(await login.evaluate(() => 'pa' in globalThis || 'require' in globalThis)).toBe(false)
           const isolated = await app.evaluate(({ BrowserWindow }) => {
-            const win = BrowserWindow.getAllWindows().find(w => w.webContents.getURL().startsWith('https://campus.example'))
+            const win = BrowserWindow.getAllWindows().find(w => w.webContents.getURL().startsWith('https://auth.campus.example'))
             return win?.webContents.session.getStoragePath() === null && !win.webContents.session.isPersistent()
           })
           expect(isolated).toBe(true)
@@ -104,6 +113,9 @@ test('网站监听 · 手动认证、加密恢复、列表变化、待办和清�
           await button('检查网站').click()
           const notice = sites.locator('.website-notice').filter({ hasText: '新一期竞赛通知' })
           await expect(notice.getByText(/截止时间参考/)).toContainText('2026年12月20日 16:30')
+          expect(await app.evaluate(() => (globalThis as typeof globalThis & { campusFixture: { downloads: number } }).campusFixture.downloads)).toBe(1)
+          if (mediaTest) await expect(notice.getByText('已读附件 · 细则.docx')).toBeVisible()
+          else await expect(notice.getByText(/部分正文或附件未能读取/)).toBeVisible()
           await expect(sites.getByText('登录状态已在本机加密保存')).toBeVisible()
           await page.setViewportSize({ width: 1150, height: 840 })
           await shot('website-list')
