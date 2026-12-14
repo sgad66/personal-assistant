@@ -35,6 +35,98 @@ async function fakeCampus(desktop: ElectronApplication, attachment: string) {
   }, attachment)
 }
 
+test('网站监听 · 旧北邮订阅经确认切换原网址，统一认证后保留设置并建立基线', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'pa-portal-'))
+  const local = join(root, 'local')
+  const profile = join(root, 'profile')
+  mkdirSync(local)
+  mkdirSync(profile)
+  writeFileSync(join(profile, 'monitor-state.json'), JSON.stringify({ settings: { checkinEnabled: false } }))
+  let app: ElectronApplication | undefined
+  try {
+    app = await electron.launch({
+      args: ['--disable-backgrounding-occluded-windows', '--disable-features=CalculateNativeWinOcclusion', '.'],
+      env: { ...process.env, PA_USER_DATA: profile, LOCALAPPDATA: local, PA_SHARED_DIR: join(root, 'shared'), PA_SPLASH_MS: '100' }
+    })
+    // Both protocols are served locally. No request or credential reaches the actual portal.
+    await app.evaluate(({ app }) => {
+      app.on('session-created', partition => {
+        if (partition.getStoragePath()) return
+        const origin = 'http://my.bupt.edu.cn'
+        const auth = 'https://auth.bupt.edu.cn/authserver/login'
+        const html = (body: string) => new Response('<!doctype html><meta charset="utf-8">' + body,
+          { headers: { 'content-type': 'text/html; charset=utf-8' } })
+        let failLoginFrame = true
+        partition.protocol.handle('https', req => {
+          if (req.url === auth) {
+            return html('<title>统一身份认证</title><iframe src="/authserver/cas/login-normal.html"></iframe>')
+          }
+          if (req.url === 'https://auth.bupt.edu.cn/authserver/cas/login-normal.html') {
+            // An empty 400 inside a 200 document previously left a permanently white login window.
+            if (failLoginFrame) {
+              failLoginFrame = false
+              return new Response('', { status: 400 })
+            }
+            return html('<button onclick="document.querySelector(\'form\').hidden=false">密码登录</button>' +
+              '<form hidden><input type="password"><button type="button" onclick="top.location.replace(\'http://my.bupt.edu.cn/return.jsp\')">模拟认证</button></form>')
+          }
+          return new Response('', { status: 503 })
+        })
+        partition.protocol.handle('http', async req => {
+          const url = new URL(req.url)
+          if (url.origin !== origin || req.method !== 'GET') return new Response('', { status: 403 })
+          if (url.pathname === '/return.jsp') {
+            await partition.cookies.set({ url: origin + '/', name: 'portal', value: 'fixture-only', httpOnly: true })
+          }
+          const loggedIn = (await partition.cookies.get({ url: origin + '/' })).some(c => c.name === 'portal')
+          if (!loggedIn) return Response.redirect(auth, 302)
+          return html('<ul><li><a href="/info/1.html">校园竞赛通知</a><span>2026-12-14</span></li></ul>')
+        })
+      })
+    })
+    const page = app.windows().find(w => w.url().startsWith('file:')) ??
+      await app.waitForEvent('window', { predicate: w => w.url().startsWith('file:') })
+    await page.getByText('跳过教程', { exact: true }).click()
+    await page.locator('.side-pages [data-page="station"]').click()
+    const panel = page.getByRole('region', { name: '网站监听' })
+    const button = (name: string) => panel.getByRole('button', { name, exact: true })
+    const url = 'https://my.bupt.edu.cn/list.jsp?urltype=tree.TreeTempUrl&wbtreeid=1154'
+    await button('添加网站').click()
+    await panel.getByLabel('通知列表网址').fill(url)
+    await panel.getByLabel('关注关键词').fill('竞赛')
+    await button('添加并检查').click()
+    await button('改用北邮原网址').click()
+    await expect(panel.getByLabel('通知列表网址')).toHaveValue(url.replace('https:', 'http:'))
+    await expect(panel.getByLabel('关注关键词')).toHaveValue('竞赛')
+    await expect(panel.getByLabel('网站检查频率')).toHaveValue('5')
+    const consent = panel.getByRole('checkbox', { name: /可信校园网/ })
+    await expect(consent).not.toBeChecked()
+    await button('保存并登录').click()
+    expect(await consent.evaluate(input => input.matches(':invalid'))).toBe(true)
+    await consent.check()
+    await button('保存并登录').click()
+    await expect(panel.getByRole('alert')).toContainText('北邮登录框未能加载')
+    await expect(panel.getByText('待登录', { exact: true })).toBeVisible()
+    const opened = app.waitForEvent('window')
+    await button('打开网站登录').click()
+    const login = await opened
+    const frame = login.frameLocator('iframe')
+    await frame.getByText('密码登录').click()
+    await expect(frame.locator('input[type="password"]')).toBeEditable()
+    expect(login.url()).toBe('https://auth.bupt.edu.cn/authserver/login')
+    await frame.getByText('模拟认证').click()
+    await expect(login.getByText('校园竞赛通知')).toBeVisible()
+    await login.close()
+    await expect(panel.getByText('首次记录', { exact: false })).toBeVisible()
+    await expect(panel.getByText('登录状态已在本机加密保存')).toBeVisible()
+    await expect(panel.getByText(/每 5 分钟.*竞赛/)).toBeVisible()
+    await expect(panel.getByRole('alert')).toHaveCount(0)
+  } finally {
+    await app?.close()
+    rmSync(root, { recursive: true, force: true, maxRetries: 5 })
+  }
+})
+
 test('网站监听 · 手动认证、加密恢复、列表变化、待办和清除', async () => {
   test.setTimeout(150000)
   const root = mkdtempSync(join(tmpdir(), 'pa-campus-'))

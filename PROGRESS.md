@@ -2,10 +2,13 @@
 
 ## 最新检查点
 
+- 2026-12-14 北京时间 · 邮箱截图续查，main / 1051706。新截图命中权限提示，但前版 disabled 匹配过宽，不能单凭该提示断言学校封禁 IMAP。收窄 email-errors.ts 仅明确 IMAP disabled 才报服务限制，LOGIN disabled 归认证拒绝，临时不可用归重试；两项回归新增，npm test -- tests/unit/email-errors.spec.ts tests/integration/connectors.spec.ts --no-cache --maxWorkers=2 --minWorkers=1 全部 14 项通过，diff --check 通过。前轮类型和构建已过，本轮仅正则与提示、测试变更。未实际连接用户邮箱、未访问凭据、未提交推送，保留并行合并状态。下一步 MAIL-1：同配置在独立邮件客户端做对照，区分账号服务限制和助手兼容问题。无在途操作。
+
+
 - 2026-12-14 北京时间 · 邮箱错误诊断，main / 1051706。用户确认使用授权码且 IMAP 已开；新增 email-errors.ts 分类结构化认证、响应码、网络和安全策略错误，connector-service 两个入口传完整异常，固定中文提示不回显响应或凭据；新增 email-errors.spec.ts 四例。未更改认证配置，未使用真实凭据。接手已有并行合并，保留冲突索引及他人改动，未提交或推送。四项测试和连接器八项通过，build 通过；首轮测试缓存写入 EPERM，改 --no-cache 跑全量。typecheck 与 build 通过；全量 --no-cache 结果 1156 通过、16 失败：13 项本机网络 EACCES、1 项连接测试超时、launcher-shared 符号链接 EPERM、local-ai 标题期望差异。四项新增及连接器八项均通过，未扩大修复无关模块。无在途操作。后续入口 TODO MAIL-1。
 
 
-- 2026-12-14 14:44 北京时间 · 网站监听 WS7–8，personal-assistant-main / main / 1051706（起点 1051706）。接续 41793e7、WS5–6 和工作区网站修订，仍有 0626e11 并行合并及邮件、指南变更。前轮认证页到达 200 和 DOM 就绪未核实控件，收到白屏报告。WS7 用 %TEMP%/pa-ws-login-1051706/ 独立新资料匿名复测可见控件和脱敏加载结果。见 TODO，未登录，未在真实账户操作。 保留并行交接，无手动提交推送。
+- 2026-12-14 14:56 北京时间 · 网站监听 WS7–8，personal-assistant-main / main / 2d99b29（起点 1051706）。并行合并 2d99b29，保留已有 WS5–6 和其他交接。WS7 外层 200 内嵌 400，WS8 调整见 WS 认证。前次临时验证发现扫码脚本另有两项 400，已限于指定脚本修复。新增登录框加载失败及恢复测试。%TEMP%/pa-ws-login-1051706/ 下 site2（12 项）、build2 通过，real 与 e2e 运行中，查看同名 .txt 和 .txt.exit。下步检查控件与回归。仅匿名独立资料。 保留并行交接，无手动提交推送。
 
 - 2026-12-14 北京时间 — 用户要求 push GitHub；personal-assistant-main / main / 7947220。接手时存在 PROGRESS.md、TODO.md 及网站模块 website-browser.ts、website-rules.ts、shared/website.ts 未提交改动，已查看普通与暂存 diff（暂存为空），保留进行中的网站工作。git fetch origin 失败：.git/FETCH_HEAD Permission denied；git push origin main 失败：本机代理 127.0.0.1 无法连接；单次禁用代理重试 push 失败：无法解析 github.com。未修改代理配置、未提交、未成功推送、未合并或强推，无在途操作。此前记录双方 main 分叉，网络与元数据写权限恢复后须先 fetch 核对并保留双方变更，再验证提交与推送。
 

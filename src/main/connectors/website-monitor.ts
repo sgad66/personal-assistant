@@ -176,7 +176,9 @@ export class WebsiteMonitor {
       if (!link && this.active(site)) await this.run([site], true)
     } catch (error) {
       if (this.active(site)) {
-        site.lastError = this.error(error).message
+        const failure = this.error(error)
+        site.lastError = failure.message
+        if (failure.kind === 'loginFrame') site.requiresLogin = true
         this.save()
       }
     } finally {

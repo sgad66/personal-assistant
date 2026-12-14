@@ -18,9 +18,37 @@ export function allowWebsiteRequest(target: URL, dest: URL, method: string, inte
   const read = method === 'GET' || method === 'HEAD'
   if (target.origin === BUPT_PORTAL) {
     if (dest.origin === BUPT_PORTAL) return read
-    return interactive && dest.protocol === 'https:' && (!mainFrame || dest.origin === BUPT_AUTH)
+    // Only the identity provider may accept form submissions. Other HTTPS assets are read-only.
+    return interactive && dest.protocol === 'https:' && (dest.origin === BUPT_AUTH || (!mainFrame && read))
   }
   return dest.protocol === 'https:' && (interactive || (read && dest.origin === target.origin))
+}
+
+const BUPT_LOGIN_FILES = BUPT_AUTH + '/authserver/cas/'
+export const BUPT_LOGIN_FRAME = BUPT_LOGIN_FILES + 'login-normal.html'
+
+// The public login UI is a separate document. Never change cookies on the outer
+// sign-in page, data requests, form submissions or callbacks.
+export function isBuptLoginFile({ method, url, resourceType }: { method: string; url: string; resourceType: string }): boolean {
+  if (method !== 'GET' || !url.startsWith(BUPT_AUTH + '/')) return false
+  if (resourceType === 'subFrame') return url === BUPT_LOGIN_FRAME
+  if (!['stylesheet', 'script', 'image', 'font'].includes(resourceType)) return false
+  const path = new URL(url).pathname
+  if (resourceType === 'script' && (path === '/js/qrcode.js' || path === '/js/mxsocket.js')) return true
+  return /^\/authserver\/cas\/[^;]+\.(?:css|js|woff2?|ttf|svg|ico|png|gif|jpe?g|webp)$/i.test(path)
+}
+
+export function withoutHeader<T>(headers: Record<string, T>, name: 'cookie' | 'set-cookie'): Record<string, T> {
+  const clean = { ...headers }
+  for (const key of Object.keys(clean)) if (key.toLowerCase() === name) delete clean[key]
+  return clean
+}
+
+export function isBuptQrSocket(url: string, frameUrl: string | undefined): boolean {
+  if (!frameUrl?.startsWith(BUPT_AUTH + '/')) return false
+  const socket = new URL(url)
+  return socket.origin === 'wss://app.bupt.edu.cn' && socket.pathname === '/sock/qrcode' &&
+    !socket.username && !socket.password
 }
 
 // Never accept a login callback or signed link as a reusable polling address.
@@ -46,9 +74,10 @@ export function websiteUrl(raw: string, base?: string): string | undefined {
 }
 
 export class WebsiteError extends Error {
-  constructor(readonly kind: 'login' | 'network' | 'list' | 'locked' | 'busy' | 'portal' | 'proxy' | 'tls' | 'timeout') {
+  constructor(readonly kind: 'login' | 'loginFrame' | 'network' | 'list' | 'locked' | 'busy' | 'portal' | 'proxy' | 'tls' | 'timeout') {
     super({
       login: '需要登录或登录已过期，请在本机打开网站完成认证。',
+      loginFrame: '北邮登录框未能加载。请检查校园网或学校 VPN 后重新打开网站登录。',
       network: '网站暂时不可达，请检查网址、校园网或学校提供的 VPN。',
       portal: '北邮门户的 HTTPS 连接失败。可在可信校园网内改用北邮原网址。',
       proxy: '无法通过系统代理连接网站，请检查代理和校园网连接。',

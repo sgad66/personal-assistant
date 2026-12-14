@@ -5,7 +5,10 @@ import { BUPT_AUTH, BUPT_PORTAL } from '@shared/website'
 import { captureDesktopScreen } from '../monitor/screen-capture'
 import { extractDocument } from '../providers/local-media'
 import { WEBSITE_DOM } from './website-dom'
-import { allowWebsiteRequest, WebsiteError, websiteLoadError, type WebsitePage, websiteTarget, websiteUrl } from './website-rules'
+import {
+  allowWebsiteRequest, BUPT_LOGIN_FRAME, isBuptLoginFile, isBuptQrSocket, WebsiteError, websiteLoadError,
+  type WebsitePage, websiteTarget, websiteUrl, withoutHeader
+} from './website-rules'
 import type { WebsiteVault } from './website-vault'
 
 interface Site { id: string; url: string }
@@ -58,7 +61,12 @@ export class LocalWebsiteBrowser implements WebsiteBrowser {
     isolated.setPermissionCheckHandler(() => false)
     isolated.setPermissionRequestHandler((_contents, _permission, done) => done(false))
     isolated.on('will-download', event => event.preventDefault())
-    isolated.webRequest.onBeforeRequest(({ url, method, resourceType }, done) => {
+    isolated.webRequest.onBeforeRequest(({ url, method, resourceType, frame }, done) => {
+      if (resourceType === 'webSocket') {
+        const qr = campus && ctx.interactive && !ctx.abort.signal.aborted && method === 'GET' &&
+          isBuptQrSocket(url, frame?.url)
+        return done({ cancel: !qr })
+      }
       const dest = websiteTarget(url, campus)
       const main = resourceType === 'mainFrame'
       const allow = dest && !ctx.abort.signal.aborted && allowWebsiteRequest(target, dest, method, ctx.interactive, main)
@@ -67,8 +75,19 @@ export class LocalWebsiteBrowser implements WebsiteBrowser {
     })
     // The legacy portal supplies HTML over HTTP. Only its HTTPS identity provider may run a login form.
     if (campus) {
-      isolated.webRequest.onHeadersReceived({ urls: [BUPT_PORTAL + '/*'] }, (request, done) => {
-        if (request.resourceType !== 'mainFrame' || request.statusCode !== 200) return done({})
+      // The CAS server can return a blank 400 for public files with session
+      // cookies. Keep these GETs anonymous in both directions.
+      const loginFiles = [BUPT_AUTH + '/authserver/cas/*', BUPT_AUTH + '/js/*']
+      isolated.webRequest.onBeforeSendHeaders({ urls: loginFiles }, (request, done) => {
+        if (!isBuptLoginFile(request)) return done({})
+        done({ requestHeaders: withoutHeader(request.requestHeaders, 'cookie') })
+      })
+      isolated.webRequest.onHeadersReceived({ urls: [BUPT_PORTAL + '/*', ...loginFiles] }, (request, done) => {
+        if (isBuptLoginFile(request)) {
+          return done({ responseHeaders: withoutHeader(request.responseHeaders ?? {}, 'set-cookie') })
+        }
+        // Error pages can include executable HTML too.
+        if (request.resourceType !== 'mainFrame' || !request.url.startsWith(BUPT_PORTAL + '/')) return done({})
         const headers = { ...request.responseHeaders }
         headers['Content-Security-Policy'] = ["default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'none'"]
         headers['Referrer-Policy'] = ['no-referrer']
@@ -151,6 +170,31 @@ export class LocalWebsiteBrowser implements WebsiteBrowser {
     const { win } = await this.window(site, true)
     return new Promise<void>((resolve, reject) => {
       win.once('closed', resolve)
+      if (new URL(site.url).origin === BUPT_PORTAL) {
+        // A successful navigation of the outer page does not mean the login iframe loaded.
+        let timer: NodeJS.Timeout | undefined
+        const failed = () => {
+          if (win.isDestroyed()) return
+          reject(new WebsiteError('loginFrame'))
+          win.destroy()
+        }
+        win.webContents.on('did-start-navigation', ({ url, isMainFrame }) => {
+          if (isMainFrame) clearTimeout(timer)
+          else if (url === BUPT_LOGIN_FRAME) {
+            clearTimeout(timer)
+            timer = setTimeout(failed, 20_000)
+          }
+        })
+        win.webContents.on('did-frame-navigate', (_event, address, status, _text, main) => {
+          if (main || address !== BUPT_LOGIN_FRAME) return
+          clearTimeout(timer)
+          if (status >= 400) failed()
+        })
+        win.webContents.on('did-fail-load', (_event, code, _text, address, main) => {
+          if (!main && address === BUPT_LOGIN_FRAME && code !== -3) failed()
+        })
+        win.once('closed', () => clearTimeout(timer))
+      }
       win.show()
       void win.loadURL(url).catch(error => {
         if (win.isDestroyed() || win.webContents.isLoading()) return

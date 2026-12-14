@@ -4,7 +4,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, vi } from 'vitest'
 import { BUPT_NOTICES } from '@shared/website'
-import { allowWebsiteRequest, websiteLoadError, websiteRows, websiteTarget, websiteUrl } from '@main/connectors/website-rules'
+import {
+  allowWebsiteRequest, BUPT_LOGIN_FRAME, isBuptLoginFile, isBuptQrSocket, websiteLoadError,
+  websiteRows, websiteTarget, websiteUrl, withoutHeader
+} from '@main/connectors/website-rules'
 import { WebsiteVault } from '@main/connectors/website-vault'
 
 it('网站登录只能使用安全地址，拒绝凭据、登录回调、内网 IP 与跨域详情', () => {
@@ -48,10 +51,45 @@ it('北邮兼容仅开放指定门户的只读请求和前台 HTTPS 统一认证
   expect(allowWebsiteRequest(portal, auth, 'GET', false, true)).toBe(false)
   expect(allowWebsiteRequest(portal, auth, 'POST', true, true)).toBe(true)
   expect(allowWebsiteRequest(portal, new URL('https://example.org/'), 'GET', true, true)).toBe(false)
+  expect(allowWebsiteRequest(portal, new URL('https://example.org/'), 'POST', true, false)).toBe(false)
+  expect(allowWebsiteRequest(portal, auth, 'POST', false, false)).toBe(false)
   const closed = websiteLoadError({ code: 'ERR_CONNECTION_CLOSED', message: 'ticket=sample' }, BUPT_NOTICES.replace('http:', 'https:'))
   expect(closed.kind).toBe('portal')
   expect(closed.message).not.toContain('ticket')
   expect(websiteLoadError({ code: 'ERR_CERT_DATE_INVALID' }, BUPT_NOTICES).kind).toBe('tls')
+})
+
+it('只有北邮公开登录框和静态文件隔离 Cookie，提交、回调与认证接口仍使用原会话', () => {
+  const frame = { url: BUPT_LOGIN_FRAME, method: 'GET', resourceType: 'subFrame' }
+  const css = { ...frame, url: 'https://auth.bupt.edu.cn/authserver/cas/css/main.css?v=1', resourceType: 'stylesheet' }
+  expect(isBuptLoginFile(frame)).toBe(true)
+  expect(isBuptLoginFile(css)).toBe(true)
+  for (const file of ['qrcode.js', 'mxsocket.js']) {
+    expect(isBuptLoginFile({ ...frame, resourceType: 'script', url: 'https://auth.bupt.edu.cn/js/' + file })).toBe(true)
+  }
+  for (const change of [
+    { resourceType: 'mainFrame' }, { method: 'POST' }, { url: frame.url + '?ticket=sample' },
+    { url: 'https://auth.bupt.edu.cn/authserver/login' }, { url: frame.url.replace('auth.', 'other.') },
+    { url: 'https://auth.bupt.edu.cn/js/session.js', resourceType: 'script' },
+    { ...css, resourceType: 'xhr' }, { ...css, url: 'https://auth.bupt.edu.cn/authserver/session.css' }
+  ]) expect(isBuptLoginFile({ ...frame, ...change })).toBe(false)
+  const request = { Cookie: 'synthetic', Accept: 'text/html' }
+  expect(withoutHeader(request, 'cookie')).toEqual({ Accept: 'text/html' })
+  expect(request.Cookie).toBe('synthetic')
+  expect(withoutHeader({ 'SET-cookie': ['synthetic'], 'Content-Security-Policy': ['test'] }, 'set-cookie'))
+    .toEqual({ 'Content-Security-Policy': ['test'] })
+})
+
+it('北邮扫码连接限认证页发起并严格匹配学校加密通道', () => {
+  const qr = 'wss://app.bupt.edu.cn/sock/qrcode?test=1'
+  expect(isBuptQrSocket(qr, BUPT_LOGIN_FRAME)).toBe(true)
+  expect(isBuptQrSocket(qr, BUPT_NOTICES)).toBe(false)
+  expect(isBuptQrSocket(qr, undefined)).toBe(false)
+  expect(isBuptQrSocket(qr, 'https://auth.bupt.edu.cn.example/')).toBe(false)
+  for (const invalid of ['ws://app.bupt.edu.cn/sock/qrcode', 'wss://app.bupt.edu.cn/sock/qrcode/other',
+    'wss://other.bupt.edu.cn/sock/qrcode', 'wss://app.bupt.edu.cn:1234/sock/qrcode']) {
+    expect(isBuptQrSocket(invalid, BUPT_LOGIN_FRAME)).toBe(false)
+  }
 })
 
 it('系统加密不可用时不落盘，已有密文无法解密时保留，清除仅删除当前来源', () => {

@@ -13,7 +13,7 @@ function SiteForm({ site, initialUrl, disabled, submit, cancel }: {
   const [url, setUrl] = useState(initialUrl ?? site?.url ?? '')
   const [name, setName] = useState(site?.name ?? '')
   const changing = site && site.url !== url.trim()
-  const campus = buptListAddress(url.trim()) === url.trim()
+  const campus = /^http:/i.test(url.trim()) && !!buptListAddress(url)
   const campusLogin = campus && (!site || changing)
   return <form className="station-account website-form" onSubmit={e => {
     e.preventDefault()
@@ -112,7 +112,8 @@ function Site({ site, disabled, submit, check }: {
   const { id, browsing, checking, updates, session } = site
   const [panel, setPanel] = useState<'edit' | 'campus' | 'clear' | 'remove'>()
   const campusAddress = buptListAddress(site.url)
-  const canSwitch = campusAddress && site.url !== campusAddress && site.lastError && !site.lastSyncAt
+  const canSwitch = campusAddress && site.url !== campusAddress && site.lastError &&
+    !site.lastSyncAt && !site.requiresLogin && session === 'none'
   const [expanded, setExpanded] = useState(false)
   const busy = disabled || checking || browsing
   const status = browsing ? '窗口已打开' : checking ? '正在检查…' : site.requiresLogin ? '待登录' :
