@@ -7,7 +7,7 @@ import FocusScenes, { loadSceneSettings } from '../focus/FocusScenes'
 import { FocusDigits, FocusIcon } from '../focus/FocusDial'
 import { catalog, matchScene } from '../focus/scenes'
 import { usePreferencesStore } from '../stores/preferences-store'
-import { useShieldStore } from '../stores/shield-store'
+import ShieldSwitch from '../components/ShieldSwitch'
 import { readAssignments } from '../components/home/AssignmentTodos'
 import { estimate, readProgress, resumeRequest, type Progress } from '../focus-progress'
 import FocusReview from './FocusReview'
@@ -128,9 +128,6 @@ const presets = [15, 25, 45]
 export default function FocusPage({ onExit }: { readonly onExit: () => void }): React.ReactElement {
   const style = usePreferencesStore(state => state.uiStyle)
   const { timer, now, error, setError } = useFocusTimer()
-  const shield = useShieldStore(s => s.view)
-  const shieldBusy = useShieldStore(s => s.busy)
-  const shieldOn = !!shield?.enabled && !shield.pausedUntil
   const currentWeek = getWeekStart(now)
   const [week, setWeek] = useState<WeekView>()
   const [scheduleError, setScheduleError] = useState('')
@@ -267,16 +264,7 @@ export default function FocusPage({ onExit }: { readonly onExit: () => void }): 
           </button>
         )}
         <div className="focus-current-clock">
-          {shield && <button type="button" role="switch" className="focus-button focus-shield"
-            aria-label="专注护盾" aria-checked={shieldOn} disabled={shieldBusy}
-            title={shield.pausedUntil ? '恢复专注护盾' : shieldOn ? '关闭专注护盾' : '开启专注护盾'}
-            onClick={async () => {
-              const ok = await useShieldStore.getState().act(shield.pausedUntil ? { kind: 'resume' } : { kind: 'enabled', value: !shieldOn })
-              setError(ok ? '' : useShieldStore.getState().error ?? '护盾操作失败，请重试。')
-            }}>
-            <Icon name="shield" size={17} />
-            {shield.pausedUntil ? '恢复护盾' : shieldOn ? '护盾已开' : '专注护盾'}
-          </button>}
+          <ShieldSwitch placement="focus" onResult={setError} />
           <span>{formatDateLabel(now)}</span>
           <time dateTime={formatTime(now)}>{formatTime(now)}</time>
         </div>
