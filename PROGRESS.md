@@ -2,7 +2,7 @@
 
 ## 最新检查点
 
-- 2026-12-14 16:55 北京时间 · 监控布局 · personal-assistant-main / main / ccd1d5f（起点 3c9208e，接手时干净）。监控布局 MON-1 自动提交 ccd1d5f，MON-2 和 MON-3 见架构与决定 MON，编辑、指南和测试仍在本地，未手动提交或推送。定向 npm test -- monitor-station station-search website weread connectors privacy-sandbox（56 项）、build2 通过，type2 发现未用导入，清理后 type3 通过。结果在 %TEMP%/pa-station-3c9208e。下一步 npm run e2e -- tests/e2e/monitor-station.spec.ts --trace=off（ui1.txt），检查隔离 Electron 的三主题和检索编辑。Browser plugin not available。仍需全量、桌面回归和最终构建，无其他在途或阻塞。
+- 2026-12-14 17:04 北京时间 · 监控布局 · personal-assistant-main / main / 1ef1184（起点 3c9208e，接手时干净）。MON-1–3 已完成。目标为四区快速检索与就地修改、三主题适配，入口见架构「监控站」「监控来源编辑」和决定 MON。自动提交 ccd1d5f、1ef1184。窄窗换行、空结果重名、搜索定位、保留筛选与暗色及并发验证等后续改动在 StationControls、MonitorPage、monitor-page.css、桌面与连接器测试、README、docs/development 和记录中，未手动提交或推送。npm run typecheck、npm run build、npm test -- --maxWorkers=4 --minWorkers=1（156 文件 1196 项）、npm run e2e -- tests/e2e/monitor-station.spec.ts tests/e2e/website-monitor.spec.ts tests/e2e/desktop.spec.ts -g "监控站|网站监听|使用指南" --trace=off（7 项）及 diff --check 通过。证据 %TEMP%/pa-station-3c9208e/QA.md 及同目录 {type4,build4,all1,desktop2}.txt。Playwright Electron 隔离资料核对经典明暗、像素、星云，1536×1024 与 390×800。未测真实账号或外网服务，无在途和阻塞。新版从系统托盘完整退出后重新启动，进入监控站。
 
 ## 近期里程碑
 

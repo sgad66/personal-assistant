@@ -44,7 +44,7 @@ export function StationToolbar({ section, select, plugins, query, search }: {
 export function StationHeading({ icon, children, count }: {
   icon: IconName; children: React.ReactNode; count: number
 }) {
-  return <h2><i><Icon name={icon} size={21}/></i>{children}<span>{count} 个来源</span></h2>
+  return <h2><i><Icon name={icon} size={21}/></i>{children}<span>{count}<span> 个来源</span></span></h2>
 }
 
 export function StationAdd({ label, open, disabled, toggle }: {

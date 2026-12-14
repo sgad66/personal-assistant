@@ -141,6 +141,15 @@ describe('消息连接器', () => {
     expect(ingest).not.toHaveBeenCalled()
   })
 
+  it('验证过程中断开邮箱，迟到的授权结果不会恢复连接', async () => {
+    mocks.lock.mockResolvedValue({ release: vi.fn() })
+    await service.connectEmail({ ...email, stationOnly: true })
+    const saving = service.editSource({ kind: 'email', account: email.email, password: 'replacement' })
+    await service.disconnect('email')
+    expect((await saving).ok).toBe(false)
+    expect(service.view().items.find(item => item.id === 'email')?.state).toBe('off')
+  })
+
   it('定时检查失败可重试，批量新邮件只保留最近 20 封，合并提醒不带主题', async () => {
     vi.useFakeTimers()
     service.stop()

@@ -59,6 +59,7 @@ function EmailMonitor({ view, disabled, onView, hidden, updates, searching }: {
   const [pending, setPending] = useState(false)
   const [notice, setNotice] = useState<{ ok: boolean; message: string; checkedAt?: number }>()
   const mail = view.items.find(item => item.id === 'email')
+  const account = mail?.account ?? ''
   const busy = pending || disabled
   const api = window.pa.connectors
 
@@ -97,11 +98,11 @@ function EmailMonitor({ view, disabled, onView, hidden, updates, searching }: {
             <button className="btn btn-quiet btn-sm" disabled={busy} onClick={() => setRemoving(false)}>取消</button>
             <button className="btn btn-quiet btn-sm" disabled={busy} onClick={() => void run(() => api.disconnect('email'))}>确认断开邮箱</button>
           </> : <>
-            <button className="btn btn-quiet btn-sm" disabled={busy || !!editing} onClick={() => void run(() => api.checkFeeds('email'))}>
+            <button className="btn btn-quiet btn-sm" disabled={busy || editing === account} onClick={() => void run(() => api.checkFeeds('email'))}>
               <Icon name="search" size={16}/>{pending && !editing ? '检查中…' : '检查新邮件'}
             </button>
             <button className="icon-button" title="更新邮箱授权码" aria-label="更新邮箱授权码" disabled={busy}
-              aria-expanded={editing === mail.account} onClick={() => { setEditing(editing ? '' : mail.account!); setNotice(undefined) }}>
+              aria-expanded={editing === account} onClick={() => { setEditing(editing === account ? '' : account); setNotice(undefined) }}>
               <Icon name="pencil" size={16}/>
             </button>
             <button className="icon-button" title="断开邮箱" aria-label="断开邮箱" disabled={busy}
@@ -140,12 +141,12 @@ function EmailMonitor({ view, disabled, onView, hidden, updates, searching }: {
     {notice && notice.checkedAt === mail?.lastSyncAt && (!mail?.lastError || removing || editing) &&
       <p role={notice.ok ? 'status' : 'alert'}>{notice.message}</p>}
     {!!updates.length && <div className="station-mail-list">
-      {(searching || expanded ? updates : updates.slice(0, 3)).map(({ subject, sender, time }, i) =>
+      {(searching || expanded ? updates : updates.slice(0, 2)).map(({ subject, sender, time }, i) =>
         <article key={i}>
           <div><strong>{subject}</strong><p>{sender}</p></div>
           <time>{date(time)}</time>
         </article>)}
-      {!searching && updates.length > 3 && <button className="btn btn-quiet btn-sm" aria-expanded={expanded}
+      {!searching && updates.length > 2 && <button className="btn btn-quiet btn-sm" aria-expanded={expanded}
         onClick={() => setExpanded(!expanded)}>{expanded ? '收起' : '查看最近 ' + updates.length + ' 封'}</button>}
     </div>}
   </section>
@@ -348,6 +349,7 @@ function WechatResult({ result }: { result: WechatLatest }): React.ReactElement 
 }
 
 export default function MonitorPage(): React.ReactElement {
+  const page = React.useRef<HTMLElement>(null)
   const [view, setView] = useState<ConnectorsView>()
   const [section, setSection] = useState<StationSection>('all')
   const [query, setQuery] = useState('')
@@ -431,12 +433,19 @@ export default function MonitorPage(): React.ReactElement {
   const pluginsVisible = !!plugins.length && visible('plugins', true)
   const count = [sitesVisible, sourcesVisible, publishersVisible, messagesVisible].filter(Boolean).length
   const selectedSource = sources.find(feed => feed.id === selected)
-  const filtered = selectedSource ? [selectedSource] : sources
-  const updates = filtered
+  const filtered = useMemo(() => selectedSource ? [selectedSource] : sources, [sources, selectedSource])
+  const updates = useMemo(() => filtered
     .flatMap(feed => (feed.updates ?? []).map(update => ({ feed, ...update })))
-    .sort((a, b) => b.time - a.time)
+    .sort((a, b) => b.time - a.time), [filtered])
   const settings = view?.station
+  function select(next: StationSection) {
+    setNotice('')
+    setSection(next)
+    page.current?.scrollTo(0, 0)
+  }
   function search(text: string) {
+    page.current?.scrollTo(0, 0)
+    setNotice('')
     setQuery(text)
     setSelected('')
     setShowAllUpdates(false)
@@ -448,10 +457,9 @@ export default function MonitorPage(): React.ReactElement {
   function savedSource(result: ConnectorActionResult) {
     setView(result.view)
     setNotice(result.message)
-    if (searching) search('')
   }
   const previewUpdates = !searching && active === 'all' && updates.length > 3
-  return <main className="page station">
+  return <main className="page station" ref={page}>
     <header className="page-top">
       <div className="page-top-copy"><h1>监控站</h1>
         {settings && <p>{STATION_INTERVALS[settings.intervalMinutes]}{view?.websites?.length ? '（网站单独设置）' : ''} · {STATION_NOTIFICATIONS[settings.notification]}</p>}
@@ -461,10 +469,9 @@ export default function MonitorPage(): React.ReactElement {
           <Icon name="panel" size={16}/>插件市场
         </button>
         <MonitorPluginImport plugins={view?.plugins} disabled={busy || !view} onInstalled={result => {
-          setView(result.view)
-          setNotice(result.message)
           setSection('plugins')
           search('')
+          savedSource(result)
         }}/>
         <button className="btn btn-quiet" data-guide="interval" onClick={() => openSettings('notify')}>
           <Icon name="settings" size={16}/>监控设置
@@ -474,12 +481,12 @@ export default function MonitorPage(): React.ReactElement {
         </button>
       </div>
     </header>
-    <StationToolbar section={active} select={setSection} plugins={hasPlugins} query={query} search={search}/>
+    <StationToolbar section={active} select={select} plugins={hasPlugins} query={query} search={search}/>
     {notice && <p role="status">{notice}</p>}
     {searching && !count && !pluginsVisible && <div className="station-no-match">
       <p role="status">没有找到匹配的来源或动态</p>
-      {active !== 'all' && <button className="btn btn-quiet btn-sm" onClick={() => setSection('all')}>搜索全部分类</button>}
-      <button className="btn btn-quiet btn-sm" onClick={() => search('')}>清空搜索</button>
+      {active !== 'all' && <button className="btn btn-quiet btn-sm" onClick={() => select('all')}>搜索全部分类</button>}
+      <button className="btn btn-quiet btn-sm" onClick={() => { setSection('all'); search('') }}>查看全部监控</button>
     </div>}
     {view && results && <div className="station-grid" data-split={count > 1}>
       <WebsiteMonitor view={view} hidden={!sitesVisible} matches={results.sites} searching={searching}
@@ -524,7 +531,7 @@ export default function MonitorPage(): React.ReactElement {
                 </div>
               </div>
               <p>{feed.lastSyncAt ? date(feed.lastSyncAt) + ' 检查' : '尚未查询'} · {repoEvent(feed.url) === 'pulls'
-                ? '本站未读 ' + (feed.updates?.length ?? 0) : repoEvent(feed.url) === 'commits' ? '仅最新提交' : '已收 ' + feed.received + ' 条'}</p>
+                ? (searching ? '匹配未读 ' : '本站未读 ') + (feed.updates?.length ?? 0) : repoEvent(feed.url) === 'commits' ? '仅最新提交' : '已收 ' + feed.received + ' 条'}</p>
               {!!feed.keywords.length && <p>关键词 · {feed.keywords.join('、')}</p>}
               {feed.lastError && <p role="alert">拉取失败 · {feed.lastError}</p>}
               {editing === feed.id && <StationSourceEditor source={feed} disabled={busy}
@@ -538,7 +545,7 @@ export default function MonitorPage(): React.ReactElement {
               </div>}
             </article>)}
           </div>
-          <div>
+          <div className="station-latest">
             <div className="station-foot">
               <h3>最新动态</h3>
               {sources.length > 1 && <select aria-label="筛选监控源" value={selectedSource?.id ?? ''} onChange={e => setSelected(e.target.value)}>
