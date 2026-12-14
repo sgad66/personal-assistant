@@ -26,6 +26,7 @@ import { isGithubSource, repoEvent, type RepoEvent } from '@shared/monitor-sourc
 import type { FeedUpdate, StationSettings, WechatArticle, WechatLatest, WeReadAccount } from '@shared/connectors'
 import { WeRead, isWeReadAccount } from './weread'
 import { WeReadSessionStore } from './weread-session'
+import { preparePlugin, queryPlugin, restorePlugins, type InstalledPlugin } from './monitor-plugin'
 import { isSafeFetchUrl } from '@shared/web/rules'
 import type { Incoming } from '../concierge/inbox'
 import { fetchPublicUrl, readLimitedText } from '../web/public-fetch'
@@ -111,6 +112,7 @@ interface StoredState {
   email?: EmailConfig
   feishu?: FeishuConfig
   feeds?: FeedConfig[]
+  plugins?: InstalledPlugin[]
 }
 
 interface FeishuSender {
@@ -185,6 +187,7 @@ export class ConnectorService {
       return {
         version: 1,
         station: stationSettings(raw.station),
+        plugins: restorePlugins(raw.plugins),
         stationUnread: typeof raw.stationUnread === 'string' ? raw.stationUnread : undefined,
         lastStationCheck: Number.isFinite(raw.lastStationCheck) ? raw.lastStationCheck : undefined,
         articles: Object.fromEntries(Object.entries(raw.articles ?? {}).filter(([, article]) =>
@@ -654,8 +657,36 @@ export class ConnectorService {
     ]
     return {
       items, emailPresets: EMAIL_PRESETS, emailUpdates: email?.updates ?? [], feeds: feeds.map(toFeedView), weReadAccounts: this.accounts,
+      plugins: (this.state.plugins ?? []).map(({ code: _code, ...view }) => view),
       station: this.station, stationUnread: this.state.stationUnread, articles: this.state.articles ?? {}
     }
+  }
+
+  async installPlugin(source: unknown, replace: unknown = false): Promise<ConnectorActionResult> {
+    let plugin: InstalledPlugin
+    try {
+      plugin = await preparePlugin(source)
+    } catch (error) {
+      return this.result(false, error instanceof Error ? error.message : '插件校验失败')
+    }
+    const plugins = this.state.plugins ?? []
+    const previous = plugins.find(item => item.id === plugin.id)
+    if (previous && replace !== true) return this.result(false, '此 ID 的插件已存在，请确认是否替换')
+    if (previous) plugin.enabled = previous.enabled
+    const next = [plugin, ...plugins.filter(item => item !== previous)]
+    if (!this.persist({ ...this.state, plugins: next })) return this.result(false, '无法保存插件，请检查资料目录权限')
+    return this.result(true, (previous ? '已替换插件 · ' : '已导入插件 · ') + plugin.name)
+  }
+
+  managePlugin(id: unknown, action: unknown): ConnectorActionResult {
+    const plugins = this.state.plugins ?? []
+    const current = plugins.find(item => item.id === id)
+    if (!current) return this.result(false, '找不到此插件')
+    if (action !== 'pause' && action !== 'resume' && action !== 'remove') return this.result(false, '未知插件操作')
+    const next = action === 'remove' ? plugins.filter(item => item !== current)
+      : plugins.map(item => item === current ? { ...item, enabled: action === 'resume' } : item)
+    if (!this.persist({ ...this.state, plugins: next })) return this.result(false, '无法保存更改，请检查资料目录权限')
+    return this.result(true, { pause: '已暂停', resume: '已启用', remove: '已卸载' }[action] + ' · ' + current.name)
   }
 
   addFeed(input: unknown): ConnectorActionResult {
@@ -746,9 +777,10 @@ export class ConnectorService {
   async checkFeeds(id?: unknown): Promise<ConnectorActionResult> {
     if (this.stationChanges || this.disposed) return this.result(false, '正在监测，请稍候')
     const feeds = (this.state.feeds ?? []).filter(feed => id === undefined || feed.id === id)
+    const plugins = (this.state.plugins ?? []).filter(plugin => plugin.enabled && (id === undefined || id === 'plugin:' + plugin.id))
     const accounts = id === undefined && this.weRead.connected ? this.accounts : []
     const email = id === undefined || id === 'email' ? this.state.email : undefined
-    if (!feeds.length && !accounts.length && !email) {
+    if (!feeds.length && !accounts.length && !email && !plugins.length) {
       return this.result(false, id === undefined ? '请先添加监控源，或点击「查询最新推文」登录微信读书' : '未找到该监控源')
     }
     const changes: string[] = []
@@ -756,6 +788,26 @@ export class ConnectorService {
     let failed = 0
     try {
       const mailCheck = email && this.syncEmail(email)
+      for (const plugin of plugins) {
+        if (this.disposed || !this.state.plugins?.includes(plugin)) continue
+        try {
+          const items = await queryPlugin(plugin)
+          if (this.disposed || !this.state.plugins?.includes(plugin)) continue
+          if (plugin.lastSyncAt !== undefined) {
+            for (const item of items) {
+              const old = plugin.items.find(previous => previous.id === item.id)
+              if (!old || old.title !== item.title || old.link !== item.link) changes.push(plugin.name + ' · ' + item.title)
+            }
+          }
+          plugin.items = items
+          plugin.lastSyncAt = this.clock()
+          delete plugin.lastError
+        } catch (error) {
+          if (!this.state.plugins?.includes(plugin)) continue
+          failed++
+          plugin.lastError = error instanceof Error ? error.message : '插件监测失败'
+        }
+      }
       for (const feed of feeds) {
         if (this.disposed || !this.state.feeds?.includes(feed)) continue
         try {
@@ -786,8 +838,8 @@ export class ConnectorService {
     } finally {
       this.stationChanges = undefined
     }
-    if (failed) return this.result(false, failed + ' 个来源检查失败，请查看对应来源的连接状态')
-    if (email && !feeds.length && !accounts.length) return this.result(true, changes[0] ?? '暂无新邮件')
+    if (failed) return this.result(false, failed + ' 个来源检查失败，请查看对应来源的提示')
+    if (email && !feeds.length && !accounts.length && !plugins.length) return this.result(true, changes[0] ?? '暂无新邮件')
     return this.result(true, changes.length ? '检测到 ' + changes.length + ' 条更新' : '监测完成')
   }
 

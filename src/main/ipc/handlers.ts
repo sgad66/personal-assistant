@@ -713,6 +713,10 @@ export function registerIpcHandlers(ctx: AppContext): void {
   })
 
   ipcMain.handle(IPC_CHANNELS.connectorsGetView, () => ctx.connectors.view())
+  ipcMain.handle(IPC_CHANNELS.connectorsInstallPlugin, (_event, source: unknown, replace: unknown) =>
+    ctx.connectors.installPlugin(source, replace))
+  ipcMain.handle(IPC_CHANNELS.connectorsManagePlugin, (_event, id: unknown, action: unknown) =>
+    ctx.connectors.managePlugin(id, action))
 
   ipcMain.handle(IPC_CHANNELS.connectorsConnectEmail, (_event, input: unknown) =>
     ctx.connectors.connectEmail(input)

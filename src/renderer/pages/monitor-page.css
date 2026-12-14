@@ -40,7 +40,16 @@
 .station h2 { font-size: 17px; margin: 0; }
 .station h2 span { font-size: 12px; line-height: 20px; padding: 0 7px; border-radius: 10px; }
 .station h3 { font-size: 15px; margin: 0; }
-.station h3 small { margin-left: 10px; font-weight: 400; color: var(--muted); }
+.station h3 small, .station-link small, .station time { color: var(--muted); font-weight: 400; font-size: 12px; }
+.station h3 small, .station-link small { margin-left: 8px; }
+.station .station-import { width: min(490px, calc(100vw - 32px)); margin: auto; color: var(--ink); }
+.station-import::backdrop { background: rgb(12 20 24 / 38%); }
+.station-import > p { margin: 14px 0; }
+.station-import > .station-actions { margin-top: 18px; }
+.station-example { margin-top: 20px; padding-top: 12px; border-top: 1px solid var(--line); }
+.station-import textarea { display: block; width: 100%; height: 160px; font: inherit; }
+.station-preview { margin-top: 14px; background: var(--paper); border-radius: 10px; padding: 14px 16px; }
+.station-preview strong { display: block; margin-top: 12px; font-size: 13px; }
 .station p { color: var(--muted); font-size: 13px; line-height: 1.7; margin: 5px 0; }
 .station .station-actions [aria-pressed="true"], .station [role="status"] {
   background: var(--accent-soft);
@@ -110,4 +119,8 @@
 }
 @container (max-width: 500px) {
   .station-email .connector-form { grid-template-columns: minmax(0, 1fr); }
+}
+@container (max-width: 440px) {
+  .station .page-top > .station-actions { gap: 6px; }
+  .station .page-top .btn { padding-inline: 8px; font-size: 12px; gap: 4px; }
 }

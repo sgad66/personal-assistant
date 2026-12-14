@@ -356,6 +356,8 @@ const api: PaBridge = {
       ipcRenderer.invoke(IPC_CHANNELS.screenshotsOpenArchiveFolder) as Promise<{ readonly opened: boolean }>
   },
   connectors: {
+    installPlugin: (source, replace) => ipcRenderer.invoke(IPC_CHANNELS.connectorsInstallPlugin, source, replace),
+    managePlugin: (id, action) => ipcRenderer.invoke(IPC_CHANNELS.connectorsManagePlugin, id, action),
     getView: () => ipcRenderer.invoke(IPC_CHANNELS.connectorsGetView) as Promise<ConnectorsView>,
     connectEmail: (input: EmailConnectInput) =>
       ipcRenderer.invoke(IPC_CHANNELS.connectorsConnectEmail, input) as Promise<ConnectorActionResult>,

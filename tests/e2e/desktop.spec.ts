@@ -14,8 +14,9 @@ function nextWeekDate(offset: number): string {
 
 async function withDesktop(run: (page: Page, app: ElectronApplication) => Promise<void>): Promise<void> {
   const dir = mkdtempSync(join(tmpdir(), 'pa-desktop-flow-'))
-  // Scheduled check-ins run at startup and would replace the empty conversation.
+  // Both check-ins and daily summaries can populate the empty conversation on startup.
   writeFileSync(join(dir, 'monitor-state.json'), JSON.stringify({ settings: { checkinEnabled: false } }))
+  writeFileSync(join(dir, 'data.json'), JSON.stringify({ careSettings: { enabled: false } }))
   const app = await electron.launch({
     args: ['.'],
     env: { ...process.env, PA_USER_DATA: dir, PA_SHARED_DIR: join(dir, 'shared'), PA_SPLASH_MS: '100' }
@@ -33,6 +34,59 @@ async function withDesktop(run: (page: Page, app: ElectronApplication) => Promis
     rmSync(dir, { recursive: true, force: true, maxRetries: 5 })
   }
 }
+
+test('监控站导入本地插件、复制开发文档、监测、暂停和卸载', async () => {
+  await withDesktop(async (page, app) => {
+    await app.evaluate(() => {
+      const original = globalThis.fetch
+      let version = 0
+      globalThis.fetch = async (url, options) => String(url) === 'https://registry.npmjs.org/typescript/latest'
+        ? Response.json({ version: '5.8.' + ++version }) : original(url, options)
+    })
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, 'clipboard', { value: {
+        async writeText(content: string) {
+          if (!content.includes('function parse({ text })') || !content.includes('apiVersion')) throw Error('文档缺少示例')
+        }
+      } })
+    })
+    await page.locator('.side-pages [data-page="station"]').click()
+    const open = page.getByRole('button', { name: '导入插件' })
+    const dialog = page.getByRole('dialog', { name: '导入监控插件' })
+    const picker = dialog.locator('input[type="file"]')
+    const installed = page.getByRole('region', { name: '我的插件' })
+    await open.click()
+    await dialog.getByText('复制开发文档').click()
+    await expect(dialog.getByText('已复制开发文档')).toBeVisible()
+    await picker.setInputFiles({ name: 'invalid.monitor.js', mimeType: 'text/javascript', buffer: Buffer.from('not a plugin') })
+    await expect(dialog.getByRole('alert')).toContainText('缺少')
+    await dialog.getByText('预览示例').click()
+    await expect(dialog.getByText('https://registry.npmjs.org/typescript/latest')).toBeVisible()
+    await dialog.getByText('取消').click()
+    await expect(installed).toHaveCount(0)
+    await open.click()
+    await picker.setInputFiles('examples/typescript.monitor.js')
+    await dialog.getByText('确认导入').click()
+    await expect(installed.getByText(/尚未监测/)).toBeVisible()
+    await installed.getByRole('button', { name: '监测', exact: true }).click()
+    await expect(installed.getByText(/TypeScript 5.8.1/)).toBeVisible()
+    await page.getByText('立即监测').click()
+    await expect(installed.getByText(/TypeScript 5.8.2/)).toBeVisible()
+    await installed.getByText('暂停', { exact: true }).click()
+    await expect(installed.getByText('启用')).toBeVisible()
+    await page.setViewportSize({ width: 420, height: 680 })
+    await open.click()
+    await picker.setInputFiles('examples/typescript.monitor.js')
+    await expect(dialog.getByText('确认替换')).toBeVisible()
+    expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+    await page.keyboard.press('Escape')
+    await expect(installed.getByText(/TypeScript 5.8.2/)).toBeVisible()
+    expect(await page.locator('.station').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+    await installed.getByRole('button', { name: /卸载 TypeScript/ }).click()
+    await installed.getByText('确认卸载').click()
+    await expect(installed).toHaveCount(0)
+  })
+})
 
 test('监控站校验公众号地址，按全称监控 GitHub，切换通知并查看未读', async () => {
   await withDesktop(async (page, app) => {

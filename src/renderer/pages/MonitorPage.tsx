@@ -6,6 +6,7 @@ import {
 import { events, isGithubSource, repoEvent, repositoryFeed, type RepoEvent } from '@shared/monitor-source'
 import Icon from '../components/Icon'
 import EmailConnectForm from '../components/EmailConnectForm'
+import MonitorPluginImport from './MonitorPluginImport'
 import { useNavigationStore } from '../stores/navigation-store'
 import './monitor-page.css'
 
@@ -375,6 +376,12 @@ export default function MonitorPage(): React.ReactElement {
     })
   }
 
+  function openLink(link: string) {
+    void window.pa.desktop.openExternal(link)
+      .then(result => { if (!result.opened) setNotice('无法打开链接') }).catch(() => setNotice('无法打开链接'))
+  }
+
+  const plugins = view?.plugins ?? []
   const list = feeds ?? []
   const sources = list.filter(feed => !feed.wechat)
   const selectedSource = sources.find(feed => feed.id === selected)
@@ -389,6 +396,10 @@ export default function MonitorPage(): React.ReactElement {
         {settings && <p>{STATION_INTERVALS[settings.intervalMinutes]} · {STATION_NOTIFICATIONS[settings.notification]}</p>}
       </div>
       <div className="station-actions">
+        <MonitorPluginImport plugins={plugins} disabled={busy || !view} onInstalled={result => {
+          setView(result.view)
+          setNotice(result.message)
+        }}/>
         <button className="btn btn-quiet" onClick={() => openSettings('notify')}>
           <Icon name="settings" size={16}/>监控设置
         </button>
@@ -398,6 +409,45 @@ export default function MonitorPage(): React.ReactElement {
       </div>
     </header>
     {notice && <p role="status">{notice}</p>}
+    {!!plugins.length && <section className="station-box" aria-label="我的插件">
+      <h2><Icon name="panel" size={19}/>我的插件 <span>{plugins.length}</span></h2>
+      {plugins.map(plugin => {
+        const key = 'plugin:' + plugin.id
+        return <section key={key} className="station-account" aria-label={plugin.name}>
+          <div className="station-foot">
+            <div>
+              <h3>{plugin.name}<small>v{plugin.version}</small></h3>
+              <p title={plugin.url}>{new URL(plugin.url).hostname} · {!plugin.enabled ? '已暂停' :
+                plugin.lastSyncAt ? date(plugin.lastSyncAt) + ' 检查' : '尚未监测'}</p>
+            </div>
+            <div className="station-actions">
+              {removing === key ? <>
+                <button className="btn btn-quiet btn-sm" onClick={() => setRemoving('')}>取消</button>
+                <button className="btn btn-primary btn-sm" disabled={busy}
+                  onClick={() => void run(() => api.managePlugin(plugin.id, 'remove'), () => setRemoving(''))}>确认卸载</button>
+              </> : <>
+                {plugin.enabled && <button className="btn btn-quiet btn-sm" disabled={busy}
+                  onClick={() => void run(() => api.checkFeeds(key))}><Icon name="refresh" size={16}/>监测</button>}
+                <button className="btn btn-quiet btn-sm" disabled={busy}
+                  onClick={() => void run(() => api.managePlugin(plugin.id, plugin.enabled ? 'pause' : 'resume'))}>
+                  {plugin.enabled ? '暂停' : '启用'}
+                </button>
+                <button className="icon-button" aria-label={'卸载 ' + plugin.name} disabled={busy}
+                  onClick={() => setRemoving(key)}><Icon name="trash" size={16}/></button>
+              </>}
+            </div>
+          </div>
+          {plugin.lastError && <p role="alert">{plugin.lastError}{!!plugin.items.length && ' · 下方为上次结果'}</p>}
+          {!plugin.items.length && !!plugin.lastSyncAt && !plugin.lastError && <p>暂无匹配的内容。</p>}
+          {plugin.items.map(({ id, title, link, time }) => <article className="station-foot" key={id}>
+            {link ? <button className="station-link" title={link} onClick={() => openLink(link)}>
+              {title} ↗ <small>{new URL(link).hostname}</small>
+            </button> : <strong>{title}</strong>}
+            {time !== undefined && <time title={beijingTime(time)}>{date(time)}</time>}
+          </article>)}
+        </section>
+      })}
+    </section>}
     {feeds && <>
       <section className="station-box" aria-label="仓库与订阅">
         <SourceHeader kind={kind} count={sources.length} disabled={busy} onChange={next => {
@@ -458,8 +508,7 @@ export default function MonitorPage(): React.ReactElement {
             {!updates.length && <p>{filtered.every(feed => repoEvent(feed.url) === 'pulls' && feed.lastSyncAt)
               ? '暂无未读的开放 PR。' : '暂无匹配的更新。'}</p>}
             {updates.map(({feed, title, time, link}, i) => <article key={feed.id + ':' + i}>
-              {link ? <button className="station-link" onClick={() => void window.pa.desktop.openExternal(link)
-                .then(result => { if (!result.opened) setNotice('无法打开链接') }).catch(() => setNotice('无法打开链接'))}>
+              {link ? <button className="station-link" onClick={() => openLink(link)}>
                 {title} ↗</button> : <strong>{title}</strong>}
               <div className="station-foot">
                 <p>{feed.name}{time ? ' · ' + date(time) : ''}</p>
