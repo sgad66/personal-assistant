@@ -40,6 +40,7 @@ import {
 } from '@shared/conversation/end-time'
 import { stripImportHeader } from '@shared/import/header'
 import { cleanImageText } from '@shared/parse/image'
+import { quickTaskWindow } from '@shared/context/quick-task'
 import type { ConversationRepository } from '../storage/conversation-repository'
 import type { DataStore } from '../storage/data-store'
 import type { ParseOrchestrator, ParseLastFailure, ParseOutcome } from './parse-orchestrator'
@@ -184,7 +185,7 @@ export class ConversationOrchestrator {
   ): Promise<Result<ConversationTurn>> {
     const session = this.deps.store.session
     if (session.state === 'clarifying' && session.pendingConflictIds && session.pendingIntent &&
-        envelope.modality === 'text' && !envelope.attachment) {
+        envelope.modality === 'text' && !envelope.attachment && !quickTaskWindow(userMessage.content)) {
       this.setSession({ lastClientMessageId: envelope.clientMessageId }, now)
       return ok(this.rescheduleConflict(session, session.pendingIntent, userMessage.content, userMessage, now))
     }
@@ -238,6 +239,19 @@ export class ConversationOrchestrator {
         const isImport = envelope.parts.some(p => p.kind === 'text' && stripImportHeader(p.text).header)
         const reply = isImport ? this.deps.concierge.receive(plainText, false) : this.deps.concierge.handle(plainText)
         if (reply !== undefined) return ok(this.conciergeTurn(reply, userMessage, now))
+      }
+      const taskWindow = plainText && !envelope.parts.some(p => p.kind === 'text' && stripImportHeader(p.text).header)
+        ? quickTaskWindow(plainText) : undefined
+      if (taskWindow) {
+        this.privateContext = true
+        const task = envelope.quickTask
+        const device = taskWindow.phoneOnly ? '，用手机' : ''
+        const content = task && task.minutes <= taskWindow.minutes
+          ? '先推进待办「' + task.title + '」。\n' + task.step + '\n' + (taskWindow.phoneOnly ? '手机可做，' : '') + '预计约 ' + task.minutes + ' 分钟。'
+          : '在当前未完成待办里，暂时没有找到可在 ' + taskWindow.minutes + ' 分钟内' + device + '完成的一步。'
+        this.setSession({ state: 'idle', pendingIntent: undefined, importContext: undefined }, now)
+        const assistant = this.appendAssistant(content, 'parsed', now, undefined, '本机待办')
+        return ok(this.turn('idle', userMessage, assistant))
       }
       if (envelope.attachment && !envelope.attachment.question && envelope.parts.every(p => p.kind === 'text')) {
         const content = envelope.parts.map(p => p.kind === 'text' ? stripImportHeader(p.text).body : '').join('\n')
@@ -460,7 +474,7 @@ export class ConversationOrchestrator {
         let reply: string | undefined
         if (hasImage && !hasQuestion && outcome.extractedText && outcome.images?.length === 1) {
           if (outcome.candidates.length <= 1) {
-            reply = this.deps.concierge.receive(cleanImageText(outcome.extractedText), false, false, outcome.candidates[0])
+            reply = this.deps.concierge.receive(cleanImageText(outcome.extractedText), false, false, outcome.candidates[0], turnImageMediaId)
           }
         } else if (!hasImage && envelope.modality === 'voice' && outcome.description) {
           reply = this.deps.concierge.handle(outcome.description)

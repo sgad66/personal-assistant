@@ -49,6 +49,11 @@ export const submitEnvelopeSchema = z
     parts: z.array(partSchema).min(1).max(LIMITS.inputParts),
     quotes: z.array(messageQuoteSchema).max(5).optional(),
     memories: z.array(z.string().min(1).max(200)).max(20).optional(),
+    quickTask: z.object({
+      title: z.string().trim().min(1).max(120),
+      step: z.string().trim().min(1).max(240),
+      minutes: z.number().int().min(1).max(120)
+    }).optional(),
     retryOf: z.string().min(8).max(128).optional()
   })
   .superRefine((value, ctx) => {

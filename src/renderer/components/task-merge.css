@@ -1,0 +1,31 @@
+.task-merge-suggestions {
+  display: grid;
+  gap: 8px;
+  margin: 12px auto;
+}
+
+.task-merge-card {
+  padding: 10px 14px;
+  border: 1px solid var(--line, currentColor);
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}
+
+.task-merge-card > summary,
+.assignment-sources > summary {
+  cursor: pointer;
+}
+
+.task-merge-card[open] > summary {
+  margin-bottom: 8px;
+}
+
+.task-merge-card > .btn {
+  margin-top: 8px;
+}
+
+.assignment-sources {
+  margin-block: 5px;
+  font-size: .85em;
+  overflow-wrap: anywhere;
+}

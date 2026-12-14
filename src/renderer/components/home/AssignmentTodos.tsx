@@ -1,22 +1,19 @@
-import React, { useId, useRef, useState } from 'react'
+import React, { useEffect, useId, useRef, useState } from 'react'
 import { DAY_MS, HOUR_MS, MINUTE_MS } from '@shared/time-kit'
-import { inferPlace, type Errand } from '@shared/context/travel'
+import { inferPlace } from '@shared/context/travel'
 import { useNavigationStore } from '../../stores/navigation-store'
 import { ErrandSuggestion } from '../../context/ErrandSuggestion'
 import DeleteHomeItem from './DeleteHomeItem'
 import { readProgress } from '../../focus-progress'
 import DeliveryCheck from './DeliveryCheck'
-import { deliverySummary, type Delivery } from './delivery-check-data'
+import { deliverySummary } from './delivery-check-data'
+import { readAssignments, saveAssignments, type Assignment } from './assignment-storage'
+import TaskSources from './TaskSources'
 import Icon from '../Icon'
 import './assignment-todos.css'
 
-interface Assignment extends Errand {
-  readonly completedAt?: number
-  readonly delivery?: Delivery
-  readonly parentId?: string
-}
+export { addWebsiteAssignment, readAssignments } from './assignment-storage'
 
-const STORAGE_KEY = 'pa-home-assignments-v1'
 const SORT_STORAGE_KEY = 'pa-home-assignments-sort-v1'
 const deadlineFormat = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'short' })
 
@@ -36,33 +33,6 @@ function formatRemaining(ms: number): string {
   const days = Math.floor(ms / DAY_MS)
   const hours = Math.floor((ms % DAY_MS) / HOUR_MS)
   return days > 0 ? `剩 ${days} 天 ${hours} 小时` : `剩 ${hours} 小时`
-}
-
-export function readAssignments(): Assignment[] {
-  try {
-    const saved: unknown = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '[]')
-    if (Array.isArray(saved)) {
-      return saved.filter((item): item is Assignment =>
-        item && typeof item.id === 'string' && typeof item.title === 'string' &&
-        typeof item.due === 'string' && (!item.due || Number.isFinite(Date.parse(item.due))) && typeof item.done === 'boolean' &&
-        (item.location === undefined || typeof item.location === 'string') &&
-        (item.minutes === undefined || Number.isInteger(item.minutes) && item.minutes >= 1 && item.minutes <= 120)
-      )
-    }
-  } catch {
-    // The list is still usable when there is no readable local data.
-  }
-  return []
-}
-
-function saveAssignments(items: Assignment[]): void {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(items))
-  window.dispatchEvent(new Event('pa:assignments'))
-}
-
-export function addWebsiteAssignment(id: string, title: string, due: string): void {
-  const items = readAssignments()
-  if (!items.some(item => item.id === id)) saveAssignments([...items, { id, title, due, done: false }])
 }
 
 export function sortAssignments(items: readonly Assignment[], sort = readSort()): Assignment[] {
@@ -88,6 +58,16 @@ export default function AssignmentTodos({ now }: { readonly now: number }): Reac
   const [editing, setEditing] = useState<string>()
   const [error, setError] = useState('')
   const sorted = sortAssignments(items, sort)
+
+  useEffect(() => {
+    const refresh = () => setItems(readAssignments())
+    window.addEventListener('pa:assignments', refresh)
+    window.addEventListener('storage', refresh)
+    return () => {
+      window.removeEventListener('pa:assignments', refresh)
+      window.removeEventListener('storage', refresh)
+    }
+  }, [])
 
   async function suggestPlace(): Promise<void> {
     setError('')
@@ -137,9 +117,10 @@ export default function AssignmentTodos({ now }: { readonly now: number }): Reac
     const cleanTitle = title.trim()
     if (!cleanTitle || (due && !Number.isFinite(Date.parse(due)))) return
     const fields = { title: cleanTitle, due, location: location.trim() || undefined, minutes: location.trim() ? Number(minutes) : undefined }
+    const current = readAssignments()
     const next = editing
-      ? items.map((item) => item.id === editing ? { ...item, ...fields } : item)
-      : [...items, { id: crypto.randomUUID(), ...fields, done: false }]
+      ? current.map((item) => item.id === editing ? { ...item, ...fields } : item)
+      : [...current, { id: crypto.randomUUID(), ...fields, done: false }]
     if (save(next)) {
       clearForm()
       titleInput.current?.focus()
@@ -198,10 +179,14 @@ export default function AssignmentTodos({ now }: { readonly now: number }): Reac
                   onChange={(event) => {
                     const done = event.target.checked
                     const completedAt = done ? Date.now() : undefined
-                    save(items.map((row) => row.id === item.id ? { ...row, done, completedAt } : row))
+                    save(readAssignments().map((row) => row.id === item.id ? { ...row, done, completedAt } : row))
                   }} />
                 <div className="assignment-text">
                   <strong>{item.title}</strong>
+                  {!!item.sources?.length && <details className="assignment-sources">
+                    <summary>查看来源 · {item.sources.length}</summary>
+                    <TaskSources sources={item.sources} />
+                  </details>}
                   {!item.done && <ErrandSuggestion id={item.id} />}
                   {checkpoint && <div className="assignment-date">专注进度 · {checkpoint.note}
                     {checkpoint.resource && ' · ' + checkpoint.resource}
@@ -209,8 +194,8 @@ export default function AssignmentTodos({ now }: { readonly now: number }): Reac
                   {item.delivery?.materials.length ? <div className="assignment-date">
                     {remaining <= DAY_MS && !item.done && '提交前核对 · '}{deliverySummary(item.delivery)}
                   </div> : null}
-                  {!item.parentId && <DeliveryCheck initial={item.delivery}
-                    save={delivery => save(items.map(row => row.id === item.id ? { ...row, delivery } : row))} />}
+                  {!item.parentId && <DeliveryCheck initial={item.delivery} assignmentId={item.id} title={item.title}
+                    save={delivery => save(readAssignments().map(row => row.id === item.id ? { ...row, delivery } : row))} />}
                   <div className="assignment-date">
                     {item.location && <span>{item.location} · {item.minutes ?? 5} 分钟　</span>}
                     {item.due && <>截止 <time dateTime={item.due}>{deadlineFormat.format(new Date(item.due))}</time></>}
@@ -229,7 +214,7 @@ export default function AssignmentTodos({ now }: { readonly now: number }): Reac
                     titleInput.current?.focus()
                   }}>编辑</button>
                 <DeleteHomeItem kind="待办" text={item.title} onDelete={() => {
-                  if (save(items.filter((row) => row.id !== item.id)) && editing === item.id) clearForm()
+                  if (save(readAssignments().filter((row) => row.id !== item.id)) && editing === item.id) clearForm()
                 }} />
               </li>
             )

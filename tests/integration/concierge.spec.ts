@@ -8,6 +8,7 @@ import { DesktopMonitorService } from '@main/monitor/monitor-service'
 import { resetLocalRecords } from '@main/services/reset-local-records'
 import type { ConciergeNotice } from '@main/concierge/service'
 import { ok } from '@shared/result'
+import { suggestTaskMerges } from '@shared/task-merge'
 
 const dirs: string[] = []
 afterEach(() => {
@@ -280,6 +281,22 @@ describe('图片与课表走正确的入口', () => {
       endAt: new Date(2026, 11, 12, 16, 30).getTime(),
       location: 'A302'
     })
+  })
+
+  it('真实录入路径的 OCR、邮箱接入和手记可在重启后溯源合并', async () => {
+    const h = setup()
+    await submitImage(h, '微信群聊\n主题：嵌入式实验答辩\n日期：2026年12月18日\n开始时间：14:00\n备注：带学生证')
+    h.ctx.concierge.ingest({ source: '邮件', sender: '实验通知',
+      body: '主题：嵌入式实验答辩\n时间：2026年12月18日14:00\n地点：教三楼302', group: false }, 'email:synthetic')
+    await h.say('手记：嵌入式实验答辩记得准备演示视频')
+    const fresh = h.load()
+    const sources = fresh.concierge.taskSources()
+    expect(suggestTaskMerges(sources, h.now())).toMatchObject([{ title: '嵌入式实验答辩', sources: [
+      { kind: '截图', text: expect.stringContaining('带学生证'), mediaId: expect.any(String) },
+      { kind: '邮件', text: expect.stringContaining('教三楼302') },
+      { kind: '手记', text: expect.stringContaining('演示视频') }
+    ] }])
+    expect(fresh.store.snapshot().events).toHaveLength(0)
   })
 
   it('聊天截图中分行日期、起止时间与原始凭证经重启后仍保留在草案和日程', async () => {

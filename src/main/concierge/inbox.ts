@@ -9,6 +9,7 @@ import {
 } from '@shared/time-kit'
 import { localParse } from '@shared/parse/local-parser'
 import type { PendingIntent } from '@shared/domain/types'
+import { taskTopic } from '@shared/task-merge'
 
 const itemSchema = z.object({
   id: z.number(),
@@ -77,6 +78,7 @@ export interface Incoming {
   body: string
   group: boolean
   imageCandidate?: PendingIntent
+  sourceMediaId?: string
 }
 
 // Multiple numbered agenda items in a single notice retain their shared sender.
@@ -94,7 +96,7 @@ export function expandAgenda(message: Incoming): Incoming[] {
 }
 
 const platform =
-  /^(?:【|\[)?(微信|QQ|钉钉|飞书|邮件|电子邮件|群聊(?:记录)?|通知|截图文字|灵感|随手记|收集箱|待办|参考资料)(?:消息|记录)?(?:】|\]|[：:]\s*|\s+|$)/i
+  /^(?:【|\[)?(微信|QQ|钉钉|飞书|邮件|电子邮件|群聊(?:记录)?|通知|截图文字|灵感|随手记|手记|收集箱|待办|参考资料)(?:消息|记录)?(?:】|\]|[：:]\s*|\s+|$)/i
 const senderLine = /^(?:来自\s*)?([^：:\n]{1,24})[：:]\s*([\s\S]+)$/
 function hasSender(line: string): boolean {
   const masked = line.replace(/\d{1,2}\s*[:：]\s*[0-5]\d(?=\D|$)/g, '00h00')
@@ -117,7 +119,7 @@ export function incomingText(input: string, vip: string[]): Incoming[] | undefin
     .replace(/^(微信|QQ|钉钉|飞书)(群聊(?:记录)?)[：:\s]/i, '群聊：')
     .replace(/^(微信|QQ|钉钉|飞书|邮件)[（(]([^（）()\n]{1,40})[）)][:：]\s*/i, '$1 $2：')
   const head = platform.exec(text)
-  let source = head?.[1] ?? ''
+  let source = head?.[1] === '手记' ? '随手记' : head?.[1] ?? ''
   let payload = head ? text.slice(head[0].length).trim() : text
   if (!head) {
     if (/^(?:发件人|From)\s*[:：]/i.test(text)) source = '邮件'
@@ -233,6 +235,7 @@ export function classify(m: Incoming, state: ConciergeState, now: number) {
     (m.group &&
       !mention &&
       !dated &&
+      !(m.sourceMediaId && taskTopic(body)) &&
       !state.keywords.some((k) => body.toLowerCase().includes(k.toLowerCase())))
   const wanted = m.source === '待办' || action.test(body)
   const isSchedule =
@@ -258,7 +261,7 @@ export function classify(m: Incoming, state: ConciergeState, now: number) {
     deadline,
     startAt: image ? image.startAt : isSchedule ? norm.startAt : undefined,
     endAt: image ? image.endAt : isSchedule ? norm.endAt : undefined,
-    ...(image?.sourceMediaId ? { sourceMediaId: image.sourceMediaId } : {}),
+    sourceMediaId: m.sourceMediaId ?? image?.sourceMediaId,
     ...(image?.evidence ? { evidence: image.evidence } : {})
   }
   return { item, p0, urgent, noise: !p0 && noise }

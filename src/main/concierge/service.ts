@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { sourceEvidence } from '../services/source-evidence'
 import type { ConversationMessage, PendingIntent, ScheduleEvent } from '@shared/domain/types'
 import { errorText } from '@shared/message-catalog'
+import { TASK_SOURCE_AGE, taskTopic, type TaskSource, type TaskSourceKind } from '@shared/task-merge'
 import {
   DAY_MS,
   HOUR_MS,
@@ -179,13 +180,33 @@ export class ConciergeService {
   }
 
   // Background sources can only deliver data. They cannot issue user commands.
-  receive(text: string, background = true, quiet = false, imageCandidate?: PendingIntent): string | undefined {
+  receive(text: string, background = true, quiet = false, imageCandidate?: PendingIntent, sourceMediaId?: string): string | undefined {
     const db = this.store.snapshot()
     const s = db.concierge ?? normalizeConcierge()
-    const incoming = incomingText(text, s.vip)
+    const incoming = incomingText(text, s.vip) ??
+      (sourceMediaId && taskTopic(text) ? [{ source: '截图文字', sender: '', body: text, group: false }] : undefined)
     if (!incoming) return
+    if (sourceMediaId) incoming.forEach(message => { message.sourceMediaId = sourceMediaId })
     if (imageCandidate && incoming.length === 1 && !incoming[0].group) incoming[0].imageCandidate = imageCandidate
     return this.deliver(incoming, db, s, background, undefined, quiet)
+  }
+
+  taskSources(): TaskSource[] {
+    const cutoff = this.store.now() - TASK_SOURCE_AGE
+    const items = this.store.snapshot().concierge?.items ?? []
+    return items.filter(item => !item.buffered && item.at >= cutoff).flatMap((item): TaskSource[] => {
+      let kind: TaskSourceKind
+      if (item.sourceMediaId || item.source === '截图文字') kind = '截图'
+      else if (/^(?:电子)?邮件$/.test(item.source)) kind = '邮件'
+      else if (item.source === '随手记') kind = '手记'
+      else return []
+      const body = item.body.slice(0, 32_000)
+      if (!taskTopic(item.title) && !taskTopic(body)) return []
+      return [{
+        id: 'inbox:' + item.id + ':' + item.at, kind, title: item.title, text: body, at: item.at,
+        sender: item.sender, mediaId: item.sourceMediaId, region: item.evidence?.region
+      }]
+    }).slice(-120)
   }
 
   ingest(message: Incoming, receiptId: string): void {

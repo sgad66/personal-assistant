@@ -191,6 +191,7 @@ export const IPC_CHANNELS = {
   completions: 'app:completions',
   resetLocalRecords: 'app:reset-local-records',
   agentSubmit: 'agent:submit',
+  agentTaskSources: 'agent:task-sources',
   focusRead: 'focus:read',
   progressVoice: 'focus:progress-voice',
   pickResource: 'input:pick-resource',
@@ -412,6 +413,7 @@ export interface SubmitEnvelope {
   readonly quotes?: readonly MessageQuote[]
   readonly memories?: readonly string[]
   readonly retryOf?: string
+  readonly quickTask?: import('./context/quick-task').QuickTask
 }
 
 export interface ConversationMessageDto {
@@ -943,6 +945,7 @@ export interface PaBridge {
   shield: import('./shield').ShieldBridge
   agent: {
     submit(envelope: SubmitEnvelope): Promise<ConversationTurn>
+    taskSources(): Promise<import('./task-merge').TaskSource[]>
     resolve(command: ResolutionCommand): Promise<ConversationTurn>
     history(query: HistoryQuery): Promise<ConversationMessageDto[]>
     generateFocusGraph(thoughts: readonly { readonly text: string; readonly updatedAt: number }[]): Promise<FocusGraph>
