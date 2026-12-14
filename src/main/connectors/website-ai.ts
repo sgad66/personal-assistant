@@ -4,12 +4,15 @@ import type { ITextUnderstandingProvider } from '../providers/types'
 export type SummarizeNotice = NonNullable<ITextUnderstandingProvider['summarizeWebsite']>
 export type WebsiteAssistant = () => Pick<ITextUnderstandingProvider, 'matchWebsite' | 'summarizeWebsite'> | undefined
 
+const loginField = /密码|口令|密钥|验证码|动态码|登录(?:名|凭据|票据|账号)|用户名|账[号户]|帐号|授权码|令牌|cookie|session|authorization|bearer|token|ticket|secret|password|passcode|api[_ -]?key|samlresponse/i
+const credential = /\b(?:otp|sid|jwt|pwd|pass|user(?:name)?|login|auth|code|key)\s*[:=]|[?&][\w.-]+=|[\w.-]{36,}/i
+
 // This boundary applies even when the general AI privacy sandbox is turned off.
 // Mask before truncating, and withhold material resembling account or login data.
 function excerpt(raw: string, limit: number): string | undefined {
   const text = raw.normalize('NFKC').replace(/[\u200B-\u200D\uFEFF]/g, '')
-    .replace(/(?:[a-z][\w+.-]*:\/\/|www\.|\/\/)[^\s，。；、<>]+/gi, '〔链接〕')
-  if (/密码|口令|密钥|验证码|动态码|登录(?:名|凭据|票据|账号)|用户名|账[号户]|帐号|授权码|令牌|cookie|session|authorization|bearer|token|ticket|secret|password|passcode|api[_ -]?key|samlresponse|\b(?:otp|sid|jwt|pwd|user(?:name)?|code|key)\s*[:=]|[?&][\w.-]+=|[\w.-]{36,}/i.test(text)) return
+    .replace(/(?:[a-z][\w+.-]{0,15}:\/\/|www\.|\/\/)[^\s，。；、<>]+/gi, '〔链接〕')
+  if (loginField.test(text) || credential.test(text)) return
   return redactSensitiveText(text).slice(0, limit).trim() || undefined
 }
 
@@ -51,17 +54,20 @@ export class WebsiteAnalysis {
     return screened
   }
 
-  async summarize(text: string) {
+  async summarize(article: string, attachments: string[]) {
+    // Reserve space for each document even when the article exceeds the total budget.
+    const sections = [article, ...attachments]
+    const limit = Math.floor(4500 / sections.length) - 1
     if (this.assistant && this.active()) {
-      const input = excerpt(text, 4500)
-      if (input) {
-        const result = await this.assistant()?.summarizeWebsite?.(input).catch(() => undefined)
+      const input = sections.map(section => excerpt(section, limit))
+      if (input.every(Boolean)) {
+        const result = await this.assistant()?.summarizeWebsite?.(input.join('\n')).catch(() => undefined)
         if (result?.summary) return { ...result, assistantSummary: true }
         this.warning = unavailable
       } else this.warning = privateText
     }
     if (!this.active()) return
-    const local = await this.local?.(text.slice(0, 4500)).catch(() => undefined)
+    const local = await this.local?.(sections.map(section => section.slice(0, limit)).join('\n')).catch(() => undefined)
     return local && { ...local, assistantSummary: false }
   }
 }

@@ -99,4 +99,4 @@ npm run dev
 
 提交前复核变更，避免暂存 `.launcher/`、`.app-data/`、`out/`、凭据、真实对话与资料、生成的安装包。改变启动方式、模块入口或协作过程时，把本文和相关 README 段落随改动一起更新。
 
-网站监听用 `npm test -- website monitor-station`。构建后在 Windows 上运行 `npm run e2e -- tests/e2e/website-monitor.spec.ts`，测试在独立内存会话里提供模拟校园站点，临时隔离应用资料与本地加密目录。禁止用真实会话录制跟踪文件或提交登录资料。验证实际站点时请由本人手动完成认证，检查记录仅写结果。
+网站监听用 `npm test -- website monitor-station privacy-sandbox`。构建后在 Windows 上运行 `npm run e2e -- tests/e2e/website-monitor.spec.ts`，测试在独立内存会话里提供模拟校园站点，临时隔离应用资料与本地加密目录。助手 AI 用测试配置切换文字模型，在 Electron 的 `net.fetch` 拦截模拟服务请求，核对发送内容及重复检查次数。禁止用真实会话录制跟踪文件或提交登录资料。验证实际站点时请由本人手动完成认证，检查记录仅写结果。

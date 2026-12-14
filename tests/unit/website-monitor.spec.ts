@@ -87,7 +87,7 @@ it('仅在主动开启后补充匹配，重启复用判断，新增才发提醒�
 it('已有未匹配通知可按需摘要，发送纯文本节选，保留同站附件与原文截止日期', async () => {
   const { service, site, details, matchWebsite, summarizeWebsite, summarize, notify, ingest, dir } = setup()
   matchWebsite.mockResolvedValue([])
-  details.body += ' 联系邮箱 sample@example.org 详情 https://campus.example/path?ticket=fixture-only。'
+  details.body += ' 联系邮箱 sample@example.org 详情 https://campus.example/path?ticket=fixture-only。' + '材料说明。'.repeat(1000)
   details.links.push({ title: '细则.pdf', href: '/files/full.pdf' })
   service.setStation({ intervalMinutes: 0, notification: 'app' })
   service.website({ ...fixture, keywords: '竞赛', useAssistant: true })
@@ -102,6 +102,7 @@ it('已有未匹配通知可按需摘要，发送纯文本节选，保留同站�
   await vi.waitFor(() => expect(site().checking).toBe(false))
   expect(summarizeWebsite).toHaveBeenCalledTimes(1)
   const text = summarizeWebsite.mock.calls[0]![0]
+  expect(text.length).toBeLessThanOrEqual(4500)
   expect(text).toContain('附件内容')
   expect(text).not.toMatch(/校园门户|sample|https?:|example|bupt|fixture-only|ticket|full\.pdf|\/info\//)
   expect(summarize).not.toHaveBeenCalled()

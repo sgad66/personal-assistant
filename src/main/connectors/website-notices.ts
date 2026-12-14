@@ -39,6 +39,7 @@ export async function readNotice(
 ): Promise<StoredNotice | undefined> {
   const notice: StoredNotice = { id: row.id, title: row.title, date: row.date, link: row.link }
   let body = ''
+  const attachments: string[] = []
   if (source.details) {
     try {
       const page = await browser.read(source, row.link)
@@ -59,19 +60,20 @@ export async function readNotice(
         try {
           const text = await browser.attachment(source, link, format)
           if (!text) throw new Error()
-          body += '\n' + text.slice(0, 6000)
+          attachments.push(text.slice(0, 6000))
           notice.attachments = [...(notice.attachments ?? []), title]
         } catch {
           notice.partial = true
         }
       }
-      if (!body.trim()) notice.partial = true
+      if (!body && !attachments.length) notice.partial = true
     } catch (error) {
       if (error instanceof WebsiteError && error.kind === 'login') throw error
       notice.partial = true
     }
   }
-  const text = row.title + '\n' + body
+  const contents = [body, ...attachments].join('\n').trim()
+  const text = row.title + '\n' + contents
   if (!active()) return
   if (!match(text, source.keywords)) {
     if (!semantic) return
@@ -79,15 +81,15 @@ export async function readNotice(
   }
   notice.deadline = deadlineOf(text)
   notice.important = /紧急|务必|逾期|重要通知|最后一天/.test(text)
-  if (body) {
-    const summary = await analysis.summarize(text)
+  if (contents) {
+    const summary = await analysis.summarize(row.title + '\n' + body, attachments)
     if (summary?.summary) {
       notice.summary = summary.summary.slice(0, 240)
       notice.important ||= summary.important
       notice.analyzed = true
       if (summary.assistantSummary) notice.assistantSummary = true
     } else {
-      const excerpt = body.replace(/\s+/g, ' ').trim()
+      const excerpt = contents.replace(/\s+/g, ' ').trim()
       notice.summary = excerpt.slice(0, 160) + (excerpt.length > 160 ? '…' : '')
     }
   }

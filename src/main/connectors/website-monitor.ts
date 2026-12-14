@@ -280,7 +280,10 @@ export class WebsiteMonitor {
     const seen = new Set(site.seen)
     const fresh = rows.filter(row => !seen.has(row.id))
     const batch = first ? rows : fresh.slice(0, site.details ? 5 : 100)
-    const screened = await analysis.screen(site.keywords, rows.filter(row => !match(row.title, site.keywords)), site.screened)
+    const history = site.updates.filter(notice => !notice.baseline)
+    const published = new Set(history.map(notice => notice.id))
+    const candidates = rows.filter(row => !published.has(row.id) && !match(row.title, site.keywords))
+    const screened = await analysis.screen(site.keywords, candidates, site.screened)
     const next: StoredNotice[] = []
     if (!first) {
       for (const row of batch) {
@@ -292,12 +295,14 @@ export class WebsiteMonitor {
     if (!active()) return 0
     if (login || site.session !== 'none') site.session = await browser.remember(site)
     if (!active()) return 0
-    const updates = [...next, ...site.updates.filter(notice => !notice.baseline)]
-    const published = new Set(updates.map(notice => notice.id))
-    const previous = [...site.updates, ...site.recent?.notices ?? []]
-    const current = rows.map(row => previous.find(item => item.id === row.id && item.summary) ?? row)
+    // Reuse manually requested summaries, without carrying over old match labels.
+    const summaries = new Map<string, StoredNotice>()
+    for (const { baseline: _old, semantic: _match, ...notice } of [...(site.recent?.notices ?? []), ...site.updates]) {
+      if (notice.summary) summaries.set(notice.id, notice)
+    }
+    const current = rows.map(row => summaries.get(row.id) ?? row)
     const existingRows = current.filter(row => (first || seen.has(row.id)) && !published.has(row.id))
-    site.updates = [...updates, ...baseline(existingRows, site, screened)].slice(0, 20)
+    site.updates = [...next, ...history, ...baseline(existingRows, site, screened)].slice(0, 20)
     site.recent = { count: rows.length, notices: current.slice(0, 3) }
     site.screened = site.useAssistant ? screened : undefined
     site.aiWarning = analysis.warning

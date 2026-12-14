@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import type { ConnectorActionResult, ConnectorsView } from '@shared/connectors'
 import { BUPT_AUTH, BUPT_NOTICES, WEBSITE_INTERVALS, buptListAddress, type WebsiteAction, type WebsiteNotice, type WebsiteView } from '@shared/website'
 import { addWebsiteAssignment, readAssignments } from './home/AssignmentTodos'
@@ -12,6 +12,16 @@ function SiteForm({ site, initialUrl, disabled, submit, cancel }: {
 }) {
   const [url, setUrl] = useState(initialUrl ?? site?.url ?? '')
   const [name, setName] = useState(site?.name ?? '')
+  const [model, setModel] = useState('')
+  useEffect(() => {
+    let active = true
+    void window.pa.app.getAiConfig().then(({ view }) => {
+      const channel = view?.channels.text
+      if (!active || !channel) return
+      setModel(channel.mode === 'local' ? '本机' : channel.availability === 'available' ? channel.model : '暂不可用')
+    }).catch(() => {})
+    return () => { active = false }
+  }, [])
   const changing = site && site.url !== url.trim()
   const campus = /^http:/i.test(url.trim()) && !!buptListAddress(url)
   const campusLogin = campus && (!site || changing)
@@ -46,10 +56,11 @@ function SiteForm({ site, initialUrl, disabled, submit, cancel }: {
     <p>关键词用逗号分隔，匹配任一词，留空接收全部。只提醒新增的匹配通知。</p>
     <label className="website-details"><input type="checkbox" name="details" disabled={disabled} defaultChecked={site?.details ?? true}/>
       读取正文和同站 PDF、DOCX 附件，为匹配的新通知生成摘要</label>
-    <label className="website-details"><input type="checkbox" name="useAssistant" disabled={disabled} defaultChecked={site?.useAssistant ?? false}/>
+    <label className="website-details"><input key={changing ? url : 'current'} type="checkbox" name="useAssistant"
+      disabled={disabled} defaultChecked={!changing && !!site?.useAssistant}/>
       使用助手当前的文字 AI 筛选标题和生成摘要</label>
-    <p>开启后会重筛当前列表。例如关注“竞赛”也能找出“挑战杯校内选拔赛”。</p>
-    <p>如使用云端模型，关注词、候选标题和生成摘要所需的正文及附件节选会经脱敏后发给该服务。登录凭据和原文件留在本机。关闭后仅在本机处理。</p>
+    <p>{model && '助手文字模型 · ' + model + '。'}开启后立即重筛列表，关注“竞赛”也可匹配“挑战杯校内选拔赛”。</p>
+    <p>云端模型会收到脱敏后的关注词、候选标题和摘要所需的正文及附件节选。登录凭据和原文件留在本机。关闭后仅在本机处理。</p>
     {campus ? <>
       <p>北邮门户使用 HTTP，网页和会话信息可能以明文传输。仅在 {BUPT_AUTH} 输入账号、密码或验证码。</p>
       {campusLogin && <label className="website-details"><input name="campus" required type="checkbox" disabled={disabled}/>
