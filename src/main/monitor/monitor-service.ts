@@ -288,7 +288,7 @@ export class DesktopMonitorService {
       let rawCandidates: PendingIntent[] | undefined
       let dedupText = ''
       let regions: OcrResult['regions']
-      let remainingText: string | undefined
+      let screened: ReturnType<typeof screenTranscript> | undefined
       let resolvedViaSingleHop = false
       let routedResult: MonitorScanResult | undefined
 
@@ -301,17 +301,16 @@ export class DesktopMonitorService {
           contextHints: [...DESKTOP_SCAN_HINTS]
         })
         const direct = directRes.ok ? directRes.data : undefined
-        const transcript = direct?.extractedText?.trim() || direct?.candidates.map(candidateTranscript).join('\n') ||
-          direct?.replyText || ''
-        const cleaned = stripFileList(transcript)
-        if (cleaned !== transcript) {
+        const transcript = screenTranscript(
+          direct?.extractedText?.trim() || direct?.candidates.map(candidateTranscript).join('\n') || direct?.replyText || ''
+        )
+        regions = direct?.regions
+        if (transcript.ignoredFiles) {
           // The model may already have turned a file timestamp into a plausible
           // task. Reparse only the surviving text, without scanning the image again.
-          remainingText = cleaned
-          regions = direct?.regions
+          screened = transcript
         } else if (direct) {
-          regions = direct.regions
-          dedupText = sanitizeScreenText(cleaned)
+          dedupText = transcript.text
           const textDigest = dedupText.length >= 4 ? hashText(dedupText) : undefined
           const recentlySameText =
             textDigest !== undefined &&
@@ -357,24 +356,18 @@ export class DesktopMonitorService {
       }
 
       if (!resolvedViaSingleHop) {
-        const ocrResult = remainingText === undefined ? await ocrProvider.extract(tempFilePath, capture.mimeType) : undefined
-        if (ocrResult && !ocrResult.ok) {
-          const summary = '本次桌面文字提取未返回内容'
-          this.state = {
-            ...this.state,
-            lastScanAt: now,
-            lastImageHash: capture.hash,
-            lastStatus: 'watching',
-            lastScanSummary: summary
+        if (!screened) {
+          const ocrResult = await ocrProvider.extract(tempFilePath, capture.mimeType)
+          if (ocrResult.ok) {
+            screened = screenTranscript(ocrResult.data.text)
+            regions = ocrResult.data.regions
           }
-          this.persist()
-          return { status: 'no_schedule', summary, createdCount: 0 }
         }
 
-        const extractedText = sanitizeScreenText(remainingText ?? stripFileList(ocrResult?.data.text ?? ''))
-        regions = ocrResult?.data.regions ?? regions
+        const extractedText = screened?.text ?? ''
         if (extractedText.length < 4) {
-          const summary = '桌面未检测到有效文字'
+          const summary = !screened ? '本次桌面文字提取未返回内容'
+            : screened.ignoredFiles ? '已忽略文件列表，未发现需要安排的事项' : '桌面未检测到有效文字'
           this.state = {
             ...this.state,
             lastScanAt: now,
@@ -868,17 +861,18 @@ function enrichDateOnlyCandidates(
   })
 }
 
-/**
- * 清理视觉模型抄写界面时的杂讯：
- * 微信未读角标/引用编号常被识别进正文，例如「24：#5 00」「#4 🔴 对于…」，
- * 会直接把截止时间拆坏，导致解析不到日期。
- */
-export function sanitizeScreenText(text: string): string {
-  if (!text) return ''
-  return text
+function screenTranscript(input: string) {
+  // Restore clocks broken by unread badges (e.g. 24：#5 00) before matching columns.
+  const original = input
     .replace(/(\d{1,2})\s*[:：]\s*#\d+\s*(\d{2})/g, '$1:$2')
     .replace(/(^|[\s：:（(【])\s*#\d+\s*/g, '$1')
     .replace(/\s+#\d+(?=\s|$)/g, ' ')
     .replace(/[ \t]{2,}/g, ' ')
     .trim()
+  const text = stripFileList(original)
+  return { text, ignoredFiles: text !== original }
+}
+
+export function sanitizeScreenText(text: string): string {
+  return screenTranscript(text).text
 }

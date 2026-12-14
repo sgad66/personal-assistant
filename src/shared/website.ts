@@ -53,7 +53,7 @@ export interface WebsiteNotice {
   analyzed?: boolean
   assistantSummary?: boolean
   semantic?: boolean
-  matches?: { topicId: string; semantic?: boolean }[]
+  matches?: { topicId: string; semantic?: boolean; baseline?: boolean }[]
   partial?: boolean
   baseline?: boolean
 }

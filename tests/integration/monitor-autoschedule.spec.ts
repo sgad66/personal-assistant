@@ -42,7 +42,9 @@ describe('桌面扫描自动排程', () => {
   it('资源管理器的修改时间既不进收集箱也不排日程', async () => {
     const { monitor, ctx, onNotice } = desktop({ extract: async () => ok({ text: downloads }) })
     monitor.setBackground(true)
-    expect(await monitor.scanIfDue()).toMatchObject({ status: 'no_schedule', createdCount: 0 })
+    expect(await monitor.scanIfDue()).toMatchObject({
+      status: 'no_schedule', createdCount: 0, summary: expect.stringContaining('已忽略文件列表')
+    })
     expect(ctx.store.snapshot().events).toHaveLength(0)
     expect(ctx.store.snapshot().concierge?.items ?? []).toEqual([])
     expect(ctx.store.snapshot().messages).toHaveLength(0)

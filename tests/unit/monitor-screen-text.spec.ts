@@ -15,7 +15,7 @@ describe('桌面扫描文本清洗', () => {
     '浏览器下载 说明书.pdf 2026/12/14 16:20 Microsoft Edge P... 121 KB'
   ])('丢弃文件行和截断的标题 %s', line => {
     expect(isFileListRow(line)).toBe(true)
-    expect(stripFileList(line)).toBe('')
+    expect(sanitizeScreenText(line)).toBe('')
   })
 
   it('分列 OCR 的独立日期、类型、大小与底部时钟不能借给同屏通知', () => {

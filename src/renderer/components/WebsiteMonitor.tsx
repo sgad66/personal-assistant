@@ -28,10 +28,10 @@ function TopicForm({ site, topic, disabled, submit, cancel, saved, children }: {
   }}>
     {children}
     <div className="station-fields">
-      <label>主题名称（选填）<input name="name" maxLength={80} disabled={disabled} defaultValue={topic?.name}
-        placeholder="默认用关键词命名"/></label>
       <label>关注关键词<input name="keywords" maxLength={300} disabled={disabled} autoFocus={!children}
         defaultValue={topic?.keywords.join('，')} placeholder="如 考试，补考，缓考"/></label>
+      <label>主题名称（选填）<input name="name" maxLength={80} disabled={disabled} defaultValue={topic?.name}
+        placeholder="默认用关键词命名"/></label>
     </div>
     <p>用逗号分隔，匹配任一词，留空接收全部。各主题共用本站登录和检查频率，重叠通知只提醒一次。</p>
     {site.useAssistant && <p>本站已开启助手 AI。使用云端模型时会发送脱敏后的关键词、候选标题和摘要所需的内容节选。</p>}
@@ -137,7 +137,7 @@ function Notice({ item, topics, selected, open, summarize, disabled }: {
   const [added, setAdded] = useState(() => readAssignments().some(task => task.id === taskId))
   const [editing, setEditing] = useState(false)
   const [failed, setFailed] = useState(false)
-  const semantic = selected ? item.matches?.find(m => m.topicId === selected.id)?.semantic : item.semantic
+  const status = selected ? item.matches?.find(m => m.topicId === selected.id) : item
   const labels = topics.filter(topic => item.matches?.some(m => m.topicId === topic.id))
   return <article className="website-notice">
     <button className="station-link" onClick={open} disabled={disabled}>{item.title} ↗</button>
@@ -148,7 +148,7 @@ function Notice({ item, topics, selected, open, summarize, disabled }: {
     <div className="station-foot">
       <p className="website-notice-meta">
         {topics.length > 1 && labels.map(topic => <span key={topic.id} title={topicLabel(topic)}>{topicLabel(topic)}</span>)}
-        {[item.date, item.important && '重要', semantic && 'AI 匹配', item.baseline && '已有通知'].filter(Boolean).join(' · ')}
+        {[item.date, item.important && '重要', status?.semantic && 'AI 匹配', status?.baseline && '已有通知'].filter(Boolean).join(' · ')}
       </p>
       {!editing && <div className="station-actions">
         {summarize && !item.assistantSummary && <button className="btn btn-quiet btn-sm" disabled={disabled} onClick={summarize}>
@@ -204,7 +204,7 @@ function Site({ site, disabled, submit, check, notices, searching }: {
     setPanel(undefined)
   }
   useEffect(() => {
-    if (searching) setSelectedId('')
+    if (searching && !panel) setSelectedId('')
   }, [searching])
   const busy = disabled || checking || browsing
   const toggleForm = () => setPanel(panel === 'edit' || panel === 'campus' ? undefined : 'edit')

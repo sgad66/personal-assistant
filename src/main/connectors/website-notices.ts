@@ -119,9 +119,10 @@ export function collectUpdates(published: StoredNotice[], existing: StoredNotice
       previews.set(topicId, count + 1)
       return true
     })
-    if (extra.length) notices.set(row.id, prior
-      ? { ...prior, matches: [...(prior.matches ?? []), ...extra] }
-      : { ...row, baseline: true, matches: extra })
+    if (extra.length) notices.set(row.id, {
+      ...(prior ?? row),
+      matches: [...(prior?.matches ?? []), ...extra.map(m => ({ ...m, baseline: true }))]
+    })
   }
   const counts = new Map<string, number>()
   const updates: StoredNotice[] = []

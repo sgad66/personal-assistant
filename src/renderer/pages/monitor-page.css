@@ -162,8 +162,8 @@ html[data-nav-pos="left"] .station-search { margin-right: 28px; }
   color: var(--station-action);
   font-size: 12px;
 }
-.station .website-topic-form .station-fields label:first-child { flex: 1 1 140px; }
-.station .website-topic-form .station-fields label:last-child { flex: 2 1 180px; }
+.station .website-topic-form .station-fields label:first-child { flex: 2 1 180px; }
+.station .website-topic-form .station-fields label:last-child { flex: 1 1 140px; }
 .website-topic-info { margin-bottom: 8px; }
 .website-notice { border-top: 1px solid var(--station-rule); padding: 12px 0 0; }
 .website-notice .station-link { max-width: 100%; }

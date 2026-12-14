@@ -119,7 +119,7 @@ export default function VisionSettings({ onOpenAiSettings }: VisionSettingsProps
       <section className="settings-card">
         <header className="settings-head">
           <h2>桌面识别</h2>
-          <p>后台定时识别待办事项，忽略文件列表中的修改时间。</p>
+          <p>应用在后台时，定时截取桌面并识别待办事项，忽略文件列表中的修改时间。</p>
         </header>
 
         <div className="settings-row">

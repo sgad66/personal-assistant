@@ -48,7 +48,7 @@ function restoreSite(stored: Site | LegacySite): Site {
   if (!Array.isArray(keywords)) throw new Error()
   return {
     ...site, topics: [{ id: site.id, name: '', keywords, screened }],
-    updates: site.updates.map(({ semantic, ...item }) => ({ ...item, matches: [{ topicId: site.id, semantic }] }))
+    updates: site.updates.map(({ semantic, baseline, ...item }) => ({ ...item, matches: [{ topicId: site.id, semantic, baseline }] }))
   }
 }
 
@@ -106,7 +106,8 @@ export class WebsiteMonitor {
 
   view(): WebsiteView[] {
     const publicNotices = (notices: StoredNotice[]) => notices.map(({ link: _link, ...notice }) => ({
-      ...notice, semantic: notice.matches?.some(m => m.semantic) || undefined
+      ...notice, semantic: notice.matches?.some(m => m.semantic) || undefined,
+      baseline: notice.baseline || notice.matches?.every(m => m.baseline) || undefined
     }))
     return this.sites.map(({ id, url, name, intervalMinutes, topics, details, useAssistant, aiWarning, lastError, lastSyncAt, session, requiresLogin, updates, recent }) => ({
       id, url, name, intervalMinutes, details, useAssistant, aiWarning, lastError, lastSyncAt, session, requiresLogin,
@@ -353,7 +354,11 @@ export class WebsiteMonitor {
     const seen = new Set(site.seen)
     const fresh = rows.filter(row => !seen.has(row.id))
     const batch = first ? rows : fresh.slice(0, site.details ? 5 : 100)
-    const history = site.updates.filter(notice => !notice.baseline)
+    // A delivered notice can be a preview in a newer topic. Rebuild only its preview matches.
+    const history = site.updates.flatMap(item => {
+      const matches = item.matches?.filter(m => !m.baseline)
+      return !item.baseline && matches?.length ? [{ ...item, matches }] : []
+    })
     const topics: StoredTopic[] = []
     for (const topic of site.topics) {
       if (!active()) return 0
@@ -361,7 +366,7 @@ export class WebsiteMonitor {
         topics.push(topic)
         continue
       }
-      const published = new Set(history.filter(item => item.matches?.some(m => m.topicId === topic.id)).map(item => item.id))
+      const published = new Set(history.filter(item => item.matches.some(m => m.topicId === topic.id)).map(item => item.id))
       const candidates = rows.filter(row => !published.has(row.id) && !match(row.title, topic.keywords))
       const screened = await analysis.screen(topic.keywords, candidates, topic.screened)
       topics.push({ ...topic, screened })
