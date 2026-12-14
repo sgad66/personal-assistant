@@ -71,6 +71,8 @@ html[data-nav-pos="left"][data-ui-theme="nebula"] .app-shell .page.agent-page { 
   border-top: 1px solid var(--line);
   justify-content: space-evenly;
 }
+.sidebar .shield-tool[data-enabled="true"] { color: var(--accent); }
+.sidebar .shield-tool[data-active="true"] { background: var(--accent); color: var(--accent-text); }
 .side-tools .side-tool { width: var(--tool-size); height: var(--tool-size); }
 html[data-ui-theme="pixel16"] .side-dock {
   background: var(--px-bg);

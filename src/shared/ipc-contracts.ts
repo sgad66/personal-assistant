@@ -216,8 +216,7 @@ export const IPC_CHANNELS = {
   setAmapKey: 'context:set-amap-key',
   travelPlace: 'context:place',
   travelCreate: 'context:trip',
-  travelDelay: 'context:delay',
-  travelDraft: 'context:draft',
+  bookErrand: 'schedule:book-errand',
   scheduleDetail: 'schedule:detail',
   scheduleCreate: 'schedule:create',
   scheduleUpdate: 'schedule:update',
@@ -302,6 +301,7 @@ export const IPC_CHANNELS = {
   desktopClipboardUfo: 'event:desktop-clipboard-ufo',
   desktopOpenAgent: 'desktop:open-agent',
   webGetSettings: 'web:get-settings',
+  webCurrentWeather: 'web:current-weather',
   webSetSettings: 'web:set-settings',
   proactiveGetView: 'proactive:get-view',
   proactiveUpdateSettings: 'proactive:update-settings',
@@ -946,9 +946,8 @@ export interface PaBridge {
     setAmapKey(key: string | null): Promise<import('./context/travel').AmapKeyStatus>
     route(input: import('./context/travel').MapQuery): Promise<import('./context/travel').Route>
     suggestPlace(title: string): Promise<string>
+    bookErrand(input: import('./context/errand-slots').ErrandBooking): Promise<CreateOutcome>
     bookTrip(input: import('./context/travel').Booking): Promise<CreateOutcome>
-    delay(input: import('./context/travel').DelayRequest): Promise<void>
-    draft(input: import('./context/travel').DraftRequest): Promise<string>
     week(query: WeekQuery): Promise<WeekView>
     detail(query: EventDetailQuery): Promise<ScheduleEventDetail>
     create(input: ScheduleCreateInput): Promise<CreateOutcome>
@@ -1009,6 +1008,7 @@ export interface PaBridge {
     onNavigate(callback: (page: 'home' | 'agent' | 'darkroom' | 'week' | 'board' | 'goals' | 'settings' | 'friends' | 'station') => void): () => void
   }
   web: {
+    currentWeather(): Promise<import('./web/rules').CurrentWeather>
     getSettings(): Promise<WebSettings>
     setSettings(patch: Partial<WebSettings>): Promise<WebSettings>
   }

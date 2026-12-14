@@ -364,8 +364,10 @@ export const mindDropSchema = z.object({
   imageDataUrl: z.string().max(160_000).optional()
 })
 
+export const weatherCitySchema = z.string().trim().regex(/^(?:[\u3400-\u9fff]{2,24})?$/)
 export const webSettingsPatchSchema = z.object({
-  enabled: z.boolean().optional()
+  enabled: z.boolean().optional(),
+  weatherCity: weatherCitySchema.optional()
 })
 
 export const proactiveSettingsPatchSchema = z

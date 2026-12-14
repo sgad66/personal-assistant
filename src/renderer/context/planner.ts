@@ -28,6 +28,7 @@ export function replaceRoute(destination: string, route?: Route) {
   const next = route ? [routeSchema.parse(route), ...rest] : rest
   if (next.length > 30) throw new Error('最多保存 30 条常用路线，请先移除一条。')
   localStorage.setItem(key, JSON.stringify(next))
+  window.dispatchEvent(new Event('pa:routes'))
   return next
 }
 
@@ -64,7 +65,7 @@ export function useAgenda(enabled = true) {
       }).catch(() => {
         if (current) {
           setAgenda([])
-          setError('日程读取失败，请重新打开情境助手。')
+          setError('日程读取失败，请重新打开此窗口。')
         }
       })
     return () => { current = false }
@@ -84,9 +85,9 @@ export function useErrands() {
       window.removeEventListener('storage', refresh)
     }
   }, [])
-  return useMemo<Errand[]>(() => [...tasks, ...asteroids.filter(a => !a.sample && a.doneAt === undefined)
+  return useMemo<Errand[]>(() => [...tasks.map(t => t.location ? t : { ...t, location: inferPlace(t.title) }), ...asteroids.filter(a => !a.sample && a.doneAt === undefined)
     .map(a => ({ id: 'nebula-' + a.id, title: a.title, location: inferPlace(a.title), done: false, due: '',
-      minutes: a.estimatedMinutes ?? 5 })).filter(a => a.location)], [asteroids, tasks])
+      minutes: Math.min(a.estimatedMinutes ?? 5, 120) })).filter(a => a.location)], [asteroids, tasks])
 }
 
 export function destinations(agenda: AgendaItem[], now: number) {

@@ -67,6 +67,7 @@ it('shows the prior digest without replaying it, and groups a new digest into a 
 })
 
 it('previews both times, sends only the displayed proposal identifier and surfaces stale plans', async () => {
+  await act(async () => root.render(createElement(ShieldPanel, { rhythm: true })))
   const from = new Date(2026, 11, 15, 9).getTime()
   const proposal = {
     id: 'plan', reason: '日程排满',

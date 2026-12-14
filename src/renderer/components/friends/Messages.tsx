@@ -1,8 +1,6 @@
 import { useState } from 'react'
 import type { Draft, Entry, Envelope, Interval, SocialAction } from '@shared/social'
 import Icon from '../Icon'
-import { extractDelay } from '@shared/context/travel'
-import { useNavigationStore } from '../../stores/navigation-store'
 
 const formats = {
   chat: '文字', schedule_invite: '日程邀请', availability_query: '询问空闲',
@@ -48,11 +46,6 @@ export type Send = (draft: Draft) => Promise<boolean>
 export function Actions({ entry, send, run }: { entry: Entry; send: Send; run: Run }) {
   const { incoming, message: m } = entry
   const p = m.payload
-  if (m.type === 'chat' && incoming) {
-    const hint = extractDelay(m.payload.text)
-    if (hint) return <button onClick={() => useNavigationStore.getState().navigate('context',
-      { contextTab: 'delay', delayHint: { ...hint, incoming: true } })}>推演延误 {hint.minutes} 分钟</button>
-  }
   if (m.type === 'schedule_invite' && incoming && entry.status === 'pending') {
     return <>
       {entry.conflict && <strong className="is-danger-text">与本地日程冲突</strong>}

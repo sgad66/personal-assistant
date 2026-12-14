@@ -1,7 +1,7 @@
 import { ipcMain } from 'electron'
 import { z } from 'zod'
 import { IPC_CHANNELS } from '@shared/ipc-contracts'
-import { causeLabels, delayPlan, isFlexible } from '@shared/context/travel'
+import { isFlexible } from '@shared/context/travel'
 import { MINUTE_MS } from '@shared/time-kit'
 import { LIMITS } from '@shared/schemas'
 import { errorText } from '@shared/message-catalog'
@@ -13,17 +13,18 @@ import type { ITextUnderstandingProvider } from '../providers/types'
 
 const name = z.string().trim().min(1).max(100)
 const id = z.string().min(1).max(128)
-const minutes = z.number().int().min(1).max(360)
 const mapQuery = z.object({ city: name, origin: name, destination: name, places: z.array(name).max(8) }).strict()
 const amapKey = z.string().trim().regex(/^[a-zA-Z0-9_-]{8,128}$/).nullable()
+const errand = z.object({
+  id, title: z.string().trim().min(1).max(120), location: name, due: z.string().max(40),
+  startAt: z.number().int().multipleOf(MINUTE_MS), endAt: z.number().int().multipleOf(MINUTE_MS)
+}).strict()
 const booking = z.object({
   anchor: z.object({ eventId: id, title: z.string().min(1).max(LIMITS.titleChars), startAt: z.number().int(), location: name }),
   depart: z.number().int().multipleOf(MINUTE_MS),
   origin: name,
   errands: z.array(z.object({ id, title: z.string().trim().min(1).max(120), location: name })).min(1).max(20)
 })
-const delay = z.object({ anchorId: id, minutes, fingerprint: z.string().min(1).max(100000) })
-const draft = z.object({ cause: z.enum(['traffic', 'rain', 'late']), minutes, incoming: z.boolean().optional() }).strict()
 
 export function registerTravelHandlers(ctx: AppContext): void {
   ipcMain.handle(IPC_CHANNELS.travelPlace, async (_, raw: unknown) => {
@@ -56,6 +57,24 @@ export function registerTravelHandlers(ctx: AppContext): void {
     if (!input.success) throw new Error('请填写城市、起终点和最多 8 个途经地点。')
     return walkingRoute(input.data, readAmapKey())
   })
+  ipcMain.handle(IPC_CHANNELS.bookErrand, (_, raw: unknown) => {
+    const input = errand.safeParse(raw)
+    if (!input.success) throw new Error('待办内容有误，请重新核对。')
+    const { id, title, location, due, startAt, endAt } = input.data
+    const now = ctx.clock()
+    if (startAt <= now || endAt <= startAt || endAt - startAt > 120 * MINUTE_MS ||
+        (due && !(endAt <= Date.parse(due))) ||
+        ctx.store.snapshot().events.some(e => e.status === 'active' && e.endAt > now && e.errandIds?.includes(id))) {
+      throw new Error('已安排或时间已失效，请查看最新日程。')
+    }
+    const note = title + ' · ' + location
+    const result = ctx.scheduleService.createEvent({
+      title, location, startAt, endAt, errandIds: [id], sourceModality: 'text', importSourceLabel: '待办事项',
+      evidence: { label: '待办事项', excerpt: note, highlight: title }
+    })
+    if (!result.ok) throw new Error(errorText(result.error.code))
+    return result.data
+  })
   ipcMain.handle(IPC_CHANNELS.travelCreate, (_, raw: unknown) => {
     const parsed = booking.safeParse(raw)
     if (!parsed.success) throw new Error('顺路清单有误，请重新规划。')
@@ -79,28 +98,5 @@ export function registerTravelHandlers(ctx: AppContext): void {
     })
     if (!result.ok) throw new Error(errorText(result.error.code))
     return result.data
-  })
-  ipcMain.handle(IPC_CHANNELS.travelDelay, (_, raw: unknown) => {
-    const parsed = delay.safeParse(raw)
-    if (!parsed.success) throw new Error('延误参数有误。')
-    const { anchorId, minutes, fingerprint } = parsed.data
-    const active = ctx.store.snapshot().events.filter(e => e.status === 'active')
-    const plan = delayPlan(active, anchorId, minutes, ctx.clock())
-    if (!plan?.moves.length || plan.fingerprint !== fingerprint) throw new Error('日程已变化，请重新查看方案。')
-    const result = ctx.scheduleService.rescheduleBatch(plan.moves)
-    if (!result.ok) throw new Error(errorText(result.error.code))
-  })
-  ipcMain.handle(IPC_CHANNELS.travelDraft, async (_, raw: unknown) => {
-    const parsed = draft.safeParse(raw)
-    if (!parsed.success) throw new Error('延误参数有误。')
-    const channel = ctx.aiRegistry.current().text
-    const provider = channel.kind === 'ready' ? channel.provider as ITextUnderstandingProvider : undefined
-    if (!provider?.generateReview) throw new Error('暂时没有可用的文字模型，已保留本地草稿。')
-    const result = await provider.generateReview(
-      parsed.data.incoming ? '朋友来消息说要晚到，请写一句简短自然的中文回复，表示理解，让对方注意安全。只输出回复正文。' :
-        '给同行朋友写一句自然的中文迟到报备，准确提到原因和预计晚到分钟数，表达歉意。不要编造细节。只输出可发送的正文。',
-      JSON.stringify({ 原因: causeLabels[parsed.data.cause], 晚到分钟: parsed.data.minutes }))
-    if (!result.ok || !result.data.trim() || result.data.length > 300) throw new Error('润色失败，已保留原草稿。')
-    return result.data.trim()
   })
 }

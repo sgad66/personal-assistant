@@ -646,6 +646,8 @@ export function registerIpcHandlers(ctx: AppContext): void {
     return { opened: outcome.ok, url: outcome.url, error: outcome.error }
   })
 
+  ipcMain.handle(IPC_CHANNELS.webCurrentWeather, () => ctx.web.currentWeather(ctx.clock()))
+
   ipcMain.handle(IPC_CHANNELS.webGetSettings, () => {
     return ctx.web.getSettings()
   })

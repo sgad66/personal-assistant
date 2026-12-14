@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { lookupWeather } from './weather'
+import { weatherCitySchema } from '@shared/schemas'
+import { fetchCurrentWeather, lookupWeather } from './weather'
 import { fetchPublicUrl, readLimitedText } from './public-fetch'
 import {
   DEFAULT_WEB_SETTINGS,
@@ -45,7 +46,7 @@ export class WebAccessService {
 
   constructor(options: WebAccessServiceOptions) {
     this.filePath = join(options.userDataDir, 'web-settings.json')
-    this.fetcher = options.fetcher ?? fetch
+    this.fetcher = options.fetcher ?? ((input, init) => fetch(input, init))
     this.openExternal = options.openExternal
     this.settings = this.loadSettings(options.defaultEnabled ?? DEFAULT_WEB_SETTINGS.enabled)
   }
@@ -56,7 +57,9 @@ export class WebAccessService {
     }
     try {
       const raw = JSON.parse(readFileSync(this.filePath, 'utf-8')) as Partial<WebSettings>
+      const city = weatherCitySchema.safeParse(raw.weatherCity)
       return {
+        ...(city.success && city.data ? { weatherCity: city.data } : {}),
         enabled: raw.enabled !== undefined ? Boolean(raw.enabled) : defaultEnabled
       }
     } catch {
@@ -71,7 +74,7 @@ export class WebAccessService {
       writeFileSync(tmp, JSON.stringify(this.settings, null, 2), 'utf-8')
       renameSync(tmp, this.filePath)
     } catch {
-      // Ignore write failures in constrained dirs
+      throw new Error('联网设置保存失败，请检查本机目录权限。')
     }
   }
 
@@ -80,10 +83,13 @@ export class WebAccessService {
   }
 
   setSettings(patch: Partial<WebSettings>): WebSettings {
-    this.settings = {
-      enabled: patch.enabled !== undefined ? Boolean(patch.enabled) : this.settings.enabled
+    const prior = this.settings
+    const weatherCity = patch.weatherCity === undefined ? prior.weatherCity : weatherCitySchema.parse(patch.weatherCity)
+    this.settings = { enabled: patch.enabled ?? prior.enabled, ...(weatherCity ? { weatherCity } : {}) }
+    try { this.persist() } catch (err) {
+      this.settings = prior
+      throw err
     }
-    this.persist()
     return this.settings
   }
 
@@ -158,8 +164,25 @@ export class WebAccessService {
     return pages
   }
 
+  async currentWeather(now: number) {
+    const { enabled, weatherCity } = this.settings
+    if (!enabled) throw new Error('请先开启实时联网搜索。')
+    if (!weatherCity) throw new Error('请先在日程页设置天气城市。')
+    return fetchCurrentWeather(weatherCity, now, this.fetcher)
+  }
+
   async weather(query: string, now: number): Promise<string | undefined> {
     if (!this.settings.enabled) return undefined
+    if (/^(?:现在|当前|实时|本地|这里|今天)?的?天气(?:如何)?$/.test(query) ||
+        /^(?:现在|本地|这里)(?:的)?天气/.test(query) && query.length <= 6) {
+      try {
+        const w = await this.currentWeather(now)
+        const risk = w.severe && w.severe !== w.condition ? '，' + w.severe : ''
+        return `${w.city}现在${w.condition}，${w.temperature}°C${risk}。\n来源：Open-Meteo`
+      } catch (err) {
+        return err instanceof Error ? err.message : '暂时无法获取天气。'
+      }
+    }
     return lookupWeather(query, now, this.fetcher)
   }
 

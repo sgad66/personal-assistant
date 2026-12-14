@@ -172,9 +172,8 @@ const api: PaBridge = {
     setAmapKey: key => ipcRenderer.invoke(IPC_CHANNELS.setAmapKey, key),
     route: input => ipcRenderer.invoke(IPC_CHANNELS.travelRoute, input),
     suggestPlace: title => ipcRenderer.invoke(IPC_CHANNELS.travelPlace, title),
+    bookErrand: input => ipcRenderer.invoke(IPC_CHANNELS.bookErrand, input),
     bookTrip: input => ipcRenderer.invoke(IPC_CHANNELS.travelCreate, input),
-    delay: input => ipcRenderer.invoke(IPC_CHANNELS.travelDelay, input),
-    draft: input => ipcRenderer.invoke(IPC_CHANNELS.travelDraft, input),
     week: (query: WeekQuery) => ipcRenderer.invoke(IPC_CHANNELS.scheduleWeek, query) as Promise<WeekView>,
     detail: (query: EventDetailQuery) =>
       ipcRenderer.invoke(IPC_CHANNELS.scheduleDetail, query) as Promise<ScheduleEventDetail>,
@@ -332,6 +331,7 @@ const api: PaBridge = {
       ipcRenderer.invoke(IPC_CHANNELS.syncRevokeDevice, { deviceId }) as Promise<SyncStateView>
   },
   web: {
+    currentWeather: () => ipcRenderer.invoke(IPC_CHANNELS.webCurrentWeather),
     getSettings: () => ipcRenderer.invoke(IPC_CHANNELS.webGetSettings) as Promise<WebSettings>,
     setSettings: (patch: Partial<WebSettings>) =>
       ipcRenderer.invoke(IPC_CHANNELS.webSetSettings, patch) as Promise<WebSettings>

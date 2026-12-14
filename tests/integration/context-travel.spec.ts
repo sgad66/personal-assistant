@@ -2,7 +2,8 @@ import { beforeEach, expect, it, vi } from 'vitest'
 import { registerTravelHandlers } from '@main/ipc/travel'
 import type { AppContext } from '@main/app-context'
 import { IPC_CHANNELS as channels } from '@shared/ipc-contracts'
-import { delayPlan } from '@shared/context/travel'
+import type { Move } from '@shared/context/travel'
+import { assembleWeekView } from '@main/services/week-view-assembler'
 import { MINUTE_MS as m } from '@shared/time-kit'
 import { at, createHarness } from '../helpers/harness'
 
@@ -21,27 +22,29 @@ function create(title: string, from: number, to: number, flexible = false) {
   return result.data.eventId
 }
 
-it('commits a domino batch in one write with new reminders and blocks replay', () => {
-  const anchorId = create('课', 30, 60)
-  create('A', 60, 90, true)
-  create('B', 90, 100, true)
-  const plan = delayPlan(h.store.snapshot().events, anchorId, 20, now)!
-  const req = {anchorId, minutes:20, fingerprint:plan.fingerprint}
+function movesForPair(): Move[] {
+  create('课', 30, 60)
+  return [[60, 90], [90, 100]].map(([from, to], i) => ({
+    eventId: create('复习' + i, from, to, true), from: now + from*m, endAt: now + to*m,
+    to: now + (from + 20)*m, mobility: 'flexible'
+  }))
+}
+
+it('updates a batch and reminders in one write and blocks replay', () => {
+  const moves = movesForPair()
   const rev = h.store.revision
-  expect(() => ipc.get(channels.travelDelay)!({}, req)).not.toThrow()
+  expect(h.schedule.rescheduleBatch(moves).ok).toBe(true)
   const after = h.store.snapshot()
   expect(after.revision).toBe(rev+1)
   expect(after.events.map(e => (e.startAt-now)/m)).toEqual([30,80,110])
   expect(after.reminders.filter(r=>!r.handled).map(r=>(r.plannedAt-now)/m)).toEqual([20,70,100])
-  expect(() => ipc.get(channels.travelDelay)!({}, req)).toThrow()
+  expect(h.schedule.rescheduleBatch(moves).ok).toBe(false)
   expect(h.store.revision).toBe(rev+1)
 })
 
 it('rejects conflicting, stale and fixed moves without a partial save', () => {
-  const anchorId = create('会', 30, 60)
-  create('A', 60, 90, true)
-  const id = create('B', 90, 100, true)
-  const moves = delayPlan(h.store.snapshot().events, anchorId, 20, now)!.moves
+  const moves = movesForPair()
+  const id = moves[1].eventId
   create('锁定', 115, 130)
   const before = h.store.snapshot()
   expect(h.schedule.rescheduleBatch(moves).ok).toBe(false)
@@ -60,6 +63,20 @@ it('books one linked trip, does not silently move the parent, rejects stale requ
   expect(invoke(req)).toMatchObject({event:{tripFor:eventId, errandIds:['a'], endAt:anchor.startAt}})
   expect(() => invoke(req)).toThrow()
   expect(h.store.snapshot().events).toHaveLength(2)
+})
+
+it('checks free time again and keeps standalone errand links in the week view', () => {
+  const input = { id: 'todo-1', title: '取快递', location: '驿站', startAt: now + 30*m, endAt: now + 35*m, due: '' }
+  const invoke = (data: unknown) => ipc.get(channels.bookErrand)!({}, data)
+  create('课', 10, 25)
+  expect(() => invoke({ ...input, startAt: now + 20*m })).toThrow()
+  expect(() => invoke({ ...input, due: new Date(now + 32*m).toISOString() })).toThrow()
+  expect(invoke(input)).toMatchObject({ event: { title: input.title, errandIds: ['todo-1'] } })
+  expect(() => invoke({ ...input, startAt: now + 40*m, endAt: now + 45*m })).toThrow()
+  const events = h.store.snapshot().events
+  const week = assembleWeekView({ events, weekStart: now, now, revision: 1 })
+  expect(week.days[0].items[1].errandIds).toEqual(['todo-1'])
+  expect(events).toHaveLength(2)
 })
 
 it('keeps place extraction local and rejects places that do not occur in the source', async () => {

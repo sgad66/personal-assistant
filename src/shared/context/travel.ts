@@ -1,5 +1,5 @@
 import type { WeekItem } from '../domain/types'
-import { DAY_MS, MINUTE_MS, overlapsWith, parseDurationMs } from '../time-kit'
+import { MINUTE_MS } from '../time-kit'
 
 export interface Stop {
   name: string
@@ -52,26 +52,7 @@ export interface Move {
   endAt: number
   mobility: 'flexible' | 'low'
 }
-export type Cause = 'traffic' | 'rain' | 'late'
-export interface DraftRequest { cause: Cause; minutes: number; incoming?: boolean }
-export interface DelayRequest {
-  anchorId: string
-  minutes: number
-  fingerprint: string
-}
-
-export const causeLabels = { traffic: '堵车', rain: '暴雨', late: '临时延误' }
 export const mobilityLabels = { fixed: '固定', flexible: '弹性', low: '低优先级弹性' }
-
-export function extractDelay(message: string): DraftRequest | undefined {
-  const tail = /(?:晚(?!上|餐|饭|安|间)|迟到|延[误迟后]|堵车|推迟|推后)([^。！？\n]{1,32})/.exec(message)?.[1]
-  if (!tail || !/小时|钟头|分钟|刻钟/.test(tail)) return
-  const duration = parseDurationMs(tail)
-  if (!duration) return
-  const minutes = Math.ceil(duration / MINUTE_MS)
-  if (minutes > 360) return
-  return { cause: /暴雨|大雨/.test(message) ? 'rain' : /堵车|拥堵/.test(message) ? 'traffic' : 'late', minutes }
-}
 
 export function inferPlace(title: string): string {
   const explicit = title.match(/(?:^|[\s，,])(?:去|到|在)?([^\s，,。]{0,14}?(?:菜鸟驿站|快递站|快递柜|图书馆|超市|打印店|文印店|便利店|药店|食堂|书店|驿站|快递点|校门|南门|北门|东门|西门))(?=取|寄|买|拿|还|借|打|复|[\s，,。]|$)/u)
@@ -150,51 +131,4 @@ export function planTrip(anchor: AgendaItem, agenda: readonly AgendaItem[], task
   const ordered = [...visits.values()].sort((a, b) => a.position - b.position)
   const depart = anchor.startAt - (route.minutes + extra) * MINUTE_MS
   return { visits: ordered, extra, depart, skipped, available, booked }
-}
-
-export interface Impact {
-  event: AgendaItem
-  start: number
-  reason: string
-  moved: boolean
-}
-
-/** Model the next 24h in time order. Gaps absorb lateness. A fixed appointment stays
- * on the calendar even when projecting a later real finish for its dependents. */
-export function delayPlan(agenda: readonly AgendaItem[], anchorId: string, minutes: number, now: number) {
-  const ordered = [...agenda].sort((a, b) => a.startAt - b.startAt || a.eventId.localeCompare(b.eventId))
-  const anchor = ordered.find(e => e.eventId === anchorId)
-  if (!anchor || anchor.endAt <= now || anchor.isDeadlineOnly || !Number.isInteger(minutes) || minutes <= 0 || minutes > 360) return
-  const chain = ordered.slice(ordered.indexOf(anchor)).filter(e => e.startAt < anchor.startAt + DAY_MS)
-  const locked = ordered.filter(e => !isFlexible(e) || e.startAt <= now)
-  const impacts: Impact[] = []
-  const moves: Move[] = []
-  const bypassed = new Set<string>()
-  let cursor = anchor.startAt + minutes * MINUTE_MS
-  for (const event of chain) {
-    if (event.startAt >= cursor) break
-    if (bypassed.has(event.eventId)) continue
-    const duration = event.endAt - event.startAt
-    const movable = isFlexible(event) && event.startAt > now
-    if (movable && event.mobility && event.mobility !== 'fixed') {
-      const obstacles: string[] = []
-      for (const fixed of locked) {
-        if (overlapsWith(fixed, { startAt: cursor, endAt: cursor + duration })) {
-          obstacles.push(fixed.title)
-          if (fixed.startAt >= event.startAt) bypassed.add(fixed.eventId)
-          cursor = fixed.endAt
-        }
-      }
-      moves.push({ eventId: event.eventId, from: event.startAt, to: cursor, endAt: event.endAt, mobility: event.mobility })
-      impacts.push({ event, start: cursor, moved: true, reason: obstacles.length ? '避开「' + obstacles.join('、') + '」' : '保留原时长，顺延至可用空档' })
-      cursor += duration
-    } else {
-      impacts.push({ event, start: cursor, moved: false, reason: event.isDeadlineOnly ? '截止时间不变，请核对能否按时完成' :
-        event.startAt <= now ? '已开始，仅推演结束时间' : '固定不改，按晚到后的原时长推演' })
-      if (!event.isDeadlineOnly) cursor += duration
-    }
-  }
-  const fingerprint = JSON.stringify(impacts.map(({ event, start, reason }) =>
-    [event.eventId, event.title, event.startAt, event.endAt, event.mobility, event.isDeadlineOnly, start, reason]))
-  return { impacts, moves, fingerprint }
 }

@@ -2,7 +2,6 @@ import { useState } from 'react'
 import { formatTime, MINUTE_MS } from '@shared/time-kit'
 import { planTrip, type AgendaItem, type Route, type Errand } from '@shared/context/travel'
 import Icon from '../components/Icon'
-import AssignmentTodos from '../components/home/AssignmentTodos'
 import { useNavigationStore } from '../stores/navigation-store'
 import { useScheduleStore } from '../stores/schedule-store'
 import { AmapControls } from './AmapControls'
@@ -180,7 +179,7 @@ export function TripPanel() {
   const navigate = useNavigationStore(s => s.navigate)
   return <div className="ctx-stack">
     <div className="ctx-row">
-      <h2>顺路任务链</h2>
+      <h2>常用路线</h2>
       <button className="ctx-link" onClick={() => setDemo(!demo)}>{demo ? '退出示例' : '查看校园示例'}</button>
     </div>
     {error && <p role="alert">{error}</p>}
@@ -211,11 +210,11 @@ export function TripPanel() {
       {route && plan ? <Itinerary key={anchor.eventId} route={route} anchor={anchor} plan={plan} demo={demo} /> :
         <section className="ctx-card ctx-plan"><h3>去{anchor.location}的路上</h3>
           <p>填好起点和途经地点，就能看到提前多久出门、能办哪些事。出发前 45 分钟内，首页也会显示可行的建议。</p>
-          <p>可在下面直接记下「去南门驿站取快递」或「打印资料」，再核对地点和办理时长。</p>
+          <p>可在待办事项里记下「去南门驿站取快递」或「打印资料」，再核对地点和办理时长。</p>
         </section>}
     </div> : loaded && <section className="ctx-card ctx-plan">
       <h3><Icon name="pin" />先选一个要去的地方</h3>
-      <p>本周和下周还没有带地点的固定日程。先给上课、聚餐等日程填上地点，或先把要顺手办的事记在下方。</p>
+      <p>本周和下周还没有带地点的固定日程。先给上课、聚餐等日程填上地点，或在待办事项里查看空档建议。</p>
       <button className="btn btn-primary btn-sm" onClick={() => navigate('week')}>去日程添加地点</button>
     </section>}
     {!demo && !!trips.length && <section className="ctx-card">
@@ -226,11 +225,13 @@ export function TripPanel() {
           <div><strong>{t.title}</strong><small>{dateTime(t.startAt)} → {formatTime(t.endAt)}</small>
             {parent?.startAt !== t.endAt && <p role="alert">目的日程已变动，请核对这条出发提醒。</p>}
           </div>
-          <button className="ctx-link" onClick={() => void useScheduleStore.getState().openDetail(t.eventId, true)}>查看清单与来源</button>
+          <button className="ctx-link" onClick={() => {
+            useNavigationStore.getState().showPanel()
+            void useScheduleStore.getState().openDetail(t.eventId, true)
+          }}>查看清单与来源</button>
         </div>
       })}
     </section>}
-    {!demo && <div className="ctx-card ctx-tasks"><AssignmentTodos embedded now={now} /></div>}
     {!demo && !!routes.length && <details className="ctx-card"><summary>已存常用路线 · {routes.length}</summary>
       {routes.map(r => <div className="ctx-row" key={r.destination}><span>{r.origin} → {r.destination} · {r.minutes} 分钟</span>
         <button className="ctx-link" onClick={() => {

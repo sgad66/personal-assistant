@@ -3,6 +3,7 @@ import type { WeekItem, WeekView } from '@shared/domain/types'
 import { formatDateShort, formatLocalDate, formatTime, getWeekDays, startOfDay } from '@shared/time-kit'
 import { weekdayLong } from '../../ui-text'
 import Icon, { type IconName } from '../Icon'
+import { ErrandPlans, errandTime } from '../../context/ErrandSuggestion'
 import AssignmentTodos, { readAssignments, sortAssignments } from './AssignmentTodos'
 import { deliverySummary } from './delivery-check-data'
 import HomeWeekTimeline from './HomeWeekTimeline'
@@ -64,6 +65,14 @@ function AssignmentsPreview({ items, now }: {
   readonly items: ReturnType<typeof readAssignments>
   readonly now: number
 }): React.ReactElement {
+  const plans = React.useContext(ErrandPlans)
+  function hint(item: (typeof items)[number]) {
+    const plan = plans.get(item.id)
+    if (plan?.kind === 'gap') return '建议 ' + errandTime(plan.booking.startAt)
+    if (plan?.kind === 'route') return errandTime(plan.depart) + ' 出发'
+    if (plan?.kind === 'booked') return '已排 ' + errandTime(plan.event.startAt)
+    return item.location?.slice(0, 8) || '不限时间'
+  }
   const pending = items.filter((item) => !item.done)
   const complete = items.length - pending.length
   return (
@@ -77,7 +86,7 @@ function AssignmentsPreview({ items, now }: {
                 ? ' · ' + deliverySummary(item.delivery) : null}</span>
             {item.due ? <time className="classic-home-preview-time" dateTime={item.due} data-overdue={Date.parse(item.due) <= now || undefined}>
               {formatDateShort(Date.parse(item.due))}
-            </time> : <span className="classic-home-preview-time">{item.location?.slice(0, 8) || '不限时间'}</span>}
+            </time> : <span className="classic-home-preview-time">{hint(item)}</span>}
           </span>
         )) : <PreviewEmpty icon="checkCircle">{items.length ? '待办已全部完成' : '暂无未完成待办'}</PreviewEmpty>}
       </span>

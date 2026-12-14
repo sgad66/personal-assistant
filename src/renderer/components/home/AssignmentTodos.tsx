@@ -2,6 +2,7 @@ import React, { useId, useRef, useState } from 'react'
 import { DAY_MS, HOUR_MS, MINUTE_MS } from '@shared/time-kit'
 import { inferPlace, type Errand } from '@shared/context/travel'
 import { useNavigationStore } from '../../stores/navigation-store'
+import { ErrandSuggestion } from '../../context/ErrandSuggestion'
 import DeleteHomeItem from './DeleteHomeItem'
 import { readProgress } from '../../focus-progress'
 import DeliveryCheck from './DeliveryCheck'
@@ -62,7 +63,7 @@ export function sortAssignments(items: readonly Assignment[], sort = readSort())
   )
 }
 
-export default function AssignmentTodos({ now, embedded = false }: { readonly now: number; readonly embedded?: boolean }): React.ReactElement {
+export default function AssignmentTodos({ now }: { readonly now: number }): React.ReactElement {
   const titleInput = useRef<HTMLInputElement>(null)
   const headingId = useId()
   const [items, setItems] = useState(readAssignments)
@@ -140,8 +141,8 @@ export default function AssignmentTodos({ now, embedded = false }: { readonly no
     <section className="assignment-panel" aria-labelledby={headingId}>
       <header className="assignment-heading">
         <h3 id={headingId}>待办事项</h3>
-        {!embedded && <button type="button" className="btn btn-quiet btn-sm"
-          onClick={() => useNavigationStore.getState().navigate('context', { contextTab: 'trip' })}>顺路安排</button>}
+        <button type="button" className="btn btn-quiet btn-sm"
+          onClick={() => useNavigationStore.getState().showPanel('trip')}><Icon name="pin" size={14} />顺路安排</button>
         <select className="assignment-sort" aria-label="待办排序" value={sort}
           onChange={(event) => changeSort(event.target.value === 'added' ? 'added' : 'due')}>
           <option value="due">最早截止优先</option>
@@ -192,6 +193,7 @@ export default function AssignmentTodos({ now, embedded = false }: { readonly no
                   }} />
                 <div className="assignment-text">
                   <strong>{item.title}</strong>
+                  {!item.done && <ErrandSuggestion id={item.id} />}
                   {checkpoint && <div className="assignment-date">专注进度 · {checkpoint.note}
                     {checkpoint.resource && ' · ' + checkpoint.resource}
                     {checkpoint.next && ' · 下一步 ' + checkpoint.next}</div>}

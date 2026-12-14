@@ -109,6 +109,20 @@
 .fr-directory .fr-head > .fr-tool, .friends-page .fr-tool:is(.active,:hover) {
   color: var(--ink); background: var(--fr-fill); border-color: var(--fr-line);
 }
+.fr-directory .fr-invite {
+  margin: 14px 15px 0;
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  background: var(--fr-fill);
+  color: var(--fr-key);
+  border-radius: var(--fr-r);
+  padding: 10px 12px;
+  font-weight: 600;
+  font-size: 14px;
+}
+.fr-invite svg:last-child { margin-left: auto; }
+.fr-directory .fr-invite:hover { color: var(--ink); }
 .fr-filters { padding: 14px 15px 9px; }
 .fr-search, .fr-input {
   border: var(--fr-edge) solid var(--fr-line); border-radius: var(--fr-r);

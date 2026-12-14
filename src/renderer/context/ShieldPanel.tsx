@@ -1,6 +1,9 @@
 import { useState } from 'react'
 import { formatDateShort, formatRange, formatTime } from '@shared/time-kit'
 import type { ShieldAction } from '@shared/shield'
+import type { Mobility } from '@shared/domain/types'
+import { mobilityLabels, type AgendaItem } from '@shared/context/travel'
+import { useAgenda, dateTime, readableError } from './planner'
 import Icon from '../components/Icon'
 import { useNavigationStore } from '../stores/navigation-store'
 import { useShieldStore } from '../stores/shield-store'
@@ -10,7 +13,45 @@ function duration(minutes: number): string {
   return minutes < 60 ? `${minutes} 分钟` : `${Math.floor(minutes / 60)} 小时${minutes % 60 ? ' ' + minutes % 60 + ' 分钟' : ''}`
 }
 
-export function ShieldPanel() {
+function MobilityEditor({ event }: { event: AgendaItem }) {
+  const current = event.mobility ?? 'fixed'
+  const [choice, choose] = useState<Mobility>(current)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  async function apply() {
+    setBusy(true)
+    setError('')
+    try {
+      await window.pa.schedule.update({ eventId: event.eventId, mobility: choice })
+    } catch (err) { setError(readableError(err)) }
+    finally { setBusy(false) }
+  }
+  return <li className="ctx-mobility">
+    <div><strong>{event.title}</strong><small>{dateTime(event.startAt)}</small></div>
+    <select aria-label={event.title + '的调整权限'} disabled={busy} value={choice} onChange={e => choose(e.target.value as Mobility)}>
+      {Object.entries(mobilityLabels).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
+    </select>
+    {choice !== current && <div className="ctx-actions">
+      <button className="btn btn-primary btn-sm" disabled={busy} onClick={() => void apply()}>确认标记</button>
+      <button className="ctx-link" disabled={busy} onClick={() => choose(current)}>取消</button>
+    </div>}
+    {error && <p role="alert">{error}</p>}
+  </li>
+}
+
+function MobilitySettings() {
+  const { now, agenda, error, loaded } = useAgenda()
+  const choices = agenda.filter(e => e.startAt > now && !e.isDeadlineOnly && !e.tripFor)
+  return <details className="ctx-card">
+    <summary>设置固定与弹性日程</summary>
+    <p>本周和下周的安排中，只有低优先级弹性日程参与节奏缓冲。</p>
+    {error ? <p role="alert">{error}</p> : choices.length
+      ? <ul>{choices.map(e => <MobilityEditor key={e.eventId + e.mobility} event={e} />)}</ul>
+      : <p>{loaded ? '暂无可标记的安排。' : '正在读取日程…'}</p>}
+  </details>
+}
+
+export function ShieldPanel({ rhythm = false }: { rhythm?: boolean } = {}) {
   const { view, error, busy, act } = useShieldStore()
   const [result, setResult] = useState('')
   if (!view) return <p role="status">{error || '正在读取护盾状态…'}</p>
@@ -29,9 +70,9 @@ export function ShieldPanel() {
   )
   return (
     <div className="shield-panel">
-      <section aria-label="专注护盾">
+      {!rhythm && <section aria-label="专注护盾">
         <header>
-          <h3><Icon name="moon" size={19} />专注护盾</h3>
+          <h3><Icon name="shield" size={19} />专注护盾</h3>
           {toggle('enabled', '专注护盾', enabled)}
         </header>
         <p>上课、开会、赶 DDL、休息或启动专注计时时，收起助手的普通通知。日程提醒、截止提醒和紧急消息照常送达。</p>
@@ -64,9 +105,9 @@ export function ShieldPanel() {
           <summary>哪些通知会收起？</summary>
           <p>按日程标题在本机识别情境。收纳好友消息、管家提示、目标跟进、回顾、桌面助手和灵感更新。只记录来源与数量，结束或暂停保护时按查看入口合并为最多三条摘要。管家收集箱另设的免打扰规则仍然有效。</p>
         </details>
-      </section>
+      </section>}
 
-      {digest && (
+      {!rhythm && digest && (
         <section aria-label="最近的专注摘要">
           <header>
             <h3><Icon name="history" size={18} />专注摘要 · {digest.count} 条</h3>
@@ -83,7 +124,7 @@ export function ShieldPanel() {
         </section>
       )}
 
-      <section aria-label="节奏缓冲">
+      {rhythm && <section aria-label="节奏缓冲">
         <header>
           <h3><Icon name="clock" size={18} />节奏缓冲</h3>
           {toggle('buffer', '节奏缓冲', buffer)}
@@ -119,13 +160,14 @@ export function ShieldPanel() {
             </div>
           </div>
         )}
-        {buffer && !proposal && !result && <p>当前没有可调整的建议。可在联动调整中标记低优先级弹性日程。</p>}
+        {buffer && !proposal && !result && <p>当前没有改期建议。可在下方标记低优先级弹性日程。</p>}
         {result && <strong role="status">{result}</strong>}
         <details>
           <summary>如何判断节奏？</summary>
           <p>昨天、今天的日程各满 8 小时才算连续排满，重叠时间只算一次，排除休息和截止事项。23:00 至 05:00，在 15 分钟内操作 12 次即视为频繁，每 5 秒最多计一次。仅在开启后统计助手主窗口的点击与按键，不记录输入内容。</p>
         </details>
-      </section>
+      </section>}
+      {rhythm && <MobilitySettings />}
       {(error || view.saveFailed) && <p role="alert">{error || '未能读写护盾记录，重启后设置可能无法保留。'}</p>}
     </div>
   )

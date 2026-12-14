@@ -1,6 +1,7 @@
 import React, { useLayoutEffect, useRef, useState } from 'react'
 import type { AccessStatus } from '@shared/ipc-contracts'
-import type { Page } from '../stores/navigation-store'
+import { useShieldStore } from '../stores/shield-store'
+import { useNavigationStore, type Page } from '../stores/navigation-store'
 import { aiStatusLabel } from '../ui-text'
 import { usePreferencesStore } from '../stores/preferences-store'
 import { usePixelStore } from '../pixel/pixel-store'
@@ -32,7 +33,7 @@ const NAV_ITEMS: readonly { page: NavTarget; label: string; icon: IconName; shor
   { page: 'more', label: '更多', icon: 'more', shortcut: 'Ctrl+5' }
 ]
 
-const SECONDARY_PAGES: readonly Page[] = ['board', 'memory', 'settings', 'context']
+const SECONDARY_PAGES: readonly Page[] = ['board', 'memory', 'settings']
 
 interface IndicatorBox {
   readonly left: number
@@ -94,6 +95,8 @@ export default function Sidebar({
   const layout = vertical ? 'side-dock' : 'sidebar top-dock app-topbar' + (pixel ? ' px-topbar' : nebula ? ' nebula-topbar' : '')
   const tabClass = vertical ? 'side-entry' : pixel ? 'pixel-tab' : 'dock-tab'
   const toolClass = vertical ? 'side-tool' : pixel ? 'pixel-btn px-tool-sq' : 'dock-tool'
+  const shield = useShieldStore(s => s.view)
+  const shieldLabel = shield?.active ? '保护中' : shield?.pausedUntil ? '已暂停' : shield?.enabled ? '已开启' : '未开启'
   const toggleLabel = pixel ? '切换白昼或星夜' : '切换深浅模式'
   return (
     <header className={layout}>
@@ -146,6 +149,11 @@ export default function Sidebar({
             <Icon name={showSun ? 'sun' : 'moon'} size={17} />
           </button>
         )}
+        <button type="button" className={toolClass + ' shield-tool'} aria-label="专注护盾" aria-haspopup="dialog"
+          data-active={!!shield?.active} data-enabled={!!shield?.enabled} title={'专注护盾 · ' + shieldLabel}
+          onClick={() => useNavigationStore.getState().showPanel('shield')}>
+          <Icon name="shield" size={18} />
+        </button>
         <button type="button" className={toolClass} onClick={onShowMini} title="小窗模式" aria-label="打开右下角小窗">
           <Icon name="mini" size={17} />
         </button>

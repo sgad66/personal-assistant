@@ -15,5 +15,5 @@ export const SETTINGS_SECTIONS: readonly SettingsSectionMeta[] = [
   { key: 'ai', title: 'AI 与连接', hint: '模型密钥、联网搜索、本地引擎、消息接入', icon: 'globe' },
   { key: 'devices', title: '手机互通', hint: '局域网配对安卓端，同步日程与对话', icon: 'refresh' },
   { key: 'social', title: '好友互联', hint: '设置昵称和本机地址，开启或关闭好友连接', icon: 'friends' },
-  { key: 'data', title: '数据与隐私', hint: '本地存储说明、重置本地记录', icon: 'history' }
+  { key: 'data', title: '数据与隐私', hint: '隐私与来源、重置本地记录', icon: 'history' }
 ]

@@ -5,7 +5,7 @@ import AgentPage from './pages/AgentPage'
 import FocusPage from './pages/FocusPage'
 import GoalsPage from './pages/GoalsPage'
 import MorePage from './pages/MorePage'
-import { ContextNotice } from './context/ContextNotice'
+import { HomePlanning } from './context/ContextNotice'
 import WeekPage from './pages/WeekPage'
 import SettingsPage from './pages/SettingsPage'
 import MemoryPage from './pages/MemoryPage'
@@ -42,7 +42,7 @@ import { DAY_MS, MINUTE_MS } from '@shared/time-kit'
 
 import { careKindLabel } from '@shared/care/schedule'
 
-const ContextPage = React.lazy(() => import('./context/ContextPage'))
+const ToolDialog = React.lazy(() => import('./context/ToolDialog'))
 
 interface ProactiveToast {
   readonly className: string
@@ -86,6 +86,7 @@ class ErrorBoundary extends React.Component<{ children: React.ReactNode }, { has
 }
 
 export default function App(): React.ReactElement {
+  const panel = useNavigationStore(state => state.panel)
   const page = useNavigationStore((state) => state.page)
   const navigate = useNavigationStore((state) => state.navigate)
   const aiStatus = useAppStore((state) => state.home?.aiStatus ?? 'local')
@@ -392,7 +393,7 @@ export default function App(): React.ReactElement {
         {!inFocus && (
           <button type="button" className="toast-link" onClick={() => {
             closeDigest()
-            navigate('context', { contextTab: 'shield' })
+            useNavigationStore.getState().showPanel('shield')
           }}>查看摘要</button>
         )}
       </div>
@@ -431,8 +432,9 @@ export default function App(): React.ReactElement {
           />
           <PageDraft.Provider value={pageDraft}>
             <div className="app-main">
-              {page === 'home' && <ContextNotice />}
-              {page === 'home' && (uiStyle === 'nebula' ? <NebulaHome onOpenSettings={() => setSettingsOpen(true)} /> : <HomePage />)}
+              {page === 'home' && <HomePlanning>
+                {uiStyle === 'nebula' ? <NebulaHome onOpenSettings={() => setSettingsOpen(true)} /> : <HomePage />}
+              </HomePlanning>}
               {page === 'agent' && <AgentPage onOpenSettings={() => setSettingsOpen(true)} />}
               {page === 'week' && <WeekPage />}
               {page === 'goals' && <GoalsPage />}
@@ -440,9 +442,6 @@ export default function App(): React.ReactElement {
               {page === 'station' && <MonitorPage />}
               {page === 'community' && <CommunityPage />}
               {page === 'more' && <MorePage />}
-              {page === 'context' && <React.Suspense fallback={<main className="page">正在打开情境助手…</main>}>
-                <ContextPage onSettings={() => setSettingsOpen(true)} />
-              </React.Suspense>}
               {page === 'board' && <BoardPage onOpenSettings={() => setSettingsOpen(true)} />}
               {page === 'memory' && <MemoryPage />}
               {page === 'settings' && <SettingsPage onOpenAiSettings={() => setSettingsOpen(true)} />}
@@ -450,6 +449,7 @@ export default function App(): React.ReactElement {
           </PageDraft.Provider>
         </div>
 
+        {panel && <React.Suspense fallback={null}><ToolDialog panel={panel} /></React.Suspense>}
         {detailOpen && <EventDetail onClose={closeDetail} />}
 
         <ReminderCenter />

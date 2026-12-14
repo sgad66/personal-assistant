@@ -454,6 +454,7 @@ html[data-ui-theme="nebula"] .sidebar.nebula-topbar {
 
 .nebula-belt-list li {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 6px;
@@ -462,12 +463,14 @@ html[data-ui-theme="nebula"] .sidebar.nebula-topbar {
   background: rgba(255, 255, 255, 0.03);
 }
 
+.nebula-belt-list .errand-suggestion { flex-basis: 100%; }
 .nebula-belt-done {
   display: flex;
   align-items: center;
   gap: 8px;
   flex: 1;
   min-width: 0;
+  flex-basis: 80px;
   text-align: left;
   font-size: 12.5px;
   color: var(--ink);

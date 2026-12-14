@@ -2,6 +2,10 @@
 
 桌面端使用 Electron 33、React 18、Zustand、严格模式 TypeScript 和 electron-vite。下表源码路径相对 `src/`，测试列为 `tests/unit/` 或 `tests/integration/` 下的文件名关键词。先查一行，改到共享接口时再沿调用链展开。
 
+## 独立学习陪伴片
+
+仓库根目录 `StudyRoom/`。原画和提示在 `art/`，`src/studio.py` 统一取景与坐标，`src/stage.py` 拆分室内、桌椅、窗帘、裙摆到 `assets/`，静帧见 `review/layout.png`。工程不依赖桌面端。
+
 ## 运行路径
 
 - `main/index.ts` 管理进程、窗口、托盘和全局快捷键。`main/app-context.ts` 的 `createAppContext` 装配数据仓库、服务、模型和调度器。
@@ -37,8 +41,9 @@
 - 像素由 `pixel-video.ts` 读取 `loops/pixel16/` 的透明人物视频与室内 `-finish` 收尾片，`pixel-scene.ts` 负责合成，`companion.ts` 与 `gesture.ts` 负责原始动作、过渡及回退。重制见 `scripts/render-focus-pixel.cjs`。验证见 `renderer-focus-page`、`-gesture`、`-companion`、`-pixel-video`、`-motion` 和 `tests/e2e/focus-scenes.spec.ts`。
 - 启动与打包路径相对仓库根目录。批处理入口 → `scripts/launcher/launch.cjs`，媒体处理见 `scripts/media.py`。构建配置在 `electron.vite.config.ts` 与 `package.json`，编译到 `out/`，安装包到 `release/`。启动器测试搜 `launcher-`，桌面端到端测试见 `tests/e2e/`。
 
-## 情境助手
+## 日程与待办辅助功能
 
-- `renderer/context/` 由更多、周日程进入。顺路、连锁推演在 `shared/context/travel.ts`，`main/ipc/travel.ts` 校验确认，`ScheduleService.rescheduleBatch` 原子保存时间并重排提醒。护盾和节奏规则见 `main/reminder/shield.ts`、`rhythm.ts`，共享契约在 `shared/shield.ts`。
+- `renderer/context/ToolDialog.tsx` 在当前页打开独立窗口。好友列表提供邀约，主导航提供护盾，周日程提供节奏缓冲和弹性标记，待办提供路线。隐私与来源在 `components/settings/DataSettings.tsx`。护盾与节奏规则在 `main/reminder/shield.ts`、`rhythm.ts`，改期复用 `ScheduleService.rescheduleBatch`。
 - `renderer/context/TripPanel.tsx` 中的 `AmapControls.tsx` 由 `main/ipc/travel.ts` 接入 `main/services/amap-key.ts`，密文在 `userData/amap-key.enc`。地图请求和折线投影见 `main/services/walking-route.ts`，路线保存在 pa-routes-v1。
+- `renderer/context/ContextNotice.tsx` 汇集待办、小行星及两周日程，`shared/context/travel.ts` 匹配路线，`errand-slots.ts` 排空档。`ErrandSuggestion.tsx` 供首页和星云使用，`main/ipc/travel.ts` 校验预约。日程与周视图用 errandIds 关联无路线待办，tripFor 只用于有目的日程的出发清单。
 - 沙盒见 `main/ai/provider-resolver.ts`、`privacy-sandbox.ts`、`shared/privacy.ts`，溯源在 `main/services/source-evidence.ts`、`renderer/components/SourceProof.tsx`。邀约在 `main/gather/` 与 `shared/gather.ts`，桥接从 `main/index.ts` 进入。联调见 `tests/e2e/context-assistant.spec.ts`。

@@ -148,7 +148,8 @@ export class ScheduleService {
     const isDeadlineOnly = intent.isDeadlineOnly === true
     const deadlineAt = isDeadlineOnly ? truncateToMinute(intent.deadlineAt ?? endAt) : undefined
     const event: ScheduleEvent = {
-      ...(intent.tripFor ? { tripFor: intent.tripFor, errandIds: intent.errandIds } : {}),
+      ...(intent.tripFor ? { tripFor: intent.tripFor } : {}),
+      ...(intent.errandIds ? { errandIds: intent.errandIds } : {}),
       eventId,
       title,
       startAt,

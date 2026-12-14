@@ -1,23 +1,45 @@
 import { expect, it, vi } from 'vitest'
-import { inferPlace, planTrip, delayPlan, extractDelay, type Route, type AgendaItem } from '@shared/context/travel'
+import { inferPlace, planTrip, type Route, type AgendaItem } from '@shared/context/travel'
 import { walkingRoute, projectStop } from '@main/services/walking-route'
 import { MINUTE_MS as m } from '@shared/time-kit'
+import { planErrands } from '@shared/context/errand-slots'
 
 function event(id: string, from: number, to: number, mobility: AgendaItem['mobility'] = 'fixed'): AgendaItem {
   return { eventId: id, title: id, startAt: from*m, endAt: to*m, location: '教三楼', mobility }
 }
 const anchor = event('课', 100, 150)
-it('reads only cause and duration from local delay messages', () => {
-  expect(extractDelay('暴雨，我会晚到半小时')).toEqual({cause:'rain', minutes:30})
-  expect(extractDelay('堵车了，迟到二十分钟')).toEqual({cause:'traffic', minutes:20})
-  expect(extractDelay('列车延误 1 小时 20 分钟')).toEqual({cause:'late', minutes:80})
-  expect(extractDelay('晚上学习20分钟')).toBeUndefined()
-  expect(extractDelay('延误三天')).toBeUndefined()
-})
 const route: Route = { origin: '宿舍', destination: '教三楼', minutes: 10, source: 'manual',
   stops: [{ name: '南门驿站', meters: 75, position: 0.6 }, { name: '打印店', meters: 0, position: 0.2 }] }
 const tasks = ['取快递', '去南门驿站取包裹', '打印资料', '还书'].map((title, id) =>
   ({ id: String(id), title, location: inferPlace(title), minutes: 2, due: '', done: false }))
+
+it('uses free time after a class without a route and respects deadlines, completion and other suggestions', () => {
+  const now = new Date(2026, 11, 14, 9).getTime()
+  const lesson = { ...anchor, startAt: now, endAt: now + 60*m }
+  const urgent = { ...tasks[1], due: new Date(now + 73*m).toISOString() }
+  const plans = planErrands([lesson], [
+    tasks[0], urgent, { ...tasks[2], done: true }, { ...tasks[3], due: new Date(now + 10*m).toISOString() }
+  ], now)
+  expect(plans.get('1')).toMatchObject({ kind: 'gap', after: '课', booking: { startAt: now + 70*m, endAt: now + 72*m } })
+  expect(plans.get('0')).toMatchObject({ kind: 'gap', booking: { startAt: now + 85*m } })
+  expect(plans.has('2')).toBe(false)
+  expect(plans.get('3')).toEqual({ kind: 'full' })
+  expect(planErrands([{ ...lesson, errandIds: ['0'] }], tasks, now).get('0')).toMatchObject({ kind: 'booked' })
+})
+
+it('reserves matched route time, skips overlapping gaps and fits a same-place errand before departure', () => {
+  const now = new Date(2026, 11, 14, 9).getTime()
+  const lesson = { ...anchor, startAt: now + 60*m, endAt: now + 120*m }
+  const plan = planTrip(lesson, [lesson], tasks, route, now)
+  const slots = planErrands([lesson], tasks, now, { anchor: lesson, plan })
+  expect(slots.get('0')).toMatchObject({ kind: 'route', depart: now + 42*m })
+  expect(slots.get('3')).toMatchObject({ kind: 'gap', booking: { startAt: now + 130*m } })
+  const samePlace = planErrands([lesson], [{ ...tasks[0], location: lesson.location, minutes: 5 }], now)
+  expect(samePlace.get('0')).toMatchObject({ kind: 'gap', booking: { startAt: now + 55*m } })
+  const evening = new Date(2026, 11, 14, 20, 59).getTime()
+  const tomorrow = new Date(2026, 11, 15, 8).getTime()
+  expect(planErrands([], tasks, evening).get('0')).toMatchObject({ kind: 'gap', booking: { startAt: tomorrow } })
+})
 
 it('orders visits by route, counts a shared detour once and observes the previous appointment', () => {
   expect(tasks[1].location).toBe('南门驿站')
@@ -36,22 +58,6 @@ it('excludes completed, expired, reserved and distant tasks, never proposes a pa
   expect(planTrip(anchor, [], tasks, route, 95*m).visits).toEqual([])
   const far = { ...route, stops: route.stops.map(s => ({ ...s, meters: 201 })) }
   expect(planTrip(anchor, [], tasks, far, 50*m).visits).toEqual([])
-})
-
-it('propagates only the unabsorbed delay, keeps fixed and deadline nodes, jumps over constraints', () => {
-  const a = event('通勤', 100, 120)
-  const b = event('复习', 130, 160, 'low')
-  const c = event('截止', 165, 170, 'flexible')
-  c.isDeadlineOnly = true
-  const d = event('弹性', 180, 200, 'flexible')
-  const e = event('休息', 240, 270, 'low')
-  const plan = delayPlan([a,b,c,d,e], '通勤', 20, 60*m)!
-  expect(plan.moves.map(move => [move.eventId, move.to / m])).toEqual([['复习', 170], ['弹性', 200]])
-  expect(plan.impacts[0].moved).toBe(false)
-  expect(plan.impacts[1].reason).toContain('截止')
-  expect(delayPlan([a,b], '通勤', 10, 60*m)?.moves).toEqual([])
-  expect(delayPlan([a,b], '通勤', 10, 121*m)).toBeUndefined()
-  expect(delayPlan([a,b], '通勤', 0, 60*m)).toBeUndefined()
 })
 
 it('projects against each polyline segment instead of the start/end chord', () => {

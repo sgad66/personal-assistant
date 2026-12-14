@@ -250,11 +250,11 @@ export default function NotifySettings(): React.ReactElement {
         </div>
         <div className="settings-row">
           <div className="settings-row-copy">
-            <strong>专注护盾与节奏缓冲</strong>
-            <p>专注时收起普通通知，结束后查看摘要。忙碌时可获得改期建议。</p>
+            <strong>专注护盾</strong>
+            <p>专注时收起普通通知，结束后查看摘要。改期建议可在日程页的「节奏缓冲」中设置。</p>
           </div>
           <button className="btn btn-secondary btn-sm" type="button"
-            onClick={() => useNavigationStore.getState().navigate('context', { contextTab: 'shield' })}>管理护盾</button>
+            onClick={() => useNavigationStore.getState().showPanel('shield')}>管理护盾</button>
         </div>
       </section>
 

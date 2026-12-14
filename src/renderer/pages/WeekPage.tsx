@@ -240,9 +240,9 @@ export default function WeekPage(): React.ReactElement {
         </div>
 
         <div className="week-controls">
-          <button type="button" className="icon-button" onClick={() => navigate('context', { contextTab: 'delay' })}
-            aria-label="情境助手" title="情境助手 · 顺路任务与延误调整">
-            <Icon name="orbit" size={18} />
+          <button type="button" className="btn btn-secondary btn-sm" aria-haspopup="dialog"
+            onClick={() => useNavigationStore.getState().showPanel('buffer')}>
+            <Icon name="clock" size={16} />节奏缓冲
           </button>
           <div className="view-switch" role="group" aria-label="切换视图">
             <button

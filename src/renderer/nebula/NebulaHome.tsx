@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { addDays, formatDateShort, formatTime, getWeekStart, MINUTE_MS, startOfDay } from '@shared/time-kit'
+import { ErrandPlans, ErrandSuggestion } from '../context/ErrandSuggestion'
 import Mascot, { type MascotMood } from '../components/Mascot'
 import Icon from '../components/Icon'
 import { IMAGE_ACCEPT, readChatAttachment } from '../chat-attachment'
@@ -275,6 +276,7 @@ export default function NebulaHome({ onOpenSettings }: NebulaHomeProps): React.R
 
   const goals = useGoalStore((s) => s.goals)
   const initGoals = useGoalStore((s) => s.init)
+  const errandPlans = React.useContext(ErrandPlans)
   const navigate = useNavigationStore((s) => s.navigate)
   const aiChannelStates = useAppStore((s) => s.home?.aiChannelStates)
 
@@ -743,9 +745,8 @@ export default function NebulaHome({ onOpenSettings }: NebulaHomeProps): React.R
 
   const runAutoSchedule = useCallback(
     async (targetIds?: readonly string[]) => {
-      const pool = targetIds
-        ? asteroids.filter((a) => targetIds.includes(a.id))
-        : asteroids
+      const pool = asteroids.filter(a => (!targetIds || targetIds.includes(a.id)) &&
+        (demoSandbox || errandPlans.get('nebula-' + a.id)?.kind !== 'booked'))
       if (pool.length === 0) {
         showToast('小行星带已经很清爽了，没有待排小事', 'warn')
         return
@@ -824,7 +825,7 @@ export default function NebulaHome({ onOpenSettings }: NebulaHomeProps): React.R
         showToast(`已将 ${okCount} 颗小行星见缝插针排入轨道${remainMsg}`)
       }
     },
-    [demoSandbox, asteroids, satellitesAll, asteroidsAll, dayPlanets, selectedDayStart, isToday, sampleMode, createEvent, removeAsteroidInStore, showToast]
+    [demoSandbox, errandPlans, asteroids, satellitesAll, asteroidsAll, dayPlanets, selectedDayStart, isToday, sampleMode, createEvent, removeAsteroidInStore, showToast]
   )
 
   // ---------------------------------------------------------------- scene
@@ -1545,6 +1546,8 @@ export default function NebulaHome({ onOpenSettings }: NebulaHomeProps): React.R
                 <h3>碎片待办 · 小行星带</h3>
                 <p>点击消散打卡，或在星空中拖入主轨道 / 行星旁</p>
               </div>
+              {!demoSandbox && <button type="button" className="btn btn-quiet btn-sm"
+                onClick={() => useNavigationStore.getState().showPanel('trip')}>顺路安排</button>}
               <button type="button" className="nebula-icon-btn" onClick={() => setBeltOpen(false)} aria-label="收起">
                 <Icon name="close" size={14} />
               </button>
@@ -1579,7 +1582,7 @@ export default function NebulaHome({ onOpenSettings }: NebulaHomeProps): React.R
                       {ast.estimatedMinutes && <span className="nebula-belt-mins">{ast.estimatedMinutes}m</span>}
                     </button>
                     <div className="nebula-belt-actions">
-                      {gaps.length > 0 && (
+                      {gaps.length > 0 && (demoSandbox || !errandPlans.has('nebula-' + ast.id)) && (
                         <button
                           type="button"
                           onClick={() => void runAutoSchedule([ast.id])}
@@ -1606,6 +1609,7 @@ export default function NebulaHome({ onOpenSettings }: NebulaHomeProps): React.R
                         <Icon name="close" size={12} />
                       </button>
                     </div>
+                    {!demoSandbox && <ErrandSuggestion id={'nebula-' + ast.id} />}
                   </li>
                 ))}
               </ul>

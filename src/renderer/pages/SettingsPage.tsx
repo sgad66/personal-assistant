@@ -67,7 +67,7 @@ export default function SettingsPage({ onOpenAiSettings }: SettingsPageProps): R
           {current.key === 'ai' && <AiConnectSettings onOpenAiSettings={onOpenAiSettings} />}
           {current.key === 'devices' && <DeviceSyncSettings />}
           {current.key === 'social' && <SocialSettings />}
-          {current.key === 'data' && <DataSettings />}
+          {current.key === 'data' && <DataSettings onOpenAiSettings={onOpenAiSettings} />}
         </div>
       </div>
     </main>

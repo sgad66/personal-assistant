@@ -29,7 +29,7 @@ export type IconName =
   | 'note'
   | 'alert'
   | 'sun'
-  | 'moon'
+  | 'moon' | 'shield'
   | 'trash'
   | 'calendar'
   | 'repeat'
@@ -284,6 +284,13 @@ export default function Icon({ name, size = 20, strokeWidth = 1.7, className }: 
         <svg {...common}>
           <circle cx="12" cy="12" r="4.2" />
           <path d="M12 2.8v2M12 19.2v2M2.8 12h2M19.2 12h2M5.4 5.4L6.8 6.8M17.2 17.2l1.4 1.4M18.6 5.4l-1.4 1.4M6.8 17.2l-1.4 1.4" />
+        </svg>
+      )
+    case 'shield':
+      return (
+        <svg {...common}>
+          <path d="M12 2.5 20 6v5c0 5.4-3.8 8.7-8 10.5C7.8 19.7 4 16.4 4 11V6Z" />
+          <path d="m8.6 11.5 2.3 2.3 4.7-5" />
         </svg>
       )
     case 'moon':

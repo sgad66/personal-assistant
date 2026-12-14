@@ -8,12 +8,13 @@ import { useMindStore } from '../../stores/mind-store'
 import { usePreferencesStore } from '../../stores/preferences-store'
 import { useReminderStore } from '../../stores/reminder-store'
 import { useScheduleStore } from '../../stores/schedule-store'
+import { useNavigationStore } from '../../stores/navigation-store'
 import Icon from '../Icon'
 import { THOUGHTS_STORAGE_KEY } from '../home/thoughts'
 import { FOCUS_GRAPH_KEY, FOCUS_POSITIONS_KEY } from '../home/focus-graph-storage'
 import { useReviewBookStore } from '../home/review-book-storage'
 
-export default function DataSettings(): React.ReactElement {
+export default function DataSettings({ onOpenAiSettings }: { onOpenAiSettings: () => void }): React.ReactElement {
   const [confirmReset, setConfirmReset] = useState(false)
   const [resetBusy, setResetBusy] = useState(false)
   const [resetTip, setResetTip] = useState<string | undefined>(undefined)
@@ -90,11 +91,21 @@ export default function DataSettings(): React.ReactElement {
         <h2>数据与隐私</h2>
         <p>日程、记忆与布局都保存在本机用户数据目录。</p>
       </header>
-      <p className="settings-note">
-        对话媒体与日程来源片段保存在本机。截图过期或内容重复时会自动清理，日程仍可保留对应的识别片段。
-        对话页的「连接设置」默认开启隐私沙盒。开启后截图与语音由本机识别，云模型会收到经过规则脱敏的文字和必要上下文。
-        联网搜索和设备同步各自按设置运行。
-      </p>
+      <div className="settings-row">
+        <div className="settings-row-copy">
+          <strong>隐私与来源</strong>
+          <p>隐私沙盒默认开启。截图和语音优先在本机识别，发给云端文字模型的内容会按规则脱敏。识别可能有遗漏，上传前请核对敏感信息。</p>
+        </div>
+        <button type="button" className="btn btn-secondary btn-sm" onClick={onOpenAiSettings}>查看隐私沙盒设置</button>
+      </div>
+      <div className="settings-row">
+        <div className="settings-row-copy">
+          <strong>回看原始凭证</strong>
+          <p>点开对话确认卡或日程详情里的来源，核对原文、时间和地点。对话媒体与来源片段保存在本机，截图清理后可能只保留文字。</p>
+        </div>
+        <button type="button" className="btn btn-secondary btn-sm"
+          onClick={() => useNavigationStore.getState().navigate('agent')}>前往对话</button>
+      </div>
       <div className="settings-row">
         <div className="settings-row-copy">
           <strong>重置本地记录</strong>

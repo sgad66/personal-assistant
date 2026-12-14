@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Contact, SocialView } from '@shared/social'
+import { useNavigationStore } from '../../stores/navigation-store'
 import Icon from '../Icon'
 import type { Run } from './Messages'
 import { Avatar, Search, Tool, clock, day, myState, nameOf, preview, states } from './Common'
@@ -49,6 +50,9 @@ export default function Directory({ view, pick, add, account, run }: {
       </div>
       <Tool icon="plus" label="添加好友" onClick={add}/>
     </header>
+    <button className="fr-invite" type="button" aria-haspopup="dialog" onClick={() => useNavigationStore.getState().showPanel('gather')}>
+      <Icon name="friends" size={17} />多人邀约<Icon name="chevronRight" size={14} />
+    </button>
     <div className="fr-filters">
       <Search placeholder="搜索昵称、备注或状态" value={query} change={change}/>
       <div>{['全部','在线','特别关心'].map(tab => <button key={tab} aria-pressed={tab === filter}

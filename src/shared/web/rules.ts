@@ -1,5 +1,14 @@
+export interface CurrentWeather {
+  readonly city: string
+  readonly condition: string
+  readonly temperature: number
+  readonly at: number
+  readonly severe?: string
+}
+
 export interface WebSettings {
   readonly enabled: boolean
+  readonly weatherCity?: string
 }
 
 export interface WebSearchResult {

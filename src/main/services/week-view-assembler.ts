@@ -51,7 +51,8 @@ function toWeekItem(event: ScheduleEvent, dayStart: number, dayEnd: number): Wee
     : 'continues_from_prev'
   return {
     ...(event.mobility ? { mobility: event.mobility } : {}),
-    ...(event.tripFor ? { tripFor: event.tripFor, errandIds: event.errandIds } : {}),
+    ...(event.tripFor ? { tripFor: event.tripFor } : {}),
+    ...(event.errandIds ? { errandIds: event.errandIds } : {}),
     eventId: event.eventId,
     title: event.title,
     startAt: event.startAt,

@@ -2,7 +2,8 @@
 
 ## 最新检查点
 
-- 2026-12-14 09:23 北京时间 · 学习陪伴片 FILM-1 已有 art/sumi、key、wide、room（清底）、ink（持笔透明原画）、thought、tuck。内置图像工具产出和提示见 art/。方案转为直接以高分辨率透明原画分件。下一步补过渡手势、读书和清理桌面，制作合成定帧并检查，尚未渲染动画。环境同前，Blender 5.2.2、Python 3.12.10、独立 lib/ffmpeg、PyAV、OpenGL 可用。 位置 personal-assistant-main / main / 1c63e38（基准 1c63e38）。接手时有邮件收尾和记录，保留并行变更。本轮仅 StudyRoom/ 与开发记录，未手动提交推送，大型工程素材仅本机。
+- 2026-12-14 09:35 北京时间 · 学习陪伴片 FILM-1 完成。见 ARCHITECTURE 独立学习陪伴片、决策 FILM。Python 3.12 运行 python src/stage.py，检查 review/layout.png；修复重叠书脊、裙子穿椅、帘边残影、笔尖裁切及稀疏采样。FILM-2 下一步实装分件骨骼、纸张、环境和 Blender 工程，未测动画。生成工具的原画已复制，勿重复，依赖在 lib/。 位置 personal-assistant-main / main / e7398b9（基准 1c63e38）。接手时有邮件收尾和记录，保留并行变更。本轮仅 StudyRoom/ 与开发记录，未手动提交推送，大型工程素材仅本机。
+- 2026-12-14 09:35 北京时间 · 入口调整 C1–4，personal-assistant-main / main / e7398b9（起点 1c63e38，并行邮件、开发记录与素材忽略规则自动同步）。C1–2 见 D11 与架构「日程与待办辅助功能」，已改导航、好友、设置、待办、星云、日程服务和 IPC 与相关测试。npm test -- context-travel renderer-context renderer-shield 15 项通过，typecheck 首轮发现 findGap 缺显式空返回，已修待 C4 重跑。日志 %TEMP%/pa-context-e7398b9/。C3 从 main/web/weather.ts 继续，尚未构建；保留并行记录，未手动提交推送。
 
 ## 近期里程碑
 
