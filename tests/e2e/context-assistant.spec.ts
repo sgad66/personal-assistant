@@ -65,9 +65,9 @@ test('高德步行 · 本机加密，保存后显式查询，重启可更换和�
             })
           })
         }
-        await page.locator('nav [data-page="more"]').click()
-        await page.getByRole('button', { name: /^情境助手/ }).click()
-        await expect(page.locator('.context-page h1')).toHaveText('情境助手')
+        await page.locator('.tile-assignments').click()
+        await button('顺路安排').click()
+        await expect(page.getByRole('dialog', { name: '顺路安排' })).toBeVisible()
         if (!restart) {
           await button('高德步行').click()
           await page.getByLabel('从哪里出发').fill('图书馆')
@@ -124,16 +124,18 @@ test('高德步行 · 本机加密，保存后显式查询，重启可更换和�
   } finally { rmSync(dir, { recursive: true, force: true, maxRetries: 5 }) }
 })
 
-test('情境助手 · 顺路、联动、邀约、护盾与溯源', async ({ request }) => {
+test('待办排期、实况天气、节奏缓冲、邀约、护盾与溯源', async ({ request }) => {
   test.setTimeout(120000)
   const dir = mkdtempSync(join(tmpdir(), 'pa-context-test-'))
   writeFileSync(join(dir, 'monitor-state.json'), JSON.stringify({ settings: { checkinEnabled: false } }))
   const app = await electron.launch({
-    args: ['.'], env: { ...process.env, PA_USER_DATA: dir, PA_SHARED_DIR: join(dir, 'shared'), PA_SPLASH_MS: '100' }
+    args: ['--disable-backgrounding-occluded-windows', '--disable-features=CalculateNativeWinOcclusion', '.'],
+    env: { ...process.env, PA_USER_DATA: dir, PA_SHARED_DIR: join(dir, 'shared'), PA_SPLASH_MS: '100' }
   })
   try {
     const page = app.windows().find(w => w.url().startsWith('file:')) ??
       await app.waitForEvent('window', { predicate: w => w.url().startsWith('file:') })
+    page.setDefaultTimeout(12000)
     const failures: string[] = []
     page.on('pageerror', e => failures.push(e.message))
     page.on('console', msg => {
@@ -143,15 +145,15 @@ test('情境助手 · 顺路、联动、邀约、护盾与溯源', async ({ requ
       }
     })
     const button = (name: string) => page.getByRole('button', { name, exact: true })
-    const more = () => page.locator('nav [data-page="more"]').click()
-    const open = async () => {
-      await more()
-      await page.getByRole('button', { name: /^情境助手/ }).click()
-      await expect(page.locator('.context-page h1')).toHaveText('情境助手')
+    const go = (name: string) => page.locator('nav [data-page="' + name + '"]').click()
+    const inBounds = async (selector: string) => {
+      const el = page.locator(selector)
+      await expect(el).toBeVisible()
+      expect(await el.evaluate(node => node.scrollWidth <= node.clientWidth + 1), selector).toBeTruthy()
     }
     const shot = async (name: string) => {
       if (process.env.PA_TEST_SCREENSHOTS) await page.screenshot({
-        animations: 'disabled', path: join(process.env.PA_TEST_SCREENSHOTS, name + '.png'), mask: [page.getByLabel('邀请链接')]
+        animations: 'disabled', path: join(process.env.PA_TEST_SCREENSHOTS, name + '.png'), mask: name === 'invite' ? [page.getByLabel('邀请链接')] : []
       })
       await expect(page.locator('vite-error-overlay,.fatal-screen')).toHaveCount(0)
     }
@@ -175,15 +177,23 @@ test('情境助手 · 顺路、联动、邀约、护盾与溯源', async ({ requ
       const { pa } = globalThis as typeof globalThis & { pa: PaBridge }
       return (await pa.schedule.detail({eventId})).startAt
     }, id)
-    await open()
+    await go('more')
+    await expect(page.locator('.more-page')).not.toContainText('情境助手')
+    await go('home')
+    await page.locator('.tile-assignments').click()
     await page.getByLabel('事项', {exact:true}).fill('去南门驿站取快递')
     await expect(page.locator('input[placeholder="如南门驿站"]')).toHaveValue('南门驿站')
     await page.getByLabel('办理分钟').fill('6')
     await button('添加待办').click()
+    await expect(page.locator('.errand-suggestion')).toContainText('AI 建议')
+    await shot('suggestion')
+    await button('顺路安排').click()
     await page.getByLabel('从哪里出发').fill('宿舍')
     await button('＋ 南门驿站').click()
     await button('保存路线').click()
     await expect(page.getByLabel('顺路方案')).toContainText('提前 6 分钟')
+    await button('关闭顺路安排').click()
+    await expect(page.locator('.errand-suggestion')).toContainText('去教三楼时顺路办')
     await page.reload()
     await page.locator('.context-notice button').first().click()
     await expect(page.locator('.ctx-line')).toContainText('去南门驿站取快递')
@@ -194,28 +204,74 @@ test('情境助手 · 顺路、联动、邀约、护盾与溯源', async ({ requ
     await button('查看清单与来源').click()
     await expect(page.locator('.source-proof mark')).toHaveText('算法课')
     await button('关闭详情').click()
-    await button('联动调整').click()
-    await page.locator('.ctx-permissions summary').click()
+    await page.locator('.tile-assignments').click()
+    await expect(page.locator('.errand-suggestion')).toContainText('已安排')
+    await page.getByLabel('事项', { exact: true }).fill('还书')
+    await button('添加待办').click()
+    await button('加入日程').click()
+    await expect(page.locator('.errand-suggestion').filter({ hasText: '已安排' })).toHaveCount(2)
+    await page.reload()
+    await page.locator('.tile-assignments').click()
+    await expect(page.locator('.errand-suggestion').filter({ hasText: '已安排' })).toHaveCount(2)
+    await go('week')
+    await inBounds('.week-top')
+    await button('节奏缓冲').click()
+    await expect(page.getByRole('switch', { name: '专注护盾' })).toHaveCount(0)
+    await page.getByRole('switch', { name: '节奏缓冲' }).click()
+    await page.getByText('设置固定与弹性日程').click()
     await page.getByLabel('整理笔记的调整权限').selectOption('low')
     await button('确认标记').click()
-    await page.getByLabel('从哪一项开始受影响').selectOption({ index: 1 })
-    await button('模拟暴雨').click()
-    await expect(page.getByLabel('报备草稿')).toHaveValue(/暴雨.*30/)
-    await button('我堵车了').click()
-    await button('调整 1 项日程').click()
+    await expect(button('确认标记')).toHaveCount(0)
+    await shot('buffer')
+    await button('关闭节奏缓冲').click()
+    await app.evaluate(() => {
+      const original = globalThis.fetch
+      globalThis.fetch = async (input, init) => {
+        const url = new URL(String(input))
+        if (url.hostname === 'geocoding-api.open-meteo.com') return Response.json({
+          results: [{ name: '北京', latitude: 39.9, longitude: 116.4, timezone: 'Asia/Shanghai' }]
+        })
+        if (url.hostname === 'api.open-meteo.com') return Response.json({
+          current: { time: Math.floor(Date.now() / 1000), weather_code: 95, temperature_2m: 15, wind_gusts_10m: 45 }
+        })
+        return original(input, init)
+      }
+    })
+    await button('天气提醒').click()
+    await page.getByLabel('天气城市').fill('北京')
+    await button('开启天气提醒').click()
+    await expect(page.locator('.weather-event').filter({ hasText: '整理笔记' })).toBeVisible()
+    await shot('weather')
+    await button('关闭天气提醒').click()
+    await expect(page.locator('.weather-notice')).toContainText('北京有雷暴')
+    await shot('question')
+    await button('有，查看日程').click()
+    await page.locator('.weather-event').filter({ hasText: '整理笔记' }).click()
+    await button('关闭详情').click()
     expect(await checkTime()).toBe(start)
-    await shot('delay')
-    await button('确认顺延').click()
-    await expect.poll(checkTime).toBe(start + 15*60000)
+    await expect(page.locator('.weather-notice')).toHaveCount(0)
+    await page.reload()
+    await go('week')
+    await expect(button('天气提醒')).toContainText('雷暴')
+    await expect(page.locator('.weather-notice')).toHaveCount(0)
+    await button('天气提醒').click()
+    await button('关闭提醒并清除城市').click()
+    await expect(button('开启天气提醒')).toBeVisible()
+    await button('关闭天气提醒').click()
     await button('专注护盾').click()
     await page.getByRole('switch', { name:'专注护盾' }).click()
     await button('立即保护 25 分钟').click()
     await expect(page.locator('.shield-status')).toContainText('正在保护')
+    await shot('shield')
     await button('暂停 30 分钟').click()
     await expect(page.locator('.shield-status')).toContainText('暂停至')
     await button('恢复护盾').click()
     await page.getByRole('switch', { name:'专注护盾' }).click()
 
+    await button('关闭专注护盾').click()
+    await go('friends')
+    await expect(button('多人邀约')).toBeVisible()
+    await shot('friends')
     await button('多人邀约').click()
     await button('填入聚餐示例').click()
     await page.locator('.gather-panel select').selectOption('127.0.0.1')
@@ -236,7 +292,11 @@ test('情境助手 · 顺路、联动、邀约、护盾与溯源', async ({ requ
     await button('确认关闭').click()
     await expect(button('生成邀请链接')).toBeVisible()
 
-    await button('隐私与来源').click()
+    await button('关闭多人邀约').click()
+    await go('more')
+    await page.getByRole('button', { name: /^数据与隐私/ }).click()
+    await expect(page.getByText('隐私与来源', { exact: true })).toBeVisible()
+    await shot('privacy')
     await button('查看隐私沙盒设置').click()
     await expect(page.getByRole('checkbox', { name:/在本机处理截图/ })).toBeChecked()
     await page.keyboard.press('Escape')
@@ -255,13 +315,15 @@ test('情境助手 · 顺路、联动、邀约、护盾与溯源', async ({ requ
       await page.evaluate(style => localStorage.setItem('pa-ui-style-v1',style), style)
       await page.reload()
       await page.setViewportSize({ width: style === 'pixel16' ? 1180 : 390, height: 844 })
-      await open()
-      await button('查看校园示例').click()
-      await shot(style)
-      for (const tab of ['顺路任务','联动调整','专注护盾','多人邀约','隐私与来源']) {
-        await button(tab).click()
-        await expect(page.locator('.context-page')).toBeVisible()
-        expect(await page.locator('.context-page').evaluate(el => el.scrollWidth <= el.clientWidth + 1), style + tab).toBeTruthy()
+      await go('week')
+      await inBounds('.week-top')
+      await shot(style + '-week')
+      for (const name of ['节奏缓冲','专注护盾','天气提醒','多人邀约']) {
+        if (name === '多人邀约') await go('friends')
+        await button(name).click()
+        await inBounds('.tool-dialog')
+        await shot(style + '-' + name)
+        await button('关闭' + name).click()
       }
     }
     expect(failures).toEqual([])

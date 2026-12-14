@@ -46,6 +46,7 @@ export default function DataSettings({ onOpenAiSettings }: { onOpenAiSettings: (
         localStorage.removeItem('pa-home-assignments-v1')
         localStorage.removeItem('pa-focus-progress-v1')
         localStorage.removeItem('pa-routes-v1')
+        localStorage.removeItem('pa-weather-answer-v1')
         useReviewBookStore.getState().clear()
       } catch {
         // ignore storage access errors

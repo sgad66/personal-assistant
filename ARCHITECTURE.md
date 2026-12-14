@@ -46,4 +46,5 @@
 - `renderer/context/ToolDialog.tsx` 在当前页打开独立窗口。好友列表提供邀约，主导航提供护盾，周日程提供节奏缓冲和弹性标记，待办提供路线。隐私与来源在 `components/settings/DataSettings.tsx`。护盾与节奏规则在 `main/reminder/shield.ts`、`rhythm.ts`，改期复用 `ScheduleService.rescheduleBatch`。
 - `renderer/context/TripPanel.tsx` 中的 `AmapControls.tsx` 由 `main/ipc/travel.ts` 接入 `main/services/amap-key.ts`，密文在 `userData/amap-key.enc`。地图请求和折线投影见 `main/services/walking-route.ts`，路线保存在 pa-routes-v1。
 - `renderer/context/ContextNotice.tsx` 汇集待办、小行星及两周日程，`shared/context/travel.ts` 匹配路线，`errand-slots.ts` 排空档。`ErrandSuggestion.tsx` 供首页和星云使用，`main/ipc/travel.ts` 校验预约。日程与周视图用 errandIds 关联无路线待办，tripFor 只用于有目的日程的出发清单。
+- `renderer/context/Weather.tsx` 从日程页配置城市，`stores/weather-store.ts` 负责刷新，主窗口展示询问。`main/web/web-service.ts` 管联网开关与 web-settings.json，`weather.ts` 解析 Open-Meteo 实况及按日预报。覆盖 `web-access` 和 `renderer-weather`。
 - 沙盒见 `main/ai/provider-resolver.ts`、`privacy-sandbox.ts`、`shared/privacy.ts`，溯源在 `main/services/source-evidence.ts`、`renderer/components/SourceProof.tsx`。邀约在 `main/gather/` 与 `shared/gather.ts`，桥接从 `main/index.ts` 进入。联调见 `tests/e2e/context-assistant.spec.ts`。

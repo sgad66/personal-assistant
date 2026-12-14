@@ -29,7 +29,7 @@ beforeEach(async () => {
   root = createRoot(host)
   await act(async () => {
     disconnect = connectShield()
-    root.render(createElement(ShieldPanel))
+    root.render(createElement(ShieldPanel, {}))
   })
 })
 afterEach(() => {

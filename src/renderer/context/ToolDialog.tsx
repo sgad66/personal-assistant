@@ -3,10 +3,11 @@ import Icon from '../components/Icon'
 import { useNavigationStore, type Panel } from '../stores/navigation-store'
 import { ShieldPanel } from './ShieldPanel'
 import { TripPanel } from './TripPanel'
+import { WeatherPanel } from './Weather'
 import { GatherPanel } from './GatherPanel'
 import './context.css'
 
-const titles = { trip: '顺路安排', gather: '多人邀约', shield: '专注护盾', buffer: '节奏缓冲' }
+const titles = { trip: '顺路安排', gather: '多人邀约', shield: '专注护盾', buffer: '节奏缓冲', weather: '天气提醒' }
 
 export default function ToolDialog({ panel }: { panel: Panel }) {
   const ref = useRef<HTMLDialogElement>(null)
@@ -26,6 +27,7 @@ export default function ToolDialog({ panel }: { panel: Panel }) {
     </header>
     <div className="tool-dialog-body">
       {panel === 'gather' && <GatherPanel />}
+      {panel === 'weather' && <WeatherPanel />}
       {panel === 'trip' && <TripPanel />}
       {(panel === 'shield' || panel === 'buffer') && <ShieldPanel rhythm={panel === 'buffer'} />}
     </div>

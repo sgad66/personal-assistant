@@ -51,7 +51,7 @@ function MobilitySettings() {
   </details>
 }
 
-export function ShieldPanel({ rhythm = false }: { rhythm?: boolean } = {}) {
+export function ShieldPanel({ rhythm = false }: { rhythm?: boolean }) {
   const { view, error, busy, act } = useShieldStore()
   const [result, setResult] = useState('')
   if (!view) return <p role="status">{error || '正在读取护盾状态…'}</p>
@@ -72,7 +72,7 @@ export function ShieldPanel({ rhythm = false }: { rhythm?: boolean } = {}) {
     <div className="shield-panel">
       {!rhythm && <section aria-label="专注护盾">
         <header>
-          <h3><Icon name="shield" size={19} />专注护盾</h3>
+          <h3><Icon name="shield" size={19} />自动收起普通通知</h3>
           {toggle('enabled', '专注护盾', enabled)}
         </header>
         <p>上课、开会、赶 DDL、休息或启动专注计时时，收起助手的普通通知。日程提醒、截止提醒和紧急消息照常送达。</p>
@@ -126,7 +126,7 @@ export function ShieldPanel({ rhythm = false }: { rhythm?: boolean } = {}) {
 
       {rhythm && <section aria-label="节奏缓冲">
         <header>
-          <h3><Icon name="clock" size={18} />节奏缓冲</h3>
+          <h3><Icon name="clock" size={18} />忙碌时建议改期</h3>
           {toggle('buffer', '节奏缓冲', buffer)}
         </header>
         <p>连续两天日程排满，或深夜仍在频繁使用助手时，建议把明天的低优先级弹性事项移到后天的空档。确认后才会改期。</p>

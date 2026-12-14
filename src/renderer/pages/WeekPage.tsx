@@ -19,6 +19,7 @@ import WeekTimeline from '../components/WeekTimeline'
 import WeekCreateMenu from '../components/WeekCreateMenu'
 import WeekVideoNotice from '../components/WeekVideoNotice'
 import CreateEventDrawer from '../components/CreateEventDrawer'
+import { WeatherButton } from '../context/Weather'
 import Icon from '../components/Icon'
 
 type WeekViewMode = 'timeline' | 'list' | 'overview'
@@ -235,12 +236,12 @@ export default function WeekPage(): React.ReactElement {
     >
       <header className="page-top week-top">
         <div className="page-top-copy">
-          <h1>{title}</h1>
+          <div className="week-title-line"><h1>{title}</h1><WeatherButton /></div>
           <p aria-live="polite" aria-atomic="true">{rangeLabel}</p>
         </div>
 
         <div className="week-controls">
-          <button type="button" className="btn btn-secondary btn-sm" aria-haspopup="dialog"
+          <button type="button" className="btn btn-secondary btn-sm week-buffer" aria-haspopup="dialog"
             onClick={() => useNavigationStore.getState().showPanel('buffer')}>
             <Icon name="clock" size={16} />节奏缓冲
           </button>

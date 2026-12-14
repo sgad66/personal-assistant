@@ -5,6 +5,8 @@ import AgentPage from './pages/AgentPage'
 import FocusPage from './pages/FocusPage'
 import GoalsPage from './pages/GoalsPage'
 import MorePage from './pages/MorePage'
+import { WeatherNotice } from './context/Weather'
+import { useWeatherMonitor } from './stores/weather-store'
 import { HomePlanning } from './context/ContextNotice'
 import WeekPage from './pages/WeekPage'
 import SettingsPage from './pages/SettingsPage'
@@ -200,6 +202,7 @@ export default function App(): React.ReactElement {
   }, [bootstrap])
 
   useEffect(connectShield, [])
+  useWeatherMonitor()
 
   useEffect(() => {
     if (!digest) return
@@ -449,6 +452,7 @@ export default function App(): React.ReactElement {
           </PageDraft.Provider>
         </div>
 
+        {!panel && !tourOpen && !detailOpen && !settingsOpen && !activeRescue && !proactiveNotice && !digest && <WeatherNotice />}
         {panel && <React.Suspense fallback={null}><ToolDialog panel={panel} /></React.Suspense>}
         {detailOpen && <EventDetail onClose={closeDetail} />}
 

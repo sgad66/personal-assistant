@@ -179,6 +179,56 @@ describe('Desktop WebAccessService and Conversation integration', () => {
     expect(forecastUrl?.searchParams.get('start_date')).toBe('2026-12-12')
   })
 
+  it('uses only the saved city for current weather, respects web opt-out and ignores stale or missing reports', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'pa-weather-current-'))
+    dirs.push(dir)
+    const now = at(2026, 12, 14, 8, 10)
+    const calls: URL[] = []
+    const current = { time: now / 1000 - 600, weather_code: 95, temperature_2m: 12.5, wind_gusts_10m: 48 }
+    const fetcher: typeof fetch = async input => {
+      const url = new URL(String(input))
+      calls.push(url)
+      if (url.hostname.startsWith('geocoding-')) {
+        const city = { name: '北京', latitude: 39.9, longitude: 116.4, timezone: 'Asia/Shanghai' }
+        return Response.json({ results: [
+          { ...city, feature_code: 'PPL', admin1: '四川', latitude: 30 },
+          { ...city, feature_code: 'PPLC', admin1: '北京市' }
+        ] })
+      }
+      return Response.json({ current })
+    }
+    const options = { userDataDir: dir, fetcher }
+    const web = new WebAccessService(options)
+    await expect(web.currentWeather(now)).rejects.toThrow('设置天气城市')
+    expect(() => web.setSettings({ weatherCity: '北京;http://localhost' })).toThrow()
+    web.setSettings({ weatherCity: '北京市' })
+    web.setSettings({ enabled: false })
+    await expect(web.currentWeather(now)).rejects.toThrow('开启')
+    expect(calls).toHaveLength(0)
+    const restored = new WebAccessService(options)
+    expect(restored.getSettings()).toEqual({ enabled: false, weatherCity: '北京市' })
+    restored.setSettings({ enabled: true })
+    await expect(restored.currentWeather(now)).resolves.toMatchObject({ severe: '雷暴', temperature: 12.5 })
+    expect(calls[0].searchParams.get('name')).toBe('北京')
+    expect(calls[1].searchParams.get('latitude')).toBe('39.9')
+    expect(calls[1].searchParams.get('current')).toContain('weather_code')
+    expect(calls[1].searchParams.has('daily')).toBe(false)
+    const ctx = createAppContext({ userDataDir: dir, webFetcher: fetcher, clock: () => now })
+    const turn = await ctx.conversation.submit({
+      clientMessageId: 'current', modality: 'text', parts: [{ kind: 'text', text: '现在天气怎么样？' }]
+    })
+    expect(turn.ok && turn.data.assistantMessage.content).toContain('北京市现在雷暴')
+    current.weather_code = 0
+    await expect(restored.currentWeather(now)).resolves.toMatchObject({ condition: '晴', severe: undefined })
+    current.wind_gusts_10m = 80
+    await expect(restored.currentWeather(now)).resolves.toMatchObject({ severe: '强阵风' })
+    await expect(restored.currentWeather(now + 3600000)).rejects.toThrow('最新天气')
+    current.weather_code = -1
+    await expect(restored.currentWeather(now)).rejects.toThrow('最新天气')
+    restored.setSettings({ weatherCity: '' })
+    expect(new WebAccessService(options).getSettings()).toEqual({ enabled: true })
+  })
+
   it('validates each redirect and stops after five hops', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'pa-web-redirect-'))
     dirs.push(dir)

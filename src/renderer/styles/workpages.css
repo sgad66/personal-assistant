@@ -223,10 +223,9 @@ html[data-ui-theme="pixel16"] .page.agent-page .agent-rail {
 @container planner (max-width: 620px) {
   .week-top { --week-control: 36px; }
   .week-controls .week-pager .week-nav { width: 64px; }
-  /* Keep the optional context shortcut beside the view switch. */
-  .week-controls > .icon-button + .view-switch {
+  .week-controls > .week-buffer + .view-switch {
     min-width: 0;
-    flex: 1 0 calc(100% - var(--week-control) - 8px);
+    flex: 1 1 185px;
   }
   .week-top .week-controls .view-switch button {
     flex: 1;
@@ -239,11 +238,11 @@ html[data-ui-theme="pixel16"] .page.agent-page .agent-rail {
   .week-top { --week-control: 32px; }
 }
 @container planner (height < 310px) and (310px <= width <= 518px) {
-  .week-controls > .icon-button:first-child { grid-area: 1 / 2; }
-  .week-controls > .icon-button + .view-switch {
+  .week-controls > .week-buffer { grid-area: 1 / 2; justify-self: start; }
+  .week-controls > .week-buffer + .view-switch {
     grid-row: 1;
     justify-self: end;
-    width: calc(100% - var(--week-control) - 6px);
+    width: calc(100% - 98px);
   }
 }
 .week-controls .view-switch button.is-active {

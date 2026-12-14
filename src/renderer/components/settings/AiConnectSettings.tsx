@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react'
+import { useWeatherStore } from '../../stores/weather-store'
 import { useAppStore } from '../../stores/app-store'
 import { aiStatusLabel } from '../../ui-text'
 import LocalAiSection from '../LocalAiSection'
@@ -31,7 +32,10 @@ export default function AiConnectSettings({ onOpenAiSettings }: AiConnectSetting
     setWebEnabled(next)
     try {
       const saved = await window.pa.web?.setSettings?.({ enabled: next })
-      if (saved) setWebEnabled(saved.enabled)
+      if (saved) {
+        setWebEnabled(saved.enabled)
+        useWeatherStore.getState().configure(saved)
+      }
     } catch {
       setWebEnabled(!next)
     }
@@ -56,7 +60,7 @@ export default function AiConnectSettings({ onOpenAiSettings }: AiConnectSetting
         <div className="settings-row">
           <div className="settings-row-copy">
             <strong>实时联网搜索与网页读取</strong>
-            <p>遇到最新资料、攻略或网页链接时自动联网检索，也可直接让助理在默认浏览器打开网页。</p>
+            <p>遇到最新资料、攻略或网页链接时自动联网检索。关闭后也会暂停日程页的天气提醒。</p>
           </div>
           <Toggle on={webEnabled} label="切换实时联网搜索" onClick={() => void toggleWebEnabled()} />
         </div>

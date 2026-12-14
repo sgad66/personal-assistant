@@ -49,6 +49,7 @@ export function useAgenda(enabled = true) {
   const weekStart = getWeekStart(now)
   useEffect(() => {
     if (!enabled) return
+    setNow(Date.now())
     const timer = window.setInterval(() => setNow(Date.now()), 30000)
     return () => window.clearInterval(timer)
   }, [enabled])

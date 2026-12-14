@@ -173,8 +173,7 @@ export class WebAccessService {
 
   async weather(query: string, now: number): Promise<string | undefined> {
     if (!this.settings.enabled) return undefined
-    if (/^(?:现在|当前|实时|本地|这里|今天)?的?天气(?:如何)?$/.test(query) ||
-        /^(?:现在|本地|这里)(?:的)?天气/.test(query) && query.length <= 6) {
+    if (/^(?:现在|当前|实时|本地|这里|今天)?的?天气(?:如何|怎么样)?$/.test(query)) {
       try {
         const w = await this.currentWeather(now)
         const risk = w.severe && w.severe !== w.condition ? '，' + w.severe : ''

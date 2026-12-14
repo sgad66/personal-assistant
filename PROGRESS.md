@@ -2,8 +2,8 @@
 
 ## 最新检查点
 
-- 2026-12-14 09:35 北京时间 · 学习陪伴片 FILM-1 完成。见 ARCHITECTURE 独立学习陪伴片、决策 FILM。Python 3.12 运行 python src/stage.py，检查 review/layout.png；修复重叠书脊、裙子穿椅、帘边残影、笔尖裁切及稀疏采样。FILM-2 下一步实装分件骨骼、纸张、环境和 Blender 工程，未测动画。生成工具的原画已复制，勿重复，依赖在 lib/。 位置 personal-assistant-main / main / e7398b9（基准 1c63e38）。接手时有邮件收尾和记录，保留并行变更。本轮仅 StudyRoom/ 与开发记录，未手动提交推送，大型工程素材仅本机。
-- 2026-12-14 09:35 北京时间 · 入口调整 C1–4，personal-assistant-main / main / e7398b9（起点 1c63e38，并行邮件、开发记录与素材忽略规则自动同步）。C1–2 见 D11 与架构「日程与待办辅助功能」，已改导航、好友、设置、待办、星云、日程服务和 IPC 与相关测试。npm test -- context-travel renderer-context renderer-shield 15 项通过，typecheck 首轮发现 findGap 缺显式空返回，已修待 C4 重跑。日志 %TEMP%/pa-context-e7398b9/。C3 从 main/web/weather.ts 继续，尚未构建；保留并行记录，未手动提交推送。
+- 2026-12-14 09:42 北京时间 · 学习陪伴片 FILM-2 头部阶段。src/score.py 600 帧表演，geometry.py / draw.py 离屏渲染，portrait.py / eyes.py 头颈、视线和眼睑。python src/portrait.py、python work/heads.py 成功，40 个姿态图见 work/heads*.jpg，修正闭眼遮瞳与双线见 work/eye2.jpg。下一步分件双臂、翻页与环境，检查运动；未出片。FILM-1 静帧见 review/layout.png。 位置 personal-assistant-main / main / b5f8db9（基准 1c63e38）。接手时有邮件收尾和记录，保留并行变更。本轮仅 StudyRoom/ 与开发记录，未手动提交推送，大型工程素材仅本机。
+- 2026-12-14 09:40 北京时间 · 入口调整 C1–4，personal-assistant-main / main / b5f8db9（起点 1c63e38，e7398b9 并行邮件，b5f8db9 自动提交 C1–2 与天气服务初版）。C1–3 见 D11、C3 与架构「日程与待办辅助功能」。npm test -- context-travel renderer-context renderer-shield 15 项、web-access renderer-weather 10 项及 build 通过，公开城市两接口返回 200。typecheck 先后发现 findGap 返回、ShieldPanel 测试 props 推断，已改待复验。C4 更新测试、README 与指南。npm run typecheck、全量 1135 测试通过，真实北京查询经打包 weather.ts 返回有效数据。npm run e2e -- tests/e2e/context-assistant.spec.ts 高德通过，待办确认和缓冲标记后截图超时。准备加 Electron 遮挡参数重测第 2 项，日志 %TEMP%/pa-context-e7398b9/。保留并行素材和记录，未手动提交推送。
 
 ## 近期里程碑
 
