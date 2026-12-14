@@ -33,7 +33,7 @@ export function strataMesh(rows: readonly Achievement[], cut: boolean) {
   const layers = layersOf(rows)
   const peaks: number[] = []
   const count = rows.length
-  const center = rows.findLastIndex(row => row.kind === '目标' || row.category === '突破')
+  const center = rows.reduce((last, row, i) => row.kind === '目标' || row.category === '突破' ? i : last, -1)
   const shift = rows.length ? seed(rows[0].id) * 69 : 0
   const point = (x: number, z: number): Point => [
     (x / n - .5) * 1.62, heights[z * width + x], (z / n - .5) * 1.62
@@ -41,9 +41,9 @@ export function strataMesh(rows: readonly Achievement[], cut: boolean) {
   rows.forEach((row, i) => {
     const level = levels.indexOf(row.level)
     const major = row.kind === '目标' || row.category === '突破'
-    const elevation = (major ? .36 : row.kind === '大事' ? .18 : .056) + level * .095
-    const radius = Math.round(n * (.07 + elevation * .39) / Math.max(1, Math.sqrt(count / 84)))
-    const span = i === center ? .12 : .84
+    const elevation = (major ? i === center ? .46 : .21 : row.kind === '大事' ? .105 : .038) + level * .054
+    const radius = Math.max(2, Math.round(n * (.087 + elevation * .49) / Math.max(1, Math.sqrt(count / 84))))
+    const span = i === center ? .055 : .82
     const x = Math.round(n * (.5 + span * (seed(row.id + 'x') - .5)))
     const z = Math.round(n * (.5 + span * (seed(row.id + 'z') - .5)))
     peaks.push(z * width + x)
@@ -74,7 +74,7 @@ export function strataMesh(rows: readonly Achievement[], cut: boolean) {
     }
     const taper = Math.min(1, 6 * Math.min(u, v, 1 - u, 1 - v))
     const base = count ? (ridge - .2) * (.075 + .13 * taper) : 0
-    const deposit = .74 * Math.tanh((.58 * heights[index] + .65 * weights[index]) * (1.15 + ridge * 1.15))
+    const deposit = .66 * Math.tanh((.46 * heights[index] + .73 * weights[index]) * (1.03 + ridge * 1.32))
     heights[index] = base + taper * deposit
   }
   mesh.anchors = peaks.map(k => point(k % width, Math.floor(k / width)))
@@ -84,7 +84,7 @@ export function strataMesh(rows: readonly Achievement[], cut: boolean) {
 
   // The cross section exposes one band per completion date. Very deep stacks
   // share triangles at screen resolution, the day selector still reaches every layer.
-  const depth = .26 + .23 * (1 - Math.exp(-layers.length / 15))
+  const depth = .21 + .18 * (1 - Math.exp(-layers.length / 15))
   const bands = Math.max(1, Math.min(192, layers.length))
   for (let side = 0; side < 4; side++) {
     const samples = side % 2 ? length : n

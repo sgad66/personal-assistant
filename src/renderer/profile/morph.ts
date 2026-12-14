@@ -44,18 +44,18 @@ export function morphMesh(rows: readonly Achievement[], mode: Mode, pending: rea
     const random = seed(key), twist = seed(key + 'x'), offset = seed(key + 'o')
     const start = (random - .5) * tau
     const extent = shell ? tau : fine ? 1.1 + 2.7 * offset : min(tau, (1.7 + 1.1 * level) * min(1.65, sqrt(10 / max(broad, 1))))
-    const width = shell ? .149 : fine ? (.0011 + .0015 * (level + .2)) :
-      (goal ? .048 : .091 + .037 * level) * min(1, sqrt(11 / max(broad, 1)))
+    const width = shell ? .169 : fine ? (.0014 + .0009 * level) :
+      (goal ? .032 : .073 + .032 * level) * min(1, sqrt(11 / max(broad, 1)))
     const tilt = (twist - .5) * (fine ? 1.7 : 1.25)
     const ct = cos(tilt), st = sin(tilt)
     const path = (u: number): Point => {
       const t = start + u * extent
       const wave = t * 3 + phase + random * 4
-      const r = (fine ? .81 : goal ? .43 : .55) + (fine ? .16 : .205) * cos(wave)
+      const r = (fine ? .8 : goal ? .47 : .55) + (fine ? .145 : .205) * cos(wave)
         + .075 * sin(t * 2 + twist * tau)
       const x = r * cos(t), y = r * sin(t)
       const z = (fine ? .24 : .32) * sin(t * 2 + offset * tau) + .115 * sin(wave)
-      return [x * 1.06, (y * ct - z * st) * .88, y * st + z * ct]
+      return [x * 1.08, (y * ct - z * st) * .84, y * st + z * ct]
     }
     const transform = (p: Point) => positionInMode(mode, i, count, category, p)
     const n = max(6, Math.ceil((fine ? 60 : 145) * size * extent / 4))
@@ -83,7 +83,7 @@ export function morphMesh(rows: readonly Achievement[], mode: Mode, pending: rea
     mesh.anchors[i] = transform(path(.55))
     if (fine || goal) {
       const point = transform(path(fine ? .87 : .48))
-      const radius = (fine ? .008 + .006 * random : .051 + .019 * level) * (mode === '实体' ? 1 : .65)
+      const radius = (fine ? .005 + .005 * random : .034 + .015 * level) * (mode === '实体' ? 1 : .65)
       pearl(mesh, i, point, radius, fine ? max(3, Math.round(6 * size)) : max(6, Math.round(20 * size)))
       mesh.anchors[i] = point
     }

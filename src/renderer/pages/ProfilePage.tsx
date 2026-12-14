@@ -12,6 +12,7 @@ import '../styles/profile.css'
 
 type Panel = 'edit' | 'records' | 'materials' | 'detail'
 const viewKey = 'pa-art-view-v1'
+const noPendingGoals: never[] = []
 function initialView(): View {
   try { return localStorage.getItem(viewKey) === 'strata' ? 'strata' : 'morph' }
   catch { return 'morph' }
@@ -132,7 +133,7 @@ export default function ProfilePage() {
       : !collection ? <div className="art-empty" role="status">正在读取完成记录…</div>
       : <Exhibit key={view + period + kind + demo} canvas={canvas} mode={mode} rows={rows} view={view}
           appearance={appearance} paused={!!panel} inspect={detail} selectedId={selected?.id}
-          pending={!period && (!kind || kind === '目标') ? collection.openGoals : []}
+          pending={!period && (!kind || kind === '目标') ? collection.openGoals : noPendingGoals}
           goalRate={goals ? Math.round(goalCount / goals * 100) : undefined}
           empty={filtered ? '当前筛选下还没有完成记录' : '完成第一件事，让作品开始生长'}
           onEmpty={() => filtered ? resetFilters() : setPreview(true)}

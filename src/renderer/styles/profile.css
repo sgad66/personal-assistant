@@ -213,6 +213,11 @@ html[data-ui-theme] .art-ruler input {
 .art-sheet::backdrop { background: #0008; backdrop-filter: blur(6px); }
 .art-sheet:has(.art-materials) { width: min(335px,90vw); margin-right: 3vw; }
 .art-sheet:has(.art-materials)::backdrop { background: transparent; backdrop-filter: none; }
+@media (min-width: 980px) {
+  .art-sheet:has(.art-detail) { width: min(410px, 36vw); margin-right: 3vw; animation: reveal-detail .32s ease-out; }
+  .art-sheet:has(.art-detail)::backdrop { background: transparent; backdrop-filter: none; }
+}
+@keyframes reveal-detail { from { opacity: 0; transform: translateX(26px); } }
 .art-sheet section { padding: clamp(16px,2cqw,30px); }
 .art-sheet header, .art-detail footer, .art-materials label, .art-photo, .art-entries button {
   display: flex;
@@ -252,6 +257,7 @@ html[data-ui-theme] .art-ruler input {
 .art-detail fieldset { display: flex; gap: 7px; flex-wrap: wrap; border: none; margin: 18px 0; padding: 0; }
 .art-detail legend { color: #a1a1a6; margin-bottom: 6px; font-size: 13px; }
 .art-detail fieldset button { padding: 6px 12px; border-radius: 6px; border: 1px solid var(--edge); min-width: auto; }
+.art-detail fieldset button[aria-pressed=true] { padding: 6px 12px; min-width: auto; opacity: 1; }
 .art-tally { font-size: 13px; color: #bbb; margin: 14px 0 4px; }
 .art-entries { max-height: 52vh; overflow-y: auto; scrollbar-width: thin; }
 .art-entries button { width: 100%; text-align: left; gap: 12px; padding: 14px 0; border-top: 1px solid #2c2c30; }

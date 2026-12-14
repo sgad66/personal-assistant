@@ -39,17 +39,18 @@
   .side-dock .side-pages { gap: 1px; }
   .side-dock .side-entry { min-height: clamp(23px, calc((100vh - 120px) / 9), 42px); }
 }
-html[data-ui-theme] .app-shell.is-profile {
+html[data-ui-theme] .app-shell.is-profile :is(.side-dock, .app-topbar) {
   --paper: #000;
   --ink: #fff;
   --ink-2: #b6b6be;
   --accent: #fff;
   --accent-soft: #252527;
+  --surface: #19191c;
+  --surface-2: #27272c;
+  --button-fill: #c5ccd9;
+  --accent-text: #101015;
   --line: #222226;
   --line-strong: #373739;
-  background: #000;
-}
-html[data-ui-theme] .is-profile :is(.side-dock, .app-topbar) {
   background: #09090a;
   border-color: #212124;
   color: #bababe;
@@ -58,3 +59,4 @@ html[data-ui-theme] .is-profile .app-topbar { position: relative; flex-shrink: 0
 html[data-ui-theme] .is-profile .side-dock button:hover { color: white; background: #212123; }
 html[data-ui-theme] .is-profile .side-dock .profile-entry { box-shadow: 0 0 0 1px #fff; }
 html[data-ui-theme] .is-profile .app-main { background: #000; min-height: 0; }
+html[data-ui-theme] :is(.profile-avatar, .art-glyph, .art-canvas) { image-rendering: auto; }

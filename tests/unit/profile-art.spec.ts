@@ -1,0 +1,45 @@
+import { describe, expect, it } from 'vitest'
+import { ratingFor, type Achievement } from '@renderer/profile/achievements'
+import { morphMesh } from '@renderer/profile/morph'
+import { layersOf, strataMesh } from '@renderer/profile/strata'
+
+function data(n: number): Achievement[] {
+  return Array.from({length:n}, (_, i) => {
+    const job = { id: String(i), title: '完成课题', at: new Date(2026, 0, 1 + Math.floor(i/3)).getTime(),
+      minutes: [8,50,130][i%3], source: i%10 === 0 ? '目标' as const : '待办' as const }
+    return { ...job, ...ratingFor(job) }
+  })
+}
+
+describe('按记录生成三维造物和地层', () => {
+  it('开场、重启与切换模式后所有记录都有对应结构，个人输入决定形态', () => {
+    const rows = data(9)
+    const solid = morphMesh(rows, '实体', [])
+    const expanded = morphMesh(rows, '解剖', [])
+    expect(solid.anchors).toHaveLength(rows.length)
+    expect(expanded.anchors).not.toEqual(solid.anchors)
+    expect(solid.anchors).toEqual(morphMesh(rows, '实体', []).anchors)
+    expect(morphMesh([{ ...rows[0], id:'other' }, ...rows.slice(1)], '实体', []).anchors).not.toEqual(solid.anchors)
+    expect(morphMesh(rows, '实体', [{ id:'pending' }]).anchors).toEqual(solid.anchors)
+    expect(solid.vertices.every(Number.isFinite)).toBe(true)
+  })
+
+  it('长历史不会被截断，剖切按天归组，缺时间的记录单独归组', () => {
+    const rows = data(450)
+    rows[0] = { ...rows[0], at: undefined }
+    expect(layersOf(rows)).toHaveLength(151)
+    expect(layersOf(rows).slice(0,2)).toEqual([
+      { date: '时间未记录', start: 0, end: 1 }, { date: '2026.01.01', start: 1, end: 3 }
+    ])
+    const land = strataMesh(rows, false)
+    expect(land.anchors).toHaveLength(450)
+    expect(land.vertices.every(Number.isFinite)).toBe(true)
+    expect(morphMesh(rows, '时间', []).anchors).toHaveLength(450)
+  })
+
+  it('难度影响同一条记录的地形高度', () => {
+    const [one] = data(1)
+    const height = (item: Achievement) => strataMesh([item],false).anchors[0][1]
+    expect(height({ ...one, level:'挑战' })).toBeGreaterThan(height({ ...one, level:'轻松' }))
+  })
+})
