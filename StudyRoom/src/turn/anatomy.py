@@ -81,22 +81,23 @@ def hand_motion(f):
     # The director's hand path. Only this controller has keys for the lift.
     # The sheet has no animation clock while fingers are closed.
     t=channel(f,(0,0),(6,0),(17,.40),(28,.95),(34,1))
-    rest=np.array([1150.,27.,147.])
-    grab=BIND-EDGE*95.1+Y*10.
-    rise=channel(f,(0,0),(6,0),(17,21),(21,22),(30,4),(34,0))
-    center=mix(rest,grab,t)+Y*rise
+    rest=np.array([1152.,27.,147.])
+    grab=BIND+95.62*rxn(radians(15.))
+    rise=channel(f,(0,0),(6,0),(17,19),(21,20),(28,5.1),(34,0))
+    center=mix(rest,grab,t)+Y*rise-LONG*channel(f,(14,0),(23,8),(27,6),(33,0))
     # Sweep a slightly flattened arc, leading with a soft pull into the curve.
-    phase=channel(f,(34,6.),(39,14.),(48,39.),(57,71.),(65,99.),(68,111.))
+    phase=channel(f,(34,15.),(39,19.),(48,39.),(57,71.),(65,99.),(68,111.))
     theta=radians(phase)
     if f>=LOCK:
         radius=channel(f,(34,95.62),(44,92),(55,92.5),(62,95.5),(68,97.6))
-        center=BIND+radius*rxn(theta)+LONG*channel(f,(34,0),(45,-4),(59,-6.),(68,-4.))
+        center=BIND+radius*rxn(theta)+LONG*channel(f,(34,0),(45,-4),(58,-6.),(65,-4.2),(68,-7.5))
     if f>RELEASE:
-        k=channel(f,(68,0),(73,.28),(78,.69),(84,1))
-        hi=np.array([1194.,78.,80.])
-        center=mix(center,hi,k)
-        center+=X*11.*sin(k*pi)+Y*6*sin(k*pi)
-        ret=channel(f,(84,0),(90,.21),(105,.976),(114,1))
+        # Continue with the departing leaf, then slip behind the open edge.
+        coast=channel(f,(68,0),(70,16.),(73,30),(76,33),(81,23),(85,14))
+        withdraw=channel(f,(68,0),(70,6.8),(72,16),(75,27),(78,29),(85,16))
+        fall=channel(f,(68,0),(72,8.3),(76,15),(82,19),(85,22))
+        center=center+EDGE*coast-LONG*withdraw-Y*fall
+        ret=channel(f,(85,0),(91,.23),(105,.97),(114,1))
         center=mix(center,rest,ret)+Y*6.7*sin(pi*ret)
     gap=channel(f,(0,17),(18,18),(26,12),(31,2),(34,0),(68,0),(72,5),(80,15),(111,17))
     # An oriented grip frame controls the two pad centers.
@@ -105,10 +106,10 @@ def hand_motion(f):
 
 def palm_rotation(f):
     # Local F points out of the wrist, Y points out of the back of the hand.
-    yaw=channel(f,(0,35),(12,16),(22,-12),(34,-26),(46,-25),(58,-15),(68,-4),
-                (77,8),(89,22),(111,35))
-    pitch=channel(f,(0,-2),(19,1),(34,4),(42,5),(62,9),(72,8),(91,5),(111,-2))
-    roll=channel(f,(0,-5),(23,-6),(34,-10),(43,-24),(54,-55),(68,-90),(78,-73),(92,-28),(110,-5))
+    yaw=channel(f,(0,42),(5,42),(14,16),(22,-12),(34,-26),(46,-25),(58,-15),(68,-4),
+                (77,8),(89,25),(110,42))
+    pitch=channel(f,(0,3),(19,1),(34,4),(42,5),(62,9),(72,8),(83,-1),(94,2.6),(111,3))
+    roll=channel(f,(0,1.5),(23,-6),(34,-10),(43,-24),(54,-55),(68,-90),(78,-73),(92,-28),(110,1.5))
     return rY(radians(yaw))@rX(-radians(pitch))@rZ(radians(roll))
 
 def upper_body(f):
@@ -158,8 +159,8 @@ def ik(shoulder,wrist,base,f):
     radius=np.sqrt(UPPER**2-a*a)
     down=unit(-Y+axis[1]*axis)
     out=np.cross(axis,down)
-    desired=channel(f,(0,-5),(7,-3),(20,26),(35,52),(45,53),
-                    (56,49),(67,35),(80,26),(90,19),(106,-4),(112,-5))
+    desired=channel(f,(0,-11),(6,-11),(20,26),(35,52),(45,53),
+                    (56,49),(67,47),(77,41),(82,33),(90,19),(106,-9),(112,-11))
     # Resolve a requested orientation first, including signed deviation and
     # forearm roll. Project infeasible requests to the closest legal arc.
     u=np.radians(np.r_[desired,np.linspace(-23,82,1681)])
@@ -181,8 +182,13 @@ def pose(f):
     flex,bones=digits(f)
     center,n,gap=hand_motion(f)
     distal=bones[0,-1]
-    free=np.array([-26.,-15.,63.8])
-    closure=ease(16,33,f)*(1-ease(68,84,f))
+    free=np.array([-29.,-8.,66.])
+    closure=ease(15,33,f)*(1-ease(68,86,f))
+    # Oppose the pulps on a tangent plane pitched towards the curled index.
+    # This is also the sheet normal at the contact, independent of its hinge angle.
+    a=base.T@n
+    pinch=base@unit(np.array([.82*a[0],a[1],.17]))
+    n=unit(mix(n,pinch,ease(18,30,f)*(1-ease(71,88,f))))
     # Approach around the outside of the index pulp on an arc. A chord here
     # would send the thumb through the index on the way into and out of a pinch.
     free_axis=unit(free-distal)
@@ -193,7 +199,11 @@ def pose(f):
     target_sep=mix(length(free-distal),I_RAD+T_RAD+PAPER+gap,closure)
     sep=max(I_RAD+T_RAD+PAPER+gap*.35,target_sep)
     thumb_eff=distal+axis*sep
-    th,mc=thumb(thumb_eff,np.array([-.75,-.84,.1]))
+    ext=length(thumb_eff-THENAR)
+    if ext>58.2:
+        thumb_eff=THENAR+unit(thumb_eff-THENAR)*(58.2+1.4*np.tanh((ext-58.2)/1.4))
+    pole=mix(np.array([-1.,-.116,.04]),np.array([-.39,-1.,.07]),ease(6,26,f)*(1-ease(83,106,f)))
+    th,mc=thumb(thumb_eff,pole)
     j['wrist.L']=center+n*(I_RAD+.5*PAPER+.5*gap)-base@bones[0,-1]
     j['palm.L']=j['wrist.L']+base@np.array([0.,0.,31.])
     for name,points in zip((*DIGITS,'thumb'),[*bones,th]):

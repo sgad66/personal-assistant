@@ -6,6 +6,8 @@
 
 仓库根目录 `StudyRoom/`。原画和提示在 `art/`，`src/studio.py` 统一取景与坐标，`src/stage.py` 拆分室内、桌椅、窗帘、裙摆到 `assets/`，静帧见 `review/layout.png`。工程不依赖桌面端。
 
+翻书测试独立入口在 `StudyRoom/src/turn/`。`space.py` 以原场景像素标定三维坐标和镜头，`anatomy.pose(f)` 从指端约束解算肩带、肘腕及五指并输出接触点，`sheet.py` 求纸面弯曲、指腹接触和放手后的重力回落，`check.py` 逐帧验骨长、转角、指节间距和书页。
+
 ## 运行路径
 
 - `main/index.ts` 管理进程、窗口、托盘和全局快捷键。`main/app-context.ts` 的 `createAppContext` 装配数据仓库、服务、模型和调度器。
