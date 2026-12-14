@@ -432,6 +432,7 @@ export interface ConversationSummaryItemDto {
 }
 
 export interface ConversationListResponse {
+  readonly pendingConflict?: Pick<ConversationTurn, 'parsePreview' | 'conflicts'>
   readonly activeConversationId: string
   readonly items: readonly ConversationSummaryItemDto[]
 }
@@ -659,6 +660,7 @@ export type ResolutionCommand =
   | { readonly kind: 'confirm_understanding' }
   | { readonly kind: 'discard_understanding' }
   | { readonly kind: 'review_change'; readonly token: string; readonly choice: 'apply' | 'discard' | 'reschedule' }
+  | { readonly kind: 'plan_conflict'; readonly token: string; readonly choice: 'existing' | 'proposed' | 'apply' | 'another' | 'back' }
   | { readonly kind: 'reparse' }
   | {
       readonly kind: 'conflict_decision'

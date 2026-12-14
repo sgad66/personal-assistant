@@ -254,6 +254,14 @@ export interface ConversationSession {
   pendingCandidates?: PendingIntent[]
   pendingConflictIds?: string[]
   pendingConflictCandidates?: PendingIntent[]
+  pendingConflictPlan?: {
+    readonly token: string
+    readonly snapshot: string
+    readonly suggestion?: {
+      readonly keep: 'existing' | 'proposed'
+      readonly slot: TimeInterval
+    }
+  }
   pendingModification?: {
     readonly token: string
     readonly action: 'modify' | 'cancel'
@@ -279,6 +287,16 @@ export interface ConflictItem {
 }
 
 export interface ParsePreview {
+  conflictPlan?: {
+    readonly token: string
+    readonly keepExisting: boolean
+    readonly keepProposed: boolean
+    readonly suggestion?: {
+      readonly title: string
+      readonly before: TimeInterval
+      readonly slot: TimeInterval
+    }
+  }
   change?: { readonly token: string; readonly action: 'modify' | 'cancel'; readonly before: string }
   reminderOnly?: boolean
   evidence?: SourceEvidence

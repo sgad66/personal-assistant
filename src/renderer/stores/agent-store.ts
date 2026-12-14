@@ -322,7 +322,13 @@ export const useAgentStore = create<AgentState>((set, get) => {
         markMessagesDisplayed(history)
         set((state) => {
           const nextConversations = list && listRequest === listSeq
-            ? { activeConversationId: list.activeConversationId, conversations: list.items }
+            ? {
+                activeConversationId: list.activeConversationId,
+                conversations: list.items,
+                ...(list.pendingConflict && state.conversationState === 'idle' && !state.busy
+                  ? { conversationState: 'conflict' as const, ...list.pendingConflict }
+                  : {})
+              }
             : {}
           if (state.messages.length === 0) return { messages: history, ...nextConversations }
           const known = new Set(state.messages.map((message) => message.messageId))

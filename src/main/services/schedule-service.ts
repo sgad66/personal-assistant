@@ -10,10 +10,10 @@ import type {
 } from '@shared/domain/types'
 import { messageKeyOf } from '@shared/error-catalog'
 import { clampText, LIMITS } from '@shared/schemas'
-import { getWeekStart, overlapsWith, truncateToMinute } from '@shared/time-kit'
+import { getWeekStart, overlapsWith, truncateToMinute, type TimeInterval } from '@shared/time-kit'
 import { recalcConflictFlags } from '@shared/schedule-conflicts'
 import { fail, ok, type Result } from '@shared/result'
-import type { DataStore } from '../storage/data-store'
+import type { DataStore, DbShape } from '../storage/data-store'
 import { normalizeConcierge } from '../concierge/inbox'
 import {
   DEFAULT_DEADLINE_REMINDER_INTERVAL_HOURS,
@@ -23,6 +23,7 @@ import {
 import { scheduleEventReminder, voidEventReminders } from '../storage/reminder-repository'
 import { toEventDetail, toConflictItem, assembleWeekView } from './week-view-assembler'
 import type { Logger } from '../observability/logger'
+import { canMoveForConflict, hasConflictBuffer } from './conflict-slots'
 
 const DEFAULT_DEADLINE_CONFIG: DeadlineReminderConfig = {
   intervalHours: DEFAULT_DEADLINE_REMINDER_INTERVAL_HOURS,
@@ -50,6 +51,12 @@ export interface CreateOptions {
   readonly allowConflict?: boolean
   readonly allowPast?: boolean
   readonly now?: number
+  readonly moveAside?: ConflictMove
+}
+
+export interface ConflictMove {
+  readonly eventId: string
+  readonly slot: TimeInterval
 }
 
 export interface UpdatePatch {
@@ -137,7 +144,9 @@ export class ScheduleService {
       return fail('E_DUPLICATE_EVENT', messageKeyOf('E_DUPLICATE_EVENT'))
     }
 
-    const conflicts = this.detectConflict({ startAt, endAt })
+    const move = this.validateConflictMove(options.moveAside, { startAt, endAt }, now)
+    if (!move.ok) return move
+    const conflicts = this.detectConflict({ startAt, endAt }, move.data?.eventId)
     if (conflicts.length > 0 && options.allowConflict !== true) {
       return fail('E_CONFLICT_EXISTS', messageKeyOf('E_CONFLICT_EXISTS'), false, {
         details: { title: conflicts[0]?.title ?? '' }
@@ -175,6 +184,7 @@ export class ScheduleService {
 
     const written = this.store.write((draft) => {
       draft.events.push(event)
+      this.applyConflictMove(draft, options.moveAside, now)
       recalcConflictFlags(draft.events)
       scheduleEventReminder(draft.reminders, event, now, this.deadlineConfig())
       return { event }
@@ -187,7 +197,7 @@ export class ScheduleService {
 
     this.logger.success('schedule.written', Date.now() - started)
     this.logger.success('reminder.scheduled', 0)
-    this.emitChange(startAt, endAt)
+    this.emitChange(startAt, endAt, move.data?.startAt, move.data?.endAt, options.moveAside?.slot.startAt, options.moveAside?.slot.endAt)
     return ok({ eventId, event: written.data.event, conflicts })
   }
 
@@ -206,7 +216,9 @@ export class ScheduleService {
       return fail('E_VALIDATION_FAILED', messageKeyOf('E_VALIDATION_FAILED'))
     }
 
-    const conflicts = this.detectConflict({ startAt, endAt }, eventId)
+    const move = this.validateConflictMove(options.moveAside, { startAt, endAt }, now, eventId)
+    if (!move.ok) return move
+    const conflicts = this.detectConflict({ startAt, endAt }, eventId).filter(item => item.eventId !== move.data?.eventId)
     if (conflicts.length > 0 && options.allowConflict !== true) {
       return fail('E_CONFLICT_EXISTS', messageKeyOf('E_CONFLICT_EXISTS'), false, {
         details: { title: conflicts[0]?.title ?? '' }
@@ -266,7 +278,8 @@ export class ScheduleService {
         }
         scheduleEventReminder(draft.reminders, event, now, this.deadlineConfig(), preserveFiredPending)
       }
-      if (startChanged || endAt !== current.endAt) recalcConflictFlags(draft.events)
+      this.applyConflictMove(draft, options.moveAside, now)
+      if (startChanged || endAt !== current.endAt || move.data) recalcConflictFlags(draft.events)
       return { event }
     })
 
@@ -279,8 +292,36 @@ export class ScheduleService {
       this.logger.log({ eventType: 'reminder.voided', resultStatus: 'success', durationMs: 0 })
       this.logger.success('reminder.scheduled', 0)
     }
-    this.emitChange(current.startAt, startAt)
+    this.emitChange(current.startAt, current.endAt, startAt, endAt,
+      move.data?.startAt, move.data?.endAt, options.moveAside?.slot.startAt, options.moveAside?.slot.endAt)
     return ok({ eventId, event: written.data.event, conflicts })
+  }
+
+  private validateConflictMove(
+    move: ConflictMove | undefined, primary: TimeInterval, now: number, primaryId?: string
+  ): Result<ScheduleEvent | undefined> {
+    if (!move) return ok(undefined)
+    const { events } = this.store.snapshot()
+    const event = events.find(item => item.eventId === move.eventId)
+    if (!event || event.eventId === primaryId || !canMoveForConflict(event, events, now) || !overlapsWith(event, primary) ||
+        !Number.isFinite(move.slot.endAt) || move.slot.startAt !== truncateToMinute(move.slot.startAt) ||
+        move.slot.endAt - move.slot.startAt !== event.endAt - event.startAt ||
+        !hasConflictBuffer(move.slot, [primary, ...events.filter(item => item.status === 'active' &&
+          item.eventId !== primaryId && item.eventId !== move.eventId)], now)) {
+      return fail('E_CONFLICT_EXISTS', messageKeyOf('E_CONFLICT_EXISTS'))
+    }
+    return ok(event)
+  }
+
+  private applyConflictMove(draft: Pick<DbShape, 'events' | 'reminders'>, move: ConflictMove | undefined, now: number): void {
+    if (!move) return
+    const event = draft.events.find(item => item.eventId === move.eventId)!
+    event.startAt = move.slot.startAt
+    event.endAt = move.slot.endAt
+    event.updatedAt = now
+    event.snoozeCount = 0
+    event.reminderStatus = 'not_reminded'
+    scheduleEventReminder(draft.reminders, event, now, this.deadlineConfig())
   }
 
   /** Validate against the final layout, so a move may use a slot vacated by the same batch. */
@@ -431,9 +472,9 @@ export class ScheduleService {
     })
   }
 
-  private emitChange(fromTs: number, toTs: number): void {
+  private emitChange(...times: (number | undefined)[]): void {
     if (!this.onChange) return
-    const weeks = new Set<number>([getWeekStart(fromTs), getWeekStart(toTs)])
+    const weeks = new Set(times.filter((time): time is number => time !== undefined).map(getWeekStart))
     this.onChange({ revision: this.store.revision, affectedWeekStarts: Array.from(weeks) })
   }
 }

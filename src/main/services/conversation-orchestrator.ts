@@ -6,6 +6,7 @@ import type {
   MessageMediaAttachment,
   MessageQuote,
   PendingIntent,
+  ParsePreview,
   ScheduleEvent
 } from '@shared/domain/types'
 import type {
@@ -28,7 +29,7 @@ import { containsSensitiveText, modelExcerpt } from '@shared/privacy'
 import { errorText, translate } from '@shared/message-catalog'
 import { goalCadenceLabel } from '@shared/goals/schedule'
 import { fail, ok, type Result } from '@shared/result'
-import { formatScheduleTime, formatTime, normalizeExpression, truncateToMinute } from '@shared/time-kit'
+import { formatScheduleTime, formatTime, normalizeExpression, overlapsWith, truncateToMinute } from '@shared/time-kit'
 import { formatDeadlineIntervalLabel } from '@shared/reminder/deadline-reminder'
 import { presentFailure } from '@shared/ai/failure-text'
 import { judgeNextStep } from '@shared/conversation/rules'
@@ -43,7 +44,8 @@ import { cleanImageText } from '@shared/parse/image'
 import type { ConversationRepository } from '../storage/conversation-repository'
 import type { DataStore } from '../storage/data-store'
 import type { ParseOrchestrator, ParseLastFailure, ParseOutcome } from './parse-orchestrator'
-import { updatedEventInterval, type ScheduleService } from './schedule-service'
+import { updatedEventInterval, type ConflictMove, type ScheduleService } from './schedule-service'
+import { canMoveForConflict, findConflictSlot, hasConflictBuffer } from './conflict-slots'
 import { sourceEvidence } from './source-evidence'
 import type { GoalService } from './goal-service'
 import type { ContextAssembler } from './context-assembler'
@@ -88,6 +90,8 @@ export interface ConversationDeps {
 const CONFIRM_THRESHOLD = 0.6
 
 type PendingChange = NonNullable<ConversationSession['pendingModification']>
+type ConflictPlan = NonNullable<ConversationSession['pendingConflictPlan']>
+type ConflictPlanCommand = Extract<ResolutionCommand, { kind: 'plan_conflict' }>
 
 function changeSnapshot(event: ScheduleEvent): string {
   return JSON.stringify([event.status, event.title, event.startAt, event.endAt, event.location, event.note,
@@ -183,6 +187,21 @@ export class ConversationOrchestrator {
     turnImageMediaId?: string
   ): Promise<Result<ConversationTurn>> {
     const session = this.deps.store.session
+    if (envelope.modality === 'text' && envelope.parts.length === 1 && !envelope.attachment) {
+      const text = userMessage.content.trim().replace(/[。！？!?]+$/, '')
+      const plan = session.state === 'conflict' ? session.pendingConflictPlan : undefined
+      if (plan && session.pendingIntent) {
+        const choice = readConflictReply(text, session.pendingIntent, plan, this.deps.schedule.findEvent(session.pendingConflictIds?.[0] ?? ''))
+        if (choice) {
+          this.setSession({ lastClientMessageId: envelope.clientMessageId }, now)
+          return this.resolveConflictPlan({ kind: 'plan_conflict', token: plan.token, choice }, userMessage, now)
+        }
+      }
+      if (/^(?:帮我)?(?:处理|解决|检查)(?:一下)?(?:已有的?)?日程冲突$/.test(text)) {
+        this.setSession({ state: 'idle', lastClientMessageId: envelope.clientMessageId }, now)
+        return this.reviewSavedConflict(text, userMessage, now)
+      }
+    }
     if (session.state === 'clarifying' && session.pendingConflictIds && session.pendingIntent &&
         envelope.modality === 'text' && !envelope.attachment) {
       this.setSession({ lastClientMessageId: envelope.clientMessageId }, now)
@@ -198,6 +217,7 @@ export class ConversationOrchestrator {
       pendingCandidates: undefined,
       pendingConflictIds: undefined,
       pendingConflictCandidates: undefined,
+      pendingConflictPlan: undefined,
       pendingModification: undefined,
       importContext: pendingEnd ? session.importContext : undefined
     }, now)
@@ -498,11 +518,14 @@ export class ConversationOrchestrator {
         if (remaining.length === 1) {
           const item = remaining[0]!
           const conflicts = item.startAt === undefined ? [] : this.deps.schedule.detectConflict(intervalOf(item))
-          if (item.startAt === undefined || conflicts.length) {
-            const state = conflicts.length ? 'conflict' : 'clarifying'
-            this.setSession({ state, lastEventId, pendingIntent: item, pendingCandidates: undefined }, now)
+          if (conflicts.length) {
+            this.setSession({ lastEventId, pendingCandidates: undefined }, now)
+            return ok(this.offerConflict(item, conflicts, userMessage, now, lines.join('\n')))
+          }
+          if (item.startAt === undefined) {
+            this.setSession({ state: 'clarifying', lastEventId, pendingIntent: item, pendingCandidates: undefined }, now)
             const assistant = this.appendAssistant(lines.join('\n'), 'clarifying', now)
-            return ok(this.turn(state, userMessage, assistant, { conflicts, parsePreview: previewOf(item) }))
+            return ok(this.turn('clarifying', userMessage, assistant, { parsePreview: previewOf(item) }))
           }
         }
         const state = remaining.length ? 'candidate_select' : 'idle'
@@ -544,7 +567,13 @@ export class ConversationOrchestrator {
     this.activeImportLabel = undefined
     this.activeQuotes = undefined
     const session = this.deps.store.session
+    if (command.kind === 'plan_conflict' &&
+        (session.state !== 'conflict' || session.pendingConflictPlan?.token !== command.token)) {
+      return fail('E_SESSION_STATE_MISMATCH', messageKeyOf('E_SESSION_STATE_MISMATCH'))
+    }
     const userMessage = this.appendUserMessage(describeCommand(command), 'text', now)
+
+    if (command.kind === 'plan_conflict') return this.resolveConflictPlan(command, userMessage, now)
 
     if (command.kind === 'review_change') {
       const change = session.pendingModification
@@ -561,7 +590,7 @@ export class ConversationOrchestrator {
       if (!current || changeSnapshot(current) !== change.snapshot) return this.staleChange(userMessage, now)
       if (command.choice === 'reschedule') {
         if (change.action !== 'modify') return this.stateMismatch(userMessage, now)
-        this.setSession({ state: 'clarifying', pendingConflictIds: [] }, now)
+        this.setSession({ state: 'clarifying', pendingConflictIds: [], pendingConflictPlan: undefined }, now)
         return ok(this.turn('clarifying', userMessage, this.appendAssistant('请告诉我新的时间。', 'clarifying', now)))
       }
       if (change.action === 'cancel') return this.applyCancellation(change.eventId, userMessage, now)
@@ -794,7 +823,7 @@ export class ConversationOrchestrator {
         return ok(this.turn('idle', userMessage, assistant))
       }
       if (command.choice === 'reschedule') {
-        this.setSession({ state: 'clarifying', pendingConflictIds: session.pendingConflictIds ?? [] }, now)
+        this.setSession({ state: 'clarifying', pendingConflictIds: session.pendingConflictIds ?? [], pendingConflictPlan: undefined }, now)
         const assistant = this.appendAssistant('请告诉我新的时间，例如“改到明天下午四点”。', 'clarifying', now)
         return ok(this.turn('clarifying', userMessage, assistant))
       }
@@ -825,7 +854,7 @@ export class ConversationOrchestrator {
     if (!result.ok) {
       return { activeConversationId: 'conv_current', items: [] }
     }
-    return result.data
+    return { ...result.data, pendingConflict: this.pendingConflictView() }
   }
 
   async startNewConversation(): Promise<Result<NewConversationOutcome>> {
@@ -1086,22 +1115,7 @@ export class ConversationOrchestrator {
     }
 
     if (step === 'ask_conflict') {
-      this.setSession(
-        { state: 'conflict', pendingIntent: candidate, pendingConflictIds: conflicts.map((item) => item.eventId) },
-        now
-      )
-      const assistant = this.appendAssistant(
-        `与已有事项《${conflicts[0]?.title ?? ''}》时间冲突。请选择：改时间 / 仍然创建 / 放弃。`,
-        'parsed',
-        now
-      )
-      return ok(
-        this.turn('conflict', userMessage, assistant, {
-          parsePreview: previewOf(candidate),
-          conflicts,
-          errorCode: 'E_CONFLICT_EXISTS'
-        })
-      )
+      return ok(this.offerConflict(candidate, conflicts, userMessage, now))
     }
 
     if (step === 'confirm_recap' || reminderOnly(candidate)) {
@@ -1238,8 +1252,10 @@ export class ConversationOrchestrator {
     this.setSession({
       state, pendingIntent: intent,
       pendingConflictIds: conflicts.map(item => item.eventId),
+      pendingConflictPlan: undefined,
       pendingModification: { eventId: current.eventId, token, snapshot: changeSnapshot(current), action, patch }
     }, now)
+    if (conflicts.length) return this.offerConflict(intent, conflicts, userMessage, now)
     const before = describeIntent(current)
     const assistant = this.appendAssistant(action === 'cancel'
       ? '取消后将同时停止这条日程的提醒。请核对后确认。'
@@ -1305,6 +1321,116 @@ export class ConversationOrchestrator {
     return this.writeCandidateTurn(revised, userMessage, false, now)
   }
 
+  private reviewSavedConflict(text: string, userMessage: ConversationMessage, now: number): Result<ConversationTurn> {
+    const events = this.deps.store.snapshot().events
+      .filter(event => event.status === 'active' && event.endAt > now && !event.isDeadlineOnly)
+      .sort((a, b) => a.startAt - b.startAt)
+    const current = events.find(event => event.startAt > now &&
+      events.some(other => other !== event && overlapsWith(event, other)))
+    if (!current) return ok(this.turn('idle', userMessage,
+      this.appendAssistant('没有找到待处理的日程时间冲突。', 'parsed', now)))
+    return ok(this.reviewModification(current, {}, {
+      title: current.title, sourceModality: 'text', originalText: text, missingFields: [], confidence: 1
+    }, userMessage, now))
+  }
+
+  private offerConflict(
+    candidate: PendingIntent, conflicts: ConflictItem[], userMessage: ConversationMessage, now: number,
+    note = '', createdEventId?: string, suggestion?: ConflictPlan['suggestion']
+  ): ConversationTurn {
+    const change = this.deps.store.session.pendingModification
+    const context = conflictOptions(candidate, change, conflicts, this.deps.store.snapshot().events, now)
+    const { keepExisting, keepProposed, other, snapshot } = context
+    const plan = keepExisting || keepProposed ? { token: crypto.randomUUID(), snapshot, suggestion } : undefined
+    this.setSession({
+      state: 'conflict', pendingIntent: candidate,
+      pendingConflictIds: conflicts.map(item => item.eventId), pendingConflictPlan: plan
+    }, now)
+
+    const proposed = { ...candidate, ...intervalOf(candidate) }
+    const primary = suggestion?.keep === 'proposed' ? proposed : other
+    const preview = conflictPreview(candidate, change, plan, context)
+    const slotPreview = preview.conflictPlan?.suggestion
+
+    const lines = [note]
+    if (slotPreview) {
+      const kept = primary ? `《${primary.title}》保留 ${formatScheduleTime(primary)}。` : '保留这些已有安排。'
+      lines.push(`${kept}建议将《${slotPreview.title}》从 ${formatScheduleTime(slotPreview.before)} 移到 ${formatScheduleTime(slotPreview.slot)}。这个时间合适吗？可回复“合适”或“换个时间”。`)
+    } else {
+      const titles = conflicts.map(item => `《${item.title}》`).join('、')
+      lines.push(`《${candidate.title}》与${titles}时间重叠。`)
+      if (keepExisting && keepProposed) lines.push('你想优先保留哪一项的时段？可回复“已有”或“本次”，我会给另一项找空档。')
+      else if (keepExisting) lines.push('可回复“已有”，我会为本次安排找空档。')
+      else if (keepProposed) lines.push('可回复“本次”，我会为已有安排找空档。')
+      else lines.push('你可以另选本次安排的时间。')
+    }
+    const assistant = this.appendAssistant(lines.filter(Boolean).join('\n'), 'clarifying', now, createdEventId)
+    return this.turn('conflict', userMessage, assistant, { conflicts, parsePreview: preview, createdEventId })
+  }
+
+  private resolveConflictPlan(command: ConflictPlanCommand, userMessage: ConversationMessage, now: number): Result<ConversationTurn> {
+    const { pendingIntent: candidate, pendingModification: change, pendingConflictPlan: plan } = this.deps.store.session
+    if (!candidate || !plan || plan.token !== command.token) {
+      return fail('E_SESSION_STATE_MISMATCH', messageKeyOf('E_SESSION_STATE_MISMATCH'))
+    }
+    const interval = intervalOf(candidate)
+    const conflicts = this.deps.schedule.detectConflict(interval, change?.eventId)
+    const events = this.deps.store.snapshot().events
+    const { keepExisting, keepProposed, other, snapshot, current } = conflictOptions(candidate, change, conflicts, events, now)
+    if (change && (!current || changeSnapshot(current) !== change.snapshot)) return this.staleChange(userMessage, now)
+    if (!conflicts.length) {
+      if (change && current) return ok(this.reviewModification(current, change.patch, candidate, userMessage, now))
+      this.setSession({ state: 'confirming', pendingConflictIds: undefined, pendingConflictPlan: undefined }, now)
+      return ok(this.turn('confirming', userMessage,
+        this.appendAssistant('原时段已经空出。要按原时间安排吗？', 'clarifying', now), { parsePreview: previewOf(candidate) }))
+    }
+    if (snapshot !== plan.snapshot) {
+      return ok(this.offerConflict(candidate, conflicts, userMessage, now, '冲突的日程有变化，请重新选择优先事项。'))
+    }
+    if (command.choice === 'back') return ok(this.offerConflict(candidate, conflicts, userMessage, now))
+
+    const previous = plan.suggestion
+    const keep = command.choice === 'apply' || command.choice === 'another' ? previous?.keep : command.choice
+    if (!keep || (keep === 'existing' ? !keepExisting : !keepProposed || !other)) {
+      return ok(this.offerConflict(candidate, conflicts, userMessage, now, '请选一个可用的优先安排。'))
+    }
+    const moving = keep === 'proposed' ? other! : interval
+    const busy = events.filter(event => event.status === 'active' && event.eventId !== change?.eventId &&
+      (keep !== 'proposed' || event.eventId !== other?.eventId)).map(event => ({ startAt: event.startAt, endAt: event.endAt }))
+    if (keep === 'proposed') busy.push(interval)
+    if (command.choice === 'apply' && previous && hasConflictBuffer(previous.slot, busy, now)) {
+      const moveAside = keep === 'proposed' ? { eventId: other!.eventId, slot: previous.slot } : undefined
+      const revised = moveAside ? candidate : { ...candidate, ...previous.slot }
+      const result = change
+        ? this.deps.schedule.updateEvent(change.eventId, { ...change.patch, ...intervalOf(revised) }, { now, moveAside })
+        : this.writeCandidate(revised, false, now, moveAside)
+      if (result.ok) {
+        const event = result.data.event
+        const message = moveAside
+          ? `《${event.title}》安排在 ${formatScheduleTime(event)}。《${other!.title}》已改到 ${formatScheduleTime(previous.slot)}。`
+          : `已将《${event.title}》安排在 ${formatScheduleTime(event)}。`
+        this.setSession({ lastEventId: event.eventId }, now)
+        const next = this.continueCandidateReview(userMessage, now, message, event.eventId)
+        if (next) return ok(next)
+        this.setSession({ state: 'idle' }, now)
+        return ok(this.turn('idle', userMessage, this.appendAssistant(message, 'parsed', now, event.eventId), { createdEventId: event.eventId }))
+      }
+      return ok(this.offerConflict(candidate, conflicts, userMessage, now, errorText(result.error.code), undefined, previous))
+    }
+
+    const after = keep === 'proposed' ? interval.endAt : Math.max(interval.startAt, ...conflicts.map(item => item.endAt))
+    const slot = findConflictSlot(moving.endAt - moving.startAt, busy, now, after,
+      command.choice === 'another' ? previous?.slot.endAt : undefined)
+    if (!slot) {
+      const retry = command.choice === 'another' && previous && hasConflictBuffer(previous.slot, busy, now) ? previous : undefined
+      const message = retry ? '接下来没有找到另一个合适的空档，仍可确认这条建议。'
+        : '未来 7 个可排期日内没有找到能保留原时长和缓冲的空档。可以另选时间。'
+      return ok(this.offerConflict(candidate, conflicts, userMessage, now, message, undefined, retry))
+    }
+    return ok(this.offerConflict(candidate, conflicts, userMessage, now,
+      command.choice === 'apply' ? '刚才的空档已变化，我重新找了一个时间。' : '', undefined, { keep, slot }))
+  }
+
   private nextConflictTurn(
     candidate: PendingIntent,
     remaining: readonly PendingIntent[],
@@ -1315,13 +1441,13 @@ export class ConversationOrchestrator {
   ): ConversationTurn {
     const conflicts = this.deps.schedule.detectConflict(intervalOf(candidate))
     this.setSession({
-      state: 'conflict',
-      pendingIntent: candidate,
       pendingConflictCandidates: [...remaining],
-      pendingConflictIds: conflicts.map((item) => item.eventId)
+      pendingConflictPlan: undefined
     }, now)
-    const assistant = this.appendAssistant(`${message}\n请处理《${candidate.title}》的时间冲突。`, 'parsed', now, createdEventId)
-    return this.turn('conflict', userMessage, assistant, { conflicts, parsePreview: previewOf(candidate), createdEventId })
+    if (conflicts.length) return this.offerConflict(candidate, conflicts, userMessage, now, message, createdEventId)
+    this.setSession({ state: 'confirming', pendingIntent: candidate, pendingConflictIds: undefined }, now)
+    const assistant = this.appendAssistant(`${message}\n《${candidate.title}》的时段已空出。要按原时间安排吗？`, 'clarifying', now, createdEventId)
+    return this.turn('confirming', userMessage, assistant, { parsePreview: previewOf(candidate), createdEventId })
   }
 
   private continueCandidateReview(
@@ -1398,20 +1524,7 @@ export class ConversationOrchestrator {
     }
 
     if (step === 'ask_conflict') {
-      this.setSession(
-        { state: 'conflict', pendingIntent: completed, pendingConflictIds: conflicts.map((item) => item.eventId) },
-        now
-      )
-      const assistant = this.appendAssistant(
-        `与已有事项《${conflicts[0]?.title ?? ''}》时间冲突。请选择：改时间 / 仍然创建 / 放弃。`,
-        'parsed',
-        now
-      )
-      return this.turn('conflict', userMessage, assistant, {
-        parsePreview: previewOf(completed),
-        conflicts,
-        errorCode: 'E_CONFLICT_EXISTS'
-      })
+      return this.offerConflict(completed, conflicts, userMessage, now)
     }
 
     if (step === 'confirm_recap' || reminderOnly(completed)) {
@@ -1441,13 +1554,7 @@ export class ConversationOrchestrator {
     if (!result.ok) {
       if (result.error.code === 'E_CONFLICT_EXISTS') {
         const conflicts = this.deps.schedule.detectConflict(intervalOf(candidate))
-        this.setSession({ state: 'conflict', pendingIntent: candidate, pendingConflictIds: conflicts.map((item) => item.eventId) }, now)
-        const assistant = this.appendAssistant(
-          `与已有事项《${conflicts[0]?.title ?? ''}》时间冲突。请选择：改时间 / 仍然创建 / 放弃。`,
-          'parsed',
-          now
-        )
-        return this.turn('conflict', userMessage, assistant, { conflicts, errorCode: 'E_CONFLICT_EXISTS' })
+        return this.offerConflict(candidate, conflicts, userMessage, now)
       }
       const next = this.continueCandidateReview(userMessage, now, errorText(result.error.code))
       if (next) return next
@@ -1486,7 +1593,8 @@ export class ConversationOrchestrator {
   private writeCandidate(
     candidate: PendingIntent,
     allowConflict: boolean,
-    now: number
+    now: number,
+    moveAside?: ConflictMove
   ): Result<{ eventId: string; event: import('@shared/domain/types').ScheduleEvent }> {
     const sourceMediaId = candidate.sourceMediaId ?? this.activeSourceMediaId
     const res = this.deps.schedule.createEvent(
@@ -1508,7 +1616,7 @@ export class ConversationOrchestrator {
           : {}),
         ...(sourceMediaId ? { sourceMediaId } : {})
       },
-      { allowConflict, now }
+      { allowConflict, now, moveAside }
     )
     if (res.ok && sourceMediaId && this.deps.screenshots) {
       this.deps.screenshots.enrich(sourceMediaId, {
@@ -1620,6 +1728,7 @@ export class ConversationOrchestrator {
         pendingIntent: undefined,
         pendingConflictIds: undefined,
         pendingConflictCandidates: undefined,
+        pendingConflictPlan: undefined,
         pendingModification: undefined,
         pendingInput: undefined
       } : {}),
@@ -1721,8 +1830,18 @@ export class ConversationOrchestrator {
       userMessage: toDto(user),
       assistantMessage: toDto(assistant),
       state: this.deps.store.session.state,
+      ...this.pendingConflictView(),
       ...(assistant.relatedEventId ? { createdEventId: assistant.relatedEventId } : {})
     }
+  }
+
+  private pendingConflictView(): ConversationListResponse['pendingConflict'] {
+    const { state, pendingIntent: candidate, pendingModification: change, pendingConflictPlan: plan } = this.deps.store.session
+    if (state !== 'conflict' || !candidate || !plan) return undefined
+    const conflicts = this.deps.schedule.detectConflict(intervalOf(candidate), change?.eventId)
+    const context = conflictOptions(candidate, change, conflicts, this.deps.store.snapshot().events, this.deps.clock())
+    const visiblePlan = context.snapshot === plan.snapshot ? plan : { ...plan, suggestion: undefined }
+    return { conflicts, parsePreview: conflictPreview(candidate, change, visiblePlan, context) }
   }
 }
 
@@ -1830,6 +1949,11 @@ function describeCommand(command: ResolutionCommand): string {
       return '放弃本次安排'
     case 'review_change':
       return command.choice === 'apply' ? '确认这次变更' : command.choice === 'discard' ? '保留原安排' : '另选时间'
+    case 'plan_conflict':
+      return {
+        existing: '优先保留已有安排', proposed: '优先保留本次时段', apply: '确认这次排期',
+        another: '换个空档', back: '重新选优先项'
+      }[command.choice]
     case 'reparse':
       return '重新描述'
     case 'conflict_decision':
@@ -1867,6 +1991,65 @@ function intervalOf(intent: PendingIntent): { startAt: number; endAt: number } {
   const startAt = intent.startAt ?? Date.now()
   const endAt = intent.endAt ?? startAt + 60 * 60 * 1000
   return { startAt: truncateToMinute(startAt), endAt: truncateToMinute(endAt) }
+}
+
+function conflictOptions(
+  candidate: PendingIntent, change: PendingChange | undefined, conflicts: readonly ConflictItem[],
+  events: readonly ScheduleEvent[], now: number
+) {
+  const byId = new Map(events.map(event => [event.eventId, event]))
+  const current = change ? byId.get(change.eventId) : undefined
+  const other = conflicts.length === 1 ? byId.get(conflicts[0]!.eventId) : undefined
+  const { startAt, endAt } = intervalOf(candidate)
+  const timed = conflicts.length > 0 && !candidate.isDeadlineOnly && endAt > startAt
+  return {
+    current, other,
+    keepExisting: timed && (change ? !!current && canMoveForConflict(current, events, now) : true),
+    keepProposed: timed && startAt > now && !!other && canMoveForConflict(other, events, now),
+    snapshot: JSON.stringify(conflicts.map(item => {
+      const event = byId.get(item.eventId)
+      return [item.eventId, event && changeSnapshot(event)]
+    }))
+  }
+}
+
+function conflictPreview(
+  candidate: PendingIntent, change: PendingChange | undefined, plan: ConflictPlan | undefined,
+  { current, other, keepExisting, keepProposed }: ReturnType<typeof conflictOptions>
+): ParsePreview {
+  const proposed = { ...candidate, ...intervalOf(candidate) }
+  const preview = previewOf(proposed)
+  if (change && current) preview.change = { token: change.token, action: change.action, before: describeIntent(current) }
+  if (plan) {
+    const { token, suggestion } = plan
+    const canShowSlot = suggestion?.keep === 'proposed' ? keepProposed : keepExisting
+    const moving = suggestion?.keep === 'proposed' ? other : proposed
+    preview.conflictPlan = {
+      token, keepExisting, keepProposed,
+      suggestion: suggestion && moving && canShowSlot ? {
+        title: moving.title, before: { startAt: moving.startAt, endAt: moving.endAt }, slot: suggestion.slot
+      } : undefined
+    }
+  }
+  return preview
+}
+
+function readConflictReply(
+  text: string, candidate: PendingIntent, plan: ConflictPlan, other?: ScheduleEvent
+): ConflictPlanCommand['choice'] | undefined {
+  if (plan.suggestion) {
+    if (/^(?:好|好的|可以|合适|就这样|确认|确认改期|确认排期|就这个时间)$/.test(text)) return 'apply'
+    if (/^(?:不合适|换个时间|换一个|换个空档|另找时间)$/.test(text)) return 'another'
+    if (/^(?:重选|重新选择|重新选优先项)$/.test(text)) return 'back'
+  }
+  if (/^(?:已有|(?:优先)?保留已有安排|先处理已有安排)$/.test(text)) return 'existing'
+  if (/^(?:本次|(?:优先)?保留本次时段|先处理本次安排)$/.test(text)) return 'proposed'
+  const title = text.match(/^(?:先处理|先去|先做|优先|保留)\s*[「《“]?(.*?)[」》”]?$/)?.[1]
+  if (candidate.title !== other?.title) {
+    if (title === candidate.title) return 'proposed'
+    if (other && title === other.title) return 'existing'
+  }
+  return undefined
 }
 
 function formatLocalWebReply(
