@@ -460,11 +460,17 @@ test('助手处理已保存的日程冲突，重新打开对话后可继续确�
 
 test('监控站校验公众号地址，按全称监控 GitHub，切换通知并查看未读', async () => {
   await withDesktop(async (page, app) => {
-    await app.evaluate(() => {
+    await app.evaluate(({ net }) => {
       const original = globalThis.fetch
+      const systemFetch = net.fetch.bind(net)
+      const endpoint = 'https://api.github.com/repos/microsoft/vscode/releases'
       let version = 0
       globalThis.fetch = async (url, options) => {
-        if (!String(url).startsWith('https://api.github.com/repos/microsoft/vscode/releases')) return original(url, options)
+        if (String(url) === endpoint) throw new TypeError('fetch failed')
+        return original(url, options)
+      }
+      net.fetch = async (url, options) => {
+        if (String(url) !== endpoint) return systemFetch(url, options)
         const tag = 'v' + ++version
         return Response.json([{ tag_name: tag, html_url: 'https://github.com/microsoft/vscode/releases/tag/' + tag }])
       }

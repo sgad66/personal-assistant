@@ -4,6 +4,7 @@
 
 | 编号 | 状态与依据 | 下次处理入口及验收条件 |
 | --- | --- | --- |
+| GH-E | GitHub 查询 · 待可启动 Electron 且能联网的桌面 | 独立资料下运行 `npm run e2e -- tests/e2e/desktop.spec.ts -g "按全称监控 GitHub" --trace=off`，再通过系统代理实查公开仓库默认分支，核对最新一条提交及错误消失。 |
 | MORE-E | 等待 Electron 可启动 | 运行 `npm run e2e -- tests/e2e/desktop.spec.ts -g "更多的工具" --trace=off`，核对原生窗口中各入口返回。 |
 | ST-E / PW-E | 星图及像素成就 · 待可启动 Electron 的环境 | 用隔离资料运行 `npm run e2e -- tests/e2e/profile.spec.ts --trace=off`，核对原生窗口中的星图、像素世界的气候与点选、窄窗记录检索、主题往返和重启恢复。当前 Electron 在开窗前报 Process failed to launch。 |
 | SCAN-5 | 待可启动 Electron 的环境 | 用隔离资料运行 `npm run e2e -- tests/e2e/desktop.spec.ts -g 桌面识别 --trace=off`，复核窄窗和旧误报删除。当前 Electron 启动即退出 0x80000003。 |

@@ -68,7 +68,7 @@ fun MainApp(viewModel: MainViewModel) {
                 onSelectWeekViewMode = viewModel::setWeekViewMode,
                 onSelectDayOffset = viewModel::selectDayOffset,
                 onToggleEventDone = viewModel::markEventCompleted,
-                onPrefillAi = viewModel::openComposer
+                onPrefillAi = viewModel::prefillNebulaFromWeek
             )
         } else {
             Box(modifier = Modifier.fillMaxSize()) {
@@ -95,7 +95,7 @@ fun MainApp(viewModel: MainViewModel) {
                                 },
                                 label = {
                                     Text(
-                                        text = "日程/待办",
+                                        text = "星云日程",
                                         fontSize = 11.5.sp,
                                         fontWeight = if (state.activeTab == MainTab.TODAY) FontWeight.SemiBold else FontWeight.Normal
                                     )
@@ -156,9 +156,38 @@ fun MainApp(viewModel: MainViewModel) {
                                     state = state,
                                     onOpenFullWeek = viewModel::openFullWeek,
                                     onOpenPcBridge = viewModel::openPcSheet,
-                                    onToggleTodo = viewModel::toggleTodo,
-                                    onToggleEventDone = viewModel::markEventCompleted,
-                                    onPrefillAi = viewModel::openComposer
+                                    onPrevDay = viewModel::prevDay,
+                                    onNextDay = viewModel::nextDay,
+                                    onToday = viewModel::goToday,
+                                    onFocusPlanet = viewModel::focusPlanet,
+                                    onClearFocus = viewModel::clearFocus,
+                                    onSelectAsteroid = viewModel::selectAsteroid,
+                                    onToggleBelt = { viewModel.toggleBelt() },
+                                    onClearAllOverlays = viewModel::clearAllOverlays,
+                                    onChoosePreset = viewModel::chooseCameraPreset,
+                                    onResetView = viewModel::resetCameraView,
+                                    onCustomViewChange = viewModel::setCustomView,
+                                    onToggleDemoSandbox = viewModel::toggleDemoSandbox,
+                                    onUpdateInput = viewModel::updateNebulaInput,
+                                    onTogglePreferKind = viewModel::setPreferInputKind,
+                                    onCycleQuickHint = viewModel::cycleQuickHint,
+                                    onSubmitInput = viewModel::submitNebulaInput,
+                                    onAddSatellite = viewModel::addSatelliteToPlanet,
+                                    onCompleteSatellite = viewModel::completeSatellite,
+                                    onRequestCompleteSatellite = viewModel::requestCompleteSatelliteOnCanvas,
+                                    onAddAsteroid = viewModel::addAsteroidToBelt,
+                                    onUpdateAsteroid = viewModel::updateAsteroid,
+                                    onCompleteAsteroid = viewModel::completeAsteroid,
+                                    onRequestCompleteAsteroid = viewModel::requestCompleteAsteroidOnCanvas,
+                                    onRemoveAsteroid = viewModel::removeAsteroid,
+                                    onDropAsteroidToOrbit = viewModel::dropAsteroidToOrbit,
+                                    onDropAsteroidToPlanet = viewModel::dropAsteroidToPlanet,
+                                    onAutoSchedule = viewModel::runAutoSchedule,
+                                    onChangeCategoryOverride = viewModel::setCategoryOverride,
+                                    onDelayFocusedPlanet = viewModel::delayFocusedPlanet,
+                                    onAiRescheduleFocused = viewModel::updateNebulaInput,
+                                    onCancelFocusedPlanet = viewModel::cancelFocusedPlanet,
+                                    onTriggerToastAction = viewModel::triggerNebulaToastAction
                                 )
                                 MainTab.GOALS -> GoalsScreen(
                                     state = state,
@@ -219,27 +248,29 @@ fun MainApp(viewModel: MainViewModel) {
                             }
                         }
 
-                        // 悬浮 AI 反馈与「点击即输入」对话栏
-                        Column(
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 12.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            AiFeedbackBanner(
-                                feedback = state.feedback,
-                                onUndo = viewModel::undoLastAiAction,
-                                onDismiss = viewModel::dismissFeedback
-                            )
-                            AiQuickInputBar(
-                                expanded = state.composerExpanded,
-                                inputText = state.aiInputText,
-                                onOpen = { viewModel.openComposer() },
-                                onClose = viewModel::closeComposer,
-                                onTextChange = viewModel::updateAiInput,
-                                onSubmit = { viewModel.submitAiCommand(it) }
-                            )
+                        // 仅在「目标」页展示悬浮 AI 对话栏；第一页直接使用星云底部三体快捷胶囊
+                        if (state.activeTab == MainTab.GOALS) {
+                            Column(
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                AiFeedbackBanner(
+                                    feedback = state.feedback,
+                                    onUndo = viewModel::undoLastAiAction,
+                                    onDismiss = viewModel::dismissFeedback
+                                )
+                                AiQuickInputBar(
+                                    expanded = state.composerExpanded,
+                                    inputText = state.aiInputText,
+                                    onOpen = { viewModel.openComposer() },
+                                    onClose = viewModel::closeComposer,
+                                    onTextChange = viewModel::updateAiInput,
+                                    onSubmit = { viewModel.submitAiCommand(it) }
+                                )
+                            }
                         }
                     }
                 }

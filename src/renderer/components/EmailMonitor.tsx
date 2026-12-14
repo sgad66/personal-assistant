@@ -166,41 +166,47 @@ export default function EmailMonitor({ view, disabled, onView, hidden, updates, 
   const cancel = <button type="button" className="btn btn-quiet btn-sm" disabled={busy} onClick={() => toggle()}>取消</button>
 
   return <section className="station-box station-email" aria-label="邮件监测" hidden={hidden}>
-    <div className="station-foot">
+    <div className="station-foot mail-heading">
       <StationHeading icon="mail" count={account ? 1 : 0}>邮件监测</StationHeading>
-      {account ? <button className="btn btn-quiet btn-sm" aria-expanded={lookup} disabled={busy}
-        onClick={() => { setLookup(!lookup); setNotice(undefined) }}>
-        <Icon name={lookup ? 'close' : 'search'} size={16}/>{lookup ? '收起检索' : '检索邮件'}
-      </button> : <StationAdd label="邮箱" open={adding} disabled={busy}
+      {account ? <div className="mail-actions" role="group" aria-label="收件箱操作">
+        <button className="btn btn-ghost btn-sm" aria-expanded={lookup} disabled={busy}
+          onClick={() => { setLookup(!lookup); setNotice(undefined) }}>
+          <Icon name={lookup ? 'close' : 'search'} size={16}/>{lookup ? '收起检索' : '检索邮件'}
+        </button>
+        <button className="btn btn-primary btn-sm" disabled={busy || !!panel} aria-busy={pending && !panel}
+          onClick={() => void run(() => api.checkFeeds('email'))}>
+          <Icon name="refresh" size={16}/>{pending && !panel ? '检查中…' : '检查新邮件'}
+        </button>
+      </div> : <StationAdd label="邮箱" open={adding} disabled={busy}
         toggle={() => { setAdding(!adding); setNotice(undefined) }}/>}
     </div>
     {mail?.account && <div className="station-account">
-      <div className="station-foot">
-        <h3>{account}<small className={mail.lastError ? 'is-error' : 'is-on'}>{mail.lastError ? '检查失败' : '已连接'}</small></h3>
-        <div className="station-actions">
-          {panel === 'remove' ? <>
-            {cancel}
-            <button className="btn btn-quiet btn-sm" disabled={busy} onClick={() => void run(() => api.disconnect('email'))}>确认断开邮箱</button>
-          </> : <>
-            <button className="btn btn-quiet btn-sm" disabled={busy || !!panel} onClick={() => void run(() => api.checkFeeds('email'))}>
-              <Icon name="refresh" size={16}/>{pending && !panel ? '检查中…' : '检查新邮件'}
-            </button>
+      <div className="mail-overview">
+        <div className="mail-identity">
+          <h3>{account}</h3>
+          <small className={mail.lastError ? 'is-error' : 'is-on'}>{mail.lastError ? '检查失败' : '已连接'}</small>
+          <div className="mail-account-tools" role="group" aria-label="邮箱管理">
             <button className="icon-button" title="更新邮箱授权码" aria-label="更新邮箱授权码" disabled={busy}
-              aria-expanded={panel === 'password'} onClick={() => toggle('password')}><Icon name="pencil" size={16}/></button>
+              aria-expanded={panel === 'password'} onClick={() => toggle('password')}><Icon name="key" size={15}/>授权码</button>
             <button className="icon-button" title="断开邮箱" aria-label="断开邮箱" disabled={busy}
-              onClick={() => toggle('remove')}><Icon name="trash" size={16}/></button>
-          </>}
+              aria-expanded={panel === 'remove'} onClick={() => toggle('remove')}><Icon name="unlink" size={15}/>断开</button>
+          </div>
         </div>
-      </div>
-      <p>{mail.detail}</p>
-      <div className="station-foot">
-        <p>{mail.lastSyncAt ? '最近检查 ' + date(mail.lastSyncAt) : '尚未检查'} · 累计收录 {view.emailStationReceived ?? mail.received} 封</p>
-        <div className="station-actions mail-options">
-          <button className="btn btn-quiet btn-sm" title={senders.join('\n') || '当前监测全部发件人'}
+        <div className="mail-meta">
+          <p>{mail.detail}</p>
+          <p>{mail.lastSyncAt ? '最近检查 ' + date(mail.lastSyncAt) : '尚未检查'} · 累计收录 {view.emailStationReceived ?? mail.received} 封</p>
+        </div>
+        <div className="mail-options" role="group" aria-label="邮件监测设置">
+          <button className="btn btn-sm" title={senders.join('\n') || '当前监测全部发件人'}
+            aria-label={senders.length ? '已指定 ' + senders.length + ' 位发件人' : undefined}
             aria-expanded={panel === 'senders'} disabled={busy || panel === 'remove'}
-            onClick={() => toggle('senders')}><Icon name="friends" size={15}/>{senders.length ? '已指定 ' + senders.length + ' 位发件人' : '指定发件人'}</button>
-          <button className="btn btn-quiet btn-sm" aria-expanded={panel === 'ai'} disabled={busy || panel === 'remove'}
-            onClick={() => toggle('ai')}><Icon name="spark" size={15}/>{ai ? 'AI 整理已开启' : 'AI 整理'}</button>
+            onClick={() => toggle('senders')}>
+            <Icon name="friends" size={16}/>{senders.length ? <>发件人<span>{senders.length}</span></> : '指定发件人'}
+          </button>
+          <button className="btn btn-sm mail-ai" aria-expanded={panel === 'ai'} disabled={busy || panel === 'remove'}
+            aria-label={ai ? 'AI 整理已开启' : undefined} onClick={() => toggle('ai')}>
+            <Icon name="spark" size={16}/>AI 整理{ai && <span>已开</span>}
+          </button>
         </div>
       </div>
       {mail.lastError && <p role="alert">{mail.lastError}</p>}
@@ -241,7 +247,13 @@ export default function EmailMonitor({ view, disabled, onView, hidden, updates, 
           {cancel}
         </div>
       </div>}
-      {panel === 'remove' && <p>断开后会停止收信并清除本站的发件人设置和邮件摘要，原邮箱中的邮件会保留。</p>}
+      {panel === 'remove' && <div className="station-editor mail-disconnect">
+        <p>断开后会停止收信并清除本站的发件人设置和邮件摘要，原邮箱中的邮件会保留。</p>
+        <div className="station-actions">
+          {cancel}
+          <button className="btn btn-danger btn-sm" disabled={busy} onClick={() => void run(() => api.disconnect('email'))}>确认断开邮箱</button>
+        </div>
+      </div>}
     </div>}
     {!account && !adding && <p className="station-empty">连接邮箱，可指定发件人、检索收件箱或让 AI 整理新邮件。</p>}
     {!account && adding && <div className="station-account">

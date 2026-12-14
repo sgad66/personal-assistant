@@ -2,7 +2,7 @@ import React from 'react'
 
 export type IconName =
   | 'book' | 'pixelCalendar' | 'orbit' | 'mini' | 'crt' | 'pencil' | 'checkCircle'
-  | 'community' | 'heart' | 'bookmark' | 'copy' | 'code' | 'download' | 'mail'
+  | 'community' | 'heart' | 'bookmark' | 'copy' | 'code' | 'download' | 'mail' | 'key' | 'unlink'
   | 'friends' | 'search' | 'smile' | 'panel' | 'muted' | 'attach' | 'reply' | 'thumbtack'
   | 'today'
   | 'spark'
@@ -65,6 +65,10 @@ export default function Icon({ name, size = 20, strokeWidth = 1.7, className }: 
   switch (name) {
     case 'mail':
       return <svg {...common}><rect x="2" y="4.5" width="20" height="15" rx="2.5"/><path d="m3 6 8 6a1.7 1.7 0 0 0 2 0l8-6"/></svg>
+    case 'key':
+      return <svg {...common}><path d="M10.5 9.5a5.7 5.7 0 1 1 4 4L12 16H9v3H6v2H3v-4z"/><circle cx="16.5" cy="7.5" r="1"/></svg>
+    case 'unlink':
+      return <svg {...common}><path d="M3 3l18 18M10 17H7a5 5 0 0 1 0-10M14 7h3a5 5 0 0 1 4 8M8 12h4"/></svg>
     case 'book':
       return <svg {...common}><path d="M12 7Q9 4 2 4v14q7 0 10 3 3-3 10-3V4q-7 0-10 3zm0 0v14"/></svg>
     case 'orbit':

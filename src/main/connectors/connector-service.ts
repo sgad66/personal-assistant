@@ -1125,23 +1125,27 @@ export class ConnectorService {
     // Only repoEvent's fixed HTTPS API endpoints may use the desktop network stack.
     const retry = event && this.options.githubFetch
     const deadline = AbortSignal.timeout(20_000)
-    let response: Response
+    const readPage = async (response: Response) => {
+      if (!response.ok) {
+        await response.body?.cancel()
+        throw new Error(event ? githubStatusError(response) : `HTTP ${response.status}`)
+      }
+      return readLimitedText(response, FEED_MAX_BYTES)
+    }
     try {
       const signal = retry ? AbortSignal.timeout(7_000) : deadline
-      response = (await fetchPublicUrl(url, { headers, signal })).response
+      const { response } = await fetchPublicUrl(url, { headers, signal })
+      return await readPage(response)
     } catch (error) {
       if (!event || !isNetworkError(error)) throw error
       if (!retry) throw githubNetworkError(error)
-      response = await retry(url, {
-        headers, signal: deadline, credentials: 'omit', redirect: 'error', cache: 'no-store'
-      }).catch(reason => { throw githubNetworkError(reason) })
     }
-    if (!response.ok) {
-      await response.body?.cancel()
-      throw new Error(event ? githubStatusError(response) : `HTTP ${response.status}`)
-    }
-    return readLimitedText(response, FEED_MAX_BYTES).catch(error => {
-      if (event && isNetworkError(error)) throw githubNetworkError(error)
+    const response = await retry(url, {
+      headers: { ...headers, 'cache-control': 'no-cache' },
+      signal: deadline, credentials: 'omit', redirect: 'error'
+    }).catch(reason => { throw githubNetworkError(reason) })
+    return readPage(response).catch(error => {
+      if (isNetworkError(error)) throw githubNetworkError(error)
       throw error
     })
   }
@@ -1356,7 +1360,9 @@ function isNetworkError(error: unknown): boolean {
 }
 
 function githubNetworkError(error: unknown): Error {
-  const detail = error instanceof Error ? error.name + ' ' + error.message : ''
+  const cause = error instanceof Error ? error.cause : undefined
+  const code = cause && typeof cause === 'object' && 'code' in cause ? cause.code : ''
+  const detail = error instanceof Error ? `${error.name} ${error.message} ${code}` : ''
   if (/NAME_NOT_RESOLVED|ENOTFOUND|EAI_AGAIN/i.test(detail)) return new Error('无法解析 api.github.com，请检查 DNS 或系统代理')
   if (/timeout|timed_out|AbortError/i.test(detail)) return new Error('连接 GitHub 超时，请检查网络或系统代理')
   return new Error('无法连接 api.github.com，请检查网络或系统代理后重试')

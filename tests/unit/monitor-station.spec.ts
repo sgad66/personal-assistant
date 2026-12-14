@@ -251,7 +251,7 @@ it('仓库直连失败后匿名走系统网络，失败保留最新提交，恢�
     expect(first.ok).toBe(true)
     expect(first.view.feeds[0].updates?.[0].title).toBe('首次提交')
     expect(githubFetch).toHaveBeenCalledWith(repo.url + '?per_page=1', expect.objectContaining({
-      credentials: 'omit', redirect: 'error', cache: 'no-store', signal: expect.any(AbortSignal)
+      credentials: 'omit', redirect: 'error', signal: expect.any(AbortSignal)
     }))
     direct.mockRejectedValueOnce(new DOMException('timeout', 'TimeoutError'))
     githubFetch.mockRejectedValueOnce(new Error('net::ERR_NAME_NOT_RESOLVED'))

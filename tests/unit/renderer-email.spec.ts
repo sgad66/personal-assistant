@@ -29,9 +29,11 @@ it('连接时限定发件人，检索后添加另一位，开关 AI、查看整�
     return { ok: true, message: '已保存', view: { ...view, emailSenders: input.senders, emailUseAssistant: input.useAssistant } }
   })
   const searchEmail = vi.fn(async () => ({ ok: true, updates: [historical], total: 1 }))
+  const checkFeeds = vi.fn(async () => ({ ok: true, message: '已检查', view }))
+  const disconnect = vi.fn(async () => ({ ok: true, message: '已断开', view: { ...view, items: [], emailUpdates: [] } }))
   vi.stubGlobal('pa', {
     app: { getAiConfig: async () => ({ view: { channels: { text: { availability: 'available', model: 'demo-model' } } } }) },
-    connectors: { connectEmail, editSource, searchEmail }
+    connectors: { connectEmail, editSource, searchEmail, checkFeeds, disconnect }
   })
   function render(next: ConnectorsView) {
     view = next
@@ -56,6 +58,8 @@ it('连接时限定发件人，检索后添加另一位，开关 AI、查看整�
     await click('连接邮箱')
     expect(connectEmail).toHaveBeenCalledWith(expect.objectContaining({ senders: [address], stationOnly: true, useAssistant: false }))
     expect(host.querySelector('form')).toBeNull()
+    await click('检查新邮件')
+    expect(checkFeeds).toHaveBeenCalledWith('email')
     await click('检索邮件')
     input('query').value = '组委会'
     host.querySelector<HTMLSelectElement>('[name="field"]')!.value = 'from'
@@ -93,8 +97,16 @@ it('连接时限定发件人，检索后添加另一位，开关 AI、查看整�
     expect(input('password').value).toBe('')
     await click('取消')
     await click('断开邮箱')
+    expect(disconnect).not.toHaveBeenCalled()
+    expect(host.querySelector('.mail-disconnect')?.textContent).toContain('原邮箱中的邮件会保留')
+    expect(host.querySelector('.mail-actions .btn-primary:disabled')).not.toBeNull()
     await click('取消')
     expect(host.textContent).toContain('课程答辩安排有变。')
+    expect(disconnect).not.toHaveBeenCalled()
+    await click('断开邮箱')
+    await click('确认断开邮箱')
+    expect(disconnect).toHaveBeenCalledWith('email')
+    expect(host.querySelector('[aria-label="添加邮箱"]')).not.toBeNull()
   } finally {
     act(() => root.unmount())
     host.remove()

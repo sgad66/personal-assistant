@@ -1,33 +1,38 @@
 package com.personalassistant.mobile.ui
 
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DateRange
 import androidx.compose.material.icons.rounded.LaptopMac
 import androidx.compose.material3.Icon
@@ -36,37 +41,38 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.personalassistant.mobile.model.EventStatus
-import com.personalassistant.mobile.model.ScheduleItem
-import com.personalassistant.mobile.model.TodoItem
+import com.personalassistant.mobile.domain.NebulaInputEngine
+import com.personalassistant.mobile.domain.NebulaIntent
+import com.personalassistant.mobile.domain.NebulaOrbitMath
+import com.personalassistant.mobile.domain.NebulaOrbitMath.RectF2
+import com.personalassistant.mobile.model.CameraPreset
+import com.personalassistant.mobile.model.NebulaInputPreferKind
+import com.personalassistant.mobile.model.PlanetCategory
+import com.personalassistant.mobile.model.PlanetState
 import com.personalassistant.mobile.model.WanStatus
 import com.personalassistant.mobile.ui.theme.AppColors
 import com.personalassistant.mobile.viewmodel.MainUiState
 import kotlinx.coroutines.delay
 import java.time.LocalDate
-import java.time.LocalTime
-import kotlin.math.PI
-import kotlin.math.cos
-import kotlin.math.sin
 
 private val STAR_POINTS = listOf(
     0.08f to 0.06f, 0.22f to 0.12f, 0.38f to 0.04f, 0.56f to 0.09f, 0.74f to 0.05f, 0.91f to 0.14f,
@@ -109,73 +115,285 @@ fun TodayScreen(
     state: MainUiState,
     onOpenFullWeek: () -> Unit,
     onOpenPcBridge: () -> Unit,
-    onToggleTodo: (String) -> Unit,
-    onToggleEventDone: (String) -> Unit,
-    onPrefillAi: (String) -> Unit,
+    onPrevDay: () -> Unit,
+    onNextDay: () -> Unit,
+    onToday: () -> Unit,
+    onFocusPlanet: (String) -> Unit,
+    onClearFocus: () -> Unit,
+    onSelectAsteroid: (String?) -> Unit,
+    onToggleBelt: () -> Unit,
+    onClearAllOverlays: () -> Unit,
+    onChoosePreset: (CameraPreset) -> Unit,
+    onResetView: () -> Unit,
+    onCustomViewChange: (Boolean) -> Unit,
+    onToggleDemoSandbox: () -> Unit,
+    onUpdateInput: (String) -> Unit,
+    onTogglePreferKind: (NebulaInputPreferKind) -> Unit,
+    onCycleQuickHint: () -> Unit,
+    onSubmitInput: (String) -> Unit,
+    onAddSatellite: (String, String) -> Unit,
+    onCompleteSatellite: (String) -> Unit,
+    onRequestCompleteSatellite: (String) -> Unit,
+    onAddAsteroid: (String) -> Unit,
+    onUpdateAsteroid: (String, PlanetCategory?, Int?) -> Unit,
+    onCompleteAsteroid: (String) -> Unit,
+    onRequestCompleteAsteroid: (String) -> Unit,
+    onRemoveAsteroid: (String) -> Unit,
+    onDropAsteroidToOrbit: (String, Long) -> Unit,
+    onDropAsteroidToPlanet: (String, String) -> Unit,
+    onAutoSchedule: (List<String>?) -> Unit,
+    onChangeCategoryOverride: (String, PlanetCategory) -> Unit,
+    onDelayFocusedPlanet: (Int) -> Unit,
+    onAiRescheduleFocused: (String) -> Unit,
+    onCancelFocusedPlanet: (String) -> Unit,
+    onTriggerToastAction: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val today = remember { LocalDate.now() }
-    val todayEvents = remember(state.events) {
-        state.events.filter { it.dayOffset == 0 }.sortedBy { it.startMinute }
+    BackHandler(
+        enabled = state.beltOpen || state.selectedAsteroidId != null || state.focusedPlanetKey != null
+    ) {
+        onClearAllOverlays()
     }
-    val doneTodos = remember(state.todos) { state.todos.count { it.done } }
-    val dateLabel = remember(today) { "${today.monthValue}月${today.dayOfMonth}日 · ${nebulaWeekdayShort(today.dayOfWeek)}" }
-    var detailEvent by remember { mutableStateOf<ScheduleItem?>(null) }
 
-    var nowTime by remember { mutableStateOf(LocalTime.now()) }
+    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
         while (true) {
             delay(30_000L)
-            nowTime = LocalTime.now()
+            nowMs = System.currentTimeMillis()
         }
     }
 
-    LazyColumn(
-        modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 92.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+    val today = remember(nowMs) { LocalDate.now() }
+    val isToday = state.selectedDayOffset == 0
+    val selectedDayStart = remember(state.selectedDayOffset, today) {
+        NebulaOrbitMath.dayStartMillis(state.selectedDayOffset, today)
+    }
+
+    val activeSources = remember(state.demoSandbox, state.events, state.selectedDayOffset, selectedDayStart, state.categoryOverrides, state.goals) {
+        val demo = state.demoSandbox
+        if (demo != null) {
+            demo.planets.map { src ->
+                val over = state.categoryOverrides[src.key]
+                if (over != null) src.copy(category = over) else src
+            }
+        } else {
+            NebulaOrbitMath.scheduleItemsToPlanetSources(
+                events = state.events,
+                selectedDayOffset = state.selectedDayOffset,
+                dayStart = selectedDayStart,
+                categoryOverrides = state.categoryOverrides,
+                goals = state.goals
+            )
+        }
+    }
+
+    val allDayPlanets = remember(activeSources, selectedDayStart, nowMs, isToday) {
+        NebulaOrbitMath.buildPlanets(activeSources, selectedDayStart, nowMs, isToday)
+    }
+
+    val (activePlanets, canvasPlanets, nextPlanet) = remember(allDayPlanets, nowMs, isToday) {
+        NebulaOrbitMath.planetTimeline(allDayPlanets, nowMs, isToday)
+    }
+
+    val activeSatellites = remember(state.demoSandbox, state.satellites) {
+        val list = state.demoSandbox?.satellites ?: state.satellites
+        list.filter { it.doneAt == null }
+    }
+
+    val activeAsteroids = remember(state.demoSandbox, state.asteroids) {
+        val list = state.demoSandbox?.asteroids ?: state.asteroids
+        list.filter { it.doneAt == null }
+    }
+
+    val gaps = remember(activePlanets, selectedDayStart, nowMs, isToday) {
+        NebulaOrbitMath.computeOrbitGaps(
+            planets = activePlanets.map {
+                com.personalassistant.mobile.model.PlanetSource(
+                    key = it.key,
+                    title = it.title,
+                    startAt = it.startAt,
+                    endAt = it.endAt
+                )
+            },
+            dayStart = selectedDayStart,
+            now = nowMs,
+            isToday = isToday
+        )
+    }
+
+    val anchorKey = remember(activePlanets) { NebulaOrbitMath.anchorPlanetKey(activePlanets) }
+    val focusedPlanet = remember(state.focusedPlanetKey, activePlanets) {
+        state.focusedPlanetKey?.let { key -> activePlanets.firstOrNull { it.key == key } }
+    }
+    val anchorTitle = remember(focusedPlanet, anchorKey, activePlanets) {
+        focusedPlanet?.title ?: activePlanets.firstOrNull { it.key == anchorKey }?.title
+    }
+    val selectedAsteroid = remember(state.selectedAsteroidId, activeAsteroids) {
+        state.selectedAsteroidId?.let { id -> activeAsteroids.firstOrNull { it.id == id } }
+    }
+    val focusedSats = remember(focusedPlanet, activeSatellites) {
+        if (focusedPlanet == null) emptyList()
+        else activeSatellites.filter { it.planetKey == focusedPlanet.key }
+    }
+    val attachTargets = remember(activePlanets) {
+        activePlanets.filter { it.state != PlanetState.PAST }.take(3)
+    }
+    val doneToday = remember(allDayPlanets, state.satellites, state.asteroids, nowMs) {
+        val expiredPlanets = allDayPlanets.count { it.state == PlanetState.PAST }
+        val doneSats = state.satellites.count { it.doneAt != null }
+        val doneAsts = state.asteroids.count { it.doneAt != null }
+        expiredPlanets + doneSats + doneAsts
+    }
+
+    val intent = remember(state.nebulaInputText, state.focusedPlanetKey, state.preferInputKind, today) {
+        NebulaInputEngine.classifyNebulaInput(
+            raw = state.nebulaInputText,
+            nowMs = System.currentTimeMillis(),
+            today = today,
+            focusedPlanetKey = state.focusedPlanetKey,
+            preferKind = state.preferInputKind
+        )
+    }
+    val preview = remember(intent, today, anchorTitle) {
+        NebulaInputEngine.previewText(intent, today, anchorTitle)
+    }
+
+    var topBarRect by remember { mutableStateOf<RectF2?>(null) }
+    var coreRect by remember { mutableStateOf<RectF2?>(null) }
+    var bottomRect by remember { mutableStateOf<RectF2?>(null) }
+    var drawerRect by remember { mutableStateOf<RectF2?>(null) }
+
+    val reservedAreas = remember(
+        topBarRect,
+        coreRect,
+        bottomRect,
+        drawerRect,
+        state.focusedPlanetKey,
+        state.beltOpen,
+        state.selectedAsteroidId
     ) {
-        // 顶部栏：左上角「全周」切换按钮 + 日期星期 + 右上角「电脑互联」
-        item(key = "header") {
+        buildList {
+            topBarRect?.let { add(ReservedRectArea(it)) }
+            if (state.focusedPlanetKey == null) {
+                coreRect?.let { add(ReservedRectArea(it, center = true)) }
+            }
+            bottomRect?.let { add(ReservedRectArea(it)) }
+            if (state.beltOpen || state.focusedPlanetKey != null || state.selectedAsteroidId != null) {
+                drawerRect?.let { add(ReservedRectArea(it)) }
+            }
+        }
+    }
+
+    Box(modifier = modifier.fillMaxSize()) {
+        // Layer 1: Full-bleed interactive 3D Nebula Orbit Scene
+        NebulaOrbitCanvas(
+            planets = canvasPlanets,
+            satellites = activeSatellites,
+            asteroids = activeAsteroids,
+            gaps = gaps,
+            nowMs = nowMs,
+            dayStart = selectedDayStart,
+            isToday = isToday,
+            focusedPlanetKey = focusedPlanet?.key,
+            selectedAsteroidId = state.selectedAsteroidId,
+            beltOpen = state.beltOpen,
+            reservedAreas = reservedAreas,
+            sceneSignal = state.sceneSignal,
+            onClickPlanet = onFocusPlanet,
+            onClickAsteroid = { onSelectAsteroid(it) },
+            onBackgroundClick = onClearAllOverlays,
+            onSatelliteDone = onCompleteSatellite,
+            onAsteroidDone = onCompleteAsteroid,
+            onAsteroidDropToOrbit = onDropAsteroidToOrbit,
+            onAsteroidDropToPlanet = onDropAsteroidToPlanet,
+            onViewCustomChange = onCustomViewChange
+        )
+
+        // Layer 2: Top bar (Top-left Full Week button + Top-right Asteroid Belt & PC Interconnection)
+        Row(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 8.dp)
+                .onGloballyPositioned { coords ->
+                    val pos = coords.positionInParent()
+                    topBarRect = RectF2(
+                        pos.x.toDouble(),
+                        pos.y.toDouble(),
+                        coords.size.width.toDouble(),
+                        coords.size.height.toDouble()
+                    )
+                },
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Surface(
+                color = Color(0xC8101730),
+                shape = RoundedCornerShape(999.dp),
+                border = BorderStroke(1.dp, AppColors.CardBorderStrong),
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .clickable(onClick = onOpenFullWeek)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.DateRange,
+                        contentDescription = "查看全周日程表",
+                        tint = AppColors.Primary,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Text(
+                        text = "全周",
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = AppColors.TextPrimary
+                    )
+                }
+            }
+
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Surface(
-                    color = AppColors.CardSurface.copy(alpha = 0.85f),
+                    color = if (state.beltOpen) Color(0xEB1B2852) else Color(0xC8101730),
                     shape = RoundedCornerShape(999.dp),
-                    border = BorderStroke(1.dp, AppColors.CardBorderStrong),
+                    border = BorderStroke(
+                        width = 1.dp,
+                        color = if (state.beltOpen) AppColors.Primary else AppColors.CardBorderStrong
+                    ),
                     modifier = Modifier
                         .clip(RoundedCornerShape(999.dp))
-                        .clickable(onClick = onOpenFullWeek)
+                        .clickable(onClick = onToggleBelt)
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.DateRange,
-                            contentDescription = "查看全周日程表",
-                            tint = AppColors.Primary,
-                            modifier = Modifier.size(14.dp)
+                        Box(
+                            modifier = Modifier
+                                .size(6.dp)
+                                .clip(CircleShape)
+                                .background(AppColors.Success)
                         )
                         Text(
-                            text = "全周",
+                            text = "小行星带",
                             fontSize = 11.5.sp,
-                            fontWeight = FontWeight.Medium,
                             color = AppColors.TextPrimary
+                        )
+                        Text(
+                            text = "${activeAsteroids.size}",
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = AppColors.Success
                         )
                     }
                 }
-
-                Text(
-                    text = dateLabel,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = AppColors.TextPrimary
-                )
 
                 PcBridgeChip(
                     status = state.wanStatus,
@@ -186,103 +404,369 @@ fun TodayScreen(
             }
         }
 
-        // 朴素版「今日星轨」紧凑核心区
-        item(key = "nebula-orbit") {
-            NebulaOrbitHeader(
-                nowTime = nowTime,
-                todayEvents = todayEvents,
-                undoneTodos = state.todos.count { !it.done }
+        // Layer 3: Central Clock Core inside the 24h orbit ring
+        NebulaClockCore(
+            hidden = focusedPlanet != null,
+            selectedDayStart = selectedDayStart,
+            dayOffset = state.selectedDayOffset,
+            planets = activePlanets,
+            nextPlanet = nextPlanet,
+            openSats = activeSatellites.size,
+            openAsteroids = activeAsteroids.size,
+            doneToday = doneToday,
+            canOpenDemo = state.demoSandbox == null,
+            onFlyToNext = {
+                if (nextPlanet != null) onFocusPlanet(nextPlanet.key)
+            },
+            onPrevDay = onPrevDay,
+            onNextDay = onNextDay,
+            onToday = onToday,
+            onOpenDemo = onToggleDemoSandbox,
+            modifier = Modifier
+                .align(Alignment.Center)
+                .offset(y = (-34).dp)
+                .onGloballyPositioned { coords ->
+                    val pos = coords.positionInParent()
+                    coreRect = RectF2(
+                        pos.x.toDouble(),
+                        pos.y.toDouble(),
+                        coords.size.width.toDouble(),
+                        coords.size.height.toDouble()
+                    )
+                }
+        )
+
+        // Layer 4: Top-right expandable Asteroid Belt Panel
+        AnimatedVisibility(
+            visible = state.beltOpen,
+            enter = fadeIn(tween(180)) + slideInVertically(tween(200)) { -it / 4 },
+            exit = fadeOut(tween(140)) + slideOutVertically(tween(160)) { -it / 4 },
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(top = 48.dp, start = 14.dp, end = 14.dp)
+                .onGloballyPositioned { coords ->
+                    val pos = coords.positionInParent()
+                    drawerRect = RectF2(
+                        pos.x.toDouble(),
+                        pos.y.toDouble(),
+                        coords.size.width.toDouble(),
+                        coords.size.height.toDouble()
+                    )
+                }
+        ) {
+            AsteroidBeltPanel(
+                asteroids = activeAsteroids,
+                gaps = gaps,
+                anchorPlanet = focusedPlanet ?: nextPlanet,
+                onClose = onToggleBelt,
+                onAddAsteroid = onAddAsteroid,
+                onSelectAsteroid = { onSelectAsteroid(it) },
+                onAutoScheduleSingle = { id -> onAutoSchedule(listOf(id)) },
+                onAutoScheduleAll = { onAutoSchedule(null) },
+                onAttachToPlanet = onDropAsteroidToPlanet,
+                onRemoveAsteroid = onRemoveAsteroid
             )
         }
 
-        // AI 当日摘要条
-        item(key = "summary") {
-            Surface(
-                color = AppColors.CardSurface.copy(alpha = 0.78f),
-                shape = RoundedCornerShape(14.dp),
-                border = BorderStroke(1.dp, AppColors.CardBorder),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.Top,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.AutoAwesome,
-                        contentDescription = null,
-                        tint = AppColors.PrimaryAccent,
-                        modifier = Modifier
-                            .padding(top = 2.dp)
-                            .size(15.dp)
-                    )
-                    Text(
-                        text = state.dailySummary,
-                        fontSize = 12.5.sp,
-                        lineHeight = 18.sp,
-                        color = AppColors.TextPrimary
-                    )
-                }
-            }
-        }
-
-        // 今日日程时间轴卡片
-        item(key = "today-schedule") {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Text(
-                            text = "今日日程",
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = AppColors.TextPrimary
-                        )
-                        val activeCount = todayEvents.count { it.status == EventStatus.ACTIVE }
-                        Text(
-                            text = if (activeCount > 0) "${todayEvents.size} 项 · 进行中 $activeCount" else "${todayEvents.size} 项",
-                            fontSize = 12.sp,
-                            color = AppColors.TextSecondary
+        // Layer 5: Bottom Stack (Drawers + Toast + View Presets + Quick Command Capsule)
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .imePadding()
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            // Planet Focus or Asteroid Detail Sheet
+            if (focusedPlanet != null) {
+                PlanetDetailSheet(
+                    planet = focusedPlanet,
+                    satellites = focusedSats,
+                    onClose = onClearFocus,
+                    onChangeCategory = { cat -> onChangeCategoryOverride(focusedPlanet.key, cat) },
+                    onCompleteSatellite = onRequestCompleteSatellite,
+                    onAddSatellite = { title -> onAddSatellite(title, focusedPlanet.key) },
+                    onDelay30m = { onDelayFocusedPlanet(30) },
+                    onAiReschedule = {
+                        val title = focusedPlanet.title
+                        onClearFocus()
+                        onAiRescheduleFocused("把「$title」改到")
+                    },
+                    onCancelPlanet = { onCancelFocusedPlanet(focusedPlanet.key) },
+                    modifier = Modifier.onGloballyPositioned { coords ->
+                        val pos = coords.positionInParent()
+                        drawerRect = RectF2(
+                            pos.x.toDouble(),
+                            pos.y.toDouble(),
+                            coords.size.width.toDouble(),
+                            coords.size.height.toDouble()
                         )
                     }
-                    Text(
-                        text = "全周 ${state.events.size} 项 ›",
-                        fontSize = 11.5.sp,
-                        color = AppColors.Primary,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable(onClick = onOpenFullWeek)
-                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                )
+            } else if (selectedAsteroid != null) {
+                AsteroidDetailSheet(
+                    asteroid = selectedAsteroid,
+                    gaps = gaps,
+                    attachTargets = attachTargets,
+                    onClose = { onSelectAsteroid(null) },
+                    onChangeCategory = { cat -> onUpdateAsteroid(selectedAsteroid.id, cat, null) },
+                    onChangeDuration = { mins -> onUpdateAsteroid(selectedAsteroid.id, null, mins) },
+                    onComplete = { onRequestCompleteAsteroid(selectedAsteroid.id) },
+                    onAutoSchedule = {
+                        val id = selectedAsteroid.id
+                        onSelectAsteroid(null)
+                        onAutoSchedule(listOf(id))
+                    },
+                    onAttachToPlanet = { pKey ->
+                        val id = selectedAsteroid.id
+                        onSelectAsteroid(null)
+                        onDropAsteroidToPlanet(id, pKey)
+                    },
+                    onRemove = {
+                        val id = selectedAsteroid.id
+                        onSelectAsteroid(null)
+                        onRemoveAsteroid(id)
+                    },
+                    modifier = Modifier.onGloballyPositioned { coords ->
+                        val pos = coords.positionInParent()
+                        drawerRect = RectF2(
+                            pos.x.toDouble(),
+                            pos.y.toDouble(),
+                            coords.size.width.toDouble(),
+                            coords.size.height.toDouble()
+                        )
+                    }
+                )
+            }
+
+            // Inline Toast
+            val toast = state.nebulaToast
+            AnimatedVisibility(
+                visible = toast != null,
+                enter = fadeIn(tween(180)) + slideInVertically(tween(200)) { it / 2 },
+                exit = fadeOut(tween(150)) + slideOutVertically(tween(160)) { it / 2 }
+            ) {
+                if (toast != null) {
+                    Surface(
+                        color = Color(0xEB131B36),
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(
+                            1.dp,
+                            if (toast.isWarn) AppColors.Warning.copy(alpha = 0.6f) else AppColors.CardBorderStrong
+                        ),
+                        shadowElevation = 6.dp,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                        ) {
+                            Text(
+                                text = toast.text,
+                                fontSize = 12.sp,
+                                color = if (toast.isWarn) AppColors.Warning else AppColors.TextPrimary,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (toast.actionLabel != null) {
+                                Text(
+                                    text = toast.actionLabel,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = AppColors.Primary,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable(onClick = onTriggerToastAction)
+                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onGloballyPositioned { coords ->
+                        val pos = coords.positionInParent()
+                        bottomRect = RectF2(
+                            pos.x.toDouble(),
+                            pos.y.toDouble(),
+                            coords.size.width.toDouble(),
+                            coords.size.height.toDouble()
+                        )
+                    },
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                // View Presets Strip
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    CameraPreset.entries.forEach { preset ->
+                        val selected = state.cameraPreset == preset && focusedPlanet == null && !state.customView
+                        ViewPresetPill(
+                            label = preset.label,
+                            selected = selected,
+                            onClick = { onChoosePreset(preset) }
+                        )
+                    }
+                    ViewPresetPill(
+                        label = "近看下一颗",
+                        selected = focusedPlanet != null && focusedPlanet.key == nextPlanet?.key,
+                        onClick = {
+                            if (nextPlanet != null) onFocusPlanet(nextPlanet.key)
+                        }
+                    )
+                    if (state.customView && focusedPlanet == null) {
+                        ViewPresetPill(
+                            label = "归位",
+                            selected = false,
+                            accent = AppColors.Warning,
+                            onClick = onResetView
+                        )
+                    }
+                    ViewPresetPill(
+                        label = if (state.demoSandbox != null) "退出演示" else "演示星系",
+                        selected = state.demoSandbox != null,
+                        accent = AppColors.PrimaryAccent,
+                        onClick = onToggleDemoSandbox
                     )
                 }
 
+                // Bottom Nebula Quick Command Capsule
                 Surface(
-                    color = AppColors.CardSurface.copy(alpha = 0.84f),
-                    shape = RoundedCornerShape(16.dp),
-                    border = BorderStroke(1.dp, AppColors.CardBorder),
+                    color = Color(0xDE0E152C),
+                    shape = RoundedCornerShape(22.dp),
+                    border = BorderStroke(1.dp, AppColors.CardBorderStrong),
+                    shadowElevation = 10.dp,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-                        if (todayEvents.isEmpty()) {
-                            Text(
-                                text = "今日暂无日程安排，点击下方按钮或右上角「全周」规划。",
-                                fontSize = 12.5.sp,
-                                color = AppColors.TextMuted,
-                                modifier = Modifier.padding(vertical = 10.dp, horizontal = 4.dp)
-                            )
-                        } else {
-                            todayEvents.forEachIndexed { idx, evt ->
-                                NebulaTimelineEventRow(
-                                    event = evt,
-                                    isLast = idx == todayEvents.lastIndex,
-                                    highlighted = state.highlightedId == evt.id,
-                                    onClick = { detailEvent = evt }
+                    Column(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        if (preview != null) {
+                            val badgeColor = when (intent) {
+                                is NebulaIntent.Planet -> CATEGORY_HUES_COLOR(intent.category)
+                                is NebulaIntent.AutoSchedule -> AppColors.Success
+                                is NebulaIntent.Satellite -> AppColors.PrimaryAccent
+                                is NebulaIntent.Asteroid -> CATEGORY_HUES_COLOR(intent.category)
+                                else -> AppColors.Primary
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = preview,
+                                    fontSize = 11.sp,
+                                    color = badgeColor,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                if (intent is NebulaIntent.Asteroid || intent is NebulaIntent.Satellite) {
+                                    Surface(
+                                        color = badgeColor.copy(alpha = 0.16f),
+                                        shape = RoundedCornerShape(999.dp),
+                                        modifier = Modifier
+                                            .padding(start = 8.dp)
+                                            .clip(RoundedCornerShape(999.dp))
+                                            .clickable {
+                                                onTogglePreferKind(
+                                                    if (intent is NebulaIntent.Asteroid) {
+                                                        NebulaInputPreferKind.SATELLITE
+                                                    } else {
+                                                        NebulaInputPreferKind.ASTEROID
+                                                    }
+                                                )
+                                            }
+                                    ) {
+                                        Text(
+                                            text = if (intent is NebulaIntent.Asteroid) "改作卫星" else "改入小行星带",
+                                            fontSize = 10.5.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = badgeColor,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(vertical = 4.dp),
+                                contentAlignment = Alignment.CenterStart
+                            ) {
+                                if (state.nebulaInputText.isEmpty()) {
+                                    Text(
+                                        text = "记下日程、卫星或碎片待办…",
+                                        fontSize = 13.5.sp,
+                                        color = AppColors.TextMuted
+                                    )
+                                }
+                                BasicTextField(
+                                    value = state.nebulaInputText,
+                                    onValueChange = onUpdateInput,
+                                    singleLine = true,
+                                    textStyle = TextStyle(fontSize = 13.5.sp, color = AppColors.TextPrimary),
+                                    cursorBrush = SolidColor(AppColors.Primary),
+                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                                    keyboardActions = KeyboardActions(
+                                        onSend = {
+                                            if (state.nebulaInputText.isNotBlank()) {
+                                                onSubmitInput(state.nebulaInputText)
+                                            }
+                                        }
+                                    ),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+
+                            // Cycle three-body quick hint button
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .clip(CircleShape)
+                                    .background(AppColors.SubtleSurface)
+                                    .clickable(onClick = onCycleQuickHint)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.AutoAwesome,
+                                    contentDescription = "填入三体示例口令",
+                                    tint = AppColors.PrimaryAccent,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+
+                            val canSend = state.nebulaInputText.isNotBlank()
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .background(if (canSend) AppColors.Primary else AppColors.SubtleSurface)
+                                    .clickable(enabled = canSend) { onSubmitInput(state.nebulaInputText) }
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.ArrowUpward,
+                                    contentDescription = "入轨",
+                                    tint = if (canSend) AppColors.OnPrimary else AppColors.TextMuted,
+                                    modifier = Modifier.size(18.dp)
                                 )
                             }
                         }
@@ -290,286 +774,37 @@ fun TodayScreen(
                 }
             }
         }
-
-        // 待办清单卡片
-        item(key = "todo-section") {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "待办清单",
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = AppColors.TextPrimary
-                    )
-                    Text(
-                        text = "已完成 $doneTodos/${state.todos.size}",
-                        fontSize = 12.sp,
-                        color = AppColors.TextSecondary
-                    )
-                }
-
-                Surface(
-                    color = AppColors.CardSurface.copy(alpha = 0.84f),
-                    shape = RoundedCornerShape(16.dp),
-                    border = BorderStroke(1.dp, AppColors.CardBorder),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
-                        state.todos.forEachIndexed { idx, todo ->
-                            TodoRow(
-                                todo = todo,
-                                showDivider = idx != state.todos.lastIndex,
-                                highlighted = state.highlightedId == todo.id,
-                                onToggle = { onToggleTodo(todo.id) }
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    val activeDetail = detailEvent
-    if (activeDetail != null) {
-        EventDetailDialog(
-            event = activeDetail,
-            today = today,
-            onDismiss = { detailEvent = null },
-            onToggleDone = {
-                onToggleEventDone(activeDetail.id)
-                detailEvent = null
-            },
-            onAiReschedule = {
-                val title = activeDetail.title
-                detailEvent = null
-                onPrefillAi("把「$title」改到")
-            }
-        )
     }
 }
 
-@Composable
-private fun NebulaOrbitHeader(
-    nowTime: LocalTime,
-    todayEvents: List<ScheduleItem>,
-    undoneTodos: Int
-) {
-    val activeEvt = todayEvents.firstOrNull { it.status == EventStatus.ACTIVE }
-    val nextEvt = todayEvents.firstOrNull { it.status == EventStatus.UPCOMING }
-    val subtitle = when {
-        activeEvt != null -> "当前 · ${activeEvt.title}"
-        nextEvt != null -> "下一站 ${ScheduleItem.formatMinute(nextEvt.startMinute)} · ${nextEvt.title}"
-        else -> "今日剩余 ${todayEvents.count { it.status != EventStatus.ENDED }} 项安排 · 待办 $undoneTodos 项"
-    }
-
-    Surface(
-        color = AppColors.CardSurface.copy(alpha = 0.56f),
-        shape = RoundedCornerShape(18.dp),
-        border = BorderStroke(1.dp, AppColors.CardBorder),
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(98.dp)
-    ) {
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier.fillMaxSize()
-        ) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val padX = size.width * 0.09f
-                val padY = size.height * 0.14f
-                val ovalW = size.width - padX * 2f
-                val ovalH = size.height - padY * 2f
-                drawOval(
-                    color = Color(0x28CEE0FF),
-                    topLeft = Offset(padX, padY),
-                    size = Size(ovalW, ovalH),
-                    style = Stroke(width = 1.2f)
-                )
-
-                val cx = size.width / 2f
-                val cy = size.height / 2f
-                val rx = ovalW / 2f
-                val ry = ovalH / 2f
-
-                // 在轨道上按时刻分布今日事件行星点
-                todayEvents.forEach { evt ->
-                    val ratio = ((evt.startMinute - 420) / 960f).coerceIn(0f, 1f)
-                    val angle = (-PI * 0.85 + ratio * PI * 1.7)
-                    val px = cx + (rx * cos(angle)).toFloat()
-                    val py = cy + (ry * sin(angle)).toFloat()
-                    val dotColor = when (evt.status) {
-                        EventStatus.ENDED -> AppColors.TextMuted
-                        EventStatus.ACTIVE -> AppColors.Primary
-                        EventStatus.UPCOMING -> AppColors.PrimaryAccent
-                    }
-                    if (evt.status == EventStatus.ACTIVE) {
-                        drawCircle(color = AppColors.Primary.copy(alpha = 0.28f), radius = 8.5f, center = Offset(px, py))
-                    }
-                    drawCircle(color = dotColor, radius = if (evt.status == EventStatus.ACTIVE) 4.8f else 3.6f, center = Offset(px, py))
-                }
-
-                // 当前时刻光点
-                val nowMin = nowTime.hour * 60 + nowTime.minute
-                val nowRatio = ((nowMin - 420) / 960f).coerceIn(0f, 1f)
-                val nowAngle = (-PI * 0.85 + nowRatio * PI * 1.7)
-                val nx = cx + (rx * cos(nowAngle)).toFloat()
-                val ny = cy + (ry * sin(nowAngle)).toFloat()
-                drawCircle(color = AppColors.NowRose.copy(alpha = 0.3f), radius = 7.5f, center = Offset(nx, ny))
-                drawCircle(color = AppColors.NowRose, radius = 4f, center = Offset(nx, ny))
-            }
-
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-                modifier = Modifier.padding(horizontal = 24.dp)
-            ) {
-                Text(
-                    text = "%02d:%02d".format(nowTime.hour, nowTime.minute),
-                    fontSize = 24.sp,
-                    fontWeight = FontWeight.Light,
-                    fontFamily = FontFamily.Monospace,
-                    color = AppColors.TextPrimary
-                )
-                Text(
-                    text = subtitle,
-                    fontSize = 11.5.sp,
-                    color = AppColors.TextSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-    }
-}
+private fun CATEGORY_HUES_COLOR(category: PlanetCategory): Color =
+    com.personalassistant.mobile.model.CATEGORY_HUES.getValue(category).baseColor
 
 @Composable
-private fun NebulaTimelineEventRow(
-    event: ScheduleItem,
-    isLast: Boolean,
-    highlighted: Boolean,
+private fun ViewPresetPill(
+    label: String,
+    selected: Boolean,
+    accent: Color = AppColors.Primary,
     onClick: () -> Unit
 ) {
-    val bgColor by animateColorAsState(
-        targetValue = if (highlighted) AppColors.PrimarySoft else Color.Transparent,
-        animationSpec = tween(320),
-        label = "evt-bg"
-    )
-    val isEnded = event.status == EventStatus.ENDED
-    val isActive = event.status == EventStatus.ACTIVE
-
-    Row(
+    Surface(
+        color = if (selected) accent.copy(alpha = 0.22f) else Color(0xBD101730),
+        shape = RoundedCornerShape(999.dp),
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (selected) accent.copy(alpha = 0.72f) else AppColors.CardBorder
+        ),
         modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .background(bgColor)
+            .clip(RoundedCornerShape(999.dp))
             .clickable(onClick = onClick)
-            .padding(vertical = 5.dp, horizontal = 4.dp),
-        verticalAlignment = Alignment.Top
     ) {
         Text(
-            text = event.timeRangeText,
-            fontSize = 11.5.sp,
-            fontFamily = FontFamily.Monospace,
-            color = if (isActive) AppColors.Primary else AppColors.TextSecondary,
-            fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Normal,
-            modifier = Modifier
-                .width(86.dp)
-                .padding(top = 2.dp)
+            text = label,
+            fontSize = 11.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            color = if (selected) AppColors.TextPrimary else AppColors.TextSecondary,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
         )
-
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier
-                .width(18.dp)
-                .padding(top = 4.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(if (isActive) 9.dp else 7.dp)
-                    .clip(CircleShape)
-                    .background(
-                        when {
-                            isActive -> AppColors.Primary
-                            isEnded -> AppColors.TextMuted.copy(alpha = 0.5f)
-                            else -> AppColors.CardSurface
-                        }
-                    )
-                    .then(
-                        if (!isActive && !isEnded) {
-                            Modifier.border(1.5.dp, AppColors.PrimaryAccent, CircleShape)
-                        } else {
-                            Modifier
-                        }
-                    )
-            )
-            if (!isLast) {
-                Box(
-                    modifier = Modifier
-                        .padding(top = 3.dp)
-                        .width(1.dp)
-                        .height(26.dp)
-                        .background(AppColors.CardBorder)
-                )
-            }
-        }
-
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .padding(start = 6.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = event.title,
-                    fontSize = 13.5.sp,
-                    fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Medium,
-                    color = if (isEnded) AppColors.TextMuted else AppColors.TextPrimary,
-                    textDecoration = if (isEnded) TextDecoration.LineThrough else TextDecoration.None,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                val pillBg = when {
-                    isActive -> AppColors.PrimarySoft
-                    event.fromDesktop -> AppColors.SuccessSoft
-                    else -> AppColors.SubtleSurface
-                }
-                val pillFg = when {
-                    isActive -> AppColors.Primary
-                    event.fromDesktop -> AppColors.Success
-                    else -> AppColors.TextSecondary
-                }
-                val pillLabel = if (isActive) "进行中" else event.tag.ifEmpty { "日程" }
-                Surface(color = pillBg, shape = RoundedCornerShape(999.dp)) {
-                    Text(
-                        text = pillLabel,
-                        fontSize = 10.5.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = pillFg,
-                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                    )
-                }
-            }
-            if (event.location.isNotEmpty()) {
-                Text(
-                    text = event.location,
-                    fontSize = 11.5.sp,
-                    color = AppColors.TextMuted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = 1.dp)
-                )
-            }
-        }
     }
 }
 
@@ -594,7 +829,7 @@ private fun PcBridgeChip(
     }
 
     Surface(
-        color = AppColors.CardSurface.copy(alpha = 0.85f),
+        color = Color(0xC8101730),
         shape = RoundedCornerShape(999.dp),
         border = BorderStroke(1.dp, AppColors.CardBorderStrong),
         modifier = Modifier
@@ -602,7 +837,7 @@ private fun PcBridgeChip(
             .clickable(onClick = onClick)
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
@@ -639,114 +874,6 @@ private fun PcBridgeChip(
                     )
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun TodoRow(
-    todo: TodoItem,
-    showDivider: Boolean,
-    highlighted: Boolean,
-    onToggle: () -> Unit
-) {
-    val scale by animateFloatAsState(
-        targetValue = if (todo.done) 1.0f else 0.96f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
-        label = "todo-scale"
-    )
-    val rowBg by animateColorAsState(
-        targetValue = if (highlighted) AppColors.PrimarySoft else Color.Transparent,
-        animationSpec = tween(320),
-        label = "todo-bg"
-    )
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .background(rowBg)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable(onClick = onToggle)
-                .padding(horizontal = 4.dp, vertical = 9.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .scale(scale)
-                    .size(19.dp)
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(if (todo.done) AppColors.Success else Color.Transparent)
-                    .border(
-                        width = 1.5.dp,
-                        color = if (todo.done) AppColors.Success else AppColors.TextMuted,
-                        shape = RoundedCornerShape(6.dp)
-                    )
-            ) {
-                if (todo.done) {
-                    Icon(
-                        imageVector = Icons.Rounded.Check,
-                        contentDescription = null,
-                        tint = AppColors.OnPrimary,
-                        modifier = Modifier.size(13.dp)
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.width(10.dp))
-
-            Text(
-                text = todo.title,
-                fontSize = 13.5.sp,
-                color = if (todo.done) AppColors.TextMuted else AppColors.TextPrimary,
-                textDecoration = if (todo.done) TextDecoration.LineThrough else TextDecoration.None,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier
-                    .weight(1f)
-                    .alpha(if (todo.done) 0.78f else 1f)
-            )
-
-            Spacer(modifier = Modifier.width(8.dp))
-
-            val tagBg = when {
-                todo.done -> AppColors.SubtleSurface
-                todo.isHighPriority -> AppColors.WarningSoft
-                else -> AppColors.SubtleSurface
-            }
-            val tagFg = when {
-                todo.done -> AppColors.TextMuted
-                todo.isHighPriority -> AppColors.Warning
-                else -> AppColors.TextSecondary
-            }
-            val tagText = buildString {
-                append(todo.priorityLabel)
-                if (!todo.done && todo.dueLabel.isNotEmpty() && todo.dueLabel != todo.priorityLabel) {
-                    append(" · ")
-                    append(todo.dueLabel)
-                }
-            }
-            Surface(color = tagBg, shape = RoundedCornerShape(999.dp)) {
-                Text(
-                    text = tagText,
-                    fontSize = 10.5.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = tagFg,
-                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                )
-            }
-        }
-        if (showDivider) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(0.6.dp)
-                    .background(AppColors.CardBorder.copy(alpha = 0.7f))
-            )
         }
     }
 }
