@@ -110,6 +110,10 @@ test('头像、个人造物与时间地质共用完成记录，跨主题重启�
             if (theme === 'pixel16') {
               await expect(button('像素世界')).toHaveAttribute('aria-pressed', 'true')
               await expect(canvas).toHaveAttribute('data-count', '4')
+              await button('完成记录').click()
+              await page.getByLabel('搜索完成记录').fill('月牙池')
+              await expect(page.locator('.art-entries')).toContainText('写作')
+              await page.locator('.art-sheet').getByRole('button', { name: '关闭' }).click()
               await page.getByLabel('季节', { exact: true }).selectOption('冬季')
               await page.getByLabel('天气', { exact: true }).selectOption('飘雪')
               await expect(canvas).toHaveAttribute('data-season', '冬季')

@@ -1,6 +1,6 @@
 /* The island sits between the navigation and the playback strip. */
 .art-page[data-view=world] {
-  --head: clamp(36px, 7.5cqh, 82px);
+  --head: clamp(46px, 7.5cqh, 82px);
   --foot: clamp(66px, 12.5cqh, 122px);
   --hud: clamp(32px, 6.3cqh, 60px);
   --ink-deep: #0b1127;
@@ -21,6 +21,11 @@
   box-shadow: inset 0 -1px #405379;
 }
 .art-page[data-view=world] .art-me .profile-avatar { box-shadow: 0 0 0 2px #eabaa1; }
+/* Keep the records button clear of the floating guide in left navigation. */
+html[data-ui-theme=pixel16][data-nav-pos=left] .art-page .art-top {
+  grid-template-columns: minmax(0, 1fr) auto minmax(max-content, 1fr);
+}
+html[data-ui-theme=pixel16][data-nav-pos=left] .art-tools { margin-inline: 7px max(0px, 52px - 2.3cqw); }
 html[data-ui-theme=pixel16] .art-tabs { gap: clamp(15px,3.5cqw,60px); }
 .art-page[data-view=world] .art-tabs button[aria-pressed=true] { color: var(--gold); font-weight: 700; }
 .art-page[data-view=world] .art-tabs button[aria-pressed=true]::after {
