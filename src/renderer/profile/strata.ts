@@ -24,7 +24,7 @@ function noise(x: number, y: number) {
 }
 
 // Sum local deposits. Store the dominant record separately so a peak can be picked.
-export function strataMesh(rows: readonly Achievement[], cut: boolean) {
+export function strataMesh(rows: readonly Achievement[]) {
   const mesh = new Mesh(rows)
   const n = 192, width = n + 1, total = width * width
   const heights = new Float32Array(total)
@@ -87,48 +87,79 @@ export function strataMesh(rows: readonly Achievement[], cut: boolean) {
     heights[index] = bed[index] + (history.at(-2) ?? 0)
   }
   mesh.anchors = peaks.map(k => point(k % width, Math.floor(k / width)))
-  const length = cut ? Math.round(n * .61) : n
-  mesh.grid(n, length, 'rock', (u, v) => owners[Math.round(v * length) * width + Math.round(u * n)],
-    (u, v) => point(Math.round(u * n), Math.round(v * length)))
-  const palette = rows.map(r => categories.indexOf(r.category))
-  const strength = rows.map(r => levels.indexOf(r.level) + (r.kind === '目标' ? 1 : 0))
-  if (count) mesh.terrain = {
-    vertexCount: width * (length + 1),
-    update(growth, vertices) {
-      const stack = fade(growth / count)
-      const current = Math.ceil(growth) - 1
-      const t = fade(growth - current)
-      let p = 0
-      for (let x = 0; x < width; x++) for (let z = 0; z <= length; z++, p += stride) {
-        const index = z * width + x
-        const track = tracks[index]
-        let k = track.length - 3
-        while (k >= 0 && track[k] > current) k -= 3
-        const id = track[k + 2] ?? -1
-        const height = track[k + 1] ?? 0
-        const deposit = track[k] === current ? mix(track[k - 2] ?? 0, height, t) : height
-        vertices[p + 1] = bed[index] * stack + deposit
-        vertices[p + 6] = id
-        vertices[p + 7] = palette[id] ?? 3
-        vertices[p + 9] = strength[id] ?? 0
-      }
-    }
-  }
+  mesh.grid(n, n, 'rock', (u, v) => owners[Math.round(v * n) * width + Math.round(u * n)],
+    (u, v) => point(Math.round(u * n), Math.round(v * n)))
 
   // The cross section exposes one band per completion date. Very deep stacks
   // share triangles at screen resolution, the day selector still reaches every layer.
   const depth = .21 + .18 * (1 - Math.exp(-layers.length / 15))
   const bands = Math.max(1, Math.min(192, layers.length))
+  const walls: number[] = []
   for (let side = 0; side < 4; side++) {
-    const samples = side % 2 ? length : n
-    mesh.grid(samples, bands, 'layer', (_, v) =>
+    walls.push(mesh.vertices.length)
+    mesh.grid(n, bands, 'layer', (_, v) =>
       layers[Math.max(0, Math.ceil(v * layers.length) - 1)]?.start ?? -1, (u, v) => {
       const x = side % 2 ? side === 1 ? n : 0 : Math.round(u * n)
-      const z = side % 2 ? Math.round(u * length) : side === 2 ? length : 0
+      const z = side % 2 ? Math.round(u * n) : side === 2 ? n : 0
       const [px, h, pz] = point(x, z)
       const undulation = noise(px * 3 + v * .5, pz * 3 + v * .5) - .5
       return [px, mix(-depth, h, v) + .17 * Math.sin(v * Math.PI) * undulation, pz]
     })
+  }
+
+  const palette = rows.map(r => categories.indexOf(r.category))
+  const strength = rows.map(r => levels.indexOf(r.level) + (r.kind === '目标' ? 1 : 0))
+  const section = Math.round(n * .61)
+  const column = (bands + 1) * stride
+  mesh.terrain = {
+    vertexCount: total,
+    update(growth, vertices, cut = 0) {
+      const stack = count ? fade(growth / count) : 1
+      const current = Math.ceil(growth) - 1
+      const t = fade(growth - current)
+      const end = mix(n, section, cut)
+      const last = Math.floor(end)
+      const plane = (end / n - .5) * 1.62
+      let p = 0
+      for (let x = 0; x < width; x++) {
+        // Fold all columns beyond the plane onto its interpolated edge. This
+        // keeps the exposed peaks, their IDs and the picking mesh together.
+        let edge = 0
+        for (let z = 0; z <= n; z++, p += stride) {
+          const index = z * width + x
+          const track = tracks[index]
+          let k = track.length - 3
+          while (k >= 0 && track[k] > current) k -= 3
+          const id = track[k + 2] ?? -1
+          const height = track[k + 1] ?? 0
+          const deposit = track[k] === current ? mix(track[k - 2] ?? 0, height, t) : height
+          const y = bed[index] * stack + deposit
+          if (z <= last) edge = y
+          else if (z === last + 1) edge = mix(edge, y, end - last)
+          vertices[p + 1] = edge
+          vertices[p + 2] = z <= last ? mesh.vertices[p + 2] : plane
+          vertices[p + 6] = id
+          vertices[p + 7] = palette[id] ?? 3
+          vertices[p + 9] = strength[id] ?? 0
+        }
+        // Carry the front wall along the cut, keeping its base fixed.
+        const delta = edge - heights[n * width + x]
+        for (let j = 0, q = walls[2] + x * column; j <= bands; j++, q += stride) {
+          vertices[q + 1] = mesh.vertices[q + 1] + delta * (j / bands)
+          vertices[q + 2] = plane
+        }
+      }
+      for (const wall of [walls[1], walls[3]]) {
+        for (let z = section + 1; z <= n; z++) {
+          for (let j = 0, q = wall + z * column; j <= bands; j++, q += stride) {
+            const a = wall + last * column + j * stride
+            vertices[q + 1] = z <= last ? mesh.vertices[q + 1]
+              : mix(mesh.vertices[a + 1], mesh.vertices[a + column + 1], end - last)
+            vertices[q + 2] = z <= last ? mesh.vertices[q + 2] : plane
+          }
+        }
+      }
+    }
   }
   return mesh
 }

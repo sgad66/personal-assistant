@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject }
 import Icon from '../components/Icon'
 import { categories, completionDate, levels, type Achievement } from './achievements'
 import type { Appearance, View, Mode } from './appearance'
-import { morphMesh } from './morph'
+import { formationAt, morphMesh, seedPhase } from './morph'
 import { strataMesh, layersOf } from './strata'
 import { createRenderer, project, rotate, type Renderer, type Frame } from './renderer'
 import { RecordList, Sheet } from './ProfileDialog'
@@ -57,6 +57,7 @@ export default function Exhibit({ rows, view, mode, appearance, canvas, paused, 
   const mesh = useMemo(() => terrain ? strataMesh(items, cut) : morphMesh(items, mode, pending),
     [items, terrain, cut, mode, pending])
   const total = items.length
+  const forming = mode === '实体' && total > 0
   const current = items.find(r => r.id === (selectedId ?? pin)) ?? items[Math.min(cursor, total-1)]
   const currentIndex = current ? items.indexOf(current) : -1
   const selected = items.findIndex(row => row.id === selectedId)
@@ -111,17 +112,20 @@ export default function Exhibit({ rows, view, mode, appearance, canvas, paused, 
     let id = 0
     let last = performance.now()
     const start = last
-    const update = (pick?: [number,number]) => {
+    const update = (pick?: [number,number], advancing = false) => {
       const ratio = target.width / target.height
       const sx = Math.min(terrain ? .84 : .85, (terrain ? 1.07 : 1.03) / ratio) * (terrain && !total ? .59 : 1)
       const [yaw, pitch] = angles.current
-      const wobble = reduced || mode !== '实体' ? 0 : .18 * Math.sin(clock.current * .32)
+      const { progress: fraction, nucleus, expansion } = forming ? formationAt(progress.current)
+        : { progress: progress.current, nucleus: 1, expansion: 1 }
+      const wobble = reduced || mode !== '实体' ? 0 : .18 * Math.sin(clock.current * .32) - .62 * (1 - expansion)
       const rotation = rotate(yaw + wobble, pitch)
-      const growth = progress.current * total
+      const growth = fraction * total
       const step = Math.min(total - 1, Math.floor(growth))
+      if (advancing && step !== displayed.current) setCursor(step)
       const active = items[step]
       const frame: Frame = {
-        rotation, scale: [sx, sx * ratio], appearance, time: reduced ? 0 : clock.current, selected,
+        rotation, scale: [sx, sx * ratio], appearance, time: reduced ? 0 : clock.current, selected, nucleus, expansion,
         reveal: reduced ? 1 : 1 - Math.pow(1 - Math.min(1, (performance.now()-start)/470), 3),
         pointer: reduced ? [9,9] : [(pointer.current[0]*2 - 1)/sx, (1-pointer.current[1]*2)/(sx*ratio)],
         bands: cut ? layers.findIndex(d => d === layer) + 1 : layers.length, cut, growth,
@@ -140,7 +144,7 @@ export default function Exhibit({ rows, view, mode, appearance, canvas, paused, 
           'L' + (tx-27) + ',' + ty + 'H' + tx)
       } else guideLine?.removeAttribute('d')
       if (ruler.current) ruler.current.value = String(Math.ceil(growth - 1e-8))
-      if (marker.current) marker.current.style.left = (100 * progress.current) + '%'
+      if (marker.current) marker.current.style.left = (100 * fraction) + '%'
       // The silver spine and bedrock are shared. Resolve those pixels to their nearest deposit.
       if (pick && hit === -1) {
         let nearest = -1, min = Infinity
@@ -171,11 +175,9 @@ export default function Exhibit({ rows, view, mode, appearance, canvas, paused, 
       clock.current += elapsed / 1000
       if (playing) {
         progress.current = Math.min(1,progress.current + elapsed / duration)
-        const step = Math.min(total - 1, Math.floor(progress.current * total))
-        if (step !== displayed.current) setCursor(step)
         if (progress.current === 1) setRunning(false)
       }
-      update()
+      update(undefined, playing)
     }
     const observer = new ResizeObserver(resize)
     observer.observe(target)
@@ -186,13 +188,13 @@ export default function Exhibit({ rows, view, mode, appearance, canvas, paused, 
       observer.disconnect()
       renderNow.current = undefined
     }
-  }, [appearance, canvas, cut, generation, idle, items, layer, layers, mesh, mode,
+  }, [appearance, canvas, cut, forming, generation, idle, items, layer, layers, mesh, mode,
     playing, reduced, selected, terrain, total, unavailable])
 
   function scrub(n: number) {
     setRunning(false)
     setPin(undefined)
-    progress.current = n / total
+    progress.current = forming && n > 0 ? seedPhase + (1 - seedPhase) * (n / total) : n / total
     setCursor(n - 1)
     displayed.current = n - 1
     renderNow.current?.()

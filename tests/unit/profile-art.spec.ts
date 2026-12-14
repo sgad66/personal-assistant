@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { ratingFor, type Achievement } from '@renderer/profile/achievements'
-import { morphMesh } from '@renderer/profile/morph'
+import { formationAt, morphMesh, seedPhase } from '@renderer/profile/morph'
 import { stride } from '@renderer/profile/mesh'
 import { layersOf, strataMesh } from '@renderer/profile/strata'
 
@@ -13,6 +13,20 @@ function data(n: number): Achievement[] {
 }
 
 describe('按记录生成三维造物和地层', () => {
+  it('银核先从小长大，再按记录顺序向外展开，时间轴定位与回放一致', () => {
+    const start = formationAt(0), middle = formationAt(seedPhase / 2), full = formationAt(seedPhase)
+    expect(start.nucleus).toBeGreaterThan(0)
+    expect(start.nucleus).toBeLessThan(middle.nucleus)
+    expect(middle.nucleus).toBeLessThan(full.nucleus)
+    expect(full.progress).toBe(0)
+    expect(full.expansion).toBeLessThan(.25)
+    const half = formationAt(seedPhase + (1 - seedPhase) / 2)
+    expect(half.progress).toBeCloseTo(.5)
+    expect(half.expansion).toBeGreaterThan(full.expansion)
+    expect(half.expansion).toBeLessThan(1)
+    expect(formationAt(1)).toEqual({ nucleus: 1.1, expansion: 1, progress: 1 })
+  })
+
   it('开场、重启与切换模式后所有记录都有对应结构，个人输入决定形态', () => {
     const rows = data(9)
     const solid = morphMesh(rows, '实体', [])

@@ -1,11 +1,13 @@
 import type { Appearance } from './appearance'
-import { Mesh, stride, type Point } from './mesh'
+import { Mesh, stride, surfaces, type Point } from './mesh'
 import vertex from './shape.vert?raw'
 import fragment from './material.frag?raw'
 
 export interface Frame {
   time: number
   growth: number
+  nucleus: number
+  expansion: number
   selected: number
   reveal: number
   burst: number
@@ -13,7 +15,7 @@ export interface Frame {
   rotation: number[]
   scale: [number, number]
   appearance: Appearance
-  cut: boolean
+  cut: number
   bands: number
 }
 export interface Renderer {
@@ -22,14 +24,30 @@ export interface Renderer {
   dispose(): void
 }
 
+// Both renderers use the same dynamic surface for playback, slicing and picking.
+function geometry(mesh: Mesh) {
+  const vertices = new Float32Array(mesh.vertices)
+  let growth = mesh.rows.length, cut = 0
+  return {
+    vertices,
+    update(frame: Frame) {
+      if (!mesh.terrain || (growth === frame.growth && cut === frame.cut)) return false
+      mesh.terrain.update(frame.growth, vertices, frame.cut)
+      growth = frame.growth
+      cut = frame.cut
+      return true
+    }
+  }
+}
+
 export function rotate(yaw: number, pitch: number) {
   const c = Math.cos(yaw), s = Math.sin(yaw), a = Math.cos(pitch), b = Math.sin(pitch)
   return [c, b*s, -a*s, 0, a, b, s, -b*c, a*c]
 }
-export function project([x,y,z]: Point, frame: Frame) {
+export function project([x,y,z]: Point, frame: Frame, factor = frame.expansion) {
   const m = frame.rotation
-  return [(1 + frame.scale[0] * (x*m[0] + z*m[6])) / 2,
-    (1 - frame.scale[1] * (x*m[1] + y*m[4] + z*m[7])) / 2]
+  return [(1 + frame.scale[0] * factor * (x*m[0] + z*m[6])) / 2,
+    (1 - frame.scale[1] * factor * (x*m[1] + y*m[4] + z*m[7])) / 2]
 }
 
 function link(gl: WebGL2RenderingContext) {
@@ -69,13 +87,11 @@ export function createRenderer(canvas: HTMLCanvasElement): Renderer {
     return uniforms.get(key)!
   }
   let length = 0, firstGoal = -1
-  let surface: { terrain: NonNullable<Mesh['terrain']>; data: Float32Array; growth: number } | undefined
+  let surface: ReturnType<typeof geometry>
   return {
     upload(mesh) {
-      const vertices = new Float32Array(mesh.vertices)
-      surface = mesh.terrain ? { terrain: mesh.terrain, growth: mesh.rows.length,
-        data: vertices.subarray(0, mesh.terrain.vertexCount * stride) } : undefined
-      gl.bufferData(gl.ARRAY_BUFFER, vertices, surface ? gl.DYNAMIC_DRAW : gl.STATIC_DRAW)
+      surface = geometry(mesh)
+      gl.bufferData(gl.ARRAY_BUFFER, surface.vertices, mesh.terrain ? gl.DYNAMIC_DRAW : gl.STATIC_DRAW)
       gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(mesh.indices), gl.STATIC_DRAW)
       length = mesh.indices.length
       gl.uniform1f(at('count'), mesh.rows.length)
@@ -83,14 +99,11 @@ export function createRenderer(canvas: HTMLCanvasElement): Renderer {
     },
     draw(frame, pick) {
       const { appearance } = frame
-      if (surface && surface.growth !== frame.growth) {
-        surface.terrain.update(frame.growth, surface.data)
-        gl.bufferSubData(gl.ARRAY_BUFFER, 0, surface.data)
-        surface.growth = frame.growth
-      }
+      if (surface.update(frame)) gl.bufferSubData(gl.ARRAY_BUFFER, 0, surface.vertices)
       gl.viewport(0, 0, canvas.width, canvas.height)
       gl.uniformMatrix3fv(at('rotation'), false, frame.rotation)
       gl.uniform2fv(at('scale'), frame.scale)
+      gl.uniform2f(at('formation'), frame.nucleus, frame.expansion)
       gl.uniform2fv(at('pointer'), frame.pointer)
       gl.uniform1f(at('time'), frame.time)
       gl.uniform1f(at('growth'), frame.growth)
@@ -101,7 +114,7 @@ export function createRenderer(canvas: HTMLCanvasElement): Renderer {
       gl.uniform1f(at('light'), appearance.light / 100)
       gl.uniform1f(at('folds'), appearance.folds / 100)
       gl.uniform1f(at('bands'), frame.bands)
-      gl.uniform1i(at('cut'), Number(frame.cut))
+      gl.uniform1f(at('cut'), frame.cut)
       gl.uniform3fv(at('colors[0]'), appearance.colors.flatMap(color =>
         [1,3,5].map(i => parseInt(color.slice(i,i+2),16) / 255)))
       function draw(picking: boolean) {
@@ -140,26 +153,23 @@ export function createRenderer(canvas: HTMLCanvasElement): Renderer {
 function wireframe(canvas: HTMLCanvasElement): Renderer {
   const ctx = canvas.getContext('2d')!
   let mesh: Mesh
-  let vertices: Float32Array
-  let growth: number
+  let surface: ReturnType<typeof geometry>
   return {
-    upload(data) { mesh = data; vertices = new Float32Array(data.vertices); growth = data.rows.length },
+    upload(data) { mesh = data; surface = geometry(data) },
     draw(frame, pick) {
       const { width, height } = canvas
       ctx.clearRect(0, 0, width, height)
       let best = -2, distance = 225
-      const a = vertices
-      if (mesh.terrain && growth !== frame.growth) {
-        mesh.terrain.update(frame.growth, a)
-        growth = frame.growth
-      }
+      surface.update(frame)
+      const a = surface.vertices
       ctx.globalAlpha = .48
       for (let i = 0; i < mesh.indices.length; i += 6) {
         const k = mesh.indices[i] * stride, t = mesh.indices[i + 2] * stride
         const id = a[k+6]
         if (id >= frame.growth) continue
-        const [x,y] = project([a[k], a[k+1], a[k+2]], frame)
-        const [tx,ty] = project([a[t], a[t+1], a[t+2]], frame)
+        const factor = surfaces[a[k+8]] === 'nucleus' ? frame.nucleus : frame.expansion
+        const [x,y] = project([a[k], a[k+1], a[k+2]], frame, factor)
+        const [tx,ty] = project([a[t], a[t+1], a[t+2]], frame, factor)
         ctx.strokeStyle = frame.appearance.colors[a[k+7]]
         ctx.beginPath()
         ctx.moveTo(x*width,y*height)

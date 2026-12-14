@@ -1,8 +1,8 @@
 import { categories, levels, type Achievement } from './achievements'
 
 export type Point = [number, number, number]
-export type Surface = 'ribbon' | 'thread' | 'bead' | 'rock' | 'layer' | 'ghost' | 'core'
-const surfaces: Surface[] = ['ribbon', 'thread', 'bead', 'rock', 'layer', 'ghost', 'core']
+export const surfaces = ['ribbon', 'thread', 'bead', 'rock', 'layer', 'ghost', 'core', 'nucleus'] as const
+export type Surface = typeof surfaces[number]
 export const stride = 12
 export const tau = Math.PI * 2
 
@@ -18,7 +18,7 @@ export class Mesh {
   vertices: number[] = []
   indices: number[] = []
   anchors: Point[] = []
-  terrain?: { vertexCount: number; update(growth: number, vertices: Float32Array): void }
+  terrain?: { vertexCount: number; update(growth: number, vertices: Float32Array, cut?: number): void }
   constructor(readonly rows: readonly Achievement[]) {}
 
   // Each vertex carries its source index for animation, material and picking.

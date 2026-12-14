@@ -4,8 +4,23 @@ import { Mesh, seed, tau, type Point } from './mesh'
 
 const { sin, cos, PI, sqrt, max, min } = Math
 
+// Reserve the first beat for the silver nucleus, before the first record unfolds.
+export const seedPhase = .23
+export function formationAt(t: number) {
+  const seed = min(1, t / seedPhase)
+  const swell = seed * seed * (3 - 2 * seed)
+  const progress = max(0, (t - seedPhase) / (1 - seedPhase))
+  const open = progress * progress * (3 - 2 * progress)
+  const spread = 1 - (1 - open) ** 2
+  return {
+    progress,
+    nucleus: .14 + 1.86 * swell - .9 * spread,
+    expansion: .22 * swell + .78 * spread
+  }
+}
+
 function pearl(mesh: Mesh, i: number, center: Point, radius: number, detail: number) {
-  mesh.grid(detail, detail * 2, i < 0 ? 'core' : 'bead', i, (u, v) => {
+  mesh.grid(detail, detail * 2, i < 0 ? 'nucleus' : 'bead', i, (u, v) => {
     const a = (u * .998 + .001) * PI, b = v * tau
     const ripple = mesh.rows.length ? .065 * sin(3 * b + a) : .16 * sin(4 * b + 5 * cos(a)) + .11 * sin(6 * a + 2 * b)
     const r = radius * (i < 0 ? 1 + ripple * sin(a) ** 2 : 1)

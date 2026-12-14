@@ -5,7 +5,7 @@ layout(location=1) in vec3 normal;
 layout(location=2) in vec4 record;
 layout(location=3) in vec2 uv;
 uniform mat3 rotation;
-uniform vec2 scale;
+uniform vec2 scale, formation;
 uniform float time, growth, count, folds, selected, burst, reveal;
 uniform vec2 pointer;
 out vec3 P, N;
@@ -32,7 +32,6 @@ void main() {
     }
     p.x += .013 * sin(67. * duration) * (1. - stack);
   } else {
-    float seedGrowth = smoothstep(0., .32, duration);
     float motion = sin(p.y * 4. + 1.3 * time) * cos(3.2 * p.x - .58 * time);
     p.z += p.x * (folds - 1.) * .43;
     p.z += .022 * motion + burst * .045 * sin(12.*p.x + 6.*p.z + 3.*time);
@@ -42,9 +41,8 @@ void main() {
       p *= emerge;
       if (part == 0.) p += normal * (.006 * record.w * fresh);
       if (selected == index) p *= 1. + .09 * reveal;
-    } else if (part == 6.) {
-      p *= length(position) < .17 ? 2.1 - seedGrowth : seedGrowth;
     }
+    p *= part == 7. ? formation.x : formation.y;
   }
   P = rotation * p;
   N = rotation * normal;
@@ -56,7 +54,7 @@ void main() {
   }
   float dist = length(P.xy - pointer);
   float ripple = exp(-dist*dist*16.) * sin(26.*dist - 3.5*time);
-  if (part < 3. || part == 6.) {
+  if (part < 3. || part >= 6.) {
     P.z += .045 * ripple;
     P.xy += .018 * ripple * (P.xy - pointer);
     N.xy += .16 * ripple;
