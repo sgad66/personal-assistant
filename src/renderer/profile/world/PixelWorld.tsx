@@ -46,7 +46,7 @@ export default function PixelWorld({ canvas, rows, paused, inspect, selectedId, 
   const focus = selectedId ? rows.findIndex(r => r.id === selectedId) : hover >= 0 ? hover : pin
   const active = focus >= world.islands[island].start && focus < visible ? focus : visible - 1
   const current = rows[active]
-  const season = seasonOverride || seasonAt(visible < total ? rows[visible - 1]?.at ?? now : now)
+  const season = seasonOverride || seasonAt(visible < total || filtered ? rows[visible - 1]?.at ?? now : now)
   const weather = weatherOverride || weatherAt(now, season)
   const scene = useRef<ReturnType<typeof createScene>>()
   const render = useRef<() => void>()

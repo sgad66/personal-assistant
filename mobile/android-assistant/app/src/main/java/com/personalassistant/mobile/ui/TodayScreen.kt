@@ -45,9 +45,11 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -91,6 +93,7 @@ fun TodayScreen(
     val doneTodos = remember(state.todos) { state.todos.count { it.done } }
     val dateLabel = remember(today) { formatTodayHeader(today) }
     var detailEvent by remember { mutableStateOf<ScheduleItem?>(null) }
+    var recenterTick by remember { mutableIntStateOf(0) }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -192,10 +195,34 @@ fun TodayScreen(
                         )
                     }
 
-                    WeekModeToggle(
-                        mode = state.weekViewMode,
-                        onSelect = onSelectWeekViewMode
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Surface(
+                            color = Color(0xFFFEF2F2),
+                            shape = RoundedCornerShape(999.dp),
+                            border = BorderStroke(1.dp, Color(0xFFEF4444).copy(alpha = 0.25f)),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .clickable {
+                                    onSelectDayOffset(0)
+                                    recenterTick += 1
+                                }
+                        ) {
+                            Text(
+                                text = "此刻",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = Color(0xFFDC2626),
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                            )
+                        }
+                        WeekModeToggle(
+                            mode = state.weekViewMode,
+                            onSelect = onSelectWeekViewMode
+                        )
+                    }
                 }
 
                 WeekTimetableCard(
@@ -205,6 +232,7 @@ fun TodayScreen(
                     mode = state.weekViewMode,
                     selectedDayOffset = state.selectedDayOffset,
                     highlightedId = state.highlightedId,
+                    recenterTick = recenterTick,
                     onSelectDayOffset = onSelectDayOffset,
                     onEventClick = { detailEvent = it }
                 )
@@ -371,6 +399,7 @@ private fun WeekTimetableCard(
     mode: WeekViewMode,
     selectedDayOffset: Int,
     highlightedId: String?,
+    recenterTick: Int,
     onSelectDayOffset: (Int) -> Unit,
     onEventClick: (ScheduleItem) -> Unit
 ) {
@@ -378,34 +407,34 @@ private fun WeekTimetableCard(
     val vScrollState = rememberScrollState()
     val density = LocalDensity.current
     val timeAxisWidth = 42.dp
+    val viewportHeightDp = 352f
     val hourHeightDp = WeekTimetableLayout.HOUR_HEIGHT_DP.dp
     val totalHours = WeekTimetableLayout.END_HOUR - WeekTimetableLayout.START_HOUR
     val totalGridHeight = hourHeightDp * totalHours
 
+    var nowTime by remember { mutableStateOf(LocalTime.now()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(30_000L)
+            nowTime = LocalTime.now()
+        }
+    }
+
     val dayOffsets = remember(today, weekDays) {
         weekDays.map { ChronoUnit.DAYS.between(today, it).toInt() }
     }
-
-    LaunchedEffect(Unit) {
-        val initialY = with(density) { ((9 - WeekTimetableLayout.START_HOUR) * WeekTimetableLayout.HOUR_HEIGHT_DP - 16).dp.toPx().toInt() }
-        vScrollState.scrollTo(initialY.coerceAtLeast(0))
-    }
-
-    LaunchedEffect(selectedDayOffset, mode) {
-        if (mode == WeekViewMode.CLEAR) {
-            val colIdx = dayOffsets.indexOf(selectedDayOffset).coerceAtLeast(0)
-            val targetX = with(density) { (colIdx * 112 - 20).coerceAtLeast(0).dp.toPx().toInt() }
-            hScrollState.animateScrollTo(targetX)
-        }
-    }
+    val todayColIdx = dayOffsets.indexOf(0)
+    val nowMinutes = nowTime.hour * 60 + nowTime.minute
+    val nowY = WeekTimetableLayout.minuteToOffsetDp(nowMinutes).dp
+    val nowLineColor = Color(0xFFEF4444)
 
     LaunchedEffect(highlightedId) {
         if (highlightedId != null) {
             val evt = events.firstOrNull { it.id == highlightedId }
             if (evt != null) {
-                val minsFromStart = (evt.startMinute - WeekTimetableLayout.START_HOUR * 60).coerceAtLeast(0)
-                val targetY = with(density) { ((minsFromStart / 60f) * WeekTimetableLayout.HOUR_HEIGHT_DP - 36f).coerceAtLeast(0f).dp.toPx().toInt() }
-                vScrollState.animateScrollTo(targetY)
+                val targetYDp = WeekTimetableLayout.centeredScrollYDp(evt.startMinute, viewportHeightDp)
+                val targetYPx = with(density) { targetYDp.dp.toPx().toInt() }
+                vScrollState.animateScrollTo(targetYPx)
             }
         }
     }
@@ -418,8 +447,43 @@ private fun WeekTimetableCard(
     ) {
         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
             val availGridWidth = (maxWidth - timeAxisWidth).coerceAtLeast(220.dp)
-            val colWidth = if (mode == WeekViewMode.CLEAR) 114.dp else (availGridWidth / 7f)
+            val colWidthDpFloat = if (mode == WeekViewMode.CLEAR) 114f else (availGridWidth.value / 7f)
+            val colWidth = colWidthDpFloat.dp
             val totalGridWidth = colWidth * 7
+
+            // 初次进入：以当前时间线为中心定位（宽列模式同时居中今日列）
+            LaunchedEffect(Unit) {
+                val initYDp = WeekTimetableLayout.centeredScrollYDp(nowMinutes, viewportHeightDp)
+                vScrollState.scrollTo(with(density) { initYDp.dp.toPx().toInt() })
+                if (mode == WeekViewMode.CLEAR && todayColIdx >= 0) {
+                    val initXDp = WeekTimetableLayout.centeredScrollXDp(todayColIdx, colWidthDpFloat, availGridWidth.value)
+                    hScrollState.scrollTo(with(density) { initXDp.dp.toPx().toInt() })
+                }
+            }
+
+            // 轻点「此刻」按钮：平滑回中到当前时间线
+            LaunchedEffect(recenterTick) {
+                if (recenterTick > 0) {
+                    val freshNow = LocalTime.now()
+                    nowTime = freshNow
+                    val freshMin = freshNow.hour * 60 + freshNow.minute
+                    val targetYDp = WeekTimetableLayout.centeredScrollYDp(freshMin, viewportHeightDp)
+                    vScrollState.animateScrollTo(with(density) { targetYDp.dp.toPx().toInt() })
+                    if (mode == WeekViewMode.CLEAR && todayColIdx >= 0) {
+                        val targetXDp = WeekTimetableLayout.centeredScrollXDp(todayColIdx, colWidthDpFloat, availGridWidth.value)
+                        hScrollState.animateScrollTo(with(density) { targetXDp.dp.toPx().toInt() })
+                    }
+                }
+            }
+
+            // 选中某天或切换模式时，宽列模式下居中该列
+            LaunchedEffect(selectedDayOffset, mode) {
+                if (mode == WeekViewMode.CLEAR) {
+                    val colIdx = dayOffsets.indexOf(selectedDayOffset).coerceAtLeast(0)
+                    val targetXDp = WeekTimetableLayout.centeredScrollXDp(colIdx, colWidthDpFloat, availGridWidth.value)
+                    hScrollState.animateScrollTo(with(density) { targetXDp.dp.toPx().toInt() })
+                }
+            }
 
             Column(modifier = Modifier.fillMaxWidth()) {
                 // 顶部固定星期与日期表头
@@ -519,7 +583,7 @@ private fun WeekTimetableCard(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(352.dp)
+                        .height(viewportHeightDp.dp)
                         .verticalScroll(vScrollState)
                 ) {
                     Row(
@@ -527,7 +591,7 @@ private fun WeekTimetableCard(
                             .fillMaxWidth()
                             .height(totalGridHeight)
                     ) {
-                        // 左侧固定时间刻度列
+                        // 左侧固定时间刻度列 + 当前时刻胶囊
                         Box(
                             modifier = Modifier
                                 .width(timeAxisWidth)
@@ -545,6 +609,21 @@ private fun WeekTimetableCard(
                                         .padding(horizontal = 4.dp)
                                 )
                             }
+                            Surface(
+                                color = nowLineColor,
+                                shape = RoundedCornerShape(4.dp),
+                                modifier = Modifier
+                                    .offset(x = 3.dp, y = (nowY - 8.dp).coerceAtLeast(0.dp))
+                            ) {
+                                Text(
+                                    text = "%02d:%02d".format(nowTime.hour, nowTime.minute),
+                                    fontSize = 9.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = Color.White,
+                                    modifier = Modifier.padding(horizontal = 3.dp, vertical = 1.dp)
+                                )
+                            }
                         }
 
                         // 右侧 7 天日程网格
@@ -560,7 +639,6 @@ private fun WeekTimetableCard(
                                     .height(totalGridHeight)
                             ) {
                                 // 今日列柔和底色
-                                val todayColIdx = dayOffsets.indexOf(0)
                                 if (todayColIdx >= 0) {
                                     Box(
                                         modifier = Modifier
@@ -594,31 +672,6 @@ private fun WeekTimetableCard(
                                     )
                                 }
 
-                                // 今日当前时间线
-                                if (todayColIdx >= 0) {
-                                    val nowTime = LocalTime.now()
-                                    val nowMinutes = nowTime.hour * 60 + nowTime.minute
-                                    val startMin = WeekTimetableLayout.START_HOUR * 60
-                                    val endMin = WeekTimetableLayout.END_HOUR * 60
-                                    if (nowMinutes in startMin..endMin) {
-                                        val nowY = hourHeightDp * ((nowMinutes - startMin) / 60f)
-                                        Box(
-                                            modifier = Modifier
-                                                .offset(x = colWidth * todayColIdx, y = nowY)
-                                                .width(colWidth)
-                                                .height(1.5.dp)
-                                                .background(AppColors.Primary)
-                                        )
-                                        Box(
-                                            modifier = Modifier
-                                                .offset(x = colWidth * todayColIdx - 3.dp, y = nowY - 3.dp)
-                                                .size(7.dp)
-                                                .clip(CircleShape)
-                                                .background(AppColors.Primary)
-                                        )
-                                    }
-                                }
-
                                 // 逐天绘制日程块
                                 dayOffsets.forEachIndexed { colIdx, dayOffset ->
                                     val dayEvents = events.filter { it.dayOffset == dayOffset }
@@ -634,6 +687,31 @@ private fun WeekTimetableCard(
                                             onClick = { onEventClick(block.event) }
                                         )
                                     }
+                                }
+
+                                // 贯穿全周的当前时间线（置于日程块之上）
+                                Box(
+                                    modifier = Modifier
+                                        .offset(y = nowY)
+                                        .fillMaxWidth()
+                                        .height(1.2.dp)
+                                        .background(nowLineColor.copy(alpha = 0.42f))
+                                )
+                                if (todayColIdx >= 0) {
+                                    Box(
+                                        modifier = Modifier
+                                            .offset(x = colWidth * todayColIdx, y = nowY - 0.4.dp)
+                                            .width(colWidth)
+                                            .height(2.dp)
+                                            .background(nowLineColor)
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .offset(x = colWidth * todayColIdx - 4.dp, y = nowY - 3.5.dp)
+                                            .size(8.dp)
+                                            .clip(CircleShape)
+                                            .background(nowLineColor)
+                                    )
                                 }
                             }
                         }

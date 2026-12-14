@@ -28,10 +28,11 @@ export function createScene(canvas: HTMLCanvasElement) {
     if (canvas.width !== w || canvas.height !== h) {
       canvas.width = w
       canvas.height = h
-      cx = w / 2 - 192
-      cy = h / 2 - 104
-      c.imageSmoothingEnabled = false
     }
+    // A new collection can reuse an already sized canvas (also in StrictMode).
+    cx = w / 2 - 192
+    cy = h / 2 - 104
+    c.imageSmoothingEnabled = false
   }
 
   function draw(world: World, climate: Climate, amount: number, time: number, focus: number) {

@@ -26,6 +26,9 @@ const overview = () => ({ x: 0, y: 0, zoom: 1 })
 export default function StarAtlas({ canvas, rows, pending, paused, selectedId, inspect, filtered, onEmpty }: Props) {
   const reduced = useReducedMotion()
   const stars = useMemo(() => chart(rows, pending), [rows, pending])
+  const entries = useMemo(() => types.map(type => ({
+    type, amount: stars.filter(s => s.type === type).length
+  })), [stars])
   const field = useRef<HTMLDivElement>(null)
   const scene = useRef<ReturnType<typeof createScene>>()
   const marker = useRef<HTMLElement>(null)
@@ -42,10 +45,11 @@ export default function StarAtlas({ canvas, rows, pending, paused, selectedId, i
   const drag = useRef<{ x: number; y: number; moved: boolean }>()
   const total = rows.length
   const count = Math.min(total, step ?? total)
-  const embryo = stars.find(s => s.id === goal && s.index === null)
+  const embryo = goal ? stars.find(s => s.id === goal && s.index === null) : undefined
   const idle = paused || guideOpen || !!embryo
-  const current = stars.find(s => s.id === (selectedId ?? hover ?? pin) && visibleAt(s, count))
-    ?? stars[count - 1] ?? stars[total]
+  const focusId = selectedId ?? hover ?? pin
+  const focus = focusId ? stars.find(s => s.id === focusId && visibleAt(s, count)) : undefined
+  const current = focus ?? stars[count - 1] ?? stars[total]
 
   useLayoutEffect(() => {
     const painter = createScene(canvas.current!, field.current!)
@@ -91,7 +95,7 @@ export default function StarAtlas({ canvas, rows, pending, paused, selectedId, i
     const duration = Math.min(8, 2.1 + total * .128)
     let id = 0, then = performance.now()
     const update = (now: number) => {
-      const dt = Math.min(.1, (now - then) / 1000)
+      const dt = Math.max(0, Math.min(.1, (now - then) / 1000))
       then = now
       if (!document.hidden) {
         if (!reduced) state.time += dt
@@ -117,7 +121,8 @@ export default function StarAtlas({ canvas, rows, pending, paused, selectedId, i
   useLayoutEffect(() => {
     frame.current.focus = current?.id
     if (marker.current) marker.current.style.left = (progress.current * 100) + '%'
-    scene.current?.draw(stars, frame.current)
+    // The animation loop already renders each frame. Refresh a stationary view on demand.
+    if (idle || reduced || !stars.length) scene.current?.draw(stars, frame.current)
   }, [current, stars, count, idle, reduced])
 
   function scrub(n: number) {
@@ -162,7 +167,6 @@ export default function StarAtlas({ canvas, rows, pending, paused, selectedId, i
     setZoom(1)
     scene.current?.draw(stars, frame.current)
   }
-  const entries = types.map(type => ({ type, amount: stars.filter(s => s.type === type).length }))
   return <>
     <div ref={field} className="atlas-field" aria-hidden="true" />
     <canvas ref={canvas} className="art-canvas" tabIndex={0} aria-label="成就星图"

@@ -36,7 +36,7 @@ npm run dev
 
 | 任务 | 从这里开始 |
 | --- | --- |
-| 个人主页与完成记录 | [导航头像](../src/renderer/components/Sidebar.tsx)、[个人主页](../src/renderer/pages/ProfilePage.tsx)、[完成数据](../src/main/services/completions.ts)、[本地合并与三维展示](../src/renderer/profile/) |
+| 个人主页与完成记录 | [导航头像](../src/renderer/components/Sidebar.tsx)、[个人主页](../src/renderer/pages/ProfilePage.tsx)、[完成数据](../src/main/services/completions.ts)、[本地合并与三维展示](../src/renderer/profile/)、[像素世界](../src/renderer/profile/world/)、[成就星图](../src/renderer/profile/atlas/) |
 | 首页、简约封面、待办和随想 | [HomePage](../src/renderer/pages/HomePage.tsx)、[ClassicHomeCover](../src/renderer/components/home/ClassicHomeCover.tsx)、[首页组件及布局](../src/renderer/components/home/)和[主题样式](../src/renderer/styles/) |
 | 周日程和冲突 | [WeekPage](../src/renderer/pages/WeekPage.tsx)、[周视图组装](../src/main/services/week-view-assembler.ts)、[日程服务](../src/main/services/schedule-service.ts)、[共享时间工具](../src/shared/time-kit.ts) |
 | 待办排期、天气和提醒 | [待办建议](../src/renderer/context/ErrandSuggestion.tsx)、[空档规则](../src/shared/context/errand-slots.ts)、[路线](../src/shared/context/travel.ts)、[天气查询](../src/main/web/weather.ts)、[天气提醒](../src/renderer/context/Weather.tsx)、[临时邀约](../src/main/gather/)、[护盾与节奏](../src/main/reminder/shield.ts)、[隐私与来源](../src/renderer/components/settings/DataSettings.tsx) |
@@ -92,7 +92,7 @@ npm run dev
 | `npm test -- tests/integration/reminder.spec.ts` | 定向运行提醒集成测试，路径可换成相关测试 |
 | `npm run build` | 构建 `out/` 下的主进程、preload、渲染端产物 |
 | `npm run e2e -- tests/e2e/desktop.spec.ts` | 先运行 `npm run build`，再在可运行 Electron 的桌面环境执行这个命令 |
-| `npm test -- achievements profile-art` | 完成状态与时间、记录去重、三维生成和跨日分层。构建后运行 `npm run e2e -- tests/e2e/profile.spec.ts` 检查头像、视图切换、点选、回放、剖切、主题和重启恢复 |
+| `npm test -- achievements profile-art profile-world profile-atlas` | 完成状态与时间、记录去重、三维生成、跨日分层、像素世界的单条映射与分岛、星图分类。构建后运行 `npm run e2e -- tests/e2e/profile.spec.ts` 检查头像、点选、回放、剖切、四季天气、主题切换和重启恢复 |
 | `npm run package` | 变更影响 Windows 安装包时验证，产物位于 `release/` |
 
 页面改动应从用户实际使用的入口复现，例如在简约模式点击封面卡片、切换面板并滚动，顺带检查小窗口和空数据状态。定时器和提醒改动应检查触发时间、重复提醒、关闭与恢复，以及受影响的应用内和系统通知。AI 逻辑优先复用 [`tests/helpers/`](../tests/helpers/) 的测试替身和数据，再记录真实模型调用是否实测。启动器改动用实际 `.bat` 和日志验证。

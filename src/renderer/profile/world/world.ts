@@ -12,10 +12,10 @@ export function seasonAt(at: number): Season {
 
 // Keep the weather steady while fast-forwarding through many dates.
 export function weatherAt(at: number, season: Season): Weather {
-  const cycle = Math.floor(at / 90_000) % 6
-  if (cycle === 1 || cycle === 5) return '多云'
-  if (cycle === 2 || (cycle === 4 && season === '冬季')) return season === '冬季' ? '飘雪' : '小雨'
-  return '晴朗'
+  const cycle = Math.floor(at / 90_000) % 4
+  if (cycle === 0) return '晴朗'
+  if (cycle === 2) return season === '冬季' ? '飘雪' : '小雨'
+  return '多云'
 }
 
 const lowlands = ['花丘', '月牙池', '水晶岩', '蘑菇坡'] as const

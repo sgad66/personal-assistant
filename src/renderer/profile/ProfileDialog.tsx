@@ -3,7 +3,6 @@ import Icon from '../components/Icon'
 import { initialName, saveIdentity, useIdentity } from './Avatar'
 import { categories, kinds, levels, materials, ratingFor, completionDate, type Achievement, type Rating } from './achievements'
 import { KindGlyph } from './KindGlyph'
-import { usePreferencesStore } from '../stores/preferences-store'
 import { StarIcon } from './atlas/StarIcon'
 import { guide, starType } from './atlas/atlas'
 import { describe } from './world/world'
@@ -86,8 +85,9 @@ export function EditIdentity({ close, capture }: { close: () => void; capture?: 
   </Sheet>
 }
 
-export function RecordList({ rows, open, world }: { rows: Achievement[]; open: (row: Achievement) => void; world?: boolean }) {
-  const atlas = usePreferencesStore(s => s.uiStyle === 'nebula')
+export function RecordList({ rows, open, world, atlas }: {
+  rows: Achievement[]; open: (row: Achievement) => void; world?: boolean; atlas?: boolean
+}) {
   const [query, setQuery] = useState('')
   const [limit, setLimit] = useState(80)
   const matches = rows.filter(row => [row.title, row.source, row.category, row.level, row.kind, completionDate(row),
@@ -111,11 +111,10 @@ export function RecordList({ rows, open, world }: { rows: Achievement[]; open: (
   </>
 }
 
-export function Detail({ row, save, back, world }: {
-  row: Achievement; save?: (rating: Rating) => void; back?: () => void; world?: boolean
+export function Detail({ row, save, back, world, atlas }: {
+  row: Achievement; save?: (rating: Rating) => void; back?: () => void; world?: boolean; atlas?: boolean
 }) {
   const [draft, setDraft] = useState<Rating>({ kind: row.kind, level: row.level, category: row.category })
-  const atlas = usePreferencesStore(s => s.uiStyle === 'nebula')
   const type = starType(draft)
   return <div className="art-detail">
     {back && <button onClick={back}><Icon name="chevronLeft" size={14} />返回记录</button>}

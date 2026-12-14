@@ -26,9 +26,9 @@ function initialView(): View {
 
 export default function ProfilePage() {
   const style = usePreferencesStore(s => s.uiStyle)
-  const atlas = style === 'nebula'
-  const [showWorld, setShowWorld] = useState(true)
-  const world = style === 'pixel16' && showWorld
+  const [showThemed, setShowThemed] = useState(true)
+  const atlas = style === 'nebula' && showThemed
+  const world = style === 'pixel16' && showThemed
   const sculpture = !atlas && !world
   const { data, failed, retry } = useCollection()
   const name = useIdentity(state => state.name)
@@ -55,7 +55,7 @@ export default function ProfilePage() {
   const goals = goalCount + (collection?.openGoals.length ?? 0)
 
   function switchView(next: View) {
-    if (world) setShowWorld(false)
+    if (world || atlas) setShowThemed(false)
     if (next === view) return
     setView(next)
     setMode(modes[next][0])
@@ -106,11 +106,13 @@ export default function ProfilePage() {
       <button className="art-me" aria-label="编辑头像和昵称" onClick={() => setPanel('edit')} title={name}>
         <Avatar /><span>{name}</span><Icon name="pencil" size={16} />
       </button>
-      {atlas ? <h1 className="atlas-title">成就星图</h1> : <div className="art-tabs">
-        {style === 'pixel16' && <button aria-pressed={world} onClick={() => setShowWorld(true)}>像素世界</button>}
-        <button aria-pressed={!world && morph} onClick={() => switchView('morph')}>人生造物</button>
-        <button aria-pressed={!world && !morph} onClick={() => switchView('strata')}>时间地质</button>
-      </div>}
+      <div className="art-tabs">
+        {style === 'pixel16' && <button aria-pressed={world} onClick={() => setShowThemed(true)}>像素世界</button>}
+        <button aria-pressed={sculpture && morph} onClick={() => switchView('morph')}>人生造物</button>
+        {style === 'nebula' && <button className="atlas-title" aria-label="成就星图" aria-pressed={atlas}
+          onClick={() => setShowThemed(true)}>成就星图</button>}
+        <button aria-pressed={sculpture && !morph} onClick={() => switchView('strata')}>时间地质</button>
+      </div>
       <div className="art-tools">
         <label title="按完成时间筛选">
           <Icon name="calendar" size={18} />
@@ -164,10 +166,10 @@ export default function ProfilePage() {
           emptyButton={filtered ? '清除筛选' : '预览演化'} />}
     {panel === 'edit' && <EditIdentity close={close} capture={rows.length && !demo ? snapshot : undefined} />}
     {panel === 'records' && <Sheet title={demo ? '示例完成记录' : '完成记录'} close={close}>
-      <RecordList rows={rows} world={world} open={row => detail(row, true)} />
+      <RecordList rows={rows} world={world} atlas={atlas} open={row => detail(row, true)} />
     </Sheet>}
     {panel === 'detail' && selected && <Sheet title={demo ? '示例详情' : '完成详情'} close={close}>
-      <Detail row={selected} world={world} save={demo ? undefined : saveRating} back={fromList ? () => {
+      <Detail row={selected} world={world} atlas={atlas} save={demo ? undefined : saveRating} back={fromList ? () => {
         setSelected(undefined); setPanel('records')
       } : undefined} />
       {error && <p role="alert">{error}</p>}

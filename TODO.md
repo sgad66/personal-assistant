@@ -4,8 +4,7 @@
 
 | 编号 | 状态与依据 | 下次处理入口及验收条件 |
 | --- | --- | --- |
-| ST-2 | 星图会话 · 进行中 | `profile/atlas/`、`ProfilePage`、`profile-atlas.css`。星云主题直接进入交互星图，支持点选、筛选、回放和减弱动态。 |
-| ST-3 | 星图会话 · 依赖 ST-2 | `tests/e2e/profile.spec.ts` 和说明。验证目标进度、宽窄窗口、主题切换、类型、测试和构建。 |
+| ST-3 | 星图会话 · 进行中 | `tests/e2e/profile.spec.ts` 和说明。验证目标进度、宽窄窗口、主题切换、类型、测试和构建。 |
 | PW-3 | 像素成就会话 · 进行中 | `tests/e2e/profile.spec.ts`、开发及使用说明。验证主题往返、宽窄界面与回拖、减弱动态、构建和相关测试。 |
 | SCAN-5 | 待可启动 Electron 的环境 | 用隔离资料运行 `npm run e2e -- tests/e2e/desktop.spec.ts -g 桌面识别 --trace=off`，复核窄窗和旧误报删除。当前 Electron 启动即退出 0x80000003。 |
 | WS-T3 | 同站多主题 · 待可启动 Electron 的环境 | 独立资料下运行 `npm run e2e -- tests/e2e/website-monitor.spec.ts tests/e2e/monitor-station.spec.ts --trace=off` 核对登录、重启和窄窗。当前 Electron 加载前即退出，单跑版本命令同为 0x80000003。 |

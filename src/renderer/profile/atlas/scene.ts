@@ -129,7 +129,8 @@ function drawBody(c: Brush, point: Point, time: number, age: number, active: boo
   }
   if (start < 1) {
     c.globalAlpha = Math.sin(start * Math.PI)
-    flare(c, 0, 0, size * (s.type === '奇点' ? 1.72 : .84), tint)
+    if (s.type === '奇点') c.scale(1.18, .44)
+    flare(c, 0, 0, size * (s.type === '奇点' ? 1.5 : .84), tint)
   }
   c.restore()
 }
