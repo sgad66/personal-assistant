@@ -8,7 +8,7 @@ import { planErrands } from '@shared/context/errand-slots'
 import { ErrandPlans } from './ErrandSuggestion'
 import './notice.css'
 
-export function HomePlanning({ children }: { children: ReactNode }) {
+export function HomePlanning({ children, showNotice = true }: { children: ReactNode; showNotice?: boolean }) {
   const active = useShieldStore(s => s.view?.active)
   const proposal = useShieldStore(s => s.view?.proposal)
   const [routes, setRoutes] = useState(readRoutes)
@@ -33,7 +33,7 @@ export function HomePlanning({ children }: { children: ReactNode }) {
       ? { id: proposal.id, tab: 'buffer' as const, text: '给明天留些空闲 · 有 ' + proposal.moves.length + ' 项低优先级安排可挪到后天' }
       : undefined
   return <ErrandPlans.Provider value={plans}>
-    {!active && notice && <aside className="context-notice">
+    {showNotice && !active && notice && <aside className="context-notice">
       <button onClick={() => {
         if (notice.tab === 'buffer') navigate('week')
         useNavigationStore.getState().showPanel(notice.tab)

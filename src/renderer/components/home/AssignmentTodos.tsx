@@ -55,6 +55,16 @@ export function readAssignments(): Assignment[] {
   return []
 }
 
+function saveAssignments(items: Assignment[]): void {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(items))
+  window.dispatchEvent(new Event('pa:assignments'))
+}
+
+export function addWebsiteAssignment(id: string, title: string, due: string): void {
+  const items = readAssignments()
+  if (!items.some(item => item.id === id)) saveAssignments([...items, { id, title, due, done: false }])
+}
+
 export function sortAssignments(items: readonly Assignment[], sort = readSort()): Assignment[] {
   // The saved array keeps insertion order, including records from earlier versions.
   const ordered = sort === 'added' ? [...items].reverse() : [...items]
@@ -104,8 +114,7 @@ export default function AssignmentTodos({ now }: { readonly now: number }): Reac
 
   function save(next: Assignment[]): boolean {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(next))
-      window.dispatchEvent(new Event('pa:assignments'))
+      saveAssignments(next)
       setItems(next)
       setError('')
       return true

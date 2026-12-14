@@ -142,6 +142,17 @@ html[data-ui-theme="nebula"] nav [aria-current="page"] svg { color: var(--button
   html[data-nav-pos="left"] .app-body { --dock-width: 68px; }
   html[data-ui-theme] .side-dock { padding-inline: 4px; }
 }
+@media (max-height: 680px) and (max-width: 1060px) {
+  .side-tools {
+    display: grid;
+    grid-template-columns: repeat(2, var(--tool-size));
+    gap: 2px;
+    --tool-size: 28px;
+  }
+}
+@media (min-height: 621px) and (max-height: 680px) and (max-width: 660px) {
+  html[data-nav-pos="left"] .app-body { --dock-width: 68px; }
+}
 @media (max-height: 495px) {
   .side-dock .side-brand { display: none; }
   .side-dock .side-entry { min-height: clamp(25px, calc((100vh - 122px) / 9), 42px); }

@@ -1,0 +1,187 @@
+import React, { useState } from 'react'
+import type { ConnectorActionResult, ConnectorsView } from '@shared/connectors'
+import { BUPT_NOTICES, WEBSITE_INTERVALS, type WebsiteAction, type WebsiteNotice, type WebsiteView } from '@shared/website'
+import { addWebsiteAssignment, readAssignments } from './home/AssignmentTodos'
+import Icon from './Icon'
+
+type Submit = (action: WebsiteAction) => void
+const stamp = new Intl.DateTimeFormat('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+
+function SiteForm({ site, disabled, submit, cancel }: {
+  site?: WebsiteView; disabled: boolean; submit: Submit; cancel: () => void
+}) {
+  const [url, setUrl] = useState(site?.url ?? '')
+  const [name, setName] = useState(site?.name ?? '')
+  return <form className="station-account website-form" onSubmit={e => {
+    e.preventDefault()
+    const data = new FormData(e.currentTarget)
+    const fields = { name, keywords: String(data.get('keywords') ?? ''), details: data.has('details'),
+      intervalMinutes: Number(data.get('interval')) as WebsiteView['intervalMinutes'] }
+    submit(site ? { ...fields, action: 'edit', id: site.id } : { ...fields, action: 'add', url })
+  }}>
+    {!site && <div className="station-actions">
+      <button className="btn btn-sm" type="button" disabled={disabled} onClick={() => {
+        setUrl(BUPT_NOTICES)
+        setName('北邮校园门户')
+      }}><Icon name="book" size={16}/>填入北邮校园门户</button>
+      <p>请先连接校园网或学校提供的 VPN。</p>
+    </div>}
+    <div className="station-fields">
+      <label>通知列表网址<input type="url" required autoFocus={!site} autoComplete="off" spellCheck={false}
+        disabled={!!site || disabled} maxLength={2048} placeholder="https://example.edu.cn/news/" value={url}
+        onChange={e => setUrl(e.target.value)}/></label>
+      <label>网站名称<input maxLength={80} value={name} disabled={disabled} placeholder="默认使用域名"
+        onChange={e => setName(e.target.value)}/></label>
+      <label>关注关键词<input name="keywords" disabled={disabled} defaultValue={site?.keywords.join('，')} maxLength={300}
+        placeholder="考试，选课，竞赛"/></label>
+      <label>网站检查频率<select name="interval" disabled={disabled} defaultValue={site?.intervalMinutes ?? 5}>
+        {Object.entries(WEBSITE_INTERVALS).map(([value, text]) => <option key={value} value={value}>{text}</option>)}
+      </select></label>
+    </div>
+    <label className="website-details"><input type="checkbox" name="details" disabled={disabled} defaultChecked={site?.details ?? true}/>
+      读取新通知正文和同站 PDF、DOCX 附件，使用本机模型摘要</label>
+    <p>关键词用逗号分隔，匹配任一词，留空接收全部。首次检查仅记录当前列表。请遵守网站的访问频率限制。</p>
+    <p>只用 HTTPS。请勿粘贴含登录票据的地址。需要认证时，在独立窗口登录，登录状态仅在本机加密保存。</p>
+    <div className="station-actions website-submit">
+      <button type="submit" className="btn btn-primary btn-sm" disabled={disabled}>{site ? '保存设置' : '添加并检查'}</button>
+      <button type="button" className="btn btn-quiet btn-sm" onClick={cancel} disabled={disabled}>取消</button>
+    </div>
+  </form>
+}
+
+// Leave an incomplete date for the user rather than inventing a year or a time.
+function deadlineInput(value?: string): string {
+  const fields = value?.match(/^(20\d{2})[年./-](\d{1,2})[月./-](\d{1,2})[日号]?\s*(\d{1,2})[:：时点](\d{1,2})分?$/)
+  if (!fields) return ''
+  const [, year, month, day, hour, minute] = fields.map(v => v.padStart(2, '0'))
+  return year + '-' + month + '-' + day + 'T' + hour + ':' + minute
+}
+
+function Notice({ item, open, disabled }: { item: WebsiteNotice; open: () => void; disabled: boolean }) {
+  const taskId = 'website-' + item.id
+  const [added, setAdded] = useState(() => readAssignments().some(task => task.id === taskId))
+  const [editing, setEditing] = useState(false)
+  const [failed, setFailed] = useState(false)
+  return <article className="website-notice">
+    <button className="station-link" onClick={open} disabled={disabled}>{item.title} ↗</button>
+    {item.summary && <p>{item.analyzed ? '本机摘要' : '原文摘录'} · {item.summary}</p>}
+    {item.deadline && <p className="website-deadline">截止时间参考 · {item.deadline}</p>}
+    {!!item.attachments?.length && <p>已读附件 · {item.attachments.join('、')}</p>}
+    {item.partial && <p>部分正文或附件未能读取，请打开原文核对。</p>}
+    <div className="station-foot">
+      <p>{[item.date, item.important && '重要', item.baseline && '首次记录'].filter(Boolean).join(' · ')}</p>
+      {!editing && <button className="btn btn-quiet btn-sm" disabled={added} onClick={() => setEditing(true)}>
+        <Icon name={added ? 'check' : 'plus'} size={15}/>{added ? '已加入待办' : '加入待办'}
+      </button>}
+    </div>
+    {editing && <form className="station-fields" onSubmit={event => {
+      event.preventDefault()
+      const data = new FormData(event.currentTarget)
+      const title = String(data.get('title') ?? '').trim()
+      if (!title) return
+      try {
+        addWebsiteAssignment(taskId, title, String(data.get('due') ?? ''))
+        setAdded(true)
+        setEditing(false)
+      } catch { setFailed(true) }
+    }}>
+      <label>待办标题<input required autoFocus name="title" maxLength={120} defaultValue={item.title.slice(0, 120)}/></label>
+      <label>截止时间（可选）<input type="datetime-local" name="due" defaultValue={deadlineInput(item.deadline)}/></label>
+      <div className="station-actions">
+        <button className="btn btn-primary btn-sm">确认加入待办</button>
+        <button type="button" className="btn btn-quiet btn-sm" onClick={() => setEditing(false)}>取消</button>
+      </div>
+      {failed && <p role="alert">待办未能保存，请重试。</p>}
+    </form>}
+  </article>
+}
+
+function Site({ site, disabled, submit, check }: {
+  site: WebsiteView; disabled: boolean; submit: Submit; check: () => void
+}) {
+  const { id, browsing, checking, updates, session } = site
+  const [panel, setPanel] = useState<'edit' | 'clear' | 'remove'>()
+  const [expanded, setExpanded] = useState(false)
+  const busy = disabled || checking || browsing
+  const status = browsing ? '窗口已打开' : checking ? '正在检查…' : site.requiresLogin ? '待登录' :
+    site.lastError ? '检查失败' : site.intervalMinutes ? '监听中' : '手动检查'
+  return <section className="station-account website-source" aria-label={site.name}>
+    <div className="station-foot">
+      <h3>{site.name}<small>{status}</small></h3>
+      <div className="station-actions">
+        <button className={'btn btn-sm ' + (site.requiresLogin ? 'btn-primary' : 'btn-quiet')} disabled={busy}
+          onClick={() => submit({ action: 'login', id })}>
+          <Icon name="shield" size={16}/>{site.requiresLogin && session !== 'none' ? '重新登录' : '打开网站登录'}
+        </button>
+        <button className="btn btn-quiet btn-sm" disabled={busy} onClick={check}><Icon name="refresh" size={16}/>检查网站</button>
+        <button className="icon-button" title="编辑网站" aria-label={'编辑网站 ' + site.name} disabled={busy}
+          onClick={() => setPanel(panel === 'edit' ? undefined : 'edit')}><Icon name="pencil" size={16}/></button>
+        <button className="icon-button" title="移除网站" aria-label={'移除网站 ' + site.name} disabled={disabled}
+          onClick={() => setPanel('remove')}><Icon name="trash" size={16}/></button>
+      </div>
+    </div>
+    <p>{new URL(site.url).hostname} · {WEBSITE_INTERVALS[site.intervalMinutes]}
+      {site.lastSyncAt ? ' · 最近检查 ' + stamp.format(site.lastSyncAt) : ''}
+      {site.keywords.length ? ' · ' + site.keywords.join('、') : ''}</p>
+    <div className="station-actions">
+      {session !== 'none' && <p>{session === 'saved' ? '登录状态已在本机加密保存' : '登录仅在此次运行期间保留，重启后可能需要重新登录'}</p>}
+      {(session !== 'none' || site.lastError || browsing) && <button className="btn btn-sm btn-quiet" disabled={disabled}
+        onClick={() => setPanel('clear')}>清除本机登录</button>}
+    </div>
+    {browsing ? <p role="status">请核对窗口顶部的域名。登录完成后关闭网站窗口，助手会重新检查列表。</p>
+      : site.lastError && !checking && <p role="alert">{site.lastError}</p>}
+    {panel === 'edit' && <SiteForm site={site} disabled={busy} cancel={() => setPanel(undefined)}
+      submit={data => { setPanel(undefined); submit(data) }}/>}
+    {(panel === 'remove' || panel === 'clear') && <div className="station-actions">
+      <p>{panel === 'remove' ? '将删除本站的登录、设置和通知记录。' : '将清除本站登录并暂停自动检查，保留已收通知。'}</p>
+      <button className="btn btn-quiet btn-sm" disabled={disabled} onClick={() => setPanel(undefined)}>取消</button>
+      <button className="btn btn-primary btn-sm" disabled={disabled} onClick={() => {
+        submit({ action: panel, id })
+        setPanel(undefined)
+      }}>{panel === 'remove' ? '确认移除网站' : '确认清除登录'}</button>
+    </div>}
+    {!updates.length && site.lastSyncAt && <p>暂无匹配的通知。</p>}
+    {(expanded ? updates : updates.slice(0, 3)).map(item => <Notice key={item.id} item={item} disabled={busy}
+      open={() => submit({ action: 'open', id, itemId: item.id })}/>)}
+    {updates.length > 3 && <button className="btn btn-sm btn-quiet" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+      {expanded ? '收起通知' : '查看最近 ' + updates.length + ' 条通知'}</button>}
+  </section>
+}
+
+export default function WebsiteMonitor({ view, disabled, onView }: {
+  view: ConnectorsView; disabled: boolean; onView: (view: ConnectorsView) => void
+}): React.ReactElement {
+  const [adding, setAdding] = useState(false)
+  const [pending, setPending] = useState(false)
+  const [error, setError] = useState('')
+  const sites = view.websites ?? []
+  const busy = pending || disabled
+  const label = adding ? '收起添加网站' : '添加网站'
+  async function run(action: () => Promise<ConnectorActionResult>, added = false) {
+    setPending(true)
+    setError('')
+    try {
+      const result = await action()
+      onView(result.view)
+      if (!result.ok && !result.view.websites?.some(site => site.lastError === result.message)) setError(result.message)
+      if (added && result.ok) setAdding(false)
+    } catch { setError('网站操作失败，请稍后重试。') }
+    finally { setPending(false) }
+  }
+  const submit: Submit = action => void run(() => window.pa.connectors.website(action), action.action === 'add')
+  return <section className="station-box station-websites" aria-label="网站监听">
+    <div className="station-foot">
+      <h2><Icon name="globe" size={19}/>网站监听 <span>{sites.length}</span></h2>
+      <button className="icon-button station-add" title={label} aria-label={label} disabled={busy}
+        aria-expanded={adding} onClick={() => { setAdding(!adding); setError('') }}>
+        <Icon name={adding ? 'close' : 'plus'} size={18}/>
+      </button>
+    </div>
+    {!sites.length && !adding && <p>点击右上角的「＋」添加北邮校园门户或其他网站，跟踪通知列表的更新。</p>}
+    {view.websiteWarning && <p role="alert">{view.websiteWarning}</p>}
+    {adding && <SiteForm disabled={busy} cancel={() => { setAdding(false); setError('') }} submit={submit}/>}
+    {error && <p role="alert">{error}</p>}
+    {sites.map(site => <Site key={site.id} site={site} disabled={busy} submit={submit}
+      check={() => void run(() => window.pa.connectors.checkFeeds(site.id))}/>)}
+  </section>
+}

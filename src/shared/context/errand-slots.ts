@@ -13,7 +13,7 @@ export interface ErrandBooking {
 type Trip = { anchor: AgendaItem; plan: ReturnType<typeof planTrip> }
 export type ErrandPlan =
   | { kind: 'booked'; event: AgendaItem }
-  | { kind: 'route'; depart: number; destination: string }
+  | { kind: 'route'; title: string; depart: number; endAt: number; destination: string }
   | { kind: 'gap'; booking: ErrandBooking; after?: string }
   | { kind: 'full' }
 
@@ -71,7 +71,9 @@ export function planErrands(agenda: AgendaItem[], tasks: Errand[], now: number, 
     busy.push({ startAt: plan.depart, endAt: anchor.startAt })
     for (const visit of plan.visits) {
       for (const task of visit.errands) {
-        plans.set(task.id, { kind: 'route', depart: plan.depart, destination: anchor.location! })
+        plans.set(task.id, {
+          kind: 'route', title: task.title, depart: plan.depart, endAt: anchor.startAt, destination: anchor.location!
+        })
       }
     }
   }

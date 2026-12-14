@@ -102,6 +102,8 @@ export interface StationSettings {
 }
 
 export interface ConnectorsView {
+  readonly websites?: readonly import('./website').WebsiteView[]
+  readonly websiteWarning?: string
   readonly station: StationSettings
   readonly stationUnread?: string
   readonly articles: Readonly<Record<string, WechatArticle>>

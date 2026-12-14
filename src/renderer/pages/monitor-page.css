@@ -9,6 +9,22 @@
 .station-account-form { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin: 12px 0; }
 .station-account-form input { flex: 1 1 186px; min-width: 0; font-size: 14px; }
 .station-account article { margin-top: 6px; font-size: 14px; }
+.website-form .station-fields label:last-child { flex: 0 1 140px; }
+.website-details { display: flex; gap: 8px; align-items: center; font-size: 13px; margin: 14px 0 6px; line-height: 1.6; }
+.website-details input { flex: none; accent-color: var(--accent); }
+.website-submit { margin-top: 14px; }
+.website-source .station-actions { gap: 5px; }
+.website-source .station-actions:empty { display: none; }
+.website-notice { border-left: 2px solid var(--line-strong); padding: 4px 0 4px 14px; }
+.website-notice .station-link { max-width: 100%; }
+.website-notice p { user-select: text; margin: 3px 0; }
+.website-notice .website-deadline { color: var(--accent); }
+.website-notice .station-fields { align-items: end; }
+.website-notice .station-fields label { flex-basis: 205px; }
+@container (max-width: 550px) {
+  .website-form .station-fields label, .website-form .station-fields label:last-child { flex: 1 1 100%; }
+  .website-notice { padding-left: 10px; }
+}
 .station-email .connector-form {
   display: grid;
   grid-template-columns: minmax(155px, 1fr) minmax(0, 1.5fr) minmax(0, 1.4fr) auto;

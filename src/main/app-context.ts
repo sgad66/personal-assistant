@@ -38,7 +38,8 @@ import { VersionedConfigStore } from './ai/config-store'
 import { PlainFileVault, type ICredentialVault } from './ai/credential-vault'
 import { ProviderRegistry } from './ai/provider-registry'
 import { FailureTracker } from './ai/failure-tracker'
-import { resolveAccess, type ResolvedAccess } from './ai/provider-resolver'
+import { LocalTextProvider, resolveAccess, type ResolvedAccess } from './ai/provider-resolver'
+import type { WebsiteRuntime } from './connectors/website-monitor'
 import { LocalAiManager } from './ai/local-ai-manager'
 import type { LocalImageResizeFn } from './ai/local-ai-client'
 import type { SyncRuntime } from './sync/types'
@@ -100,6 +101,7 @@ export interface AppContext {
 }
 
 export interface AppContextOptions {
+  readonly website?: Omit<WebsiteRuntime, 'summarize'>
   readonly userDataDir: string
   readonly modelsDir?: string
   readonly clock?: () => number
@@ -276,7 +278,10 @@ export function createAppContext(options: AppContextOptions): AppContext {
   })
 
   const concierge = new ConciergeService(store, scheduleService, notice => events.emit('concierge-notice', notice))
+  // Website text must never enter the cloud-capable provider resolver or conversation history.
+  const websiteText = new LocalTextProvider(localAi)
   const connectors = new ConnectorService({
+    website: options.website && { ...options.website, summarize: text => websiteText.summarizeWebsite(text) },
     userDataDir: options.userDataDir,
     ingest: (message, receiptId) => concierge.ingest(message, receiptId),
     onStationUpdate: (channel, message) => events.emit('station-update', channel, message),

@@ -1,0 +1,87 @@
+import type { WebsiteNotice, WebsiteView } from '@shared/website'
+import type { WebsiteBrowser } from './website-browser'
+import { WebsiteError, type WebsiteRow, websiteUrl } from './website-rules'
+
+export type SummarizeNotice = (text: string) => Promise<{ summary: string; important: boolean } | undefined>
+
+type Source = Pick<WebsiteView, 'id' | 'url' | 'keywords' | 'details'>
+
+function match(text: string, keywords: string[]): boolean {
+  const lower = text.toLowerCase()
+  return !keywords.length || keywords.some(word => lower.includes(word.toLowerCase()))
+}
+
+function deadlineOf(text: string): string | undefined {
+  const date = /(?:20\d{2}\s*[年./-]\s*)?\d{1,2}\s*[月./-]\s*\d{1,2}[日号]?(?:\s*(?:上午|下午|晚上|中午)?\s*\d{1,2}\s*[:：时点]\s*\d{0,2}分?)?/
+  for (const line of text.split(/[。！？；\n]/)) {
+    const keyword = line.search(/截止|截至|最迟|最后期限|务必于|提交时间|报名时间/)
+    if (keyword < 0) continue
+    const after = line.slice(keyword, keyword + 85)
+    const dates = [...after.matchAll(new RegExp(date, 'g'))]
+    const value = dates.at(-1)?.[0] ?? line.slice(Math.max(0, keyword - 42), keyword).match(date)?.[0]
+    if (value) return value.trim()
+  }
+  return undefined
+}
+
+export type StoredNotice = WebsiteNotice & { link: string }
+
+export async function readNotice(
+  browser: WebsiteBrowser, source: Source, row: WebsiteRow,
+  summarize: SummarizeNotice | undefined, active: () => boolean
+): Promise<StoredNotice | undefined> {
+  const notice: StoredNotice = { ...row }
+  let body = ''
+  if (source.details) {
+    try {
+      const page = await browser.read(source, row.link)
+      if (page.login) throw new WebsiteError('login')
+      body = page.body.trim().slice(0, 12000)
+      const documents = new Map<string, { title: string; format: 'pdf' | 'docx' }>()
+      for (const anchor of page.links) {
+        const link = websiteUrl(anchor.href, row.link)
+        if (!link) continue
+        const format = (anchor.title + ' ' + new URL(link).pathname).match(/\.(pdf|docx)(?:\s|$)/i)?.[1]?.toLowerCase()
+        if (format === 'pdf' || format === 'docx') {
+          documents.set(link, { title: anchor.title.trim().slice(0, 120) || format.toUpperCase(), format })
+        }
+      }
+      if (documents.size > 2) notice.partial = true
+      for (const [link, { title, format }] of [...documents].slice(0, 2)) {
+        if (!active()) return
+        try {
+          const text = await browser.attachment(source, link, format)
+          if (!text) throw new Error()
+          body += '\n' + text.slice(0, 6000)
+          ;(notice.attachments ??= []).push(title)
+        } catch {
+          notice.partial = true
+        }
+      }
+      if (!body.trim()) notice.partial = true
+    } catch (error) {
+      if (error instanceof WebsiteError && error.kind === 'login') throw error
+      notice.partial = true
+    }
+  }
+  const text = row.title + '\n' + body
+  if (!active() || !match(text, source.keywords)) return
+  notice.deadline = deadlineOf(text)
+  notice.important = /紧急|务必|逾期|重要通知|最后一天/.test(text)
+  if (body) {
+    const summary = await summarize?.(text.slice(0, 4500)).catch(() => undefined)
+    if (summary?.summary) {
+      notice.summary = summary.summary.slice(0, 240)
+      notice.important ||= summary.important
+      notice.analyzed = true
+    } else {
+      const excerpt = body.replace(/\s+/g, ' ').trim()
+      notice.summary = excerpt.slice(0, 160) + (excerpt.length > 160 ? '…' : '')
+    }
+  }
+  return notice
+}
+
+export function baseline(rows: WebsiteRow[], source: Source): StoredNotice[] {
+  return rows.filter(row => match(row.title, source.keywords)).slice(0, 3).map(row => ({ ...row, baseline: true }))
+}

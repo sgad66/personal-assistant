@@ -6,6 +6,7 @@ import {
 import { events, isGithubSource, repoEvent, repositoryFeed, type RepoEvent } from '@shared/monitor-source'
 import Icon from '../components/Icon'
 import EmailConnectForm from '../components/EmailConnectForm'
+import WebsiteMonitor from '../components/WebsiteMonitor'
 import { useNavigationStore } from '../stores/navigation-store'
 import './monitor-page.css'
 
@@ -386,7 +387,7 @@ export default function MonitorPage(): React.ReactElement {
   return <main className="page station">
     <header className="page-top">
       <div className="page-top-copy"><h1>监控站</h1>
-        {settings && <p>{STATION_INTERVALS[settings.intervalMinutes]} · {STATION_NOTIFICATIONS[settings.notification]}</p>}
+        {settings && <p>{STATION_INTERVALS[settings.intervalMinutes]}{view?.websites?.length ? '（网站单独设置）' : ''} · {STATION_NOTIFICATIONS[settings.notification]}</p>}
       </div>
       <div className="station-actions">
         <button className="btn btn-quiet" onClick={() => openSettings('notify')}>
@@ -399,6 +400,7 @@ export default function MonitorPage(): React.ReactElement {
     </header>
     {notice && <p role="status">{notice}</p>}
     {feeds && <>
+      <WebsiteMonitor view={view} disabled={busy} onView={next => { setView(next); setNotice('') }}/>
       <section className="station-box" aria-label="仓库与订阅">
         <SourceHeader kind={kind} count={sources.length} disabled={busy} onChange={next => {
           setKind(next)

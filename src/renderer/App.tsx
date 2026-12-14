@@ -445,7 +445,9 @@ export default function App(): React.ReactElement {
               {page === 'station' && <MonitorPage />}
               {page === 'community' && <CommunityPage />}
               {page === 'more' && <MorePage />}
-              {page === 'board' && <BoardPage onOpenSettings={() => setSettingsOpen(true)} />}
+              {page === 'board' && <HomePlanning showNotice={false}>
+                <BoardPage onOpenSettings={() => setSettingsOpen(true)} />
+              </HomePlanning>}
               {page === 'memory' && <MemoryPage />}
               {page === 'settings' && <SettingsPage onOpenAiSettings={() => setSettingsOpen(true)} />}
             </div>

@@ -366,6 +366,7 @@ const api: PaBridge = {
     removeFeed: (feedId: string) =>
       ipcRenderer.invoke(IPC_CHANNELS.connectorsRemoveFeed, feedId) as Promise<ConnectorActionResult>,
     readPull: (id, link, time) => ipcRenderer.invoke(IPC_CHANNELS.connectorsReadPull, id, link, time),
+    website: input => ipcRenderer.invoke(IPC_CHANNELS.connectorsWebsite, input),
     weRead: action => ipcRenderer.invoke(IPC_CHANNELS.connectorsWeRead, action),
     latestWechat: target => ipcRenderer.invoke(IPC_CHANNELS.connectorsLatestWechat, target),
     checkFeeds: (id?: string) => ipcRenderer.invoke(IPC_CHANNELS.connectorsCheckFeeds, id) as Promise<ConnectorActionResult>,

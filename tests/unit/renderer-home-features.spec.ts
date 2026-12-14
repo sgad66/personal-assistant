@@ -5,6 +5,10 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import FocusCloud from '@renderer/components/home/FocusCloud'
 import AssignmentTodos from '@renderer/components/home/AssignmentTodos'
+import FreeTimeSuggestions from '@renderer/components/home/FreeTimeSuggestions'
+import { ErrandPlans } from '@renderer/context/ErrandSuggestion'
+import { planErrands } from '@shared/context/errand-slots'
+import { MINUTE_MS } from '@shared/time-kit'
 import HomeLayoutEditor from '@renderer/components/home/HomeLayoutEditor'
 import ReviewBook from '@renderer/components/home/ReviewBook'
 import { useReviewBookStore } from '@renderer/components/home/review-book-storage'
@@ -60,6 +64,27 @@ it('displays saved and new review headings inline without changing the original 
     '当天回顾：周日排得很满。', '可以改进：留点空档。', '接下来三天：先准备答辩。', '整周复盘：周末更忙。'
   ])
   expect(useReviewBookStore.getState().pages[date]?.review).toBe(review)
+})
+
+it('prioritizes a local errand over duplicate and overlapping board suggestions, and waits for a click', async () => {
+  const now = new Date(2026, 11, 14, 9).getTime()
+  const task = { id: 'parcel', title: '取快递', location: '驿站', due: '', minutes: 5, done: false }
+  const plans = planErrands([], [task], now)
+  const item = (title: string, offset: number) => ({
+    id: title, title, reason: '示例', startAt: now + offset * MINUTE_MS, endAt: now + (offset + 10) * MINUTE_MS
+  })
+  const recommendations = vi.fn(async () => ({
+    source: 'deepseek', items: [item('取快递', 40), item('重叠建议', 12), item('整理书桌', 15)]
+  }))
+  const bookErrand = vi.fn()
+  vi.stubGlobal('pa', { schedule: { recommendations, bookErrand } })
+  await act(async () => root.render(createElement(ErrandPlans.Provider, { value: plans },
+    createElement(FreeTimeSuggestions, { now, openDetail: vi.fn() }))))
+  expect(recommendations).toHaveBeenCalledWith()
+  expect([...host.querySelectorAll('.recommendation-copy strong')].map(el => el.textContent)).toEqual(['取快递', '整理书桌'])
+  expect(bookErrand).not.toHaveBeenCalled()
+  await act(async () => button('加入日程').click())
+  expect(bookErrand).toHaveBeenCalledWith(expect.objectContaining({ id: task.id, startAt: now + 10 * MINUTE_MS }))
 })
 
 it('saves keyboard-reordered home panels and compact clock preferences', async () => {

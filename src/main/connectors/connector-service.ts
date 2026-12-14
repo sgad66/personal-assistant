@@ -26,6 +26,7 @@ import { isGithubSource, repoEvent, type RepoEvent } from '@shared/monitor-sourc
 import type { FeedUpdate, StationSettings, WechatArticle, WechatLatest, WeReadAccount } from '@shared/connectors'
 import { WeRead, isWeReadAccount } from './weread'
 import { WeReadSessionStore } from './weread-session'
+import { WebsiteMonitor, type WebsiteRuntime } from './website-monitor'
 import { isSafeFetchUrl } from '@shared/web/rules'
 import type { Incoming } from '../concierge/inbox'
 import { fetchPublicUrl, readLimitedText } from '../web/public-fetch'
@@ -133,6 +134,7 @@ interface FeishuEvent {
 }
 
 export interface ConnectorServiceOptions {
+  readonly website?: WebsiteRuntime
   readonly userDataDir: string
   readonly ingest: (message: Incoming, receiptId: string) => void
   readonly clock?: () => number
@@ -144,6 +146,7 @@ export interface ConnectorServiceOptions {
 
 export class ConnectorService {
   readonly weRead: WeRead
+  private readonly websites?: WebsiteMonitor
   private readonly filePath: string
   private readonly secretBox: SecretBox
   private readonly clock: () => number
@@ -172,6 +175,16 @@ export class ConnectorService {
       if (this.accounts.some(item => item.id === account.id)) this.rememberArticle(account, article)
     })
     this.clock = options.clock ?? (() => Date.now())
+    if (options.website) {
+      this.websites = new WebsiteMonitor(options.website, {
+        clock: this.clock,
+        changed: () => options.onChanged?.(),
+        publish: changes => {
+          if (this.stationChanges) this.stationChanges.push(...changes)
+          else this.publishChanges(changes)
+        }
+      })
+    }
     this.pollMs = options.emailPollMs ?? EMAIL_POLL_MS
     this.state = this.load()
     this.emailState = this.state.email?.lastError ? 'error' : this.state.email ? 'on' : 'off'
@@ -653,9 +666,16 @@ export class ConnectorService {
       }
     ]
     return {
+      websites: this.websites?.view(), websiteWarning: this.websites?.warning,
       items, emailPresets: EMAIL_PRESETS, emailUpdates: email?.updates ?? [], feeds: feeds.map(toFeedView), weReadAccounts: this.accounts,
       station: this.station, stationUnread: this.state.stationUnread, articles: this.state.articles ?? {}
     }
+  }
+
+  website(input: unknown): ConnectorActionResult {
+    if (!this.websites) return this.result(false, '请从系统托盘退出并重新启动助手，以启用网站监听。')
+    const { ok, message } = this.websites.action(input)
+    return this.result(ok, message)
   }
 
   addFeed(input: unknown): ConnectorActionResult {
@@ -743,12 +763,14 @@ export class ConnectorService {
     return this.result(true, '已标为已读')
   }
 
-  async checkFeeds(id?: unknown): Promise<ConnectorActionResult> {
+  async checkFeeds(id?: unknown, scheduled = false): Promise<ConnectorActionResult> {
     if (this.stationChanges || this.disposed) return this.result(false, '正在监测，请稍候')
     const feeds = (this.state.feeds ?? []).filter(feed => id === undefined || feed.id === id)
     const accounts = id === undefined && this.weRead.connected ? this.accounts : []
     const email = id === undefined || id === 'email' ? this.state.email : undefined
-    if (!feeds.length && !accounts.length && !email) {
+    // Websites have per-source timers. Only the manual full check includes them.
+    const websites = !scheduled && this.websites?.has(id) ? this.websites : undefined
+    if (!feeds.length && !accounts.length && !email && !websites) {
       return this.result(false, id === undefined ? '请先添加监控源，或点击「查询最新推文」登录微信读书' : '未找到该监控源')
     }
     const changes: string[] = []
@@ -756,6 +778,7 @@ export class ConnectorService {
     let failed = 0
     try {
       const mailCheck = email && this.syncEmail(email)
+      const webCheck = websites?.check(id, changes)
       for (const feed of feeds) {
         if (this.disposed || !this.state.feeds?.includes(feed)) continue
         try {
@@ -778,6 +801,7 @@ export class ConnectorService {
         if (this.accounts.includes(account) && !(await this.weRead.latest(account)).ok) failed++
       }
       if (mailCheck) await mailCheck
+      if (webCheck) failed += await webCheck
       if (email && email === this.state.email && email.lastError) failed++
       if (!this.disposed) {
         if (id === undefined) this.state.lastStationCheck = this.clock()
@@ -787,7 +811,7 @@ export class ConnectorService {
       this.stationChanges = undefined
     }
     if (failed) return this.result(false, failed + ' 个来源检查失败，请查看对应来源的连接状态')
-    if (email && !feeds.length && !accounts.length) return this.result(true, changes[0] ?? '暂无新邮件')
+    if (email && !feeds.length && !accounts.length && !websites) return this.result(true, changes[0] ?? '暂无新邮件')
     return this.result(true, changes.length ? '检测到 ' + changes.length + ' 条更新' : '监测完成')
   }
 
@@ -800,7 +824,7 @@ export class ConnectorService {
     const delay = Math.max(0, interval - Math.max(0, elapsed))
     const poll = () => {
       this.feedTimer = setTimeout(poll, interval)
-      void this.checkFeeds()
+      void this.checkFeeds(undefined, true)
     }
     this.feedTimer = setTimeout(poll, delay)
   }
@@ -887,6 +911,7 @@ export class ConnectorService {
   start(): void {
     if (this.started || this.disposed) return
     this.started = true
+    this.websites?.start()
     if (this.state.email) this.ensureEmailTimer()
     this.scheduleStation()
     if (this.state.feishu) {
@@ -902,6 +927,7 @@ export class ConnectorService {
   }
 
   stop(): void {
+    this.websites?.stop()
     this.weRead.stop()
     this.disposed = true
     this.stopEmailTimer()

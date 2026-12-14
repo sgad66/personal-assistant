@@ -14,6 +14,8 @@ import { GatherService } from './gather/service'
 import { skinSchema, type OrbSkin } from '@shared/forum'
 import { assistantCalendar } from './social/dispatcher'
 import { DesktopMonitorService } from './monitor/monitor-service'
+import { LocalWebsiteBrowser } from './connectors/website-browser'
+import { WebsiteVault, websiteDirectory } from './connectors/website-vault'
 import type { ConciergeNotice } from './concierge/service'
 import { MonitorScheduler } from './monitor/monitor-scheduler'
 import { AutoLaunchService } from './services/auto-launch-service'
@@ -38,6 +40,7 @@ import { SafeStorageVault } from './ai/safe-storage-vault'
 import { setHttpFetchImpl } from './providers/http-client'
 
 let mainWindow: BrowserWindow | null = null
+let websiteBrowser: LocalWebsiteBrowser | undefined
 let wakeOnStartup = false
 let splashWindow: BrowserWindow | null = null
 let miniWindow: BrowserWindow | null = null
@@ -1951,6 +1954,7 @@ const IMAGE_MIME_BY_EXT: Readonly<Record<string, 'image/png' | 'image/jpeg' | 'i
 }
 
 function readSystemClipboard(): ClipboardSnapshotDto {
+  if (websiteBrowser?.visible) return { kind: 'empty' }
   try {
     const img = clipboard.readImage()
     if (!img.isEmpty()) {
@@ -2003,7 +2007,7 @@ function readSystemClipboard(): ClipboardSnapshotDto {
 }
 
 async function triggerGlobalUfoCapture(): Promise<void> {
-  if (focusMode) return
+  if (focusMode || websiteBrowser?.visible) return
   const cursor = screen.getCursorScreenPoint()
   const display = screen.getDisplayNearestPoint(cursor)
   const payload = readSystemClipboard()
@@ -2143,7 +2147,10 @@ function bootstrapApp(): void {
     }
   }
   reportStartupProgress(28, '加载本地依赖', '正在读取本地数据库与日程…', 'running', 1)
+  const websiteVault = new WebsiteVault(websiteDirectory(userDataDir, projectRoot), safeStorage)
+  websiteBrowser = new LocalWebsiteBrowser(websiteVault)
   const baseContext = createAppContext({
+    website: { browser: websiteBrowser, vault: websiteVault },
     userDataDir,
     modelsDir,
     vault,
@@ -2182,6 +2189,7 @@ function bootstrapApp(): void {
   })
   app.once('before-quit', stopShield)
   const monitor = new DesktopMonitorService({
+    captureScreen: websiteBrowser.captureScreen.bind(websiteBrowser),
     ctx: baseContext,
     userDataDir,
     proactive: baseContext.proactive,
@@ -2226,7 +2234,7 @@ function bootstrapApp(): void {
   })
 
   reportStartupProgress(58, '装配本地服务', '正在启动提醒、监听与消息接入…', 'running', 2)
-  registerIpcHandlers(ctx)
+  registerIpcHandlers(ctx, () => mainWindow?.webContents)
   focusTimer = registerFocusTimer(ctx, () => mainWindow, timer => {
     if (!isQuitting) shield.focusChanged(timer)
   })

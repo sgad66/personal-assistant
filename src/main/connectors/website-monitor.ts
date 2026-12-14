@@ -1,0 +1,263 @@
+import { randomUUID } from 'node:crypto'
+import { z } from 'zod'
+import type { WebsiteView } from '@shared/website'
+import type { WebsiteBrowser } from './website-browser'
+import { baseline, readNotice, type StoredNotice, type SummarizeNotice } from './website-notices'
+import { WebsiteError, websiteRows, websiteUrl } from './website-rules'
+import type { WebsiteVault } from './website-vault'
+
+const id = z.string().uuid()
+const settings = {
+  name: z.string().trim().max(80), keywords: z.string().trim().max(300),
+  intervalMinutes: z.union([z.literal(0), z.literal(5), z.literal(15), z.literal(60), z.literal(1440)]),
+  details: z.boolean()
+}
+const actionSchema = z.discriminatedUnion('action', [
+  z.object({ action: z.literal('add'), url: z.string().trim().max(2048), ...settings }).strict(),
+  z.object({ action: z.literal('edit'), id, ...settings }).strict(),
+  z.object({ action: z.literal('login'), id }).strict(),
+  z.object({ action: z.literal('open'), id, itemId: z.string().regex(/^[0-9a-f]{64}$/) }).strict(),
+  z.object({ action: z.literal('clear'), id }).strict(),
+  z.object({ action: z.literal('remove'), id }).strict()
+])
+
+interface Site extends Omit<WebsiteView, 'updates' | 'checking' | 'browsing'> {
+  updates: StoredNotice[]
+  seen: string[]
+  lastAttempt?: number
+}
+
+export interface WebsiteRuntime {
+  browser: WebsiteBrowser
+  vault: Pick<WebsiteVault, 'read' | 'write'>
+  summarize?: SummarizeNotice
+}
+
+interface Events {
+  changed(): void
+  publish(changes: string[]): void
+  clock(): number
+}
+
+export class WebsiteMonitor {
+  private sites: Site[] = []
+  private readonly checks = new Set<string>()
+  private readonly windows = new Set<string>()
+  private stopped = false
+  private started = false
+  private timer?: NodeJS.Timeout
+  private locked = false
+  private volatile = false
+
+  constructor(private readonly runtime: WebsiteRuntime, private readonly events: Events) {
+    try {
+      const stored = runtime.vault.read('sites') as Site[] | undefined
+      if (stored === undefined) return
+      if (!Array.isArray(stored) || !stored.every(site => id.safeParse(site.id).success &&
+        websiteUrl(site.url) === site.url && Array.isArray(site.updates) && Array.isArray(site.seen))) throw new Error()
+      this.sites = stored
+      for (const site of this.sites) {
+        if (site.session === 'memory') {
+          site.session = 'none'
+          site.requiresLogin = true
+          site.lastError = '上次登录仅保存在内存，请重新登录。'
+        }
+      }
+    } catch {
+      this.locked = true
+    }
+  }
+
+  get warning(): string | undefined {
+    if (this.locked) return '无法读取本机加密的网站记录。请检查系统账户和加密服务后重启助手，已有记录将保留。'
+    if (this.volatile) return '本机加密或写入不可用，本次网站设置和结果暂时仅在内存中。'
+    return undefined
+  }
+
+  view(): WebsiteView[] {
+    return this.sites.map(({ id, url, name, intervalMinutes, keywords, details, lastError, lastSyncAt, session, requiresLogin, updates }) => ({
+      id, url, name, intervalMinutes, keywords, details, lastError, lastSyncAt, session, requiresLogin,
+      checking: this.checks.has(id), browsing: this.windows.has(id),
+      updates: updates.map(({ link: _link, ...notice }) => notice)
+    }))
+  }
+
+  private save() {
+    this.volatile = !this.runtime.vault.write('sites', this.sites)
+    this.events.changed()
+    this.schedule()
+  }
+
+  action(input: unknown): { ok: boolean; message: string } {
+    const parsed = actionSchema.safeParse(input)
+    const fail = (message: string) => ({ ok: false, message })
+    const ok = (message: string) => ({ ok: true, message })
+    if (!parsed.success || this.stopped) return fail('网站设置无效，请检查后重试。')
+    if (this.locked) return fail(this.warning!)
+    const data = parsed.data
+    if (data.action === 'add' || data.action === 'edit') {
+      const existing = data.action === 'edit' ? this.sites.find(site => site.id === data.id) : undefined
+      const url = data.action === 'add' ? websiteUrl(data.url) : existing?.url
+      if (!url) return fail('请填写 HTTPS 通知列表地址，不要包含账号、密钥、登录票据或跳转地址。')
+      if (existing && this.busy(existing)) return fail(new WebsiteError('busy').message)
+      if (!existing && this.sites.some(site => site.url === url)) return fail('已添加该网址，请直接编辑现有网站。')
+      const keywords = [...new Set(data.keywords.split(/[,，、;；\n]/).map(word => word.trim()).filter(Boolean))]
+      if (keywords.length > 20) return fail('最多设置 20 个关键词。')
+      const fields = { url, keywords, name: data.name || new URL(url).hostname, intervalMinutes: data.intervalMinutes, details: data.details }
+      if (existing) {
+        Object.assign(existing, fields)
+        this.save()
+        return ok('已更新网站设置，将对后续通知生效。')
+      }
+      const site: Site = { ...fields, id: randomUUID(), session: 'none', updates: [], seen: [] }
+      this.sites.unshift(site)
+      this.save()
+      void this.run([site])
+      return ok('网站已添加，正在读取通知列表。')
+    }
+    const site = this.sites.find(row => row.id === data.id)
+    if (!site) return fail('没有找到这个网站。')
+    if (data.action === 'remove' || data.action === 'clear') {
+      try {
+        this.runtime.browser.clear(site.id)
+      } catch {
+        return fail('无法清除本机加密登录，请检查目录权限并重试。')
+      }
+      // Replacing the object also invalidates late results of an outstanding check or sign-in.
+      this.sites = data.action === 'remove' ? this.sites.filter(row => row !== site) :
+        this.sites.map(row => row !== site ? row : {
+          ...site, requiresLogin: true, session: 'none', lastError: '已清除本机登录，自动检查已暂停。'
+        })
+      this.save()
+      if (this.volatile) return fail('已清除登录，但网站设置未能保存，请检查本机加密和目录权限。')
+      return ok(data.action === 'remove' ? '已移除网站和本机登录。' : '已清除该网站的本机登录。')
+    }
+    if (this.busy(site)) return fail(new WebsiteError('busy').message)
+    const link = data.action === 'open' ? site.updates.find(item => item.id === data.itemId)?.link : undefined
+    if (data.action === 'open' && !link) return fail('没有找到这条通知。')
+    void this.browse(site, link)
+    return ok(link ? '已请求打开原文。' : '请核对窗口顶部的域名，完成登录后关闭窗口，助手会自动检查。')
+  }
+
+  private busy(site: Site) {
+    return this.checks.has(site.id) || this.windows.has(site.id)
+  }
+
+  private active(site: Site) {
+    return !this.stopped && this.sites.includes(site)
+  }
+
+  private async browse(site: Site, link?: string) {
+    this.windows.add(site.id)
+    this.events.changed()
+    try {
+      await this.runtime.browser.open(site, link)
+      this.windows.delete(site.id)
+      if (!link && this.active(site)) await this.run([site], true)
+    } catch (error) {
+      if (this.active(site)) {
+        site.lastError = this.error(error).message
+        this.save()
+      }
+    } finally {
+      this.windows.delete(site.id)
+      if (!this.stopped) this.events.changed()
+      this.schedule()
+    }
+  }
+
+  has(sourceId?: unknown): boolean {
+    return this.sites.some(site => sourceId === undefined || site.id === sourceId)
+  }
+
+  check(sourceId: unknown, changes: string[]): Promise<number> {
+    return this.run(this.sites.filter(site => sourceId === undefined || site.id === sourceId), false, changes)
+  }
+
+  private async run(sites: Site[], login = false, batch?: string[]): Promise<number> {
+    let failed = 0
+    const changes = batch ?? []
+    for (const site of sites) {
+      if (!this.active(site)) continue
+      if (this.busy(site)) { failed++; continue }
+      this.checks.add(site.id)
+      this.events.changed()
+      try {
+        const count = await this.sync(site, login)
+        if (count && this.active(site)) changes.push('网站有 ' + count + ' 条新通知')
+      } catch (error) {
+        if (!this.active(site)) continue
+        failed++
+        const failure = this.error(error)
+        site.lastError = failure.message
+        if (failure.kind === 'login' || failure.kind === 'locked') {
+          if (!site.requiresLogin) changes.push('网站登录需要重新确认')
+          site.requiresLogin = true
+        }
+      } finally {
+        this.checks.delete(site.id)
+        if (this.active(site)) {
+          site.lastAttempt = this.events.clock()
+          this.save()
+        }
+      }
+    }
+    if (!batch && !this.stopped && changes.length) this.events.publish(changes)
+    return failed
+  }
+
+  private error(err: unknown): WebsiteError {
+    return err instanceof WebsiteError ? err : new WebsiteError('network')
+  }
+
+  private async sync(site: Site, login: boolean): Promise<number> {
+    const { browser, summarize } = this.runtime
+    const rows = websiteRows(await browser.read(site), site.url)
+    const active = () => this.active(site)
+    if (!active()) return 0
+    const first = site.lastSyncAt === undefined
+    const fresh = rows.filter(row => !site.seen.includes(row.id))
+    const batch = first ? rows : fresh.slice(0, site.details ? 5 : 100)
+    const next: StoredNotice[] = first ? baseline(rows, site) : []
+    if (!first) {
+      for (const row of batch) {
+        if (!active()) return 0
+        const notice = await readNotice(browser, site, row, summarize, active)
+        if (notice) next.push(notice)
+      }
+    }
+    if (!active()) return 0
+    if (login || site.session !== 'none') site.session = await browser.remember(site)
+    if (!active()) return 0
+    site.updates = [...next, ...site.updates].slice(0, 20)
+    site.seen = [...batch.map(row => row.id), ...site.seen].slice(0, 500)
+    site.lastSyncAt = this.events.clock()
+    delete site.requiresLogin
+    delete site.lastError
+    return first ? 0 : next.length
+  }
+
+  start() {
+    this.started = true
+    this.schedule()
+  }
+
+  private schedule() {
+    if (this.timer) clearTimeout(this.timer)
+    if (!this.started || this.stopped) return
+    const now = this.events.clock()
+    const due = (site: Site) => Math.min(site.lastAttempt ?? 0, now) + site.intervalMinutes * 60_000
+    const enabled = this.sites.filter(site => site.intervalMinutes && !site.requiresLogin && !this.busy(site))
+    if (!enabled.length) return
+    const delay = Math.max(0, Math.min(...enabled.map(due)) - now)
+    this.timer = setTimeout(() => {
+      void this.run(enabled.filter(site => due(site) <= this.events.clock() && !site.requiresLogin))
+    }, delay)
+  }
+
+  stop() {
+    this.stopped = true
+    if (this.timer) clearTimeout(this.timer)
+    this.runtime.browser.stop()
+  }
+}

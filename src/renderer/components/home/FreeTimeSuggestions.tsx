@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import type { ScheduleRecommendation, ScheduleRecommendations } from '@shared/ipc-contracts'
-import { formatRange, startOfDay } from '@shared/time-kit'
+import { addDays, formatRange, overlapsWith, startOfDay } from '@shared/time-kit'
+import { ErrandPlans, ErrandSuggestion } from '../../context/ErrandSuggestion'
 import { WIDGET_META } from '../../home-layout'
 import Icon from '../Icon'
 import '../../styles/free-suggestions.css'
@@ -60,6 +61,23 @@ export default function FreeTimeSuggestions({ now, openDetail }: FreeTimeSuggest
     }
   }
 
+  // Keep errand text local even when the other suggestions come from a remote model.
+  const plans = React.useContext(ErrandPlans)
+  const until = addDays(startOfDay(now), 2)
+  const errands: Array<{ id: string; title: string; startAt: number; endAt: number }> = []
+  const booked = []
+  for (const [id, plan] of plans) {
+    if (plan.kind === 'booked') booked.push(plan.event)
+    if (plan.kind === 'gap' && plan.booking.startAt < until) errands.push(plan.booking)
+    if (plan.kind === 'route' && plan.depart < until) {
+      errands.push({ id, title: plan.title, startAt: plan.depart, endAt: plan.endAt })
+    }
+  }
+  errands.sort((a, b) => a.startAt - b.startAt)
+  const reserved = [...errands, ...booked]
+  const ideas = result?.items.filter(item =>
+    added[item.id] || !reserved.some(slot => slot.title === item.title || overlapsWith(slot, item))
+  )
   const meta = WIDGET_META.free
   return (
     <>
@@ -73,18 +91,30 @@ export default function FreeTimeSuggestions({ now, openDetail }: FreeTimeSuggest
         </button>
       </header>
       <div className="recommendation-list-wrap" aria-busy={loading}>
+        {errands.length > 0 && (
+          <ul className="recommendation-list" aria-label="待办安排建议">
+            {errands.map(({ id, title }) => (
+              <li key={id} className="recommendation-row">
+                <div className="recommendation-copy">
+                  <strong>{title}</strong>
+                  <ErrandSuggestion id={id} />
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
         <p className="recommendation-caption" role="status">
           {loading ? '正在根据近期日程查找合适的安排…' : result && (
             result.source === 'deepseek' ? 'DeepSeek 推荐 · 今明两天' : '本地推荐 · 今明两天'
           )}
         </p>
         {error && <p className="recommendation-error" role="alert">{error}</p>}
-        {result && result.items.length === 0 && !loading && (
+        {ideas?.length === 0 && !errands.length && !loading && (
           <p className="recommendation-empty">今明两天暂无合适的可添加安排。</p>
         )}
-        {result && result.items.length > 0 && (
+        {ideas && ideas.length > 0 && (
           <ul className="recommendation-list" aria-label="可加入日程的建议">
-            {result.items.map(item => {
+            {ideas.map(item => {
               const eventId = added[item.id]
               const pending = adding === item.id
               const expired = !eventId && item.startAt < now

@@ -644,6 +644,8 @@ test('保留首页草稿，分层退出快捷菜单，最小窗口仍可输入�
     await expect(button('展开输入框')).toBeFocused()
 
     await page.keyboard.press('Control+2')
+    // A morning plan can already be in the conversation even with scheduled check-ins disabled.
+    await button('新对话').click()
     const prompt = page.locator('.prompt-chips button').first()
     await prompt.click()
     await expect(page.getByLabel('对话输入框')).toHaveValue(await prompt.innerText())

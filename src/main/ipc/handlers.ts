@@ -74,7 +74,7 @@ function throwWith(message: string): never {
   throw new Error(message)
 }
 
-export function registerIpcHandlers(ctx: AppContext): void {
+export function registerIpcHandlers(ctx: AppContext, mainContents?: () => Electron.WebContents | undefined): void {
   registerTravelHandlers(ctx)
   const presence: { value: PresenceState } = { value: 'foreground' }
 
@@ -723,6 +723,13 @@ export function registerIpcHandlers(ctx: AppContext): void {
   )
 
   ipcMain.handle(IPC_CHANNELS.connectorsAddFeed, (_event, input: unknown) => ctx.connectors.addFeed(input))
+
+  ipcMain.handle(IPC_CHANNELS.connectorsWebsite, (event, input: unknown) => {
+    if (event.sender !== mainContents?.() || event.senderFrame !== event.sender.mainFrame) {
+      throw new Error('请在主窗口管理网站监听。')
+    }
+    return ctx.connectors.website(input)
+  })
 
   ipcMain.handle(IPC_CHANNELS.connectorsRemoveFeed, (_event, feedId: unknown) =>
     ctx.connectors.removeFeed(feedId)
