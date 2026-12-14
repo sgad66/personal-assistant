@@ -5,6 +5,7 @@ import type { PresetId } from '@shared/ai/preset-catalog'
 import type { ParseRequest, ParseResult } from '@shared/parse/types'
 import type { FocusGraph } from '@shared/focus-graph'
 import type { DeliveryOutput } from './delivery-model'
+import type { DesktopReviewItem } from './monitor-model'
 
 export type {
   ConversationContext,
@@ -52,8 +53,10 @@ export interface ParseCallOptions {
 }
 
 export interface ITextUnderstandingProvider {
+  reviewDesktop?(items: readonly DesktopReviewItem[]): Promise<number[] | undefined>
   matchWebsite?(keywords: string[], titles: string[]): Promise<number[] | undefined>
   summarizeWebsite?(text: string): Promise<{ summary: string; important: boolean } | undefined>
+  summarizeEmail?(text: string): Promise<import('@shared/connectors').EmailDigest | undefined>
   generateFocusGraph?(input: string): Promise<Result<FocusGraph>>
   generateReview?(system: string, input: string): Promise<Result<string>>
   extractDeliveries?(input: string | DeliveryReview): Promise<Result<DeliveryOutput>>

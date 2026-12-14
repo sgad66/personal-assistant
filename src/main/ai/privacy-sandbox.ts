@@ -16,8 +16,10 @@ function scrub<T>(value: T): T {
 export function protectedCloudText(provider: ITextUnderstandingProvider): ITextUnderstandingProvider {
   return {
     parse: (request, options) => provider.parse(scrub(request), options),
+    reviewDesktop: provider.reviewDesktop && (items => provider.reviewDesktop!(scrub(items))),
     matchWebsite: provider.matchWebsite && ((keywords, titles) => provider.matchWebsite!(scrub(keywords), scrub(titles))),
     summarizeWebsite: provider.summarizeWebsite && (text => provider.summarizeWebsite!(scrub(text))),
+    summarizeEmail: provider.summarizeEmail && (text => provider.summarizeEmail!(scrub(text))),
     generateFocusGraph: provider.generateFocusGraph && (input => provider.generateFocusGraph!(scrub(input))),
     generateReview: provider.generateReview && ((system, input) => provider.generateReview!(system, scrub(input))),
     recommend: provider.recommend && (request => provider.recommend!(scrub(request))),

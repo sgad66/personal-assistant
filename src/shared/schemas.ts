@@ -284,6 +284,7 @@ export const monitorSettingsPatchSchema = z
     screenWatchEnabled: z.boolean(),
     intervalMinutes: z.number().int().min(1).max(60),
     autoSchedule: z.boolean(),
+    assistantReview: z.boolean(),
     checkinEnabled: z.boolean(),
     checkinTimes: z.array(careClockSchema).min(1).max(6)
   })

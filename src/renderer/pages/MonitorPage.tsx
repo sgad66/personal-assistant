@@ -1,11 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import {
   STATION_INTERVALS, STATION_NOTIFICATIONS, type ConnectorActionResult, type ConnectorsView,
-  type EmailUpdate, type FeedStatusView, type WechatLatest, type WeReadAccount
+  type FeedStatusView, type WechatLatest, type WeReadAccount
 } from '@shared/connectors'
 import { events, repoEvent, repositoryFeed, type RepoEvent } from '@shared/monitor-source'
 import Icon from '../components/Icon'
-import EmailConnectForm from '../components/EmailConnectForm'
+import EmailMonitor from '../components/EmailMonitor'
 import WebsiteMonitor from '../components/WebsiteMonitor'
 import { StationAdd, StationHeading, StationToolbar, type StationSection } from '../components/StationControls'
 import StationSourceEditor from '../components/StationSourceEditor'
@@ -42,114 +42,6 @@ function SourceHeader({ wechat, count, kind, disabled, onChange }: {
         aria-pressed={kind === k} disabled={disabled} onClick={() => onChange(k)}>{k}</button>)}
     </div>}
   </>
-}
-
-function EmailMonitor({ view, disabled, onView, hidden, updates, searching }: {
-  view: ConnectorsView
-  hidden: boolean
-  updates: readonly EmailUpdate[]
-  searching: boolean
-  disabled: boolean
-  onView: (view: ConnectorsView) => void
-}): React.ReactElement {
-  const [adding, setAdding] = useState(false)
-  const [editing, setEditing] = useState('')
-  const [removing, setRemoving] = useState(false)
-  const [expanded, setExpanded] = useState(false)
-  const [pending, setPending] = useState(false)
-  const [notice, setNotice] = useState<{ ok: boolean; message: string; checkedAt?: number }>()
-  const mail = view.items.find(item => item.id === 'email')
-  const account = mail?.account ?? ''
-  const busy = pending || disabled
-  const api = window.pa.connectors
-
-  async function run(action: () => Promise<ConnectorActionResult>) {
-    setPending(true)
-    setNotice(undefined)
-    try {
-      const result = await action()
-      onView(result.view)
-      const next = result.view.items.find(item => item.id === 'email')
-      if (!result.ok || !adding) setNotice({ ok: result.ok, message: result.message, checkedAt: next?.lastSyncAt })
-      if (result.ok) {
-        setAdding(false)
-        setEditing('')
-        setRemoving(false)
-        if (!next?.account) setExpanded(false)
-      }
-    } catch {
-      setNotice({ ok: false, message: '邮箱操作失败，请稍后重试。', checkedAt: mail?.lastSyncAt })
-    } finally {
-      setPending(false)
-    }
-  }
-
-  return <section className="station-box station-email" aria-label="邮件监测" hidden={hidden}>
-    <div className="station-foot">
-      <StationHeading icon="mail" count={mail?.account ? 1 : 0}>邮件监测</StationHeading>
-      {!mail?.account && <StationAdd label="邮箱" open={adding} disabled={busy}
-        toggle={() => { setAdding(!adding); setNotice(undefined) }}/>}
-    </div>
-    {mail?.account && <div className="station-account">
-      <div className="station-foot">
-        <h3>{mail.account}<small className={mail.lastError ? 'is-error' : 'is-on'}>{mail.lastError ? '检查失败' : '已连接'}</small></h3>
-        <div className="station-actions">
-          {removing ? <>
-            <button className="btn btn-quiet btn-sm" disabled={busy} onClick={() => setRemoving(false)}>取消</button>
-            <button className="btn btn-quiet btn-sm" disabled={busy} onClick={() => void run(() => api.disconnect('email'))}>确认断开邮箱</button>
-          </> : <>
-            <button className="btn btn-quiet btn-sm" disabled={busy || editing === account} onClick={() => void run(() => api.checkFeeds('email'))}>
-              <Icon name="search" size={16}/>{pending && !editing ? '检查中…' : '检查新邮件'}
-            </button>
-            <button className="icon-button" title="更新邮箱授权码" aria-label="更新邮箱授权码" disabled={busy}
-              aria-expanded={editing === account} onClick={() => { setEditing(editing === account ? '' : account); setNotice(undefined) }}>
-              <Icon name="pencil" size={16}/>
-            </button>
-            <button className="icon-button" title="断开邮箱" aria-label="断开邮箱" disabled={busy}
-              onClick={() => { setEditing(''); setRemoving(true); setNotice(undefined) }}><Icon name="trash" size={16}/></button>
-          </>}
-        </div>
-      </div>
-      <p>{mail.detail}</p>
-      <p>{mail.lastSyncAt ? '最近检查 ' + date(mail.lastSyncAt) : '尚未检查'} · 已收 {mail.received} 封</p>
-      {mail.lastError && <p role="alert">{mail.lastError}</p>}
-      {editing === mail.account && <form className="station-editor" onSubmit={event => {
-        event.preventDefault()
-        const password = String(new FormData(event.currentTarget).get('password') ?? '')
-        void run(() => api.editSource({ kind: 'email', account: editing, password }))
-      }}>
-        <div className="station-fields">
-          <label>新授权码 / 应用密码<input autoFocus required name="password" type="password" maxLength={1024}
-            disabled={busy} autoComplete="new-password" placeholder="验证成功后替换，保留已收记录"/></label>
-          <div className="station-actions">
-            <button className="btn btn-primary btn-sm" disabled={busy}>{pending ? '验证中…' : '验证并保存'}</button>
-            <button type="button" className="btn btn-quiet btn-sm" disabled={busy}
-              onClick={() => { setEditing(''); setNotice(undefined) }}>取消</button>
-          </div>
-        </div>
-      </form>}
-      {removing && <p>断开后会停止收信并清除本站的邮件摘要，原邮箱中的邮件会保留。</p>}
-    </div>}
-    {!mail?.account && !adding && <p className="station-empty">连接邮箱，查看新邮件的主题、发件人和时间。</p>}
-    {!mail?.account && adding && <div className="station-account">
-      <p>按监控站设置检查连接后的新邮件。显示最近 20 封的主题、发件人和时间，不下载正文和附件。</p>
-      <EmailConnectForm presets={view.emailPresets} disabled={busy}
-        onConnect={input => void run(() => api.connectEmail({ ...input, stationOnly: true }))}>
-        <button className="btn btn-primary" disabled={busy}>{pending ? '正在连接…' : '连接邮箱'}</button>
-      </EmailConnectForm>
-    </div>}
-    {notice && notice.checkedAt === mail?.lastSyncAt && (!mail?.lastError || removing || editing) &&
-      <p role={notice.ok ? 'status' : 'alert'}>{notice.message}</p>}
-    {!!updates.length && <div className="station-mail-list">
-      {(searching || expanded ? updates : updates.slice(0, 2)).map(({ subject, sender, time }, i) =>
-        <article key={i}>
-          <div><strong>{subject}</strong><p>{sender}</p></div>
-          <time>{date(time)}</time>
-        </article>)}
-      {!searching && updates.length > 2 && <button className="btn btn-quiet btn-sm" aria-expanded={expanded}
-        onClick={() => setExpanded(!expanded)}>{expanded ? '收起' : '查看最近 ' + updates.length + ' 封'}</button>}
-    </div>}
-  </section>
 }
 
 function WechatQuery({ accounts, publishers, articles, hidden, onSaved }: {
@@ -571,7 +463,8 @@ export default function MonitorPage(): React.ReactElement {
       </section>
       <WechatQuery accounts={view.weReadAccounts} publishers={results.publishers} articles={view.articles} onSaved={savedSource}
         hidden={!publishersVisible}/>
-      <EmailMonitor view={view} disabled={busy} onView={reveal} updates={results.messages ?? []}
+      <EmailMonitor key={view.items.find(item => item.id === 'email')?.account ?? ''} view={view}
+        disabled={busy} onView={reveal} updates={results.messages ?? []}
         hidden={!messagesVisible} searching={searching}/>
     </div>}
     <div hidden={searching || (active !== 'all' && active !== 'plugins')}><PluginTools type="workflow"/></div>

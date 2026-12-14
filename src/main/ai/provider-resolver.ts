@@ -27,7 +27,10 @@ import type {
 import { extractJson, LlmProvider, SYSTEM_PROMPT } from '../providers/llm-provider'
 import { GOAL_ADVICE_PROMPT, GOAL_PLAN_PROMPT, goalAdviceInput, goalAdviceSchema, goalPlanSchema } from '../providers/goal-model'
 import { deliveryMessages, deliverySchema } from '../providers/delivery-model'
+import { desktopReviewMessages, desktopReviewSchema, type DesktopReviewItem } from '../providers/monitor-model'
 import { WEBSITE_SUMMARY_PROMPT, websiteMatchesSchema, websiteSummarySchema, websiteTitleMessages } from '../providers/website-model'
+import { EMAIL_SUMMARY_PROMPT } from '../providers/email-model'
+import { emailDigest } from '@shared/connectors'
 import { AsrProvider } from '../providers/asr-provider'
 import { OcrProvider } from '../providers/ocr-provider'
 import { localMedia } from '../providers/local-media'
@@ -139,6 +142,11 @@ export class LocalTextProvider implements ITextUnderstandingProvider {
     return this.requestJson(...deliveryMessages(input), deliverySchema, 1600)
   }
 
+  async reviewDesktop(items: readonly DesktopReviewItem[]) {
+    const result = await this.requestJson(...desktopReviewMessages(items), desktopReviewSchema, 300)
+    return result.ok ? result.data.keep : undefined
+  }
+
   async matchWebsite(keywords: string[], titles: string[]) {
     const result = await this.requestJson(...websiteTitleMessages(keywords, titles), websiteMatchesSchema, 350)
     return result.ok ? result.data.matches : undefined
@@ -146,6 +154,11 @@ export class LocalTextProvider implements ITextUnderstandingProvider {
 
   async summarizeWebsite(text: string) {
     const result = await this.requestJson(WEBSITE_SUMMARY_PROMPT, text, websiteSummarySchema, 350)
+    return result.ok ? result.data : undefined
+  }
+
+  async summarizeEmail(text: string) {
+    const result = await this.requestJson(EMAIL_SUMMARY_PROMPT, text, emailDigest, 450)
     return result.ok ? result.data : undefined
   }
 

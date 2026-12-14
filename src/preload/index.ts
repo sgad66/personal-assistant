@@ -367,6 +367,7 @@ const api: PaBridge = {
     getView: () => ipcRenderer.invoke(IPC_CHANNELS.connectorsGetView) as Promise<ConnectorsView>,
     connectEmail: (input: EmailConnectInput) =>
       ipcRenderer.invoke(IPC_CHANNELS.connectorsConnectEmail, input) as Promise<ConnectorActionResult>,
+    searchEmail: input => ipcRenderer.invoke(IPC_CHANNELS.connectorsSearchEmail, input),
     connectFeishu: (input: FeishuConnectInput) =>
       ipcRenderer.invoke(IPC_CHANNELS.connectorsConnectFeishu, input) as Promise<ConnectorActionResult>,
     addFeed: (input: FeedAddInput) =>

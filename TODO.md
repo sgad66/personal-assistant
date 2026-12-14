@@ -4,10 +4,8 @@
 
 | 编号 | 状态与依据 | 下次处理入口及验收条件 |
 | --- | --- | --- |
-| MAIL-2 | 邮件监测会话 · 进行中 | `shared/connectors.ts`、`connector-service.ts`、IPC。支持多发件人、无匹配仍推进游标、只读历史检索，保留原收件箱行为。 |
-| MAIL-3 | 邮件监测会话 · 待 2 | `MonitorPage.tsx`、`station-search.ts`。连接和已连接时能指定发件人，可检索主题、姓名和地址并从结果选择。 |
-| MAIL-4 | 邮件监测会话 · 待 3 | `tests/integration/connectors.spec.ts`、监控站组件与桌面测试。核对重启、过滤、检索与提醒隔离，执行项目验证。 |
-| SCAN-3 | 桌面误报会话 · 进行中 | `monitor-service.ts`、`ipc-contracts.ts`、`VisionSettings.tsx`。在设置核对原有疑似文件日程，复用原详情和删除确认，隔离资料验证后跑项目检查。 |
+| MAIL-4 | 邮件监测会话 · 进行中 | `tests/integration/connectors.spec.ts`、监控站组件与桌面测试。核对重启、过滤、检索、AI 与提醒隔离，执行项目验证。 |
+| SCAN-5 | 待可启动 Electron 的环境 | 用隔离资料运行 `npm run e2e -- tests/e2e/desktop.spec.ts -g 桌面识别 --trace=off`，复核窄窗和旧误报删除。当前 Electron 启动即退出 0x80000003。 |
 | WS-T3 | 同站多主题 · 待可启动 Electron 的环境 | 独立资料下运行 `npm run e2e -- tests/e2e/website-monitor.spec.ts tests/e2e/monitor-station.spec.ts --trace=off` 核对登录、重启和窄窗。当前 Electron 加载前即退出，单跑版本命令同为 0x80000003。 |
 | UI-N2 | 在合并前 230a368 和合并版复现 | `tests/e2e/desktop.spec.ts` 的「从选中周」用例在 374×349 下小窗入口只显示约 29%。核查 `profile-nav.css`、`topbar-layout.css`，确保工具区完整可见。 |
 | MAIL-1 | 邮箱排障 · 待实际重连 | 已开启 IMAP 且使用客户端授权码；错误分类已补齐。重启后重新连接，按新提示核对认证、客户端权限或安全策略；未使用真实凭据实测。 |

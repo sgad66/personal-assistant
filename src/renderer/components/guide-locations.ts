@@ -114,7 +114,7 @@ export const locations: Record<Topic, Location[]> = {
     ['.station-websites .station-add', '网站监听', '点加号添加通知列表。在已有网站下点「添加主题」，共用登录和检查频率。'],
     ['.station-box[aria-label="仓库与订阅"] .station-add', '仓库与订阅', '点加号添加 GitHub 仓库或公开订阅地址。'],
     ['.station-wechat .station-add', '微信公众号', '点加号输入公众号全称，在账号旁查询最新推文。'],
-    ['.station-email .station-add', '邮件监测', '从这里添加邮箱，连接后可以检查新邮件。'],
+    ['.station-email > .station-foot', '邮件监测', '连接邮箱后可指定发件人、检索收件箱，并开启 AI 整理新邮件。'],
     ['[data-guide="market"]', '插件市场', '查找和管理监控插件，也可复制开发文档交给 AI。'],
     ['.page-top .station-actions .btn-ghost', '导入监控插件', '选择 .monitor.js 文件，核对来源和权限后确认。'],
     ['.station-box[aria-label="我的插件"] h2', '我的插件', '第一次监测会建立对照结果。以后可在这里查看新动态。'],

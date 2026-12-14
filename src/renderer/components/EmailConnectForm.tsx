@@ -1,5 +1,5 @@
 import React, { useState } from 'react'
-import type { EmailConnectInput, EmailProviderPreset } from '@shared/connectors'
+import { splitEmailSenders, type EmailConnectInput, type EmailProviderPreset } from '@shared/connectors'
 
 export default function EmailConnectForm({ presets, disabled, onConnect, children }: {
   presets: readonly EmailProviderPreset[]
@@ -18,6 +18,7 @@ export default function EmailConnectForm({ presets, disabled, onConnect, childre
       provider: preset.id,
       email: String(data.get('email')).trim(),
       password: String(data.get('password')),
+      ...(data.has('senders') ? { senders: splitEmailSenders(String(data.get('senders'))), useAssistant: data.has('useAssistant') } : {}),
       ...(preset.custom ? { host: String(data.get('host')).trim(), port: Number(data.get('port')) } : {})
     })
   }}>

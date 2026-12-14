@@ -48,7 +48,11 @@ export function searchStation(view: ConnectorsView, query: string) {
     }
   }
   const mail = view.items.find(item => item.id === 'email')
-  const messages = matches([mail?.account ?? ''], view.emailUpdates ?? [], row => [row.subject, row.sender])
+  const account = [mail?.account ?? '']
+  const messages = matches(account, view.emailUpdates ?? [], row => [
+    row.subject, row.sender, row.senderAddress, row.digest?.category, row.digest?.summary,
+    row.digest?.deadline, ...(row.digest?.actions ?? [])
+  ]) ?? (matches(account, view.emailSenders ?? [], address => [address]) ? [] : undefined)
   const plugins = (view.plugins ?? []).flatMap(plugin => {
     const items = matches([plugin.name, plugin.url], plugin.items, row => [row.title, row.link])
     return items ? [{ ...plugin, items }] : []

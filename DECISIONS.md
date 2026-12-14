@@ -44,6 +44,8 @@
 | WS 筛选 | 同一规范化列表网址共用站点 ID、登录、轮询、正文与助手开关、已见记录。旧关键词和 AI 缓存归入首个主题。各主题独立执行关键词或语义筛选，统一全半角和空白，兼容省略「年」和「的通知」。改关键词时重新检查已有标题，保留已推送历史。每主题最多 3 条已有预览、共 20 条记录。重叠命中只读一次详情、存一条带主题标记的通知并计一次新增。最近 3 条列表标题另存于加密记录。 | `website-monitor.ts`、`website-notices.ts`、`WebsiteMonitor.tsx` |
 | MON | 四类内置监控在宽窗双列概览，可选单类放大，插件另列。检索只筛本机已有来源和内容，先匹配来源再匹配同一条动态，不触发请求，切换分类保留表单。用 Ctrl+F 进入搜索，保留 Ctrl+K 打开对话。 | `MonitorPage.tsx`、`monitor-page.css`、`station-search.ts` |
 | MON 编辑 | 公众号全称参与身份核验，只改本地备注。订阅同地址修改保留进度，更换地址或事件需确认并建立独立记录，阻止覆盖已有来源。邮箱更新授权码只读验证已连接的同一账号，成功后保留 UID、收信方式与摘要，失败或断开时放弃替换。 | `connectors.editSource`、`StationSourceEditor.tsx`、`connector-service.ts` |
+| MAIL | 发件人按完整地址忽略大小写匹配，空名单为全部。先过滤再保留最近 20 封，未命中仍推进 UID，原消息接入另计入箱量。手动检索收件箱用单独的只读连接按发件人或主题查最近 20 条命中，不落盘、不推进进度、不触发提醒。 | `connector-service.ts`、`shared/connectors.ts` |
+| MAIL-AI | 每邮箱明确开启后，仅整理本轮保留的匹配新信。只读正文文本，屏蔽疑似登录信息并脱敏，复用助手当下文字通道，不进对话、不执行邮件指令。模型在后台串行返回类别、要点、行动和原文期限，正文不存监控站。隐私跳过、模型失败和完成都不额外通知。 | `email-ai.ts`、`monitor-excerpt.ts`、`email-model.ts` |
 | D17 | 字体偏好独立于主题，默认继承每个主题原有字族。四种可选方案组合本机中西文字体，样本和实际界面复用相同字族。代码与配置编辑保留等宽。 | `shared/ui/font-presets.css`、`renderer/font-presets.ts` |
 | D18 | 专注预览以时间与事项为主，自定义分钟和步骤按需显示。待办、续做和日程用原生对话框，避免列表把计时挤出画面。计时中以暂停和继续为主，浮窗入口移到左上，星云以轨道表达进度，保留无障碍进度值。 | `renderer/pages/FocusPage.tsx`、`renderer/styles/focus-*.css` |
 | D19 | 监控插件 v1 用带 JSON 清单的单个 .monitor.js。宿主只请求声明的公开 HTTPS 地址，拒绝跳转。QuickJS WASM 在独立 worker 中编译与运行，限制内存和时间，只传入响应文本和 URL，输出按记录契约校验。插件独立保存在 connectors.json，共用 D16 的调度、未读和通知。首轮建立基线，按 ID 比较标题和链接，失败保留旧结果。 | monitor-plugin、monitor-worker、connector-service |
@@ -59,4 +61,4 @@
 | A4 | 多图按选择顺序暂存，沿用 IPC 每条最多 6 个部分的限制，窄窗按三列排。PNG 在识别分辨率内不转 JPEG。来源框随图片缩放并按原图及同名行次定位。 | `InputBar.tsx`、`chat-attachment.ts`、`SourceProof.tsx`、`source-evidence.ts` |
 | A5 | 明确询问日历或空档时，本地文字通道按需取完整有效日程，按所问日期、星期或时段查交集。仅截止项按截止点展示，不占用空档。保留云端和普通对话原有的近期摘要范围。 | `readLocalSchedule`、`isLocalCalendarQuestion`、`tests/integration/context.spec.ts` |
 | CF | 优先事项保留所选时段，另一项保留时长，在优先事项结束后搜索 7 天内每天 08–21 时的空档，和相邻安排间隔至少 10 分钟。多个重叠项时可一起保留已有时段并移动本次安排。已开始、仅截止、关联出行和同步冲突项不作为自动移动对象。建议绑定一次确认凭证，确认时查验原日程和空档。双项变更在日程仓库一次写入，同时更新提醒。 | `conflict-slots.ts`、`schedule-service.ts`、`conversation-orchestrator.ts` |
-| SCAN | 桌面扫描在入箱、查重和解析前按行排除文件元数据。视觉模型可能把修改时间写成新任务，发现列表后仅用剩余正文重解析，写入前再检查候选。保留含附件名的真实要求，不改聊天与主动上传。历史条目只列出桌面监听生成、仍有效且未标记完成的疑似文件行，沿用原详情与二次确认，不自动删除。 | `monitor-service.ts`、`shared/monitor/`、`VisionSettings.tsx` |
+| SCAN | 桌面扫描在入箱和解析前排除文件元数据，混合画面仅重解析剩余正文。默认由已接入的文字模型复核去重后的候选，只提交脱敏标题和时间，模型只能选序号。复核失败或连接切换可重扫，不直接写入。关闭复核或无可用模型沿用本机筛选。历史只列出桌面监听生成、仍有效且未完成的疑似文件行，详情确认后才删除。 | `monitor-service.ts`、`assistant-review.ts`、`shared/monitor/`、`VisionSettings.tsx` |

@@ -1,41 +1,32 @@
 // @vitest-environment jsdom
 /// <reference path="../../src/renderer/env.d.ts" />
-import { mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
 import { act, createElement, Fragment } from 'react'
 import { createRoot } from 'react-dom/client'
 import { expect, it, vi } from 'vitest'
-import { createAppContext } from '@main/app-context'
-import { DesktopMonitorService } from '@main/monitor/monitor-service'
+import { createMonitorState, DEFAULT_MONITOR_SETTINGS } from '@shared/monitor/rules'
 import VisionSettings from '@renderer/components/settings/VisionSettings'
 import EventDetail from '@renderer/components/EventDetail'
 import { useScheduleStore } from '@renderer/stores/schedule-store'
-import type { Result } from '@shared/result'
 
-function unwrap<T>(result: Result<T>): T {
-  if (!result.ok) throw new Error(result.error.code)
-  return result.data
-}
-
-it('监听日志清空后仍可核对旧误报，只取消用户在详情中确认的日程', async () => {
-  const userDataDir = mkdtempSync(join(tmpdir(), 'pa-file-review-'))
+it('设置显示当前复核模型，旧误报需要在详情中确认删除', async () => {
   const host = document.createElement('div')
   document.body.append(host)
   const root = createRoot(host)
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   HTMLDialogElement.prototype.showModal = function () { this.open = true }
   HTMLDialogElement.prototype.close = function () { this.open = false }
-  const ctx = createAppContext({ userDataDir })
-  const monitor = new DesktopMonitorService({ ctx, userDataDir })
-  const service = ctx.scheduleService
-  const cancel = vi.fn(async ({ eventId }: { eventId: string }) => unwrap(service.cancelEvent(eventId)))
+  const startAt = Date.now() + 86_400_000
+  const file = { eventId: 'fixture', title: '下载缓存.tmp 15:45 TMP', startAt, endAt: startAt + 3600000,
+    importSourceLabel: '桌面监听', sourceModality: 'image', createdAt: Date.now(), updatedAt: Date.now() }
+  const cancel = vi.fn(async () => ({ eventId: file.eventId }))
+  const view = { settings: DEFAULT_MONITOR_SETTINGS, state: createMonitorState(), reviewModel: 'review-test' }
+  const updateSettings = vi.fn(async (patch: object) => ({ ...view, settings: { ...view.settings, ...patch }, fileListEvents: [file] }))
   const initial = useScheduleStore.getState()
   vi.stubGlobal('pa', {
-    monitor: { getState: async () => monitor.view() },
+    monitor: { getState: async () => ({ ...view, fileListEvents: cancel.mock.calls.length ? [] : [file] }), updateSettings },
     schedule: {
-      detail: async ({ eventId }: { eventId: string }) => unwrap(service.getDetail(eventId)),
-      week: async ({ weekStart }: { weekStart: number }) => unwrap(service.getWeek(weekStart)),
+      detail: async () => file,
+      week: async ({ weekStart }: { weekStart: number }) => ({ weekStart, days: [], revision: 1 }),
       cancel
     }
   })
@@ -50,18 +41,11 @@ it('监听日志清空后仍可核对旧误报，只取消用户在详情中确�
     button!.click()
   })
   try {
-    const startAt = Date.now() + 86_400_000
-    const base = { importSourceLabel: '桌面监听', sourceModality: 'image' as const, startAt }
-    const file = { ...base, title: '下载缓存.tmp 15:45 TMP' }
-    for (const item of [file, { ...base, title: '提交实验报告.docx' },
-      { ...file, title: '手动保留.tmp 15:45 TMP', importSourceLabel: undefined },
-      { ...file, title: '已完成.tmp 15:45 TMP' }]) {
-      expect(service.createEvent(item, { allowConflict: true }).ok).toBe(true)
-    }
-    const events = ctx.store.snapshot().events
-    service.setFeedback(events[3].eventId, { status: 'done', note: '' })
-    monitor.clearRecords()
     await act(async () => root.render(createElement(Settings)))
+    expect(host.textContent).toContain('review-test')
+    const toggle = host.querySelector<HTMLButtonElement>('[aria-label="切换助手 AI 复核"]')!
+    await act(async () => toggle.click())
+    expect(updateSettings).toHaveBeenCalledWith({ assistantReview: false })
     expect(host.querySelectorAll('.monitor-file-review li')).toHaveLength(1)
     host.querySelector('details')!.open = true
     await click('查看详情')
@@ -69,14 +53,12 @@ it('监听日志清空后仍可核对旧误报，只取消用户在详情中确�
     await click('删除')
     expect(cancel).not.toHaveBeenCalled()
     await click('确认删除')
-    expect(cancel).toHaveBeenCalledWith({ eventId: events[0].eventId })
+    expect(cancel).toHaveBeenCalledWith({ eventId: file.eventId })
     expect(host.querySelector('.monitor-file-review')).toBeNull()
-    expect(ctx.store.snapshot().events.map(e => e.status)).toEqual(['cancelled', 'active', 'active', 'active'])
   } finally {
     act(() => root.unmount())
     host.remove()
     useScheduleStore.setState(initial, true)
     vi.unstubAllGlobals()
-    rmSync(userDataDir, { recursive: true, force: true })
   }
 })

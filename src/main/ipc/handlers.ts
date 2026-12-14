@@ -737,6 +737,7 @@ export function registerIpcHandlers(ctx: AppContext, mainContents?: () => Electr
   ipcMain.handle(IPC_CHANNELS.connectorsConnectEmail, (_event, input: unknown) =>
     ctx.connectors.connectEmail(input)
   )
+  ipcMain.handle(IPC_CHANNELS.connectorsSearchEmail, (_event, input: unknown) => ctx.connectors.searchEmail(input))
 
   ipcMain.handle(IPC_CHANNELS.connectorsConnectFeishu, (_event, input: unknown) =>
     ctx.connectors.connectFeishu(input)

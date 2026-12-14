@@ -320,6 +320,7 @@ export const IPC_CHANNELS = {
   connectorsInstallPlugin: 'connectors:install-plugin',
   connectorsManagePlugin: 'connectors:manage-plugin',
   connectorsConnectEmail: 'connectors:connect-email',
+  connectorsSearchEmail: 'connectors:search-email',
   connectorsConnectFeishu: 'connectors:connect-feishu',
   connectorsAddFeed: 'connectors:add-feed',
   connectorsEditSource: 'connectors:edit-source',
@@ -758,6 +759,7 @@ export interface MonitorViewDto {
   readonly settings: DesktopMonitorSettings
   readonly state: DesktopMonitorState
   readonly fileListEvents: readonly Pick<ScheduleEventDetail, 'eventId' | 'title' | 'startAt'>[]
+  readonly reviewModel?: string
   readonly isBackground: boolean
   readonly visionReady: boolean
   readonly nextCheckinLabel?: string
@@ -1058,6 +1060,7 @@ export interface PaBridge {
     managePlugin(id: string, action: 'pause' | 'resume' | 'remove'): Promise<ConnectorActionResult>
     getView(): Promise<ConnectorsView>
     connectEmail(input: EmailConnectInput): Promise<ConnectorActionResult>
+    searchEmail(input: import('./connectors').EmailSearchInput): Promise<import('./connectors').EmailSearchResult>
     connectFeishu(input: FeishuConnectInput): Promise<ConnectorActionResult>
     addFeed(input: FeedAddInput): Promise<ConnectorActionResult>
     editSource(input: import('./connectors').StationSourceEdit): Promise<ConnectorActionResult>

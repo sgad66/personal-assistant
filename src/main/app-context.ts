@@ -278,16 +278,18 @@ export function createAppContext(options: AppContextOptions): AppContext {
   })
 
   const concierge = new ConciergeService(store, scheduleService, notice => events.emit('concierge-notice', notice))
-  // The default path stays local. Only opted-in sites use the live text channel, without chat history.
+  // Only opted-in sources use the current text channel, without chat history.
+  const stationAssistant = () => {
+    const text = registry.current().text
+    return text.kind === 'ready' && 'parse' in text.provider ? text.provider : undefined
+  }
   const websiteText = new LocalTextProvider(localAi)
   const connectors = new ConnectorService({
+    emailAssistant: stationAssistant,
     website: options.website && {
       ...options.website,
       summarize: text => websiteText.summarizeWebsite(text),
-      assistant: () => {
-        const text = registry.current().text
-        return text.kind === 'ready' && 'parse' in text.provider ? text.provider : undefined
-      }
+      assistant: stationAssistant
     },
     userDataDir: options.userDataDir,
     ingest: (message, receiptId) => concierge.ingest(message, receiptId),

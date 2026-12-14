@@ -55,3 +55,18 @@ it('多词支持跨字段、全半角和大小写，不能混用同一来源的�
   expect(searchStation(view, '活动').sites.get('portal')).toHaveLength(2)
   expect(view.feeds[0].updates).toHaveLength(2)
 })
+
+it('邮件按地址、摘要、行动与期限在同一封内检索，尚未收信的发件人也能定位', () => {
+  const mail: ConnectorsView = {
+    ...view, emailSenders: ['office@example.org', 'new@example.org'],
+    emailUpdates: [
+      { ...view.emailUpdates![0], senderAddress: 'Office@example.org', digest: {
+        category: '待办理', summary: '竞赛报名即将结束', actions: ['上传证明'], deadline: '周三'
+      } },
+      view.emailUpdates![1]
+    ]
+  }
+  expect(searchStation(mail, 'office@ 待办理 竞赛 上传 周三').messages).toEqual([mail.emailUpdates![0]])
+  expect(searchStation(mail, 'new@').messages).toEqual([])
+  expect(searchStation(mail, 'office@ 课表').messages).toBeUndefined()
+})

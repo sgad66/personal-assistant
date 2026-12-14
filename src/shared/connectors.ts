@@ -80,15 +80,46 @@ export interface EmailConnectInput {
   readonly password: string
   readonly host?: string
   readonly port?: number
-  /** 监控站只取信封信息，原消息接入仍收取正文。 */
+  /** 监控站默认只取信封，AI 整理可读取命中的正文文本。 */
   readonly stationOnly?: boolean
+  readonly senders?: readonly string[]
+  readonly useAssistant?: boolean
 }
+
+export const emailSender = z.string().trim().max(254).email().toLowerCase()
+export const emailSenders = z.array(emailSender).max(50).transform(list => [...new Set(list)])
+
+export function splitEmailSenders(text: string): string[] {
+  return text.split(/[,，;；、\s]+/u).filter(Boolean)
+}
+
+export const emailDigest = z.object({
+  category: z.enum(['待办理', '待回复', '日程', '通知', '其他']),
+  summary: z.string().trim().min(1).max(240),
+  actions: z.array(z.string().trim().min(1).max(100)).max(3),
+  deadline: z.string().trim().max(60)
+}).strict()
+export type EmailDigest = z.infer<typeof emailDigest>
 
 export interface EmailUpdate {
   readonly subject: string
   readonly sender: string
+  readonly senderAddress?: string
   readonly time: number
+  readonly digest?: EmailDigest
+  readonly summarizing?: boolean
+  readonly aiIssue?: 'private' | 'noText' | 'failed' | 'unavailable'
 }
+
+export const emailSearchInput = z.object({
+  account: z.string().min(1),
+  field: z.enum(['all', 'from', 'subject']),
+  query: z.string().trim().min(1).max(120).regex(/^[^\u0000-\u001f\u007f]+$/u)
+}).strict()
+export type EmailSearchInput = z.infer<typeof emailSearchInput>
+export type EmailSearchResult =
+  | { ok: true; updates: readonly EmailUpdate[]; total: number }
+  | { ok: false; message: string }
 
 export interface FeishuConnectInput {
   readonly appId: string
@@ -114,6 +145,9 @@ export interface ConnectorsView {
   readonly items: readonly ConnectorStatusView[]
   readonly emailPresets: readonly EmailProviderPreset[]
   readonly emailUpdates?: readonly EmailUpdate[]
+  readonly emailSenders?: readonly string[]
+  readonly emailUseAssistant?: boolean
+  readonly emailStationReceived?: number
   readonly feeds: readonly FeedStatusView[]
   readonly weReadAccounts: readonly WeReadAccount[]
 }
@@ -167,6 +201,7 @@ export const stationSourceEdit = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('feed'), id: z.string().min(1), url: z.string().max(2048),
     name: sourceLabel, keywords: z.string().max(1000), reset: z.boolean() }).strict(),
   z.object({ kind: z.literal('publisher'), id: z.string().min(1), alias: sourceLabel }).strict(),
+  z.object({ kind: z.literal('emailMonitoring'), account: z.string().min(1), senders: emailSenders, useAssistant: z.boolean() }).strict(),
   z.object({ kind: z.literal('email'), account: z.string().min(1), password: z.string().trim().min(1).max(1024) }).strict()
 ])
 export type StationSourceEdit = z.infer<typeof stationSourceEdit>

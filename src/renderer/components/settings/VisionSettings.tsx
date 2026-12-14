@@ -50,13 +50,15 @@ export default function VisionSettings({ onOpenAiSettings }: VisionSettingsProps
 
   useEffect(() => {
     let active = true
-    void window.pa.monitor
+    const refresh = () => void window.pa.monitor
       .getState()
       .then((view) => {
         if (active) setMonitorView(view)
       })
       .catch(() => {})
-    return () => { active = false }
+    refresh()
+    const unsubscribe = window.pa.app?.onAiConfigChanged?.(refresh)
+    return () => { active = false; unsubscribe?.() }
   }, [scheduleRevision])
 
   useEffect(() => {
@@ -112,6 +114,7 @@ export default function VisionSettings({ onOpenAiSettings }: VisionSettingsProps
   }
 
   const watchOn = monitorView?.settings.screenWatchEnabled ?? true
+  const reviewOn = monitorView?.settings.assistantReview ?? true
   const fileListEvents = monitorView?.fileListEvents ?? []
 
   return (
@@ -174,6 +177,23 @@ export default function VisionSettings({ onOpenAiSettings }: VisionSettingsProps
               onClick={() => void patchMonitor({ autoSchedule: !(monitorView?.settings.autoSchedule ?? true) })}
             />
           </div>
+        </div>
+
+        <div className="settings-row">
+          <div className="settings-row-copy">
+            <strong>助手 AI 复核</strong>
+            <p>
+              {!reviewOn ? '已关闭复核，沿用桌面识别结果和本机筛选规则。'
+                : monitorView?.reviewModel
+                  ? `当前使用 ${monitorView.reviewModel}。复核只发送脱敏后的候选标题和时间，可能消耗模型额度。复核失败时不添加日程。`
+                  : '当前使用本机规则。接入文字模型后，将自动发送脱敏后的候选标题和时间进行复核。'}
+            </p>
+          </div>
+          <Toggle
+            on={reviewOn}
+            label="切换助手 AI 复核"
+            onClick={() => void patchMonitor({ assistantReview: !reviewOn })}
+          />
         </div>
 
         {monitorView && !monitorView.visionReady && (

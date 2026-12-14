@@ -1,6 +1,7 @@
 import type { PendingIntent, ScheduleEvent } from '@shared/domain/types'
 import { DAY_MS, MINUTE_MS } from '@shared/time-kit'
 import { atClock, dateKey, normalizeClock } from '@shared/care/schedule'
+import { stripSchedulePhrases } from '@shared/parse/local-parser'
 import { isFileListRow } from './file-list'
 
 export const DEFAULT_CHECKIN_TIMES = ['10:00', '14:00', '20:00'] as const
@@ -12,6 +13,7 @@ export interface DesktopMonitorSettings {
   readonly screenWatchEnabled: boolean
   readonly intervalMinutes: number
   readonly autoSchedule: boolean
+  readonly assistantReview: boolean
   readonly checkinEnabled: boolean
   readonly checkinTimes: readonly string[]
 }
@@ -42,6 +44,7 @@ export const DEFAULT_MONITOR_SETTINGS: DesktopMonitorSettings = {
   screenWatchEnabled: true,
   intervalMinutes: 20,
   autoSchedule: true,
+  assistantReview: true,
   checkinEnabled: true,
   checkinTimes: [...DEFAULT_CHECKIN_TIMES]
 }
@@ -80,6 +83,7 @@ export function normalizeMonitorSettings(
     screenWatchEnabled: raw?.screenWatchEnabled !== false,
     intervalMinutes,
     autoSchedule: raw?.autoSchedule !== false,
+    assistantReview: raw?.assistantReview !== false,
     checkinEnabled: raw?.checkinEnabled !== false,
     checkinTimes: normalizedTimes.length > 0 ? normalizedTimes : [...DEFAULT_CHECKIN_TIMES]
   }
@@ -179,7 +183,8 @@ export function filterAutoScheduleCandidates(
     const title = candidate.title.trim()
     if (title.length < 2 || isFileListRow(title) || isFileListRow(candidate.originalText)) continue
     if (candidate.startAt === undefined) continue
-    if (candidate.confidence < AUTO_SCHEDULE_MIN_CONFIDENCE) continue
+    if (!Number.isFinite(candidate.confidence) || candidate.confidence < AUTO_SCHEDULE_MIN_CONFIDENCE) continue
+    if (!stripSchedulePhrases(title.normalize('NFKC'))) continue
     const startAt = candidate.startAt
     if (startAt <= now - 5 * MINUTE_MS || startAt > now + AUTO_SCHEDULE_HORIZON_MS) continue
     const endAt = candidate.endAt !== undefined && candidate.endAt > startAt
