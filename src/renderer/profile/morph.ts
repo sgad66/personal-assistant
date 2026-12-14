@@ -1,21 +1,37 @@
 import { categories, levels, type Achievement } from './achievements'
 import type { Mode } from './appearance'
-import { Mesh, seed, tau, type Point } from './mesh'
+import { Mesh, seed, stride, surfaceNormals, tau, type MorphPose, type Point } from './mesh'
 
 const { sin, cos, PI, sqrt, max, min } = Math
 
-// Reserve the first beat for the silver nucleus, before the first record unfolds.
-export const seedPhase = .23
+function clamp(t: number) { return min(1, max(0, t)) }
+function mix(a: number, b: number, t: number) { return a + (b - a) * t }
+function ease(a: number, b: number, t: number) {
+  const k = clamp((t - a) / (b - a))
+  return k * k * (3 - 2 * k)
+}
+
+export const seedPhase = .19
+const silverLead = .15
+export const firstRecord = mix(seedPhase, 1, silverLead)
 export function formationAt(t: number) {
-  const seed = min(1, t / seedPhase)
-  const swell = seed * seed * (3 - 2 * seed)
-  const progress = max(0, (t - seedPhase) / (1 - seedPhase))
-  const open = progress * progress * (3 - 2 * progress)
-  const spread = 1 - (1 - open) ** 2
+  const flow = clamp((t - seedPhase) / (1 - seedPhase))
   return {
-    progress,
-    nucleus: .14 + 1.86 * swell - .9 * spread,
-    expansion: .22 * swell + .78 * spread
+    progress: clamp((t - firstRecord) / (1 - firstRecord)),
+    nucleus: .14 + 2.26 * ease(0, seedPhase, t) - 1.3 * ease(0, 1, flow),
+    flow
+  }
+}
+
+export function poseAt(mode: Mode, t: number): MorphPose {
+  const { flow, nucleus } = formationAt(mode === '实体' ? t : 1)
+  return { flow, nucleus, anatomy: Number(mode === '解剖'), timeline: Number(mode === '时间') }
+}
+
+export function blendPose(from: MorphPose, to: MorphPose, t: number): MorphPose {
+  return {
+    flow: mix(from.flow, to.flow, t), nucleus: mix(from.nucleus, to.nucleus, t),
+    anatomy: mix(from.anatomy, to.anatomy, t), timeline: mix(from.timeline, to.timeline, t)
   }
 }
 
@@ -28,28 +44,17 @@ function pearl(mesh: Mesh, i: number, center: Point, radius: number, detail: num
   }, true)
 }
 
-function positionInMode(mode: Mode, index: number, count: number, category: number, p: Point): Point {
-  const [x, y, z] = p
-  if (mode === '解剖') return [
-    x * .29 + (category % 3 - 1) * .73,
-    y * .33 + (category < 3 ? .36 : -.36), z * .32
-  ]
-  if (mode === '时间') {
-    const t = (index + .5) / count
-    return [x * .18 + (t - .5) * 1.75, y * .47 + .17 * sin(t * tau - 1.2), z * .5]
-  }
-  return p
-}
-
 // Sweep an elliptic cross-section along a curling spline. The tangent and rotating
 // radial frame give every ribbon real thickness even seen edge-on during rotation.
-export function morphMesh(rows: readonly Achievement[], mode: Mode, pending: readonly { id: string }[]) {
+export function morphMesh(rows: readonly Achievement[], pending: readonly { id: string }[]) {
   const mesh = new Mesh(rows)
   const count = rows.length
   const broad = rows.filter(row => row.kind !== '小事' || row.level === '挑战').length
   const phase = rows.reduce((sum, row) => sum + seed(row.id) * .31, 0)
   const size = min(1, sqrt(42 / max(1, count)))
-  if (mode === '实体' || !count) pearl(mesh, -1, [0, 0, 0], count ? .13 : .38, count ? 48 : 96)
+  pearl(mesh, -1, [0, 0, 0], count ? .13 : .38, count ? 48 : 96)
+  const coreEnd = mesh.vertices.length
+  const streams: Array<(pose: MorphPose, vertices: Float32Array) => void> = []
   // The empty sculpture is the silver nucleus, with no task beads or countable records.
   if (!count) for (const tilt of [.33, .48]) {
     mesh.grid(240, 8, 'core', -1, (u,v) => {
@@ -73,49 +78,109 @@ export function morphMesh(rows: readonly Achievement[], mode: Mode, pending: rea
       (goal ? .032 : .073 + .032 * level) * min(1, sqrt(11 / max(broad, 1)))
     const tilt = (twist - .5) * (fine ? 1.7 : 1.25)
     const ct = cos(tilt), st = sin(tilt)
+    const drop = shell ? .091 : fine ? .015 * size : max(.028, width * .58)
+    let age = 1, reach = 1, release = 1, orbit = 1, flatten = 1, source = 0
     const path = (u: number): Point => {
-      const t = start + u * extent
+      // A short radial jet curves tangentially, then sweeps out its own orbit.
+      // Grow the angular span instead of pulling the finished loop through the core.
+      const t = start + u * mix(.34 * reach, extent, orbit)
       const wave = t * 3 + phase + random * 4
       const r = (fine ? .8 : goal ? .47 : .55) + (fine ? .145 : .205) * cos(wave)
         + .075 * sin(t * 2 + twist * tau)
       const x = r * cos(t), y = r * sin(t)
       const z = (fine ? .24 : .32) * sin(t * 2 + offset * tau) + .115 * sin(wave)
-      return [x * 1.08, (y * ct - z * st) * .84, y * st + z * ct]
+      const jet = source - .035 + reach * (.28 * u + release * (.21 - .12 * u))
+      return [mix(jet * cos(t), x * 1.08, orbit), mix(jet * sin(t), (y * ct - z * st) * .84, orbit),
+        mix(.07 * reach * u, y * st + z * ct, orbit)]
     }
-    const transform = (p: Point) => positionInMode(mode, i, count, category, p)
     const n = max(6, Math.ceil((fine ? 60 : 145) * size * extent / 4))
     const m = fine ? count > 160 ? 3 : 6 : max(6, Math.round(32 * size))
     let center: Point, sideways: Point, up: Point, w = 0, depth = 0, turn = 0
-    mesh.grid(n, m, !row ? shell ? 'core' : 'ghost' : fine ? 'thread' : 'ribbon', i, (u, v) => {
+    const startVertex = mesh.vertices.length
+    const sample = (u: number, v: number): Point => {
       if (v === 0) {
         center = path(u)
         const next = path(u + .0001)
         const x = next[0] - center[0], y = next[1] - center[1], z = next[2] - center[2]
-        const len = Math.hypot(x, y), length = Math.hypot(len, z)
+        const len = max(1e-12, Math.hypot(x, y)), length = Math.hypot(len, z)
         sideways = [y / len, -x / len, 0]
         up = [-x * z / (len * length), -y * z / (len * length), len / length]
         const envelope = shell ? 1 : .018 + .982 * sin(PI * u) ** (fine ? .24 : .62)
         w = width * envelope * (fine ? 1 : 1 + .21 * sin(4 * PI * u + start))
         depth = fine ? w : w * (.19 + .095 * sin(tau * u + random))
+        if (flatten < 1) {
+          const head = Math.exp(-(((u - .78) / .22) ** 2))
+          const neck = Math.exp(-(((u - .21) / .14) ** 2))
+          const pinch = ease(.09, .24, age) * (1 - release)
+          const fluid = drop * ease(0, .14, age) * sqrt(sin(PI * u)) *
+            (.58 + .99 * head) * (1 - .94 * neck * pinch) * (1 - .47 * orbit)
+          w = mix(fluid, w, flatten)
+          depth = mix(fluid, depth, flatten)
+        }
         turn = (start + u * extent) * (shell ? 2 : 1.25 + twist * .9) + phase
       }
       const s = cos(tau * v) * w, q = sin(tau * v) * depth
       const a = s * cos(turn) - q * sin(turn), b = s * sin(turn) + q * cos(turn)
-      return transform([center[0] + a * sideways[0] + b * up[0], center[1] + a * sideways[1] + b * up[1],
-        center[2] + a * sideways[2] + b * up[2]])
-    }, true)
-    if (!row) return
-    mesh.anchors[i] = transform(path(.55))
-    if (fine || goal) {
-      const point = transform(path(fine ? .87 : .48))
-      const radius = (fine ? .005 + .005 * random : .034 + .015 * level) * (mode === '实体' ? 1 : .65)
-      pearl(mesh, i, point, radius, fine ? max(3, Math.round(6 * size)) : max(6, Math.round(20 * size)))
-      mesh.anchors[i] = point
     }
+    mesh.grid(n, m, !row ? shell ? 'core' : 'ghost' : fine ? 'thread' : 'ribbon', i, sample, true)
+    const bead = mesh.vertices.length
+    const anchorU = fine ? .87 : goal ? .48 : .55
+    const anchor = path(anchorU)
+    if (row) mesh.anchors[i] = anchor
+    if (row && (fine || goal)) {
+      const radius = fine ? .005 + .005 * random : .034 + .015 * level
+      pearl(mesh, i, anchor, radius, fine ? max(3, Math.round(6 * size)) : max(6, Math.round(20 * size)))
+    }
+    const end = mesh.vertices.length
+    const date = (i + .5) / max(count, 1)
+    const launch = shell ? 0 : row ? silverLead + .61 * i / count : .25 + .38 * random
+    const duration = shell ? .76 : row ? 1 - silverLead - .61 + .61 / count : .36
+    streams.push(({ flow, nucleus, anatomy, timeline }, vertices) => {
+      age = flow === 1 ? 1 : clamp((flow - launch) / duration)
+      const solid = max(0, 1 - anatomy - timeline)
+      const sx = solid + (row ? .29 * anatomy + .18 * timeline : 0)
+      const sy = solid + (row ? .33 * anatomy + .47 * timeline : 0)
+      const sz = solid + (row ? .32 * anatomy + .5 * timeline : 0)
+      const dx = row ? (category % 3 - 1) * .73 * anatomy + (date - .5) * 1.75 * timeline : 0
+      const dy = row ? (category < 3 ? .36 : -.36) * anatomy + .17 * sin(date * tau - 1.2) * timeline : 0
+      const base = mesh.vertices
+      if (!age || !sx) {
+        for (let k = startVertex; k < end; k += stride) vertices[k] = vertices[k+1] = vertices[k+2] = 0
+        if (row) mesh.anchors[i] = [0, 0, 0]
+        return
+      }
+      source = nucleus * .13
+      reach = ease(0, .24, age)
+      release = ease(.19, .39, age)
+      orbit = ease(.26, 1, age)
+      flatten = ease(.36, .94, age)
+      for (let k = startVertex; k < bead; k += stride) {
+        const point = age < 1 ? sample(base[k+10], base[k+11]) : undefined
+        vertices[k] = (point ? point[0] : base[k]) * sx + dx
+        vertices[k+1] = (point ? point[1] : base[k+1]) * sy + dy
+        vertices[k+2] = (point ? point[2] : base[k+2]) * sz
+      }
+      surfaceNormals(vertices, startVertex, n, m)
+      if (!row) return
+      const [x,y,z] = path(anchorU)
+      const at: Point = [x * sx + dx, y * sy + dy, z * sz]
+      mesh.anchors[i] = at
+      const radius = ease(.54, .91, age) * (.65 + .35 * solid)
+      for (let k = bead; k < end; k += stride) {
+        for (let d = 0; d < 3; d++) vertices[k+d] = at[d] + radius * (base[k+d] - anchor[d])
+      }
+    })
   }
 
-  if (count && mode === '实体') strand(-1, 'silver' + phase, true)
+  if (count) strand(-1, 'silver' + phase, true)
   rows.forEach((row, index) => strand(index, row.id))
-  if (mode === '实体') for (const goal of pending) strand(-2, goal.id)
+  for (const goal of pending) strand(-2, goal.id)
+  if (count) mesh.morph = (pose, vertices) => {
+    const radius = pose.nucleus * max(0, 1 - pose.anatomy - pose.timeline)
+    for (let k = 0; k < coreEnd; k += stride) {
+      for (let d = 0; d < 3; d++) vertices[k+d] = mesh.vertices[k+d] * radius
+    }
+    for (const update of streams) update(pose, vertices)
+  }
   return mesh
 }

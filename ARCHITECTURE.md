@@ -19,7 +19,7 @@
 
 ## 按任务定位
 
-`renderer/components/Sidebar.tsx` 的头像进入 `pages/ProfilePage.tsx`，资料编辑和完成记录在 `profile/ProfileDialog.tsx`。`profile/collection.ts` 通过 preload 的 `app.completions()` 从 `main/services/completions.ts` 读取已完成日程、管家待办和目标，`profile/achievements.ts` 合并本地待办、星云小事、独立专注步骤和习惯历史。`profile/Exhibit.tsx` 管理时间轴和交互，`mesh.ts`、`morph.ts`、`strata.ts` 生成几何，`renderer.ts`、`shape.vert`、`material.frag` 负责渲染与点选。样式见 `styles/profile*.css`。测试见 `tests/integration/achievements.spec.ts`、`tests/unit/profile-art.spec.ts` 和 `tests/e2e/profile.spec.ts`。
+`renderer/components/Sidebar.tsx` 的头像进入 `pages/ProfilePage.tsx`，资料编辑和完成记录在 `profile/ProfileDialog.tsx`。`profile/collection.ts` 通过 preload 的 `app.completions()` 从 `main/services/completions.ts` 读取已完成日程、管家待办和目标，`profile/achievements.ts` 合并本地待办、星云小事、独立专注步骤和习惯历史。`profile/Exhibit.tsx` 管理时间轴和交互，`mesh.ts` 定义网格，`morph.ts` 生成金属造物并用 `formationAt` 控制生长，`strata.ts` 管理地层、动态剖面和视角过渡。`renderer.ts`、`shape.vert`、`material.frag` 负责渲染与点选。样式见 `styles/profile*.css`。测试见 `tests/integration/achievements.spec.ts`、`tests/unit/profile-art.spec.ts` 和 `tests/e2e/profile.spec.ts`。
 
 | 模块 | 首选入口 | 测试关键词 |
 | --- | --- | --- |
