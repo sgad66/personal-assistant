@@ -127,7 +127,8 @@ class Portrait:
         # Pelvis stays planted, thorax rises and expands, head follows the cervical joint.
         x+=s.dx*top+(.007*s.breath-.017*s.lean)*(u-759)*oval(u,v,748,795,327,146)
         # The upper arm follows the elbow into the book, keeping the shoulder planted.
-        x+=(42.+113.*s.turn-31*s.hair)*ramp(912,1100,u)*ramp(555,925,v)
+        if not getattr(s,'separate_sleeve',False):
+            x+=(42.+113.*s.turn-31*s.hair)*ramp(912,1100,u)*ramp(555,925,v)
         y+=s.dy*top+s.chin*18*self.neck-22*s.up*self.neck
         z+=s.breath*6*oval(u,v,760,741,328,173)
         a,b=rotate(x,y,773+s.dx,431+s.dy,s.tilt)

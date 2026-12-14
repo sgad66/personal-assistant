@@ -188,6 +188,7 @@ export const CONTRACT_VERSION = 2
 
 export const IPC_CHANNELS = {
   bootstrap: 'app:bootstrap',
+  completions: 'app:completions',
   resetLocalRecords: 'app:reset-local-records',
   agentSubmit: 'agent:submit',
   focusRead: 'focus:read',
@@ -476,6 +477,16 @@ export interface GoalCheckpointDto {
   readonly status: GoalCheckpoint['status']
   readonly summary: string
   readonly nextStep?: string
+}
+
+export interface Completion {
+  readonly id: string
+  readonly title: string
+  readonly source: '日程' | '管家待办' | '目标' | '待办' | '卫星' | '小行星' | '专注步骤' | '习惯打卡'
+  readonly at?: number
+  readonly minutes?: number
+  readonly steps?: number
+  readonly errandIds?: readonly string[]
 }
 
 export interface GoalView {
@@ -908,6 +919,7 @@ export interface PaBridge {
   gather(action: import('./gather').GatherAction): Promise<import('./gather').GatherView>
   app: {
     bootstrap(request: BootstrapRequest): Promise<HomeState>
+    completions(): Promise<Completion[]>
     resetLocalRecords(): Promise<ResetLocalRecordsResult>
     onExpiredSummary(callback: (payload: ExpiredSummary) => void): () => void
     getAiConfig(): Promise<AiConfigLoadOutcome>

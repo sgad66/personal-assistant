@@ -14,7 +14,7 @@ import { getWeekStart, overlapsWith, truncateToMinute } from '@shared/time-kit'
 import { recalcConflictFlags } from '@shared/schedule-conflicts'
 import { fail, ok, type Result } from '@shared/result'
 import type { DataStore } from '../storage/data-store'
-import { normalizeConcierge } from '../concierge/inbox'
+import { markEventDone, normalizeConcierge } from '../concierge/inbox'
 import {
   DEFAULT_DEADLINE_REMINDER_INTERVAL_HOURS,
   DEFAULT_DEADLINE_REMINDER_TIME,
@@ -370,14 +370,15 @@ export class ScheduleService {
     if (event?.status !== 'active') return fail('E_EVENT_NOT_FOUND', messageKeyOf('E_EVENT_NOT_FOUND'))
     const written = this.store.write((draft) => {
       const state = draft.concierge ??= normalizeConcierge()
-      state.completedEvents = state.completedEvents.filter(id => id !== eventId)
-      if (feedback?.status === 'done') state.completedEvents.push(eventId)
-      if (feedback) {
-        state.eventFeedback[eventId] = {
-          progress: feedback.status === 'done' ? undefined : feedback.status,
-          note: feedback.note
-        }
-      } else delete state.eventFeedback[eventId]
+      if (feedback?.status === 'done') {
+        markEventDone(state, eventId, this.store.now())
+        const completedAt = state.eventFeedback[eventId]?.completedAt
+        state.eventFeedback[eventId] = { completedAt, note: feedback.note }
+      } else {
+        state.completedEvents = state.completedEvents.filter(id => id !== eventId)
+        if (feedback) state.eventFeedback[eventId] = { progress: feedback.status, note: feedback.note }
+        else delete state.eventFeedback[eventId]
+      }
     })
     if (written.ok) this.emitChange(event.startAt, event.endAt)
     return written

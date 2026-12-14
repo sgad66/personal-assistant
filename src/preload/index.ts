@@ -109,6 +109,7 @@ const api: PaBridge = {
   social: action => ipcRenderer.invoke(IPC_CHANNELS.socialAction, action),
   gather: action => ipcRenderer.invoke(IPC_CHANNELS.gatherAction, action),
   app: {
+    completions: () => ipcRenderer.invoke(IPC_CHANNELS.completions),
     bootstrap: (request: BootstrapRequest) =>
       ipcRenderer.invoke(IPC_CHANNELS.bootstrap, request) as Promise<HomeState>,
     resetLocalRecords: () =>

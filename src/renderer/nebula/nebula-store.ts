@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import { classifyCategory, DAY_MS, type PlanetCategory, type PlanetSource } from './orbit-math'
+import { classifyCategory, type PlanetCategory, type PlanetSource } from './orbit-math'
 
 export interface Satellite {
   readonly id: string
@@ -45,9 +45,20 @@ const STORAGE_KEY = 'pa-nebula-satellites-v1'
 const ASTEROIDS_KEY = 'pa-nebula-asteroids-v1'
 const CATEGORIES_KEY = 'pa-nebula-categories-v1'
 const SAMPLES_KEY = 'pa-nebula-samples-v2'
-const KEEP_DONE_MS = 2 * DAY_MS
-const MAX_SATELLITES = 120
-const MAX_ASTEROIDS = 120
+// Keep the working set bounded without expiring completed stars or duplicating their data.
+function limitOpen<T extends Satellite | Asteroid>(items: T[]): T[] {
+  let remaining = 120
+  return items.reverse().filter(item => item.doneAt !== undefined || remaining-- > 0).reverse()
+}
+
+export function clearCompletedStars(): void {
+  const state = useNebulaStore.getState()
+  const satellites = state.satellites.filter(item => item.doneAt === undefined)
+  const asteroids = state.asteroids.filter(item => item.doneAt === undefined)
+  writeSatellites(satellites)
+  writeAsteroids(asteroids)
+  useNebulaStore.setState({ satellites, asteroids })
+}
 const VALID_CATEGORIES = new Set<PlanetCategory>(['work', 'study', 'life', 'play', 'other'])
 
 function readSatellites(): Satellite[] {
@@ -56,8 +67,7 @@ function readSatellites(): Satellite[] {
     if (!raw) return []
     const parsed: unknown = JSON.parse(raw)
     if (!Array.isArray(parsed)) return []
-    const cutoff = Date.now() - KEEP_DONE_MS
-    return parsed
+    return limitOpen(parsed
       .filter(
         (item): item is Satellite =>
           typeof item === 'object' &&
@@ -65,10 +75,9 @@ function readSatellites(): Satellite[] {
           typeof (item as Satellite).id === 'string' &&
           typeof (item as Satellite).title === 'string' &&
           typeof (item as Satellite).planetKey === 'string' &&
-          typeof (item as Satellite).createdAt === 'number'
-      )
-      .filter((item) => item.doneAt === undefined || item.doneAt > cutoff)
-      .slice(-MAX_SATELLITES)
+          typeof (item as Satellite).createdAt === 'number' &&
+          (item.doneAt === undefined || Number.isFinite(item.doneAt))
+      ))
   } catch {
     return []
   }
@@ -88,18 +97,16 @@ function readAsteroids(): Asteroid[] {
     if (!raw) return []
     const parsed: unknown = JSON.parse(raw)
     if (!Array.isArray(parsed)) return []
-    const cutoff = Date.now() - KEEP_DONE_MS
-    return parsed
+    return limitOpen(parsed
       .filter(
         (item): item is Asteroid =>
           typeof item === 'object' &&
           item !== null &&
           typeof (item as Asteroid).id === 'string' &&
           typeof (item as Asteroid).title === 'string' &&
-          typeof (item as Asteroid).createdAt === 'number'
-      )
-      .filter((item) => item.doneAt === undefined || item.doneAt > cutoff)
-      .slice(-MAX_ASTEROIDS)
+          typeof (item as Asteroid).createdAt === 'number' &&
+          (item.doneAt === undefined || Number.isFinite(item.doneAt))
+      ))
   } catch {
     return []
   }
@@ -270,7 +277,7 @@ export const useNebulaStore = create<NebulaState>((set, get) => ({
 
   addSatellite: (title, planetKey) => {
     const satellite: Satellite = { id: newId('sat'), title, planetKey, createdAt: Date.now() }
-    const next = [...get().satellites, satellite].slice(-MAX_SATELLITES)
+    const next = limitOpen([...get().satellites, satellite])
     writeSatellites(next)
     set({ satellites: next })
     return satellite
@@ -303,7 +310,7 @@ export const useNebulaStore = create<NebulaState>((set, get) => ({
       category,
       ...(opts?.estimatedMinutes !== undefined ? { estimatedMinutes: opts.estimatedMinutes } : {})
     }
-    const next = [...get().asteroids, asteroid].slice(-MAX_ASTEROIDS)
+    const next = limitOpen([...get().asteroids, asteroid])
     writeAsteroids(next)
     set({ asteroids: next })
     return asteroid
@@ -349,7 +356,7 @@ export const useNebulaStore = create<NebulaState>((set, get) => ({
     if (!found) return null
     const nextAsteroids = get().asteroids.filter((item) => item.id !== asteroidId)
     const satellite: Satellite = { id: newId('sat'), title: found.title, planetKey, createdAt: Date.now() }
-    const nextSats = [...get().satellites, satellite].slice(-MAX_SATELLITES)
+    const nextSats = limitOpen([...get().satellites, satellite])
     writeAsteroids(nextAsteroids)
     writeSatellites(nextSats)
     set({ asteroids: nextAsteroids, satellites: nextSats })

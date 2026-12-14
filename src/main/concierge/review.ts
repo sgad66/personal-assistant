@@ -2,7 +2,7 @@ import type { DbShape } from '../storage/data-store'
 import type { ScheduleService } from '../services/schedule-service'
 import { addDays, formatTime, HOUR_MS, MINUTE_MS, normalizeExpression, startOfDay } from '@shared/time-kit'
 import { errorText } from '@shared/message-catalog'
-import { type ConciergeState, stamp } from './inbox'
+import { type ConciergeState, markEventDone, stamp } from './inbox'
 
 interface ReviewTask {
   key: string
@@ -85,11 +85,14 @@ export function reviewChoice(
   const item = s.items.find((i) => '#' + i.id === current.key)
   let result: string
   if (text === '直接取消' || text === '已完成') {
-    if (item) item.done = true
-    else if (text === '直接取消') {
+    if (item) {
+      item.done = true
+      if (text === '直接取消') item.cancelled = true
+      else item.completedAt = now
+    } else if (text === '直接取消') {
       const removed = schedule.cancelEvent(current.key, now)
       if (!removed.ok) return '[睡前复盘]\n核心摘要：' + errorText(removed.error.code)
-    } else s.completedEvents.push(current.key)
+    } else markEventDone(s, current.key, now)
     result = text === '已完成' ? '已完成，辛苦了。' : '已取消。'
   } else {
     const next = text.startsWith('顺延')

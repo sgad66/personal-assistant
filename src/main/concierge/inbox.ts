@@ -21,6 +21,8 @@ const itemSchema = z.object({
   reply: z.boolean(),
   buffered: z.boolean(),
   done: z.boolean().default(false),
+  completedAt: z.number().optional(),
+  cancelled: z.boolean().optional(),
   startAt: z.number().optional(),
   endAt: z.number().optional(),
   deadline: z.number().optional(),
@@ -49,6 +51,7 @@ export const stateSchema = z.object({
   sent: z.record(z.number()).default({}),
   completedEvents: z.array(z.string()).default([]),
   eventFeedback: z.record(z.object({
+    completedAt: z.number().optional(),
     progress: z.enum(['partial', 'unfinished']).optional(),
     note: z.string()
   })).default({}),
@@ -56,6 +59,13 @@ export const stateSchema = z.object({
   currentTask: z.string().optional()
 })
 export type ConciergeState = z.infer<typeof stateSchema>
+
+export function markEventDone(state: ConciergeState, id: string, now: number): void {
+  if (state.completedEvents.includes(id)) return
+  state.completedEvents.push(id)
+  state.eventFeedback[id] = { note: state.eventFeedback[id]?.note ?? '', completedAt: now }
+}
+
 export function normalizeConcierge(raw?: unknown): ConciergeState {
   const parsed = stateSchema.safeParse(raw)
   return parsed.success ? parsed.data : stateSchema.parse({})

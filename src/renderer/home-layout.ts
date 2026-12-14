@@ -441,12 +441,32 @@ export function parseHabitState(raw: string | null, todayKey: string): HabitStat
   }
 }
 
+export function habitHistory(raw: string | null): Record<string, number | null> {
+  const history: Record<string, number | null> = {}
+  try {
+    const value = JSON.parse(raw ?? '{}')
+    for (const [key, at] of Object.entries(value.history ?? {})) {
+      if (/^\d{4}-\d{2}-\d{2}:/.test(key) && isHabitId(key.slice(11)) &&
+        (at === null || typeof at === 'number' && Number.isFinite(at))) history[key] = at
+    }
+    // Earlier versions kept only the last day's checkmarks, without times.
+    if (/^\d{4}-\d{2}-\d{2}$/.test(value.date)) {
+      for (const id of parseHabitState(raw, value.date).done) history[value.date + ':' + id] ??= null
+    }
+  } catch { /* Ignore unreadable local data. */ }
+  return history
+}
+
 export function toggleHabitState(raw: string | null, id: HabitId, todayKey: string): string {
   const state = parseHabitState(raw, todayKey)
   const done = state.done.includes(id)
     ? state.done.filter((habit) => habit !== id)
     : [...state.done, id]
-  return JSON.stringify({ date: todayKey, done })
+  const history = habitHistory(raw)
+  const key = todayKey + ':' + id
+  if (done.includes(id)) history[key] = Date.now()
+  else delete history[key]
+  return JSON.stringify({ date: todayKey, done, history })
 }
 
 export const FOCUS_DURATION_MS = 25 * MINUTE_MS

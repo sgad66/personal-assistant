@@ -13,6 +13,8 @@ import Icon from '../Icon'
 import { THOUGHTS_STORAGE_KEY } from '../home/thoughts'
 import { FOCUS_GRAPH_KEY, FOCUS_POSITIONS_KEY } from '../home/focus-graph-storage'
 import { useReviewBookStore } from '../home/review-book-storage'
+import { clearCompletedStars } from '../../nebula/nebula-store'
+import { RATINGS_KEY } from '../../profile/achievements'
 
 export default function DataSettings({ onOpenAiSettings }: { onOpenAiSettings: () => void }): React.ReactElement {
   const [confirmReset, setConfirmReset] = useState(false)
@@ -38,6 +40,8 @@ export default function DataSettings({ onOpenAiSettings }: { onOpenAiSettings: (
       const result = await window.pa.app.resetLocalRecords()
       try {
         localStorage.removeItem('pa-habits')
+        localStorage.removeItem(RATINGS_KEY)
+        clearCompletedStars()
         localStorage.removeItem('pa-focus')
         localStorage.removeItem('pa-memories-v1')
         localStorage.removeItem(THOUGHTS_STORAGE_KEY)
@@ -111,7 +115,7 @@ export default function DataSettings({ onOpenAiSettings }: { onOpenAiSettings: (
         <div className="settings-row-copy">
           <strong>重置本地记录</strong>
           <p>
-            清空本机保存的所有日程、对话、目标、长期记忆、随想、待办事项、复盘日记、灵感碎片、桌面监听日志、习惯打卡与原始截图；
+            清空本机保存的所有日程、对话、目标、长期记忆、随想、待办事项、复盘日记、灵感碎片、桌面监听日志、习惯打卡、个人页完成记录与原始截图；
             保留 AI 连接密钥、本地模型与界面偏好设置。
           </p>
         </div>

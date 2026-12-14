@@ -18,6 +18,8 @@
 
 ## 按任务定位
 
+个人页通过 preload 的 `app.completions()` 从 `main/services/completions.ts` 读取已完成日程、管家待办和目标，`renderer/profile/achievements.ts` 合并本地待办、星云小事、独立专注步骤和习惯历史。见 `tests/integration/achievements.spec.ts`。
+
 | 模块 | 首选入口 | 测试关键词 |
 | --- | --- | --- |
 | 交付自查与截止提示 | `renderer/components/home/AssignmentTodos.tsx`、`DeliveryCheck.tsx`、`delivery-check-data.ts`、`renderer/App.tsx`。`shared/delivery-notes.ts` 过滤无关摘录。`home:deliveries` 接收要求原文或查漏请求，`main/providers/delivery-model.ts` 核实要求和提交稿引文 | renderer-home-features、home-focus-graph、desktop |

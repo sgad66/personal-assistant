@@ -19,6 +19,7 @@ import {
   digest,
   expandAgenda,
   incomingText,
+  markEventDone,
   normalizeConcierge,
   scheduleCard,
   stamp,
@@ -469,9 +470,11 @@ export class ConciergeService {
           : i.kind === '等待回复' && !i.done && i.sender === replied?.[1]
       )
       if (matches.length !== 1) return '[等待回复]\n建议动作：查看等待清单，用“已回复 #编号”指定事项。'
-      matches[0].done = true
-      if (matches[0].eventId && !s.completedEvents.includes(matches[0].eventId))
-        s.completedEvents.push(matches[0].eventId)
+      const item = matches[0]
+      if (!item.done || item.cancelled) item.completedAt = now
+      item.done = true
+      delete item.cancelled
+      if (item.eventId) markEventDone(s, item.eventId, now)
       return '[进展更新]\n核心摘要：「' + matches[0].title + '」已办结，这一步完成了。'
     }
     const checkpoint = /^(?:设置)?(?:检查点|里程碑)[：:]\s*(.+?)[，,；;]\s*(.+)$/.exec(text)
