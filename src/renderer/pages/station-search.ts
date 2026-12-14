@@ -23,14 +23,14 @@ export function searchStation(view: ConnectorsView, query: string) {
   for (const site of view.websites ?? []) {
     const notices = site.updates.length ? site.updates : site.recent?.notices ?? []
     const hits = matches([site.name, site.url, ...site.keywords], notices,
-      notice => [notice.title, notice.summary, notice.date, notice.deadline, ...notice.attachments ?? []])
+      notice => [notice.title, notice.summary, notice.date, notice.deadline, ...(notice.attachments ?? [])])
     if (hits) sites.set(site.id, hits)
   }
 
   const sources: FeedStatusView[] = []
   const publishers: (WeReadAccount | FeedStatusView)[] = []
   for (const item of [...(view.weReadAccounts ?? []), ...view.feeds]) {
-    const fields = 'url' in item ? [item.name, item.url, ...item.keywords] : [item.name]
+    const fields = 'url' in item ? [item.name, item.url, ...item.keywords] : [item.name, item.alias ?? '']
     if ('url' in item && !item.wechat) {
       const updates = matches(fields, item.updates ?? [], row => [row.title, row.link])
       if (updates) sources.push({ ...item, updates })

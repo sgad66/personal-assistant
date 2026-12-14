@@ -2,7 +2,7 @@
 
 ## 最新检查点
 
-- 2026-12-14 16:46 北京时间 · 监控布局 · personal-assistant-main / main / 3c9208e（起点 3c9208e，接手时干净）。目标和验收见 TODO MON-1–3，决定 MON。MON-1 已写四区筛选、检索和主题布局（MonitorPage、StationControls、station-search、WebsiteMonitor、monitor-page.css）及相关记录。将执行 npm run typecheck、npm run build，结果查 %TEMP%/pa-station-3c9208e/{type1,build1}.txt。未验证桌面，下一步用隔离资料运行 npm run e2e -- tests/e2e/desktop.spec.ts -g 监控站，再做 MON-2。Browser plugin not available，使用仓库 Playwright Electron。无阻塞，未手动提交或推送。
+- 2026-12-14 16:55 北京时间 · 监控布局 · personal-assistant-main / main / ccd1d5f（起点 3c9208e，接手时干净）。监控布局 MON-1 自动提交 ccd1d5f，MON-2 和 MON-3 见架构与决定 MON，编辑、指南和测试仍在本地，未手动提交或推送。定向 npm test -- monitor-station station-search website weread connectors privacy-sandbox（56 项）、build2 通过，type2 发现未用导入，清理后 type3 通过。结果在 %TEMP%/pa-station-3c9208e。下一步 npm run e2e -- tests/e2e/monitor-station.spec.ts --trace=off（ui1.txt），检查隔离 Electron 的三主题和检索编辑。Browser plugin not available。仍需全量、桌面回归和最终构建，无其他在途或阻塞。
 
 ## 近期里程碑
 

@@ -42,6 +42,7 @@ function mpNumber(value: unknown): string | undefined {
 export function isWeReadAccount(value: WeReadAccount): boolean {
   const id = mpNumber(value?.biz)
   return !!id && value.biz === Buffer.from(id).toString('base64') && typeof value.name === 'string' &&
+    (value.alias === undefined || typeof value.alias === 'string' && value.alias.length <= 100) &&
     !!value.name.trim() && value.name.length <= 100 && (value.id === 'weread:' + id ||
       WE_READ_ACCOUNTS.some(item => item.id === value.id && item.biz === value.biz && item.name === value.name))
 }

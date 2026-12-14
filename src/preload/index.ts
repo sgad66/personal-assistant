@@ -371,6 +371,7 @@ const api: PaBridge = {
       ipcRenderer.invoke(IPC_CHANNELS.connectorsConnectFeishu, input) as Promise<ConnectorActionResult>,
     addFeed: (input: FeedAddInput) =>
       ipcRenderer.invoke(IPC_CHANNELS.connectorsAddFeed, input) as Promise<ConnectorActionResult>,
+    editSource: input => ipcRenderer.invoke(IPC_CHANNELS.connectorsEditSource, input),
     removeFeed: (feedId: string) =>
       ipcRenderer.invoke(IPC_CHANNELS.connectorsRemoveFeed, feedId) as Promise<ConnectorActionResult>,
     readPull: (id, link, time) => ipcRenderer.invoke(IPC_CHANNELS.connectorsReadPull, id, link, time),

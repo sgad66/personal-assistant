@@ -8,6 +8,7 @@ import Icon from '../components/Icon'
 import EmailConnectForm from '../components/EmailConnectForm'
 import WebsiteMonitor from '../components/WebsiteMonitor'
 import { StationAdd, StationHeading, StationToolbar, type StationSection } from '../components/StationControls'
+import StationSourceEditor from '../components/StationSourceEditor'
 import { searchStation } from './station-search'
 import MonitorPluginImport from './MonitorPluginImport'
 import { PluginTools } from '../components/PluginTools'
@@ -52,6 +53,7 @@ function EmailMonitor({ view, disabled, onView, hidden, updates, searching }: {
   onView: (view: ConnectorsView) => void
 }): React.ReactElement {
   const [adding, setAdding] = useState(false)
+  const [editing, setEditing] = useState('')
   const [removing, setRemoving] = useState(false)
   const [expanded, setExpanded] = useState(false)
   const [pending, setPending] = useState(false)
@@ -70,6 +72,7 @@ function EmailMonitor({ view, disabled, onView, hidden, updates, searching }: {
       if (!result.ok || !adding) setNotice({ ok: result.ok, message: result.message, checkedAt: next?.lastSyncAt })
       if (result.ok) {
         setAdding(false)
+        setEditing('')
         setRemoving(false)
         if (!next?.account) setExpanded(false)
       }
@@ -90,21 +93,40 @@ function EmailMonitor({ view, disabled, onView, hidden, updates, searching }: {
       <div className="station-foot">
         <h3>{mail.account}<small className={mail.lastError ? 'is-error' : 'is-on'}>{mail.lastError ? '检查失败' : '已连接'}</small></h3>
         <div className="station-actions">
-        {removing ? <>
-          <button className="btn btn-quiet btn-sm" disabled={busy} onClick={() => setRemoving(false)}>取消</button>
-          <button className="btn btn-quiet btn-sm" disabled={busy} onClick={() => void run(() => api.disconnect('email'))}>确认断开邮箱</button>
-        </> : <>
-          <button className="btn btn-quiet btn-sm" disabled={busy} onClick={() => void run(() => api.checkFeeds('email'))}>
-            <Icon name="search" size={16}/>{pending ? '检查中…' : '检查新邮件'}
-          </button>
-          <button className="icon-button" title="断开邮箱" aria-label="断开邮箱" disabled={busy}
-            onClick={() => { setRemoving(true); setNotice(undefined) }}><Icon name="trash" size={16}/></button>
-        </>}
+          {removing ? <>
+            <button className="btn btn-quiet btn-sm" disabled={busy} onClick={() => setRemoving(false)}>取消</button>
+            <button className="btn btn-quiet btn-sm" disabled={busy} onClick={() => void run(() => api.disconnect('email'))}>确认断开邮箱</button>
+          </> : <>
+            <button className="btn btn-quiet btn-sm" disabled={busy || !!editing} onClick={() => void run(() => api.checkFeeds('email'))}>
+              <Icon name="search" size={16}/>{pending && !editing ? '检查中…' : '检查新邮件'}
+            </button>
+            <button className="icon-button" title="更新邮箱授权码" aria-label="更新邮箱授权码" disabled={busy}
+              aria-expanded={editing === mail.account} onClick={() => { setEditing(editing ? '' : mail.account!); setNotice(undefined) }}>
+              <Icon name="pencil" size={16}/>
+            </button>
+            <button className="icon-button" title="断开邮箱" aria-label="断开邮箱" disabled={busy}
+              onClick={() => { setEditing(''); setRemoving(true); setNotice(undefined) }}><Icon name="trash" size={16}/></button>
+          </>}
         </div>
       </div>
       <p>{mail.detail}</p>
       <p>{mail.lastSyncAt ? '最近检查 ' + date(mail.lastSyncAt) : '尚未检查'} · 已收 {mail.received} 封</p>
       {mail.lastError && <p role="alert">{mail.lastError}</p>}
+      {editing === mail.account && <form className="station-editor" onSubmit={event => {
+        event.preventDefault()
+        const password = String(new FormData(event.currentTarget).get('password') ?? '')
+        void run(() => api.editSource({ kind: 'email', account: editing, password }))
+      }}>
+        <div className="station-fields">
+          <label>新授权码 / 应用密码<input autoFocus required name="password" type="password" maxLength={1024}
+            disabled={busy} autoComplete="new-password" placeholder="验证成功后替换，保留已收记录"/></label>
+          <div className="station-actions">
+            <button className="btn btn-primary btn-sm" disabled={busy}>{pending ? '验证中…' : '验证并保存'}</button>
+            <button type="button" className="btn btn-quiet btn-sm" disabled={busy}
+              onClick={() => { setEditing(''); setNotice(undefined) }}>取消</button>
+          </div>
+        </div>
+      </form>}
       {removing && <p>断开后会停止收信并清除本站的邮件摘要，原邮箱中的邮件会保留。</p>}
     </div>}
     {!mail?.account && !adding && <p className="station-empty">连接邮箱，查看新邮件的主题、发件人和时间。</p>}
@@ -115,7 +137,7 @@ function EmailMonitor({ view, disabled, onView, hidden, updates, searching }: {
         <button className="btn btn-primary" disabled={busy}>{pending ? '正在连接…' : '连接邮箱'}</button>
       </EmailConnectForm>
     </div>}
-    {notice && notice.checkedAt === mail?.lastSyncAt && (!mail?.lastError || removing) &&
+    {notice && notice.checkedAt === mail?.lastSyncAt && (!mail?.lastError || removing || editing) &&
       <p role={notice.ok ? 'status' : 'alert'}>{notice.message}</p>}
     {!!updates.length && <div className="station-mail-list">
       {(searching || expanded ? updates : updates.slice(0, 3)).map(({ subject, sender, time }, i) =>
@@ -129,16 +151,18 @@ function EmailMonitor({ view, disabled, onView, hidden, updates, searching }: {
   </section>
 }
 
-function WechatQuery({ accounts, publishers, articles, hidden }: {
+function WechatQuery({ accounts, publishers, articles, hidden, onSaved }: {
   accounts?: readonly WeReadAccount[]
   publishers: (WeReadAccount | FeedStatusView)[]
   hidden: boolean
   articles: ConnectorsView['articles']
+  onSaved: (result: ConnectorActionResult) => void
 }): React.ReactElement {
   const [kind, setKind] = useState<AddKind>()
   const [results, setResults] = useState<Record<string, WechatLatest | undefined>>({})
   const [loading, setLoading] = useState<string>()
   const [name, setName] = useState('')
+  const [editing, setEditing] = useState('')
   const [removing, setRemoving] = useState('')
   const [login, setLogin] = useState<'offline' | 'session' | 'saved'>('offline')
   const [panelError, setPanelError] = useState('')
@@ -264,7 +288,7 @@ function WechatQuery({ accounts, publishers, articles, hidden }: {
       const article = articles?.[id] ?? (current?.ok ? current : undefined)
       return <section key={id} aria-label={name} className="station-account" data-account={id}>
         <div className="station-foot">
-          <h3>{name}{bridge && <small>公众号 RSS</small>}</h3>
+          <h3>{name}{bridge ? <small>公众号 RSS</small> : item.alias && <small>{item.alias}</small>}</h3>
           <div className="station-actions">
             {removing === id ? <>
               <button className="btn btn-quiet btn-sm" onClick={() => setRemoving('')}>取消</button>
@@ -273,11 +297,16 @@ function WechatQuery({ accounts, publishers, articles, hidden }: {
               <button className="btn btn-quiet btn-sm" disabled={!!loading} onClick={() => void query(id)}>
                 <Icon name="search" size={16}/>{loading === id ? '查询中…' : '查询最新推文'}
               </button>
+              <button className="icon-button" title={bridge ? '编辑公众号订阅' : '编辑公众号备注'} aria-label={'编辑公众号 ' + name}
+                disabled={!!loading} aria-expanded={editing === id} onClick={() => setEditing(editing === id ? '' : id)}>
+                <Icon name="pencil" size={16}/>
+              </button>
               <button className="icon-button" aria-label={'移除 ' + name}
-                disabled={!!loading} onClick={() => setRemoving(id)}><Icon name="trash" size={16}/></button>
+                disabled={!!loading} onClick={() => { setEditing(''); setRemoving(id) }}><Icon name="trash" size={16}/></button>
             </>}
           </div>
         </div>
+        {editing === id && <StationSourceEditor source={item} disabled={!!loading} cancel={() => setEditing('')} onSaved={onSaved}/>}
         {bridge && !!item.keywords.length && <p>关键词 · {item.keywords.join('、')}</p>}
         {bridge && item.lastError && <p role="alert">拉取失败 · {item.lastError}</p>}
         {current && !current.ok && <WechatResult result={current}/>}
@@ -329,6 +358,7 @@ export default function MonitorPage(): React.ReactElement {
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState('')
   const [selected, setSelected] = useState('')
+  const [editing, setEditing] = useState('')
   const [removing, setRemoving] = useState('')
   const api = window.pa.connectors
   useEffect(() => {
@@ -415,6 +445,11 @@ export default function MonitorPage(): React.ReactElement {
     setView(next)
     setNotice('')
   }
+  function savedSource(result: ConnectorActionResult) {
+    setView(result.view)
+    setNotice(result.message)
+    if (searching) search('')
+  }
   const previewUpdates = !searching && active === 'all' && updates.length > 3
   return <main className="page station">
     <header className="page-top">
@@ -480,14 +515,20 @@ export default function MonitorPage(): React.ReactElement {
                     onClick={() => void run(() => api.checkFeeds(feed.id), () => setSelected(feed.id))}>
                     <Icon name="search" size={16}/>查询
                   </button>
+                  <button className="icon-button" title="编辑订阅" aria-label={'编辑订阅 ' + feed.name} disabled={busy}
+                    aria-expanded={editing === feed.id} onClick={() => { setRemoving(''); setEditing(editing === feed.id ? '' : feed.id) }}>
+                    <Icon name="pencil" size={16}/>
+                  </button>
                   <button className="icon-button" aria-label={'移除 ' + feed.name} disabled={busy}
-                    onClick={() => setRemoving(removing === feed.id ? '' : feed.id)}><Icon name="trash" size={16}/></button>
+                    onClick={() => { setEditing(''); setRemoving(removing === feed.id ? '' : feed.id) }}><Icon name="trash" size={16}/></button>
                 </div>
               </div>
               <p>{feed.lastSyncAt ? date(feed.lastSyncAt) + ' 检查' : '尚未查询'} · {repoEvent(feed.url) === 'pulls'
                 ? '本站未读 ' + (feed.updates?.length ?? 0) : repoEvent(feed.url) === 'commits' ? '仅最新提交' : '已收 ' + feed.received + ' 条'}</p>
               {!!feed.keywords.length && <p>关键词 · {feed.keywords.join('、')}</p>}
               {feed.lastError && <p role="alert">拉取失败 · {feed.lastError}</p>}
+              {editing === feed.id && <StationSourceEditor source={feed} disabled={busy}
+                cancel={() => setEditing('')} onSaved={savedSource}/>}
               {removing === feed.id && <div className="station-actions">
                 <button className="btn btn-quiet btn-sm" onClick={() => setRemoving('')}>取消</button>
                 <button className="btn btn-primary btn-sm" disabled={busy} onClick={() => void run(() => api.removeFeed(feed.id), () => {
@@ -521,7 +562,7 @@ export default function MonitorPage(): React.ReactElement {
           </div>
         </div>}
       </section>
-      <WechatQuery accounts={view.weReadAccounts} publishers={results.publishers} articles={view.articles}
+      <WechatQuery accounts={view.weReadAccounts} publishers={results.publishers} articles={view.articles} onSaved={savedSource}
         hidden={!publishersVisible}/>
       <EmailMonitor view={view} disabled={busy} onView={reveal} updates={results.messages ?? []}
         hidden={!messagesVisible} searching={searching}/>

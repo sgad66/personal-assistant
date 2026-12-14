@@ -9,6 +9,7 @@ import {
   CONNECTOR_NAMES,
   STATION_INTERVALS,
   STATION_NOTIFICATIONS,
+  stationSourceEdit,
   WE_READ_ACCOUNTS,
   EMAIL_PRESETS,
   type ConnectorActionResult,
@@ -162,6 +163,7 @@ export class ConnectorService {
   private feishuState: ConnectorState = 'off'
   private emailTimer: NodeJS.Timeout | null = null
   private emailSync?: { config: EmailConfig; task: Promise<void> }
+  private renewingEmail = false
   private feedTimer: NodeJS.Timeout | null = null
   private stationChanges?: string[]
   private feishuClient: Lark.WSClient | null = null
@@ -421,6 +423,50 @@ export class ConnectorService {
     this.emailTimer = null
   }
 
+  private async probeEmail(config: EmailConfig): Promise<number> {
+    const client = this.emailClient(config)
+    try {
+      await client.connect()
+      const lock = await client.getMailboxLock('INBOX', { readOnly: true })
+      try {
+        const mailbox = client.mailbox
+        if (!mailbox || !Number.isSafeInteger(mailbox.uidNext) || mailbox.uidNext < 1) throw new Error('无法确定新邮件的起点，请重试')
+        return mailbox.uidNext - 1
+      } finally {
+        lock.release()
+      }
+    } finally {
+      await this.closeEmailClient(client)
+    }
+  }
+
+  private async renewEmail(account: string, password: string): Promise<ConnectorActionResult> {
+    const current = this.state.email
+    if (!current || current.email !== account) return this.result(false, '当前邮箱已变更，请重新打开设置')
+    if (this.renewingEmail) return this.result(false, '正在验证邮箱，请稍候')
+    this.renewingEmail = true
+    try {
+      // Only authenticate against the saved server. A failed probe must leave the existing connection intact.
+      const secret = this.secretBox.seal(password)
+      await this.probeEmail({ ...current, secret })
+      if (this.emailSync?.config === current) await this.emailSync.task
+      if (this.disposed || this.state.email !== current) return this.result(false, '邮箱已断开或变更，未保存授权码')
+      const previous = this.emailState
+      this.emailState = 'on'
+      if (!this.persist({ ...this.state, email: { ...current, secret, lastError: undefined } })) {
+        this.emailState = previous
+        return this.result(false, '邮箱保存失败，请检查资料目录权限')
+      }
+      this.stopEmailTimer()
+      this.ensureEmailTimer()
+      return this.result(true, '授权码已更新，原有邮件记录已保留')
+    } catch (error) {
+      return this.result(false, '授权码未更新。' + friendlyImapError(error))
+    } finally {
+      this.renewingEmail = false
+    }
+  }
+
   async connectEmail(input: unknown): Promise<ConnectorActionResult> {
     const parsed = parseEmailInput(input)
     if (!parsed.ok) return this.result(false, parsed.message)
@@ -445,25 +491,13 @@ export class ConnectorService {
       received: 0,
       seen: []
     }
-    let client: ImapFlow | undefined
     try {
-      client = this.emailClient(probe)
-      await client.connect()
-      const lock = await client.getMailboxLock('INBOX', { readOnly: true })
-      const mailbox = client.mailbox
-      try {
-        if (!mailbox || !Number.isSafeInteger(mailbox.uidNext) || mailbox.uidNext < 1) throw new Error('无法确定新邮件的起点，请重试')
-        probe.lastUid = mailbox.uidNext - 1
-        probe.lastSyncAt = this.clock()
-      } finally {
-        lock.release()
-      }
+      probe.lastUid = await this.probeEmail(probe)
+      probe.lastSyncAt = this.clock()
     } catch (error) {
       this.emailState = 'off'
       this.options.onChanged?.()
       return this.result(false, `连接失败：${friendlyImapError(error)}`)
-    } finally {
-      if (client) await this.closeEmailClient(client)
     }
 
     this.emailState = 'on'
@@ -754,12 +788,45 @@ export class ConnectorService {
     return this.result(true, { pause: '已暂停', resume: '已启用', remove: '已卸载' }[action] + ' · ' + current.name)
   }
 
+  async editSource(input: unknown): Promise<ConnectorActionResult> {
+    const parsed = stationSourceEdit.safeParse(input)
+    if (!parsed.success) return this.result(false, '请检查要保存的监控设置')
+    const change = parsed.data
+    if (change.kind === 'email') return this.renewEmail(change.account, change.password)
+    if (change.kind === 'publisher') {
+      const account = this.accounts.find(item => item.id === change.id)
+      if (!account) return this.result(false, '未找到该公众号')
+      const weReadAccounts = this.accounts.map(item => item === account ? { ...item, alias: change.alias || undefined } : item)
+      if (!this.persist({ ...this.state, weReadAccounts })) return this.result(false, '公众号备注保存失败')
+      return this.result(true, '公众号备注已保存')
+    }
+    const feeds = this.state.feeds ?? []
+    const current = feeds.find(item => item.id === change.id)
+    if (!current) return this.result(false, '未找到该订阅')
+    const next = parseFeedInput(change)
+    if (!next.ok) return this.result(false, next.message)
+    const { name, url, keywords } = next.value
+    const changed = !sameFeedUrl(current.url, url)
+    if (changed && !change.reset) return this.result(false, '更换订阅地址或事件前，请确认清空旧记录')
+    if (feeds.some(item => item !== current && sameFeedUrl(item.url, url))) return this.result(false, '目标订阅已存在，请直接编辑该来源')
+    const event = repoEvent(url)
+    const feed: FeedConfig = {
+      ...(changed ? { id: randomUUID().slice(0, 8), url, wechat: current.wechat, received: 0, seen: [] } : current),
+      name, keywords: event === 'commits' || event === 'pulls' ? [] : keywords
+    }
+    const articles = { ...this.state.articles }
+    if (changed) delete articles[current.id]
+    if (!this.persist({ ...this.state, articles, feeds: feeds.map(item => item === current ? feed : item) })) {
+      return this.result(false, '订阅保存失败，请检查资料目录权限')
+    }
+    return this.result(true, changed ? '来源已更换，请查询最新内容' : '订阅设置已保存')
+  }
+
   addFeed(input: unknown): ConnectorActionResult {
     const parsed = parseFeedInput(input)
     if (!parsed.ok) return this.result(false, parsed.message)
     const feeds = (this.state.feeds ??= [])
-    const existing = feeds.find(item => item.url === parsed.value.url ||
-      (repoEvent(item.url) && item.url.toLowerCase() === parsed.value.url.toLowerCase()))
+    const existing = feeds.find(item => sameFeedUrl(item.url, parsed.value.url))
     if (existing) {
       if (parsed.value.wechat) existing.wechat = true
       existing.keywords = parsed.value.keywords
@@ -1312,6 +1379,10 @@ function matchesKeywords(entry: FeedEntry, keywords: readonly string[]): boolean
 function buildFeedBody(entry: FeedEntry): string {
   const parts = [entry.title, entry.summary ?? '', entry.link ? `链接：${entry.link}` : ''].filter(Boolean)
   return parts.join('\n').slice(0, BODY_LIMIT).trim()
+}
+
+function sameFeedUrl(current: string, next: string): boolean {
+  return current === next || (!!repoEvent(current) && current.toLowerCase() === next.toLowerCase())
 }
 
 function parseFeedInput(

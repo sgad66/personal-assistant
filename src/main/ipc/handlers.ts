@@ -743,6 +743,7 @@ export function registerIpcHandlers(ctx: AppContext, mainContents?: () => Electr
   )
 
   ipcMain.handle(IPC_CHANNELS.connectorsAddFeed, (_event, input: unknown) => ctx.connectors.addFeed(input))
+  ipcMain.handle(IPC_CHANNELS.connectorsEditSource, (_event, input: unknown) => ctx.connectors.editSource(input))
 
   ipcMain.handle(IPC_CHANNELS.connectorsWebsite, (event, input: unknown) => {
     if (event.sender !== mainContents?.() || event.senderFrame !== event.sender.mainFrame) {

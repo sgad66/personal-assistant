@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -108,6 +108,37 @@ describe('消息连接器', () => {
     expect(next.view.emailUpdates).toEqual(result.view.emailUpdates)
     expect(mocks.fetchAll).toHaveBeenCalledTimes(1)
     expect(mocks.search).toHaveBeenLastCalledWith({ uid: '53:*' }, { uid: true })
+  })
+
+  it('邮箱授权码只在验证成功后替换，保留原有邮件摘要与 UID 进度', async () => {
+    mocks.lock.mockResolvedValue({ release: vi.fn() })
+    mocks.uidNext = 12
+    await service.connectEmail({ ...email, stationOnly: true })
+    mocks.search.mockResolvedValue([12])
+    mocks.fetchAll.mockResolvedValue([{ uid: 12, envelope: { subject: '已收邮件' } }])
+    const first = await service.checkFeeds('email')
+    const stored = () => readFileSync(join(dir, 'connectors.json'), 'utf8')
+    const before = stored()
+    const edit = { kind: 'email', account: email.email, password: 'new-test-value' }
+    expect((await service.editSource({ ...edit, host: 'other.example' })).ok).toBe(false)
+    expect((await service.editSource({ ...edit, account: 'other@example.org' })).ok).toBe(false)
+    mocks.lock.mockRejectedValueOnce(new Error('authentication failed ' + edit.password))
+    const failed = await service.editSource(edit)
+    expect(failed.ok).toBe(false)
+    expect(JSON.stringify(failed)).not.toContain(edit.password)
+    expect(stored()).toBe(before)
+    mocks.uidNext = 40
+    const saved = await service.editSource(edit)
+    expect(saved.ok).toBe(true)
+    expect(saved.view.emailUpdates).toEqual(first.view.emailUpdates)
+    expect(JSON.stringify(saved)).not.toContain(edit.password)
+    expect(stored()).not.toBe(before)
+    service.stop()
+    service = new ConnectorService({ userDataDir: dir, ingest })
+    await service.checkFeeds('email')
+    expect(mocks.search).toHaveBeenLastCalledWith({ uid: '13:*' }, { uid: true })
+    expect(service.view().emailUpdates).toEqual(first.view.emailUpdates)
+    expect(ingest).not.toHaveBeenCalled()
   })
 
   it('定时检查失败可重试，批量新邮件只保留最近 20 封，合并提醒不带主题', async () => {

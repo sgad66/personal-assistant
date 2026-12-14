@@ -1,3 +1,5 @@
+import { z } from 'zod'
+
 /**
  * 消息接入（连接中心）的共享契约：渲染层与主进程共用。
  * 目标是把「自己去写脚本、POST Webhook」变成应用内的「点连接 → 按提示授权 → 自动收消息」。
@@ -120,6 +122,7 @@ export interface WeReadAccount {
   readonly id: string
   readonly name: string
   readonly biz: string
+  readonly alias?: string
 }
 
 export const WE_READ_ACCOUNTS = [
@@ -158,6 +161,15 @@ export interface FeedAddInput {
   readonly name?: string
   readonly keywords?: string
 }
+
+const sourceLabel = z.string().trim().max(100).regex(/^[^\u0000-\u001f\u007f]*$/u)
+export const stationSourceEdit = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('feed'), id: z.string().min(1), url: z.string().max(2048),
+    name: sourceLabel, keywords: z.string().max(1000), reset: z.boolean() }).strict(),
+  z.object({ kind: z.literal('publisher'), id: z.string().min(1), alias: sourceLabel }).strict(),
+  z.object({ kind: z.literal('email'), account: z.string().min(1), password: z.string().trim().min(1).max(1024) }).strict()
+])
+export type StationSourceEdit = z.infer<typeof stationSourceEdit>
 
 export interface ConnectorActionResult {
   readonly ok: boolean

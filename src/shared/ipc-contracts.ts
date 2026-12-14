@@ -322,6 +322,7 @@ export const IPC_CHANNELS = {
   connectorsConnectEmail: 'connectors:connect-email',
   connectorsConnectFeishu: 'connectors:connect-feishu',
   connectorsAddFeed: 'connectors:add-feed',
+  connectorsEditSource: 'connectors:edit-source',
   connectorsWebsite: 'connectors:website',
   connectorsRemoveFeed: 'connectors:remove-feed',
   connectorsReadPull: 'connectors:read-pull',
@@ -1058,6 +1059,7 @@ export interface PaBridge {
     connectEmail(input: EmailConnectInput): Promise<ConnectorActionResult>
     connectFeishu(input: FeishuConnectInput): Promise<ConnectorActionResult>
     addFeed(input: FeedAddInput): Promise<ConnectorActionResult>
+    editSource(input: import('./connectors').StationSourceEdit): Promise<ConnectorActionResult>
     website(input: import('./website').WebsiteAction): Promise<ConnectorActionResult>
     removeFeed(feedId: string): Promise<ConnectorActionResult>
     weRead(action: 'confirm' | 'cancel' | 'disconnect' | 'status' | 'saved'): Promise<import('./connectors').WechatLatest | boolean>

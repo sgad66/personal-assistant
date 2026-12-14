@@ -71,6 +71,7 @@
   font: inherit;
   font-size: 11px;
 }
+html[data-nav-pos="left"] .station-search { margin-right: 28px; }
 .station-no-match { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; padding-block: 32px; }
 .station-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; }
 @container station (min-width: 856px) {
@@ -198,7 +199,6 @@
 .station-columns article {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-
   align-items: center;
   font-size: 14px;
 }
@@ -237,6 +237,18 @@
   max-width: 100%;
 }
 .station-fields :is(input, select) { display: block; width: 100%; margin-top: 7px; }
+.station-editor, .station .website-form {
+  margin-block: 10px;
+  padding: 14px;
+  border: 1px solid var(--station-rule);
+  border-radius: var(--r-md);
+  background: color-mix(in srgb, var(--surface-2) 70%, transparent);
+}
+.station-editor .station-fields:first-child, .website-form .station-fields:first-child { margin-top: 0; }
+.station-editor .station-fields:last-child { margin-bottom: 0; }
+.station-confirm { display: flex; align-items: center; gap: 8px; margin-block: 14px; font-size: 13px; }
+.station-confirm input { accent-color: var(--accent); }
+.station .icon-button[aria-expanded="true"] { color: var(--station-action); background: var(--accent-soft); }
 .station-foot select { max-width: 60%; font-size: 13px; padding: 6px 9px; }
 .station-link { font-weight: 600; text-align: left; color: var(--ink); overflow-wrap: anywhere; }
 .station-link:hover { color: var(--accent); text-decoration: underline; }
@@ -252,6 +264,7 @@
 }
 @container station (max-width: 790px) {
   .station-search { order: -1; flex-basis: 100%; max-width: none; margin-bottom: 0; }
+  html[data-nav-pos="left"] .station-search { margin-right: 34px; }
   .station-toolbar { gap: 3px; margin-bottom: 14px; }
   .station-grid { gap: 14px; }
 }
@@ -289,7 +302,7 @@ html[data-ui-theme="pixel16"] .station :is(.station-box, .station-search) {
   border-radius: 0;
   box-shadow: 3px 3px var(--px-border), inset 2px 2px var(--px-highlight);
 }
-html[data-ui-theme="pixel16"] .station :is(.station-add, h2 i, h3 small, input, select, kbd, [role="status"]) { border-radius: 0; }
+html[data-ui-theme="pixel16"] .station :is(.icon-button, h2 i, h3 small, input, select, kbd, [role="status"], .station-editor, .website-form) { border-radius: 0; }
 html[data-ui-theme="pixel16"] .station h2 i { border: 2px solid var(--px-border); color: var(--ink); }
 html[data-ui-theme="pixel16"] .station-filters button[aria-pressed="true"] {
   background: var(--px-active-bg);

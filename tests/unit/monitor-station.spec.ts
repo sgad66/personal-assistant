@@ -22,6 +22,46 @@ it('识别公开仓库和事件，Issue 排除 PR', () => {
   expect(parseRepository(JSON.stringify([{...row, tag_name: 'v1'}]), 'releases')[0].title).toBe('v1')
 })
 
+it('编辑订阅只在确认更换来源后重建记录，公众号备注独立于登录身份', async () => {
+  const userDataDir = mkdtempSync(join(tmpdir(), 'station-edit-'))
+  const service = new ConnectorService({ userDataDir, ingest: vi.fn() })
+  try {
+    const repo = repositoryFeed('dev/test', 'releases')
+    const id = service.addFeed(repo).view.feeds[0].id
+    const other = repositoryFeed('org/app', 'issues')
+    service.addFeed(other)
+    vi.mocked(fetchPublicUrl).mockResolvedValueOnce({ url: repo.url, response: Response.json([
+      { tag_name: 'v1', html_url: 'https://github.com/dev/test/releases/tag/v1' }
+    ]) })
+    const initial = (await service.checkFeeds(id)).view.feeds[0]
+    expect(initial.updates?.[0]?.title).toBe('v1')
+    const edit = { kind: 'feed', id, ...repo, keywords: '公开，测试', reset: false }
+    expect((await service.editSource(edit)).view.feeds[0]).toEqual({ ...initial, keywords: ['公开', '测试'] })
+    const commits = repositoryFeed('dev/test', 'commits')
+    expect((await service.editSource({ ...edit, ...commits })).ok).toBe(false)
+    expect((await service.editSource({ ...edit, ...other, reset: true })).ok).toBe(false)
+    expect((await service.editSource({ ...edit, url: 'file:///test', reset: true })).ok).toBe(false)
+    expect(service.view().feeds[0].updates).toEqual(initial.updates)
+    const changed = await service.editSource({ ...edit, ...commits, reset: true })
+    expect(changed.ok).toBe(true)
+    expect(changed.view.feeds[0]).toMatchObject({ ...commits, received: 0, keywords: [] })
+    expect(changed.view.feeds[0].lastSyncAt).toBeUndefined()
+    const account = service.view().weReadAccounts[0]
+    const note = { kind: 'publisher', id: account.id, alias: '校内通知' }
+    expect((await service.editSource({ ...note, name: '改名' })).ok).toBe(false)
+    expect((await service.editSource(note)).ok).toBe(true)
+    const restored = new ConnectorService({ userDataDir, ingest: vi.fn() })
+    try {
+      expect(restored.view().weReadAccounts[0]).toEqual({ ...account, alias: '校内通知' })
+      expect(restored.view().feeds[0]).toMatchObject({ ...commits, received: 0, updates: [] })
+      expect(restored.view().feeds).toHaveLength(2)
+    } finally { restored.stop() }
+  } finally {
+    service.stop()
+    rmSync(userDataDir, { recursive: true, force: true })
+  }
+})
+
 it('公众号 RSS 在整站检查时缓存最新一条，普通网页不返回旧结果', async () => {
   const userDataDir = mkdtempSync(join(tmpdir(), 'station-rss-'))
   const ingest = vi.fn()
