@@ -3,7 +3,7 @@ import Icon from '../components/Icon'
 import { categories, completionDate, levels, type Achievement } from './achievements'
 import type { Appearance, View, Mode } from './appearance'
 import { formationAt, morphMesh, seedPhase } from './morph'
-import { strataMesh, layersOf } from './strata'
+import { cameraMove, strataMesh, layersOf, viewpoint } from './strata'
 import { createRenderer, project, rotate, type Renderer, type Frame } from './renderer'
 import { RecordList, Sheet } from './ProfileDialog'
 
@@ -52,10 +52,11 @@ export default function Exhibit({ rows, view, mode, appearance, canvas, paused, 
   const layers = useMemo(() => layersOf(rows), [rows])
   const cut = mode === '剖切'
   const layer = layers.find(d => d.date === day) ?? layers.at(-1)
-  const items = useMemo(() => cut && layer ? rows.slice(0, layer.end) : rows, [cut, layer, rows])
+  const items = useMemo(() => cut && layer && layer.end < rows.length ? rows.slice(0, layer.end) : rows, [cut, layer, rows])
   const terrain = view === 'strata'
-  const mesh = useMemo(() => terrain ? strataMesh(items, cut) : morphMesh(items, mode, pending),
-    [items, terrain, cut, mode, pending])
+  const shape = terrain ? undefined : mode
+  const mesh = useMemo(() => shape ? morphMesh(items, shape, pending) : strataMesh(items),
+    [items, shape, pending])
   const total = items.length
   const forming = mode === '实体' && total > 0
   const current = items.find(r => r.id === (selectedId ?? pin)) ?? items[Math.min(cursor, total-1)]
@@ -64,7 +65,9 @@ export default function Exhibit({ rows, view, mode, appearance, canvas, paused, 
   const idle = paused || sliceList
   const playing = running && !idle
   const pointer = useRef<[number, number]>([9,9])
-  const angles = useRef([terrain ? .74 : 0, terrain ? .44 : 0])
+  const camera = useRef(viewpoint(mode))
+  const move = useRef<ReturnType<typeof cameraMove>>()
+  const visible = useRef(progress.current)
   const drag = useRef<{ x: number; y: number; moved: boolean }>()
   const renderNow = useRef<(pick?: [number, number]) => number>()
   const clock = useRef(0)
@@ -90,9 +93,21 @@ export default function Exhibit({ rows, view, mode, appearance, canvas, paused, 
 
   useLayoutEffect(() => {
     renderer.current?.upload(mesh)
+  }, [mesh, generation])
+
+  useLayoutEffect(() => {
+    const target = viewpoint(mode)
+    const from = camera.current
+    if (terrain && !reduced && (from.yaw !== target.yaw || from.pitch !== target.pitch || from.cut !== target.cut)) {
+      move.current = cameraMove({ ...from }, target, visible.current)
+    } else {
+      move.current = undefined
+      camera.current = target
+    }
+  }, [mode, reduced, terrain])
+
+  useLayoutEffect(() => {
     setPin(undefined)
-    if (mode === '俯视') angles.current = [0, Math.PI / 2]
-    else angles.current = terrain ? [.74, .44] : [0, 0]
     if (!total || cut || reduced || mode === '解剖' || mode === '俯视') {
       progress.current = 1
       setCursor(total - 1)
@@ -102,7 +117,7 @@ export default function Exhibit({ rows, view, mode, appearance, canvas, paused, 
       setCursor(0)
       setRunning(true)
     } else if (progress.current === 1) setCursor(total - 1)
-  }, [mesh, generation, mode, total, terrain, cut, reduced])
+  }, [mesh, mode, total, cut, reduced])
 
   useLayoutEffect(() => {
     const target = canvas.current!, painter = renderer.current
@@ -115,9 +130,18 @@ export default function Exhibit({ rows, view, mode, appearance, canvas, paused, 
     const update = (pick?: [number,number], advancing = false) => {
       const ratio = target.width / target.height
       const sx = Math.min(terrain ? .84 : .85, (terrain ? 1.07 : 1.03) / ratio) * (terrain && !total ? .59 : 1)
-      const [yaw, pitch] = angles.current
-      const { progress: fraction, nucleus, expansion } = forming ? formationAt(progress.current)
-        : { progress: progress.current, nucleus: 1, expansion: 1 }
+      const flight = move.current
+      visible.current = progress.current
+      if (flight) {
+        const { yaw, pitch, cut, t } = flight.sample()
+        if (!flight.manual) Object.assign(camera.current, { yaw, pitch })
+        camera.current.cut = cut
+        if (progress.current === 1) visible.current = flight.start + (1 - flight.start) * t
+        if (t === 1) move.current = undefined
+      }
+      const { yaw, pitch } = camera.current
+      const { progress: fraction, nucleus, expansion } = forming ? formationAt(visible.current)
+        : { progress: visible.current, nucleus: 1, expansion: 1 }
       const wobble = reduced || mode !== '实体' ? 0 : .18 * Math.sin(clock.current * .32) - .62 * (1 - expansion)
       const rotation = rotate(yaw + wobble, pitch)
       const growth = fraction * total
@@ -128,14 +152,14 @@ export default function Exhibit({ rows, view, mode, appearance, canvas, paused, 
         rotation, scale: [sx, sx * ratio], appearance, time: reduced ? 0 : clock.current, selected, nucleus, expansion,
         reveal: reduced ? 1 : 1 - Math.pow(1 - Math.min(1, (performance.now()-start)/470), 3),
         pointer: reduced ? [9,9] : [(pointer.current[0]*2 - 1)/sx, (1-pointer.current[1]*2)/(sx*ratio)],
-        bands: cut ? layers.findIndex(d => d === layer) + 1 : layers.length, cut, growth,
+        bands: cut ? layers.findIndex(d => d === layer) + 1 : layers.length, cut: camera.current.cut, growth,
         burst: !reduced && playing && (active?.level === '挑战' || active?.kind === '目标')
           ? Math.sin((growth % 1) * Math.PI) * Math.min(1, 16 / total) : 0
       }
       const hit = painter.draw(frame, pick)
       const anchor = mesh.anchors[displayed.current]
       const guideTarget = label.current
-      if (anchor && guideTarget && guideLine && !cut && !playing && mode !== '解剖') {
+      if (anchor && guideTarget && guideLine && !cut && !playing && !flight && mode !== '解剖') {
         const [x, y] = project(anchor, frame)
         const left = target.offsetLeft + x * target.clientWidth
         const top = target.offsetTop + y * target.clientHeight
@@ -173,6 +197,7 @@ export default function Exhibit({ rows, view, mode, appearance, canvas, paused, 
       const elapsed = Math.min(130, now-last)
       last = now
       clock.current += elapsed / 1000
+      if (move.current) move.current.elapsed += elapsed
       if (playing) {
         progress.current = Math.min(1,progress.current + elapsed / duration)
         if (progress.current === 1) setRunning(false)
@@ -195,6 +220,7 @@ export default function Exhibit({ rows, view, mode, appearance, canvas, paused, 
     setRunning(false)
     setPin(undefined)
     progress.current = forming && n > 0 ? seedPhase + (1 - seedPhase) * (n / total) : n / total
+    if (move.current) move.current.start = progress.current
     setCursor(n - 1)
     displayed.current = n - 1
     renderNow.current?.()
@@ -207,14 +233,19 @@ export default function Exhibit({ rows, view, mode, appearance, canvas, paused, 
     }
     setRunning(!running)
   }
+  function rotateBy(dx: number, dy: number) {
+    if (move.current) move.current.manual = true
+    camera.current.yaw += dx
+    if (dy) camera.current.pitch = Math.min(1.57, Math.max(terrain ? .08 : -1.57, camera.current.pitch + dy))
+    renderNow.current?.()
+  }
   return <>
     <canvas ref={canvas} className="art-canvas" data-empty={!total} aria-label={terrain ? '时间地质三维地形' : '自演化数字造物'}
       title={total ? '拖动旋转，点击结构查看完成记录' : '拖动旋转'} tabIndex={0}
       onKeyDown={event => {
         if (event.key === 'Enter' && current) inspect(current)
         if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
-          angles.current[0] += event.key === 'ArrowLeft' ? -.14 : .14
-          renderNow.current?.()
+          rotateBy(event.key === 'ArrowLeft' ? -.14 : .14, 0)
         }
       }}
       onPointerDown={event => {
@@ -229,9 +260,7 @@ export default function Exhibit({ rows, view, mode, appearance, canvas, paused, 
           p.moved = true
           p.x = event.clientX
           p.y = event.clientY
-          angles.current[0] += dx * .009
-          angles.current[1] = Math.min(1.57,Math.max(terrain ? .08 : -1.57, angles.current[1]+dy*.009))
-          if (reduced) renderNow.current?.()
+          rotateBy(dx * .009, dy * .009)
         } else pointer.current = [event.nativeEvent.offsetX / event.currentTarget.clientWidth,
           event.nativeEvent.offsetY / event.currentTarget.clientHeight]
       }}

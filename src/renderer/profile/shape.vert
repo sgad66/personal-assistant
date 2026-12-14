@@ -25,11 +25,7 @@ void main() {
   altitude = p.y;
   if (part == 3. || part == 4.) {
     float stack = smoothstep(0., 1., duration);
-    if (part == 3.) p.y *= folds;
-    else {
-      float thickness = p.y > 0. ? p.y * folds : p.y;
-      p.y = thickness * stack;
-    }
+    if (part == 3. || p.y > 0. || uv.y == 1.) p.y *= folds;
     p.x += .013 * sin(67. * duration) * (1. - stack);
   } else {
     float motion = sin(p.y * 4. + 1.3 * time) * cos(3.2 * p.x - .58 * time);

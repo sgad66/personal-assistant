@@ -1,4 +1,5 @@
 import { categories, completionDate, levels, type Achievement } from './achievements'
+import type { Mode } from './appearance'
 import { Mesh, seed, stride, type Point } from './mesh'
 
 export function layersOf(rows: readonly Achievement[]) {
@@ -13,6 +14,32 @@ export function layersOf(rows: readonly Achievement[]) {
 
 function mix(x: number, y: number, k: number) { return x + (y - x) * k }
 function fade(t: number) { return t * t * (3 - 2 * t) }
+
+export function viewpoint(mode: Mode) {
+  if (mode === '俯视') return { yaw: 0, pitch: Math.PI / 2, cut: 0 }
+  if (mode === '剖切') return { yaw: .08, pitch: .12, cut: 1 }
+  return mode === '地貌' ? { yaw: .74, pitch: .44, cut: 0 } : { yaw: 0, pitch: 0, cut: 0 }
+}
+
+type Camera = ReturnType<typeof viewpoint>
+export function cameraMove(from: Camera, to: Camera, start: number) {
+  // A manual orbit may have crossed several full turns. Take the shorter arc.
+  const angle = to.yaw - from.yaw
+  const turn = Math.atan2(Math.sin(angle), Math.cos(angle))
+  return {
+    elapsed: 0,
+    manual: false,
+    start,
+    sample() {
+      const t = fade(Math.min(1, this.elapsed / 820))
+      return {
+        yaw: from.yaw + turn * t, pitch: mix(from.pitch, to.pitch, t),
+        cut: mix(from.cut, to.cut, t), t
+      }
+    }
+  }
+}
+
 function hash(x: number, y: number) {
   const h = Math.imul(x, 374761393) ^ Math.imul(y, 668265263)
   return (Math.imul(h ^ h >>> 13, 1274126177) >>> 0) / 4294967296
@@ -142,20 +169,22 @@ export function strataMesh(rows: readonly Achievement[]) {
           vertices[p + 7] = palette[id] ?? 3
           vertices[p + 9] = strength[id] ?? 0
         }
-        // Carry the front wall along the cut, keeping its base fixed.
-        const delta = edge - heights[n * width + x]
+        // The edge already includes the current deposits. Only scale the bed
+        // below it, otherwise a gap opens when cutting during playback.
+        const delta = edge - heights[n * width + x] * stack
         for (let j = 0, q = walls[2] + x * column; j <= bands; j++, q += stride) {
-          vertices[q + 1] = mesh.vertices[q + 1] + delta * (j / bands)
+          vertices[q + 1] = mesh.vertices[q + 1] * stack + delta * (j / bands)
           vertices[q + 2] = plane
         }
       }
-      for (const wall of [walls[1], walls[3]]) {
-        for (let z = section + 1; z <= n; z++) {
+      for (const wall of [walls[0], walls[1], walls[3]]) {
+        for (let z = 0; z <= n; z++) {
+          const clipped = wall !== walls[0] && z > last
           for (let j = 0, q = wall + z * column; j <= bands; j++, q += stride) {
             const a = wall + last * column + j * stride
-            vertices[q + 1] = z <= last ? mesh.vertices[q + 1]
-              : mix(mesh.vertices[a + 1], mesh.vertices[a + column + 1], end - last)
-            vertices[q + 2] = z <= last ? mesh.vertices[q + 2] : plane
+            vertices[q + 1] = stack * (clipped
+              ? mix(mesh.vertices[a + 1], mesh.vertices[a + column + 1], end - last) : mesh.vertices[q + 1])
+            vertices[q + 2] = clipped ? plane : mesh.vertices[q + 2]
           }
         }
       }

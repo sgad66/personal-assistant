@@ -2,7 +2,7 @@
 
 ## 最新检查点
 
-- 2026-12-14 18:54 北京时间 · 个人成就动效 / personal-assistant-main / main / e3a429a（起点 e3a429a，接手干净）。AT-M1 已实现，见 AT 动效。改 renderer/profile/{Exhibit,morph,mesh,renderer,shape.vert,material.frag}、tests/unit/profile-art.spec.ts 和交接文件。npm test -- profile-art --no-cache --maxWorkers=2 --minWorkers=1 通过 5 项，diff --check 通过。未手动提交推送，无在途。下一步从 strata.ts、Exhibit.tsx 做 AT-M2；AT-M3 未验，Browser plugin not available，拟用项目 Playwright，日志在 %TEMP%/pa-profile-motion-e3a429a。
+- 2026-12-14 19:06 北京时间 · 个人成就动效 / personal-assistant-main / main / bb7080f（起点 e3a429a，接手干净）。AT-M3 · 见 AT 动效。自动提交 bb7080f 与工作树 renderer/profile/{Exhibit,strata,shape.vert}、styles/profile.css、tests/unit/profile-art.spec.ts 和文档，未手动提交推送。全量 npm test -- --no-cache --maxWorkers=4 --minWorkers=1 1247/1247、定向 11 项、构建、diff --check 均过。初轮 typecheck、profile e2e 通过。修复剖切与生长叠加的接缝后，项目 Playwright 隔离 Electron 用 1360×850 和 390×844 验证 WebGL 与强制 Canvas 的示例、点选、回放、改向、拖动、减弱均通过（Browser plugin not available）。下一步 node perf.cjs 检查帧间隔，复核最终版本并准备预览。证据 %TEMP%/pa-profile-motion-e3a429a/{all1,focused2,type1,build2,desktop1,render2,wire2,perf1}.txt。
 
 ## 近期里程碑
 
