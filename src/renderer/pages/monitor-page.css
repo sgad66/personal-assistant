@@ -185,6 +185,19 @@ html[data-nav-pos="left"] .station-search { margin-right: 28px; }
 .station-email .connector-form button { min-height: 39px; justify-self: start; }
 .mail-connect-ai label { display: flex; gap: 7px; align-items: center; font-size: 14px; }
 .mail-connect-ai input { accent-color: var(--station-action); }
+.station-email .station-fields textarea {
+  display: block;
+  width: 100%;
+  margin-top: 7px;
+  padding: 9px;
+  resize: vertical;
+  background: var(--paper);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  color: var(--ink);
+  font: inherit;
+  line-height: 1.6;
+}
 .station-email .connector-hint { background: none; padding: 0; }
 .station-email .btn[aria-expanded="true"] { background: var(--accent-soft); color: var(--station-action); }
 .station-email .mail-options .btn { padding-inline: 7px; }
@@ -400,6 +413,7 @@ html[data-ui-theme="pixel16"] .station :is(.station-box, .station-search) {
 }
 html[data-ui-theme="pixel16"] .station :is(.icon-button, h2 i, h3 small, input, select, kbd, [role="status"], .station-editor, .website-form, .website-topics button, .website-notice-meta span) { border-radius: 0; }
 html[data-ui-theme="pixel16"] .station h2 i { border: 2px solid var(--px-border); color: var(--ink); }
+html[data-ui-theme="pixel16"] .station-email .station-fields textarea { border-radius: 0; }
 html[data-ui-theme="pixel16"] .station-filters button[aria-pressed="true"] {
   background: var(--px-active-bg);
   color: var(--px-active-text);

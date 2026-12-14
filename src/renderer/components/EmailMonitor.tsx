@@ -4,14 +4,14 @@ import {
   type EmailSearchInput, type EmailSearchResult, type EmailUpdate
 } from '@shared/connectors'
 import EmailConnectForm from './EmailConnectForm'
-import { StationAdd, StationHeading } from './StationControls'
+import { StationAdd, StationHeading, StationTextModel } from './StationControls'
 import Icon from './Icon'
 
 const date = (time: number) => new Date(time).toLocaleString('zh-CN', {
   year: new Date(time).getFullYear() === new Date().getFullYear() ? undefined : 'numeric',
   month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit'
 })
-const aiNote = '开启后，助手会读取匹配新邮件的正文，整理要点、行动和截止时间。使用云端文字模型时会发送脱敏后的主题和正文节选，不发送附件。'
+const aiNote = '开启后只整理匹配的新邮件，提取要点、行动和截止时间。云端模型会收到脱敏后的主题和正文节选，可能消耗额度。附件不会发送。'
 const issues = {
   private: '可能含登录信息，已跳过 AI 整理',
   noText: '未找到可整理的正文',
@@ -143,7 +143,7 @@ export default function EmailMonitor({ view, disabled, onView, hidden, updates, 
 
   function toggle(next?: Panel) {
     setPanel(next === panel ? undefined : next)
-    if (next === 'senders') setDraft(senders.join(', '))
+    if (next === 'senders') setDraft(senders.join('\n'))
     setNotice(undefined)
   }
   const selected = panel === 'senders' ? splitEmailSenders(draft.toLowerCase()) : senders
@@ -152,7 +152,7 @@ export default function EmailMonitor({ view, disabled, onView, hidden, updates, 
     add(address) {
       setPanel('senders')
       setNotice(undefined)
-      setDraft([...selected, address].join(', '))
+      setDraft([...selected, address].join('\n'))
     }
   }
   function save(addresses: readonly string[], useAssistant: boolean) {
@@ -196,7 +196,8 @@ export default function EmailMonitor({ view, disabled, onView, hidden, updates, 
       <div className="station-foot">
         <p>{mail.lastSyncAt ? '最近检查 ' + date(mail.lastSyncAt) : '尚未检查'} · 累计收录 {view.emailStationReceived ?? mail.received} 封</p>
         <div className="station-actions mail-options">
-          <button className="btn btn-quiet btn-sm" aria-expanded={panel === 'senders'} disabled={busy || panel === 'remove'}
+          <button className="btn btn-quiet btn-sm" title={senders.join('\n') || '当前监测全部发件人'}
+            aria-expanded={panel === 'senders'} disabled={busy || panel === 'remove'}
             onClick={() => toggle('senders')}><Icon name="friends" size={15}/>{senders.length ? '已指定 ' + senders.length + ' 位发件人' : '指定发件人'}</button>
           <button className="btn btn-quiet btn-sm" aria-expanded={panel === 'ai'} disabled={busy || panel === 'remove'}
             onClick={() => toggle('ai')}><Icon name="spark" size={15}/>{ai ? 'AI 整理已开启' : 'AI 整理'}</button>
@@ -219,8 +220,9 @@ export default function EmailMonitor({ view, disabled, onView, hidden, updates, 
       </form>}
       {panel === 'senders' && <form className="station-editor" onSubmit={e => { e.preventDefault(); save(selected, ai) }}>
         <div className="station-fields">
-          <label>监测发件人<input name="senders" autoFocus value={draft} autoComplete="off" disabled={busy} maxLength={12800}
-            onChange={e => { setDraft(e.target.value); setNotice(undefined) }} placeholder="输入完整邮箱，多个用逗号分隔"/></label>
+          <label>监测发件人<textarea name="senders" autoFocus value={draft} autoComplete="off" disabled={busy} maxLength={12800}
+            rows={Math.max(2, Math.min(6, selected.length))} spellCheck={false}
+            onChange={e => { setDraft(e.target.value); setNotice(undefined) }} placeholder="每行一个完整邮箱，也可用逗号分隔"/></label>
         </div>
         <p>留空监测全部。也可从下方邮件或检索结果中选择。此设置只影响监控站。</p>
         <div className="station-actions">
@@ -231,7 +233,7 @@ export default function EmailMonitor({ view, disabled, onView, hidden, updates, 
         </div>
       </form>}
       {panel === 'ai' && <div className="station-editor">
-        <p>{ai ? '关闭后停止整理后续新邮件，已生成的摘要会保留。' : aiNote}</p>
+        <p><StationTextModel/>{ai ? '关闭后停止整理后续新邮件，已生成的摘要会保留。' : aiNote}</p>
         <div className="station-actions">
           <button className="btn btn-primary btn-sm" disabled={busy} onClick={() => save(senders, !ai)}>
             {ai ? '关闭 AI 整理' : '开启 AI 整理'}
@@ -252,7 +254,7 @@ export default function EmailMonitor({ view, disabled, onView, hidden, updates, 
         </label>
         <div className="mail-connect-ai">
           <label><input name="useAssistant" type="checkbox" disabled={busy}/>AI 整理新邮件</label>
-          <p>{aiNote}</p>
+          <p><StationTextModel/>{aiNote}</p>
         </div>
         <button className="btn btn-primary" disabled={busy}>{pending ? '正在连接…' : '连接邮箱'}</button>
       </EmailConnectForm>

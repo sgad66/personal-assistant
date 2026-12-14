@@ -281,7 +281,8 @@ export function createAppContext(options: AppContextOptions): AppContext {
   // Only opted-in sources use the current text channel, without chat history.
   const stationAssistant = () => {
     const text = registry.current().text
-    return text.kind === 'ready' && 'parse' in text.provider ? text.provider : undefined
+    if (text.kind !== 'ready' || (text.actualPresetId === 'local' && text.model === 'local')) return
+    return 'parse' in text.provider ? text.provider : undefined
   }
   const websiteText = new LocalTextProvider(localAi)
   const connectors = new ConnectorService({

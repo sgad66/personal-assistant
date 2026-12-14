@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { hasOpenModal } from '../modal'
 import Icon, { type IconName } from './Icon'
 
@@ -6,6 +6,20 @@ const sections = {
   all: '全部', sites: '网站', sources: '仓库与订阅', publishers: '公众号', messages: '邮件', plugins: '插件'
 }
 export type StationSection = keyof typeof sections
+
+export function StationTextModel() {
+  const [model, setModel] = useState('')
+  useEffect(() => {
+    let active = true
+    void window.pa.app.getAiConfig().then(({ view }) => {
+      const channel = view?.channels.text
+      if (!active || !channel) return
+      setModel(channel.mode === 'local' ? '本机' : channel.availability === 'available' ? channel.model : '暂不可用')
+    }).catch(() => {})
+    return () => { active = false }
+  }, [])
+  return model ? <>助手文字模型 · {model}。</> : null
+}
 
 export function StationToolbar({ section, select, plugins, query, search }: {
   section: StationSection; select: (section: StationSection) => void

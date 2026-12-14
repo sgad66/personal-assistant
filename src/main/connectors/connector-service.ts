@@ -178,7 +178,7 @@ export class ConnectorService {
   private emailTimer: NodeJS.Timeout | null = null
   private emailSync?: { config: EmailConfig; task: Promise<void> }
   private emailQueue = Promise.resolve()
-  private readonly summarizing = new WeakSet<EmailUpdate>()
+  private readonly summarizing = new WeakMap<EmailUpdate, EmailConfig>()
   private renewingEmail = false
   private feedTimer: NodeJS.Timeout | null = null
   private stationChanges?: string[]
@@ -402,7 +402,7 @@ export class ConnectorService {
           continue
         }
         // Do not hold the mailbox lock waiting for inference. Only the masked excerpt is queued.
-        this.summarizing.add(update)
+        this.summarizing.set(update, config)
         this.emailQueue = this.emailQueue.then(async () => {
           const active = () => !this.disposed && this.state.email === config && config.updates?.includes(update)
           try {
@@ -806,7 +806,7 @@ export class ConnectorService {
       items, emailPresets: EMAIL_PRESETS, emailSenders: email?.senders ?? [], emailStationReceived: email?.received ?? 0,
       emailUseAssistant: email?.useAssistant === true,
       emailUpdates: email?.updates?.filter(update => matchesSender(email, update))
-        .map(update => this.summarizing.has(update) ? { ...update, summarizing: true } : update) ?? [],
+        .map(update => this.summarizing.get(update) === email ? { ...update, summarizing: true } : update) ?? [],
       feeds: feeds.map(toFeedView), weReadAccounts: this.accounts,
       plugins: (this.state.plugins ?? []).map(({ code: _code, ...view }) => view),
       extensions: (this.state.extensions ?? []).map(({ source: _source, ...view }) => view),
@@ -1096,7 +1096,9 @@ export class ConnectorService {
       this.stationChanges = undefined
     }
     if (failed) return this.result(false, failed + ' 个来源检查失败，请查看对应来源的连接状态')
-    if (email && !feeds.length && !accounts.length && !websites && !plugins.length) return this.result(true, changes[0] ?? '暂无新邮件')
+    if (email && !feeds.length && !accounts.length && !websites && !plugins.length) {
+      return this.result(true, changes[0] ?? (email.senders?.length ? '暂无指定发件人的新邮件' : '暂无新邮件'))
+    }
     return this.result(true, changes.length ? '检测到 ' + changes.length + ' 条更新' : '监测完成')
   }
 
@@ -1237,7 +1239,8 @@ function parseEmailInput(
   if (provider === 'custom' && !host) return { ok: false, message: '请填写 IMAP 服务器地址' }
   const senders = emailSenders.optional().safeParse(raw.senders)
   if (!senders.success) return { ok: false, message: '请填写完整的发件人邮箱，最多 50 个' }
-  return { ok: true, value: { provider, email, password, stationOnly: raw.stationOnly === true, senders: senders.data, useAssistant: raw.useAssistant === true,
+  return { ok: true, value: { provider, email, password, stationOnly: raw.stationOnly === true,
+    senders: senders.data, useAssistant: raw.useAssistant === true,
     ...(provider === 'custom' ? { host, port } : {}) } }
 }
 

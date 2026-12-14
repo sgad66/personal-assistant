@@ -53,7 +53,8 @@ async function readBody(client: ImapFlow, uid: number): Promise<string> {
   return plain ? text : htmlToText(text)
 }
 
-type Prepared = { input: string } | { aiIssue: NonNullable<EmailUpdate['aiIssue']> }
+interface EmailExcerpt { subject: string; body: string }
+type Prepared = { input: EmailExcerpt } | { aiIssue: NonNullable<EmailUpdate['aiIssue']> }
 const accessCode = /(?:verification|security|sign[ -]?in|one[ -]?time|login|authentication)\s*(?:code|pin|link)|\botp\b|校验码|登录码|一次性代码/i
 
 export async function prepareEmail(client: ImapFlow, mail: EmailCandidate): Promise<Prepared> {
@@ -64,21 +65,22 @@ export async function prepareEmail(client: ImapFlow, mail: EmailCandidate): Prom
   if (!raw) return { aiIssue: 'noText' }
   const body = monitorExcerpt(raw, 4000)
   if (!body || accessCode.test(body)) return { aiIssue: 'private' }
-  return { input: JSON.stringify({ subject, body }) }
+  return { input: { subject, body } }
 }
 
-export async function summarizeEmail(assistant: EmailAssistant | undefined, input: string): Promise<Pick<EmailUpdate, 'digest' | 'aiIssue'>> {
+export async function summarizeEmail(assistant: EmailAssistant | undefined, input: EmailExcerpt): Promise<Pick<EmailUpdate, 'digest' | 'aiIssue'>> {
   try {
     const provider = assistant?.()
     if (!provider?.summarizeEmail) return { aiIssue: 'unavailable' }
-    const parsed = emailDigest.safeParse(await provider.summarizeEmail(input))
+    const parsed = emailDigest.safeParse(await provider.summarizeEmail(JSON.stringify(input)))
     if (parsed.success) {
-      const { summary, actions, deadline, category } = parsed.data
+      const { summary, actions, category } = parsed.data
+      const deadline = parsed.data.deadline.normalize('NFKC')
       const clean = monitorExcerpt(summary, 240)
       if (clean) return { digest: {
         category, summary: clean,
         actions: actions.map(item => monitorExcerpt(item, 100)).filter((item): item is string => !!item),
-        deadline: deadline && input.includes(deadline) ? deadline : ''
+        deadline: input.body.includes(deadline) || input.subject.includes(deadline) ? deadline : ''
       } }
     }
   } catch { /* Never surface a provider response or a message body in an error. */ }

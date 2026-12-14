@@ -6,7 +6,7 @@ import {
 } from '@shared/website'
 import { addWebsiteAssignment, readAssignments } from './home/AssignmentTodos'
 import Icon from './Icon'
-import { StationAdd, StationHeading } from './StationControls'
+import { StationAdd, StationHeading, StationTextModel } from './StationControls'
 
 type Submit = (action: WebsiteAction, onError?: (message: string) => void) => Promise<ConnectorsView | undefined>
 const stamp = new Intl.DateTimeFormat('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
@@ -48,16 +48,6 @@ function SiteForm({ site, sites, initialUrl, disabled, submit, cancel }: {
 }) {
   const [url, setUrl] = useState(initialUrl ?? site?.url ?? '')
   const [name, setName] = useState(site?.name ?? '')
-  const [model, setModel] = useState('')
-  useEffect(() => {
-    let active = true
-    void window.pa.app.getAiConfig().then(({ view }) => {
-      const channel = view?.channels.text
-      if (!active || !channel) return
-      setModel(channel.mode === 'local' ? '本机' : channel.availability === 'available' ? channel.model : '暂不可用')
-    }).catch(() => {})
-    return () => { active = false }
-  }, [])
   const urlField = <label>通知列表网址<input type="url" required autoFocus={!site} autoComplete="off" spellCheck={false}
     disabled={disabled} maxLength={2048} placeholder="https://example.edu.cn/news/" value={url}
     onChange={e => setUrl(e.target.value)}/></label>
@@ -105,7 +95,7 @@ function SiteForm({ site, sites, initialUrl, disabled, submit, cancel }: {
     <label className="website-details"><input key={changing ? url : 'current'} type="checkbox" name="useAssistant"
       disabled={disabled} defaultChecked={!changing && !!site?.useAssistant}/>
       使用助手当前的文字 AI 筛选标题和生成摘要</label>
-    <p>{model && '助手文字模型 · ' + model + '。'}开启后立即重筛列表，关注“竞赛”也可匹配“挑战杯校内选拔赛”。</p>
+    <p><StationTextModel/>开启后立即重筛列表，关注“竞赛”也可匹配“挑战杯校内选拔赛”。</p>
     <p>云端模型会收到脱敏后的关注词、候选标题和摘要所需的正文及附件节选。登录凭据和原文件留在本机。关闭后仅在本机处理。</p>
     {campus ? <>
       <p>北邮门户使用 HTTP，网页和会话信息可能以明文传输。仅在 {BUPT_AUTH} 输入账号、密码或验证码。</p>

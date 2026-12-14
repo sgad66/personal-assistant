@@ -4,11 +4,10 @@
 
 | 编号 | 状态与依据 | 下次处理入口及验收条件 |
 | --- | --- | --- |
-| MAIL-4 | 邮件监测会话 · 进行中 | `tests/integration/connectors.spec.ts`、监控站组件与桌面测试。核对重启、过滤、检索、AI 与提醒隔离，执行项目验证。 |
 | SCAN-5 | 待可启动 Electron 的环境 | 用隔离资料运行 `npm run e2e -- tests/e2e/desktop.spec.ts -g 桌面识别 --trace=off`，复核窄窗和旧误报删除。当前 Electron 启动即退出 0x80000003。 |
 | WS-T3 | 同站多主题 · 待可启动 Electron 的环境 | 独立资料下运行 `npm run e2e -- tests/e2e/website-monitor.spec.ts tests/e2e/monitor-station.spec.ts --trace=off` 核对登录、重启和窄窗。当前 Electron 加载前即退出，单跑版本命令同为 0x80000003。 |
 | UI-N2 | 在合并前 230a368 和合并版复现 | `tests/e2e/desktop.spec.ts` 的「从选中周」用例在 374×349 下小窗入口只显示约 29%。核查 `profile-nav.css`、`topbar-layout.css`，确保工具区完整可见。 |
-| MAIL-1 | 邮箱排障 · 待实际重连 | 已开启 IMAP 且使用客户端授权码；错误分类已补齐。重启后重新连接，按新提示核对认证、客户端权限或安全策略；未使用真实凭据实测。 |
+| MAIL-1 | 用户界面已显示成功收信，待可启动 Electron 的环境联调 | 用隔离资料运行 `npm run e2e -- tests/e2e/monitor-station.spec.ts tests/e2e/desktop.spec.ts -g 监控站 --trace=off`。在测试邮箱验证发件人筛选、历史检索及当前模型对匹配新信的整理。 |
 | FLIP-2 | 翻书重构会话 · 进行中，依赖 1 | `StudyRoom/src/turn/`。连续蒙皮及袖褶、多姿势手部绘制、纸面跟随与释放落下，核查中间帧和书脊。 |
 | UI-N1 | 已在基准 cb20a83 复现 | `tests/e2e/desktop.spec.ts` 的「对话缩窗」用例中，390×740 时长备注文件名后的「确认安排」在可视区外。入口 `AgentPage.tsx` 的对话滚动。 |
 | FLIP-3 | 翻书重构会话 · 待 2 | `StudyRoom/`。只出 4 秒 120 帧翻书视频、骨骼及网格视图、关键帧图和工程。逐帧检查修正，解码复核。 |

@@ -29,7 +29,10 @@ it('连接时限定发件人，检索后添加另一位，开关 AI、查看整�
     return { ok: true, message: '已保存', view: { ...view, emailSenders: input.senders, emailUseAssistant: input.useAssistant } }
   })
   const searchEmail = vi.fn(async () => ({ ok: true, updates: [historical], total: 1 }))
-  vi.stubGlobal('pa', { connectors: { connectEmail, editSource, searchEmail } })
+  vi.stubGlobal('pa', {
+    app: { getAiConfig: async () => ({ view: { channels: { text: { availability: 'available', model: 'demo-model' } } } }) },
+    connectors: { connectEmail, editSource, searchEmail }
+  })
   function render(next: ConnectorsView) {
     view = next
     root.render(createElement(EmailMonitor, {
@@ -42,7 +45,7 @@ it('连接时限定发件人，检索后添加另一位，开关 AI、查看整�
     if (!button || button.disabled) throw new Error('找不到可用按钮 ' + name)
     button.click()
   })
-  const input = (name: string) => host.querySelector<HTMLInputElement>('input[name="' + name + '"]')!
+  const input = (name: string) => host.querySelector<HTMLInputElement>('[name="' + name + '"]')!
   try {
     await act(async () => render(view))
     await click('添加邮箱')
@@ -61,13 +64,14 @@ it('连接时限定发件人，检索后添加另一位，开关 AI、查看整�
     expect(searchEmail).toHaveBeenCalledWith({ account, field: 'from', query: '组委会' })
     expect(host.textContent).toContain('旧报名表')
     await click('监测发件人 ' + other)
-    expect(input('senders').value).toBe(address + ', ' + other)
+    expect(input('senders').value).toBe(address + '\n' + other)
     expect(editSource).not.toHaveBeenCalled()
     await click('保存发件人')
     expect(view.emailSenders).toEqual([address, other])
     await click('收起检索')
     expect(host.textContent).not.toContain('旧报名表')
     await click('AI 整理')
+    expect(host.textContent).toContain('demo-model')
     expect(host.textContent).toContain('脱敏')
     await click('开启 AI 整理')
     expect(editSource).toHaveBeenLastCalledWith({ kind: 'emailMonitoring', account, senders: [address, other], useAssistant: true })
