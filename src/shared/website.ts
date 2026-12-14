@@ -24,9 +24,21 @@ export interface WebsiteSettings {
   useAssistant?: boolean
 }
 
+export interface WebsiteTopic {
+  id: string
+  name: string
+  keywords: string[]
+}
+
+export function topicLabel(topic: WebsiteTopic) {
+  return topic.name || topic.keywords.join('、') || '全部通知'
+}
+
 export type WebsiteAction =
   | ({ action: 'add'; url: string; confirmCampusHttp?: boolean } & WebsiteSettings)
   | ({ action: 'edit'; id: string; url?: string; confirmCampusHttp?: boolean } & WebsiteSettings)
+  | { action: 'setTopic'; id: string; topicId?: string; name: string; keywords: string }
+  | { action: 'removeTopic'; id: string; topicId: string }
   | { action: 'login' | 'clear' | 'remove'; id: string }
   | { action: 'open' | 'summarize'; id: string; itemId: string }
 
@@ -41,6 +53,7 @@ export interface WebsiteNotice {
   analyzed?: boolean
   assistantSummary?: boolean
   semantic?: boolean
+  matches?: { topicId: string; semantic?: boolean }[]
   partial?: boolean
   baseline?: boolean
 }
@@ -48,6 +61,8 @@ export interface WebsiteNotice {
 export interface WebsiteView extends Omit<WebsiteSettings, 'keywords'> {
   id: string
   url: string
+  topics: WebsiteTopic[]
+  /** First topic, for the original single-topic settings form. */
   keywords: string[]
   updates: WebsiteNotice[]
   recent?: { count: number; notices: WebsiteNotice[] }

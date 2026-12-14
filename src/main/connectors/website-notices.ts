@@ -1,11 +1,12 @@
-import type { WebsiteNotice, WebsiteView } from '@shared/website'
+import type { WebsiteNotice, WebsiteTopic, WebsiteView } from '@shared/website'
 import type { WebsiteAnalysis } from './website-ai'
 import type { WebsiteBrowser } from './website-browser'
 import { WebsiteError, type WebsiteRow, websiteUrl } from './website-rules'
 
-type Source = Pick<WebsiteView, 'id' | 'url' | 'keywords' | 'details'>
+type Source = Pick<WebsiteView, 'id' | 'url' | 'details'>
+export type StoredTopic = WebsiteTopic & { screened?: Record<string, boolean> }
 
-function searchText(text: string): string {
+export function searchText(text: string): string {
   return text.normalize('NFKC').toLowerCase().replace(/\s+/g, '')
     .replace(/(20\d{2})年(?=\p{Script=Han})/gu, '$1')
     .replace(/的(?=通知)/g, '')
@@ -33,9 +34,18 @@ function deadlineOf(text: string): string | undefined {
 
 export type StoredNotice = WebsiteNotice & { link: string }
 
+function topicMatches(topics: StoredTopic[], id: string, text: string) {
+  const matches: NonNullable<WebsiteNotice['matches']> = []
+  for (const topic of topics) {
+    if (match(text, topic.keywords)) matches.push({ topicId: topic.id })
+    else if (topic.screened?.[id]) matches.push({ topicId: topic.id, semantic: true })
+  }
+  return matches
+}
+
 export async function readNotice(
   browser: WebsiteBrowser, source: Source, row: WebsiteRow,
-  analysis: WebsiteAnalysis, active: () => boolean, semantic = false
+  analysis: WebsiteAnalysis, active: () => boolean, topics?: StoredTopic[]
 ): Promise<StoredNotice | undefined> {
   const notice: StoredNotice = { id: row.id, title: row.title, date: row.date, link: row.link }
   let body = ''
@@ -75,9 +85,9 @@ export async function readNotice(
   const contents = [body, ...attachments].join('\n').trim()
   const text = row.title + '\n' + contents
   if (!active()) return
-  if (!match(text, source.keywords)) {
-    if (!semantic) return
-    notice.semantic = true
+  if (topics) {
+    notice.matches = topicMatches(topics, row.id, text)
+    if (!notice.matches.length) return
   }
   notice.deadline = deadlineOf(text)
   notice.important = /紧急|务必|逾期|重要通知|最后一天/.test(text)
@@ -96,7 +106,32 @@ export async function readNotice(
   return notice
 }
 
-export function baseline(rows: StoredNotice[], source: Source, screened: Record<string, boolean>): StoredNotice[] {
-  return rows.filter(row => screened[row.id] || match(row.title, source.keywords)).slice(0, 3)
-    .map(row => ({ ...row, baseline: true, semantic: screened[row.id] || undefined }))
+// Keep one copy of each article, but give every topic its own history and preview budget.
+export function collectUpdates(published: StoredNotice[], existing: StoredNotice[], topics: StoredTopic[]) {
+  const notices = new Map(published.map(item => [item.id, item]))
+  const previews = new Map<string, number>()
+  for (const row of existing) {
+    const prior = notices.get(row.id)
+    const extra = topicMatches(topics, row.id, row.title).filter(({ topicId }) => {
+      if (prior?.matches?.some(m => m.topicId === topicId)) return false
+      const count = previews.get(topicId) ?? 0
+      if (count >= 3) return false
+      previews.set(topicId, count + 1)
+      return true
+    })
+    if (extra.length) notices.set(row.id, prior
+      ? { ...prior, matches: [...(prior.matches ?? []), ...extra] }
+      : { ...row, baseline: true, matches: extra })
+  }
+  const counts = new Map<string, number>()
+  const updates: StoredNotice[] = []
+  for (const item of notices.values()) {
+    const matches = item.matches?.filter(({ topicId }) => {
+      const count = counts.get(topicId) ?? 0
+      counts.set(topicId, count + 1)
+      return count < 20
+    })
+    if (matches?.length) updates.push({ ...item, matches })
+  }
+  return updates
 }

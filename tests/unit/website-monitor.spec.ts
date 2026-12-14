@@ -53,6 +53,101 @@ function setup() {
   return { add, service, site, browser, list, details, notify, ingest, summarize, assistant, matchWebsite, summarizeWebsite, vault, restart: start, dir }
 }
 
+it('同网址复用登录与轮询，每个主题有自己的预览，正文和附件重叠命中只读取、摘要和提醒一次', async () => {
+  const { service, site, browser, list, details, summarize, notify, restart } = setup()
+  list.links = Array.from({ length: 5 }, (_, i) => ({ ...old, title: '竞赛通知' + i, href: '/info/c' + i }))
+  list.links.push({ ...old, title: '考试安排' })
+  const campus = { ...fixture, url: BUPT_NOTICES, confirmCampusHttp: true, keywords: '竞赛' }
+  expect(service.website(campus).ok).toBe(true)
+  await vi.waitFor(() => expect(site().session).toBe('saved'))
+  const { id, topics: [contest] } = site()
+  service.setStation({ intervalMinutes: 0, notification: 'app' })
+  const second = { ...campus, name: '教务', keywords: '考试，选课', intervalMinutes: 15, details: false }
+  expect(service.website(second).ok).toBe(true)
+  await vi.waitFor(() => expect(site().checking).toBe(false))
+  expect(service.view().websites).toHaveLength(1)
+  expect(site()).toMatchObject({ id, session: 'saved', intervalMinutes: 5, details: true, name: fixture.name })
+  const exam = site().topics[1]
+  expect(exam).toMatchObject({ name: '教务', keywords: ['考试', '选课'] })
+  expect(site().updates.map(item => item.title)).toEqual(['竞赛通知0', '竞赛通知1', '竞赛通知2', '考试安排'])
+  expect(service.website({ ...second, keywords: ' 选课、考试 ' }).ok).toBe(false)
+  expect(service.website({ action: 'setTopic', id, name: '教务', keywords: '校园活动' }).ok).toBe(false)
+  expect(browser.open).toHaveBeenCalledTimes(1)
+  expect(notify).not.toHaveBeenCalled()
+
+  browser.read.mockClear()
+  list.links.unshift(fresh)
+  details.body = '本次竞赛说明'
+  details.links.push({ title: '附件.pdf', href: '/files/a.pdf' })
+  browser.attachment.mockResolvedValue('考试时间公布')
+  await service.checkFeeds(id)
+  expect(browser.read).toHaveBeenCalledTimes(2)
+  expect(browser.attachment).toHaveBeenCalledTimes(1)
+  expect(summarize).toHaveBeenCalledTimes(1)
+  expect(site().updates[0]).toMatchObject({ title: fresh.title, matches: [{ topicId: contest.id }, { topicId: exam.id }] })
+  expect(notify).toHaveBeenCalledWith('app', '网站有 1 条新通知')
+  service.stop()
+  const again = restart()
+  await again.checkFeeds(id)
+  expect(again.view().websites![0].updates).toEqual(site().updates)
+  expect(notify).toHaveBeenCalledTimes(1)
+  expect(again.website({ action: 'removeTopic', id, topicId: contest.id }).ok).toBe(true)
+  const kept = again.view().websites![0]
+  expect(kept).toMatchObject({ id, topics: [exam], session: 'saved' })
+  expect(kept.updates.map(row => row.title)).toEqual([fresh.title, '考试安排'])
+  expect(kept.updates[0].matches).toEqual([{ topicId: exam.id }])
+  expect(again.website({ action: 'removeTopic', id, topicId: exam.id }).ok).toBe(false)
+  expect(browser.clear).not.toHaveBeenCalled()
+})
+
+it('旧加密记录保留会话、摘要、已读及 AI 缓存，新增和修改主题只重筛对应的标题', async () => {
+  const { service, site, add, browser, vault, matchWebsite, notify, restart } = setup()
+  const id = await add('竞赛')
+  const itemId = site().recent!.notices[0].id
+  service.stop()
+  vault.read.mockReturnValueOnce([{
+    ...fixture, id, session: 'saved', seen: [itemId], lastSyncAt: Date.now(), lastAttempt: Date.now(),
+    keywords: ['竞赛'], screened: { [itemId]: true }, useAssistant: true,
+    updates: [{ id: itemId, link: new URL(old.href, fixture.url).href, title: old.title, baseline: true, semantic: true, summary: '已有摘要' }]
+  }])
+  const again = restart()
+  const current = () => again.view().websites![0]
+  expect(current().topics[0].keywords).toEqual(['竞赛'])
+  expect(current().topics[0]).not.toHaveProperty('screened')
+  const addTopic = { action: 'setTopic', id, name: '教务', keywords: '考试' }
+  matchWebsite.mockResolvedValue([])
+  expect(again.website(addTopic).ok).toBe(true)
+  await vi.waitFor(() => expect(current().checking).toBe(false))
+  expect(matchWebsite.mock.calls).toEqual([[['考试'], [old.title]]])
+  expect(current().updates[0]).toMatchObject({ id: itemId, semantic: true, summary: '已有摘要' })
+  expect(current().updates[0].matches).toHaveLength(1)
+  const topicId = current().topics[1].id
+  browser.read.mockClear()
+  expect(again.website({ ...addTopic, topicId, name: '教务处' }).ok).toBe(true)
+  expect(browser.read).not.toHaveBeenCalled()
+  expect(again.website({ ...addTopic, topicId, keywords: '报名' }).ok).toBe(true)
+  await vi.waitFor(() => expect(current().checking).toBe(false))
+  expect(current().updates[0].matches).toEqual([{ topicId: id, semantic: true }, { topicId }])
+  expect(matchWebsite).toHaveBeenCalledTimes(1)
+  expect(current().session).toBe('saved')
+  expect(browser.open).not.toHaveBeenCalled()
+  expect(notify).not.toHaveBeenCalled()
+})
+
+it('不同主题各保留 20 条，不让高频更新挤掉低频主题', async () => {
+  const { service, site, list, browser } = setup()
+  service.website({ ...fixture, details: false, keywords: '报名' })
+  await vi.waitFor(() => expect(site().checking).toBe(false))
+  const { id } = site()
+  service.website({ action: 'setTopic', id, name: '', keywords: '讲座' })
+  await vi.waitFor(() => expect(site().checking).toBe(false))
+  list.links.unshift(...Array.from({ length: 25 }, (_, i) => ({ ...old, title: '讲座通知' + i, href: '/info/t' + i })))
+  await service.checkFeeds(id)
+  expect(site().updates).toHaveLength(21)
+  expect(site().updates.at(-1)?.title).toBe(old.title)
+  expect(browser.read).toHaveBeenCalledTimes(3)
+})
+
 it('仅在主动开启后补充匹配，重启复用判断，新增才发提醒，关闭后停用助手', async () => {
   const { service, site, add, list, notify, restart, assistant, matchWebsite, summarizeWebsite, browser } = setup()
   list.links.unshift({ ...fresh, title: '挑战杯校内选拔赛' })

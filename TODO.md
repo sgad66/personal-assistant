@@ -4,6 +4,11 @@
 
 | 编号 | 状态与依据 | 下次处理入口及验收条件 |
 | --- | --- | --- |
+| SCAN-1 | 桌面误报会话 · 进行中 | `main/monitor/monitor-service.ts`、`shared/monitor/`。在收集箱和排程之前过滤文件元数据，兼顾 OCR 和视觉直出，保留真实通知。 |
+| SCAN-2 | 桌面误报会话 · 待 1 | `tests/{unit,integration}/monitor*.spec.ts`。验证文件列表零写入、混合屏只排真实事项，跑项目检查。 |
+| WS-T1 | 同站多主题会话 · 进行中 | `shared/website.ts`、`main/connectors/website-{monitor,notices}.ts`。兼容已有记录，同网址共用会话和轮询，分别匹配、合并提醒并测试。 |
+| WS-T2 | 同站多主题会话 · 待 T1 | `WebsiteMonitor.tsx`、`station-search.ts`、`monitor-page.css`。可增改删和筛选主题，搜索限定到同一条通知。 |
+| WS-T3 | 同站多主题会话 · 待 T2 | `tests/e2e/website-monitor.spec.ts`、README。用独立资料核查登录、跨主题、重启与窄窗，执行项目验证。 |
 | UI-N2 | 在合并前 230a368 和合并版复现 | `tests/e2e/desktop.spec.ts` 的「从选中周」用例在 374×349 下小窗入口只显示约 29%。核查 `profile-nav.css`、`topbar-layout.css`，确保工具区完整可见。 |
 | MAIL-1 | 邮箱排障 · 待实际重连 | 已开启 IMAP 且使用客户端授权码；错误分类已补齐。重启后重新连接，按新提示核对认证、客户端权限或安全策略；未使用真实凭据实测。 |
 | FLIP-2 | 翻书重构会话 · 进行中，依赖 1 | `StudyRoom/src/turn/`。连续蒙皮及袖褶、多姿势手部绘制、纸面跟随与释放落下，核查中间帧和书脊。 |
