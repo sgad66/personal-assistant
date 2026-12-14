@@ -134,6 +134,7 @@ export default function Exhibit({ rows, view, mode, appearance, canvas, paused, 
     const duration = Math.min(7200, (forming ? 3200 : 2000) + total * 105)
     const guideLine = guide.current
     let id = 0
+    let lastFraction = -1
     let last = performance.now()
     const start = last
     const update = (pick?: [number,number], advancing = false) => {
@@ -178,9 +179,13 @@ export default function Exhibit({ rows, view, mode, appearance, canvas, paused, 
         const tx = guideTarget.offsetLeft-8, ty = guideTarget.offsetTop+12
         guideLine.setAttribute('d', 'M' + left + ',' + top +
           'L' + (tx-27) + ',' + ty + 'H' + tx)
-      } else guideLine?.removeAttribute('d')
-      if (ruler.current) ruler.current.value = String(Math.ceil(growth - 1e-8))
-      if (marker.current) marker.current.style.left = (100 * fraction) + '%'
+      } else if (guideLine?.hasAttribute('d')) guideLine.removeAttribute('d')
+      const position = Math.ceil(growth - 1e-8)
+      if (ruler.current && ruler.current.valueAsNumber !== position) ruler.current.value = String(position)
+      if (marker.current && fraction !== lastFraction) {
+        marker.current.style.left = (100 * fraction) + '%'
+        lastFraction = fraction
+      }
       // The silver spine and bedrock are shared. Resolve those pixels to their nearest deposit.
       if (pick && hit === -1) {
         let nearest = -1, min = Infinity
@@ -205,7 +210,8 @@ export default function Exhibit({ rows, view, mode, appearance, canvas, paused, 
     }
     const tick = (now: number) => {
       if (!idle || now - start < 500) id = requestAnimationFrame(tick)
-      if (document.hidden || now-last < 1000/55) return
+      // Follow the display cadence. A fixed minimum interval drops alternate frames at 60 Hz.
+      if (document.hidden || now <= last) return
       const elapsed = Math.min(130, now-last)
       last = now
       clock.current += elapsed / 1000
@@ -249,7 +255,7 @@ export default function Exhibit({ rows, view, mode, appearance, canvas, paused, 
     if (move.current) move.current.manual = true
     camera.current.yaw += dx
     if (dy) camera.current.pitch = Math.min(1.57, Math.max(terrain ? .08 : -1.57, camera.current.pitch + dy))
-    renderNow.current?.()
+    if (reduced || idle) renderNow.current?.()
   }
   return <>
     <canvas ref={canvas} className="art-canvas" data-empty={!total} aria-label={terrain ? '时间地质三维地形' : '自演化数字造物'}

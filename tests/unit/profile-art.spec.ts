@@ -70,6 +70,26 @@ describe('按记录生成三维造物和地层', () => {
     expect(solid.vertices.every(Number.isFinite)).toBe(true)
   })
 
+  it('连续帧只上传变化范围，回拖和切换布局后与完整重算一致', () => {
+    const rows = data(5)
+    const mesh = morphMesh(rows, []), reference = morphMesh(rows, [])
+    const vertices = new Float32Array(mesh.vertices)
+    const uploaded = vertices.slice(), full = vertices.slice()
+    let previous: ReturnType<typeof poseAt> | undefined
+    const solid = poseAt('实体', 1)
+    const poses = [0, .1, .37, .79, .9, 1, .4, 0, 1].map(t => poseAt('实体', t))
+    poses.push(blendPose(solid, poseAt('解剖', 1), .5), poseAt('时间', 0), solid)
+    for (const pose of poses) {
+      const end = mesh.morph!(pose, vertices, previous)
+      if (previous && pose === poses[1]) expect(end).toBeLessThan(vertices.length)
+      uploaded.set(vertices.subarray(0, end))
+      reference.morph!(pose, full)
+      expect(uploaded.every((v, k) => v === full[k])).toBe(true)
+      expect(mesh.anchors).toEqual(reference.anchors)
+      previous = pose
+    }
+  })
+
   it('解剖与时间视图沿用实体的顶点和记录，中途改向时锚点连续', () => {
     const mesh = morphMesh(data(12), [{ id: 'open' }])
     const vertices = new Float32Array(mesh.vertices)

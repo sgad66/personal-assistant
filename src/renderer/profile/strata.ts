@@ -157,17 +157,18 @@ export function strataMesh(rows: readonly Achievement[]) {
           const track = tracks[index]
           let k = track.length - 3
           while (k >= 0 && track[k] > current) k -= 3
-          const id = track[k + 2] ?? -1
-          const height = track[k + 1] ?? 0
-          const deposit = track[k] === current ? mix(track[k - 2] ?? 0, height, t) : height
+          // Most cells have no deposit early in playback. Avoid negative array keys in this hot loop.
+          const id = k < 0 ? -1 : track[k + 2]
+          const height = k < 0 ? 0 : track[k + 1]
+          const deposit = k >= 0 && track[k] === current ? mix(k ? track[k - 2] : 0, height, t) : height
           const y = bed[index] * stack + deposit
           if (z <= last) edge = y
           else if (z === last + 1) edge = mix(edge, y, end - last)
           vertices[p + 1] = edge
           vertices[p + 2] = z <= last ? mesh.vertices[p + 2] : plane
           vertices[p + 6] = id
-          vertices[p + 7] = palette[id] ?? 3
-          vertices[p + 9] = strength[id] ?? 0
+          vertices[p + 7] = id < 0 ? 3 : palette[id]
+          vertices[p + 9] = id < 0 ? 0 : strength[id]
         }
         // The edge already includes the current deposits. Only scale the bed
         // below it, otherwise a gap opens when cutting during playback.

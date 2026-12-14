@@ -35,16 +35,16 @@ function geometry(mesh: Mesh) {
       const pose = frame.pose
       if (mesh.morph && pose) {
         if (previous && previous.flow === pose.flow && previous.nucleus === pose.nucleus &&
-          previous.anatomy === pose.anatomy && previous.timeline === pose.timeline) return false
-        mesh.morph(pose, vertices)
+          previous.anatomy === pose.anatomy && previous.timeline === pose.timeline) return 0
+        const end = mesh.morph(pose, vertices, previous)
         previous = pose
-        return true
+        return end
       }
-      if (!mesh.terrain || (growth === frame.growth && cut === frame.cut)) return false
+      if (!mesh.terrain || (growth === frame.growth && cut === frame.cut)) return 0
       mesh.terrain.update(frame.growth, vertices, frame.cut)
       growth = frame.growth
       cut = frame.cut
-      return true
+      return vertices.length
     }
   }
 }
@@ -109,7 +109,8 @@ export function createRenderer(canvas: HTMLCanvasElement): Renderer {
     },
     draw(frame, pick) {
       const { appearance } = frame
-      if (surface.update(frame)) gl.bufferSubData(gl.ARRAY_BUFFER, 0, surface.vertices)
+      const changed = surface.update(frame)
+      if (changed) gl.bufferSubData(gl.ARRAY_BUFFER, 0, surface.vertices, 0, changed)
       gl.viewport(0, 0, canvas.width, canvas.height)
       gl.uniformMatrix3fv(at('rotation'), false, frame.rotation)
       gl.uniform2fv(at('scale'), frame.scale)

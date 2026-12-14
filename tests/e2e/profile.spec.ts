@@ -60,7 +60,9 @@ test('头像、个人造物与时间地质共用完成记录，跨主题重启�
             await page.reload()
             await button('个人主页').click()
             await expect(total).toHaveText('4')
-            for (const glyph of await glyphs.all()) await expect(glyph).toBeInViewport({ ratio: .99 })
+            for (const glyph of await page.locator('.art-count .art-glyph').all()) {
+              await expect(glyph).toBeInViewport({ ratio: .99 })
+            }
             for (const element of [canvas, button('时间地质'), button('完成记录'), button('回放'), button('材质')]) {
               await expect(element).toBeInViewport({ ratio: .99 })
             }

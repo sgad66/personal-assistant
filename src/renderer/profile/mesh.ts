@@ -25,7 +25,8 @@ export class Mesh {
   vertices: number[] = []
   indices: number[] = []
   anchors: Point[] = []
-  morph?: (pose: MorphPose, vertices: Float32Array) => void
+  // With a previous pose, reuse this buffer and return the end of the changed prefix in floats.
+  morph?: (pose: MorphPose, vertices: Float32Array, previous?: MorphPose) => number
   terrain?: { vertexCount: number; update(growth: number, vertices: Float32Array, cut?: number): void }
   constructor(readonly rows: readonly Achievement[]) {}
 

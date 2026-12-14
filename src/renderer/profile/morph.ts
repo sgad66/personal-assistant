@@ -65,7 +65,7 @@ export function morphMesh(rows: readonly Achievement[], pending: readonly { id: 
   const size = min(1, sqrt(42 / max(1, count)))
   pearl(mesh, -1, [0, 0, 0], count ? .13 : .38, count ? 48 : 96)
   const coreEnd = mesh.vertices.length
-  const streams: Array<(pose: MorphPose, vertices: Float32Array) => void> = []
+  const streams: NonNullable<Mesh['morph']>[] = []
   // The empty sculpture is the silver nucleus, with no task beads or countable records.
   if (!count) for (const tilt of [.33, .48]) {
     mesh.grid(240, 8, 'core', -1, (u,v) => {
@@ -106,7 +106,8 @@ export function morphMesh(rows: readonly Achievement[], pending: readonly { id: 
     }
     const n = max(6, Math.ceil((fine ? 60 : 145) * size * extent / 4))
     const m = fine ? count > 160 ? 3 : 6 : max(6, Math.round(32 * size))
-    let center: Point, sideways: Point, up: Point, w = 0, depth = 0, turn = 0
+    const ring = Array.from({ length: m + 1 }, (_, j) => [cos(tau * j / m), sin(tau * j / m)])
+    let center: Point, sideways: Point, up: Point, w = 0, depth = 0, turnCos = 0, turnSin = 0
     const startVertex = mesh.vertices.length
     const sample = (u: number, v: number): Point => {
       if (v === 0) {
@@ -130,10 +131,13 @@ export function morphMesh(rows: readonly Achievement[], pending: readonly { id: 
           w = mix(fluid, w, flatten)
           depth = mix(fluid, depth, flatten)
         }
-        turn = (start + u * extent) * (shell ? 2 : 1.25 + twist * .9) + phase
+        const turn = (start + u * extent) * (shell ? 2 : 1.25 + twist * .9) + phase
+        turnCos = cos(turn)
+        turnSin = sin(turn)
       }
-      const s = cos(tau * v) * w, q = sin(tau * v) * depth
-      const a = s * cos(turn) - q * sin(turn), b = s * sin(turn) + q * cos(turn)
+      const direction = ring[Math.round(v * m)]
+      const s = direction[0] * w, q = direction[1] * depth
+      const a = s * turnCos - q * turnSin, b = s * turnSin + q * turnCos
       return [center[0] + a * sideways[0] + b * up[0], center[1] + a * sideways[1] + b * up[1],
         center[2] + a * sideways[2] + b * up[2]]
     }
@@ -148,8 +152,13 @@ export function morphMesh(rows: readonly Achievement[], pending: readonly { id: 
     }
     const end = mesh.vertices.length
     const date = (i + .5) / max(count, 1)
-    streams.push(({ flow, nucleus, anatomy, timeline }, vertices) => {
-      age = shell ? clamp(flow / .76) : row ? streamAge(i, count, flow) : clamp((flow - .25 - .38 * random) / .36)
+    const ageAt = (flow: number) => shell ? clamp(flow / .76) : row ? streamAge(i, count, flow)
+      : clamp((flow - .25 - .38 * random) / .36)
+    streams.push(({ flow, nucleus, anatomy, timeline }, vertices, previous) => {
+      age = ageAt(flow)
+      // Hidden and fully formed streams no longer depend on the shrinking nucleus.
+      if (previous && (age === 0 || age === 1) && age === ageAt(previous.flow) &&
+        anatomy === previous.anatomy && timeline === previous.timeline) return 0
       const solid = max(0, 1 - anatomy - timeline)
       const sx = solid + (row ? .29 * anatomy + .18 * timeline : 0)
       const sy = solid + (row ? .33 * anatomy + .47 * timeline : 0)
@@ -160,7 +169,7 @@ export function morphMesh(rows: readonly Achievement[], pending: readonly { id: 
       if (!age || !sx) {
         for (let k = startVertex; k < end; k += stride) vertices[k] = vertices[k+1] = vertices[k+2] = 0
         if (row) mesh.anchors[i] = [0, 0, 0]
-        return
+        return end
       }
       source = nucleus * .13
       reach = ease(0, .24, age)
@@ -174,7 +183,7 @@ export function morphMesh(rows: readonly Achievement[], pending: readonly { id: 
         vertices[k+2] = (point ? point[2] : base[k+2]) * sz
       }
       surfaceNormals(vertices, startVertex, n, m)
-      if (!row) return
+      if (!row) return end
       const [x,y,z] = path(anchorU)
       const at: Point = [x * sx + dx, y * sy + dy, z * sz]
       mesh.anchors[i] = at
@@ -182,18 +191,21 @@ export function morphMesh(rows: readonly Achievement[], pending: readonly { id: 
       for (let k = bead; k < end; k += stride) {
         for (let d = 0; d < 3; d++) vertices[k+d] = at[d] + radius * (base[k+d] - anchor[d])
       }
+      return end
     })
   }
 
   if (count) strand(-1, 'silver' + phase, true)
   rows.forEach((row, index) => strand(index, row.id))
   for (const goal of pending) strand(-2, goal.id)
-  if (count) mesh.morph = (pose, vertices) => {
+  if (count) mesh.morph = (pose, vertices, previous) => {
     const radius = pose.nucleus * max(0, 1 - pose.anatomy - pose.timeline)
     for (let k = 0; k < coreEnd; k += stride) {
       for (let d = 0; d < 3; d++) vertices[k+d] = mesh.vertices[k+d] * radius
     }
-    for (const update of streams) update(pose, vertices)
+    let end = coreEnd
+    for (const update of streams) end = max(end, update(pose, vertices, previous))
+    return end
   }
   return mesh
 }
