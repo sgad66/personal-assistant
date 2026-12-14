@@ -357,6 +357,8 @@ const api: PaBridge = {
   },
   connectors: {
     exportPlugin: id => ipcRenderer.invoke(IPC_CHANNELS.connectorsExportPlugin, id),
+    runPlugin: (id, input) => ipcRenderer.invoke(IPC_CHANNELS.connectorsRunPlugin, id, input),
+    dismissSuggestion: (id, suggestionId) => ipcRenderer.invoke(IPC_CHANNELS.connectorsDismissSuggestion, id, suggestionId),
     validatePlugin: source => ipcRenderer.invoke(IPC_CHANNELS.connectorsValidatePlugin, source),
     installPlugin: (source, replace) => ipcRenderer.invoke(IPC_CHANNELS.connectorsInstallPlugin, source, replace),
     managePlugin: (id, action) => ipcRenderer.invoke(IPC_CHANNELS.connectorsManagePlugin, id, action),

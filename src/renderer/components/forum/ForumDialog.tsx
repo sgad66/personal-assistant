@@ -1,6 +1,7 @@
 import { useEffect, useRef, type PropsWithChildren } from 'react'
 import { useForumStore } from '../../stores/forum-store'
 import Icon from '../Icon'
+import PageHelp from '../PageHelp'
 
 export function Notice() {
   const notice = useForumStore(s => s.notice)
@@ -14,8 +15,8 @@ export function Notice() {
   </div> : null
 }
 
-export function ForumDialog({ title, close, children, variant = '' }: PropsWithChildren<{
-  title: string; close: () => void; variant?: 'drawer' | 'photo' | 'small' | ''
+export function ForumDialog({ title, close, children, variant = '', help }: PropsWithChildren<{
+  title: string; close: () => void; variant?: 'drawer' | 'photo' | 'small' | ''; help?: 'post' | 'community' | 'imports'
 }>) {
   const ref = useRef<HTMLDialogElement>(null)
   useEffect(() => {
@@ -28,6 +29,7 @@ export function ForumDialog({ title, close, children, variant = '' }: PropsWithC
     onClick={e => { e.stopPropagation(); if (e.target === e.currentTarget) close() }}>
     <div className="fw-dialog-inner">
       <header className="fw-row"><h2>{title}</h2>
+        {help && <PageHelp topic={help}/>}
         <button type="button" className="fw-icon" aria-label="关闭" onClick={close}><Icon name="close" size={19}/></button>
       </header>
       {children}

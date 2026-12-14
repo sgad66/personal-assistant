@@ -12,6 +12,7 @@ import EventForm from './EventForm'
 import SourceProof from './SourceProof'
 import Icon from './Icon'
 import DrawerLayer from './DrawerLayer'
+import PageHelp from './PageHelp'
 
 interface EventDetailProps {
   readonly onClose: () => void
@@ -155,6 +156,7 @@ export default function EventDetail({ onClose }: EventDetailProps): React.ReactE
       <aside className="event-drawer">
         <header className="drawer-head">
           {editing ? <h2 className="drawer-title">编辑日程</h2> : <span className="drawer-caption">事项详情</span>}
+          <PageHelp topic="event"/>
           <button type="button" className="icon-button" disabled={saving} onClick={onClose} aria-label="关闭详情">
             <Icon name="close" size={18} />
           </button>

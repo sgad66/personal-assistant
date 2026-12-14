@@ -20,7 +20,7 @@ export function PostDetail({ post, comments, close, zoom }: {
   useEffect(() => {
     if (comments) focusComment()
   }, [comments])
-  return <ForumDialog title="帖子详情" variant="drawer" close={close}>
+  return <ForumDialog title="帖子详情" variant="drawer" close={close} help="community">
     <div className="fw-scroll" ref={scroll}>
       <PostCard post={post} open={focusComment} zoom={zoom} detail/>
       <section className="fw-comments" aria-label="全部评论">

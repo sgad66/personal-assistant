@@ -28,6 +28,13 @@ const GROUPS: readonly Group[] = [
     title: '工具',
     entries: [
       {
+        key: 'plugins',
+        title: '插件市场',
+        hint: '发现和管理插件，复制开发文档交给 AI',
+        icon: 'panel',
+        page: 'plugins'
+      },
+      {
         key: 'board',
         title: '自定义看板',
         hint: '选择并排列今日节奏、打卡和专注计时等组件',
@@ -107,7 +114,7 @@ export default function MorePage(): React.ReactElement {
             <ul className="more-list">
               {group.entries.map((entry) => (
                 <li key={entry.key}>
-                  <button type="button" className="more-row" onClick={() => activate(entry)}>
+                  <button type="button" className="more-row" data-entry={entry.key} onClick={() => activate(entry)}>
                     <span className="more-row-icon" aria-hidden="true">
                       <Icon name={entry.icon} size={18} />
                     </span>

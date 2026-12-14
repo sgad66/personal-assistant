@@ -1,5 +1,6 @@
 import React, { useId, useRef, useState } from 'react'
 import Icon from '../Icon'
+import PageHelp from '../PageHelp'
 import { HOME_LAYOUT_KEY, HOME_VIEWS, type HomeLayout, type HomeView } from './home-layout'
 
 export default function HomeLayoutEditor({ layout, onSave, pixel }: {
@@ -51,7 +52,7 @@ export default function HomeLayoutEditor({ layout, onSave, pixel }: {
       }}><Icon name="settings" size={17} /><span className="sr-only">编辑</span></button>
       <dialog ref={dialog} className="home-layout-dialog" aria-labelledby={titleId} onClose={endDrag}>
         <form onSubmit={save}>
-          <h2 id={titleId}>编辑首页</h2>
+          <div className="guide-heading"><h2 id={titleId}>编辑首页</h2><PageHelp topic="layout"/></div>
           <div className="home-layout-options">
             {([
               { key: 'compactClock', label: '时钟位置' },

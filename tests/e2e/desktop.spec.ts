@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { _electron as electron, type ElectronApplication, type Page } from 'playwright'
 import type { PaBridge } from '@shared/ipc-contracts'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -34,6 +34,292 @@ async function withDesktop(run: (page: Page, app: ElectronApplication) => Promis
     rmSync(dir, { recursive: true, force: true, maxRetries: 5 })
   }
 }
+
+test('使用指南跟随当前页面和设置，关闭后保留原窗口与草稿', async () => {
+  await withDesktop(async page => {
+    await page.setViewportSize({ width: 1240, height: 820 })
+    const button = (name: string) => page.getByRole('button', { name, exact: true })
+    const go = (key: string) => page.locator('nav [data-page="' + key + '"]').click()
+    const check = async (name: string) => {
+      const trigger = button(name + '使用指南')
+      await trigger.click()
+      const modal = page.getByRole('dialog', { name: name + ' · 使用指南' })
+      await expect(modal).toBeVisible()
+      await expect(modal.getByRole('listitem').nth(2)).toBeVisible()
+      await modal.getByRole('button', { name: '查看位置' }).click()
+      await expect(page.locator('.guide-tour .ob-spotlight')).toBeVisible()
+      await expect(page.locator('.guide-tour .ob-count')).toHaveText(/^1 \/ \d+$/)
+      await page.keyboard.press('Escape')
+      await expect(page.locator('.guide-tour, .page-guide')).toHaveCount(0)
+      await expect(trigger).toBeFocused()
+    }
+    for (const [key, name] of Object.entries({
+      home: '今天', agent: '对话', week: '日程', goals: '目标', friends: '好友', station: '监控站', community: '社群'
+    })) {
+      await go(key)
+      await check(name)
+    }
+    await button('发布帖子').click()
+    const draft = page.locator('.fw-editor [name=title]')
+    await draft.fill('保留输入')
+    await check('发布帖子')
+    await expect(draft).toHaveValue('保留输入')
+    await page.keyboard.press('Escape')
+    await go('more')
+    await check('更多')
+    for (const name of ['自定义看板', '长期记忆', '插件市场']) {
+      await page.locator('.more-row').filter({ hasText: name }).click()
+      await check(name)
+      await go('more')
+    }
+    await page.locator('.more-row').filter({ hasText: '通用' }).click()
+    for (const name of ['通用', '提醒与打扰', '桌面识别', 'AI 与连接', '手机互通', '好友互联', '数据与隐私']) {
+      await page.locator('.settings-nav-item').filter({ hasText: name }).click()
+      await check(name)
+    }
+    await button('专注护盾').click()
+    await check('专注护盾')
+    await expect(page.locator('.tool-dialog')).toBeVisible()
+    await page.keyboard.press('Escape')
+    await go('focus')
+    await check('专注')
+    await expect(page.locator('.focus-workspace')).toBeVisible()
+  })
+})
+
+test('位置引导对齐实际控件，支持前后翻页、还原滚动和重看新手教程', async () => {
+  await withDesktop(async page => {
+    const button = (name: string) => page.getByRole('button', { name, exact: true })
+    const spot = page.locator('.ob-spotlight')
+    const title = page.locator('.ob-title')
+    async function aligned(selector: string) {
+      await expect.poll(async () => {
+        const target = await page.locator(selector).boundingBox()
+        const frame = await spot.boundingBox()
+        const card = await page.locator('.ob-card').boundingBox()
+        if (!target || !frame || !card) return false
+        const separate = card.x >= frame.x + frame.width || card.y >= frame.y + frame.height ||
+          card.x + card.width <= frame.x || card.y + card.height <= frame.y
+        return separate && Math.abs(frame.x - target.x + 6) < 1 && Math.abs(frame.y - target.y + 6) < 1 &&
+          Math.abs(frame.width - target.width - 12) < 1 && Math.abs(frame.height - target.height - 12) < 1
+      }).toBe(true)
+    }
+    await page.evaluate(() => localStorage.setItem('pa-ui-style-v1', 'classic'))
+    await page.reload()
+    await page.setViewportSize({ width: 1140, height: 760 })
+    await button('今天使用指南').click()
+    await expect(spot).toHaveCount(0)
+    await button('查看位置').click()
+    await expect(title).toHaveText('快速录入')
+    await aligned('.quick-capture-field')
+    await button('下一步').click()
+    await aligned('.capture-add')
+    await page.keyboard.press('ArrowLeft')
+    await aligned('.quick-capture-field')
+    await page.setViewportSize({ width: 420, height: 680 })
+    await aligned('.quick-capture-field')
+    await button('文字说明').click()
+    await expect(page.getByRole('dialog', { name: '今天 · 使用指南' })).toBeVisible()
+    await page.keyboard.press('Escape')
+    // 切页还在淡入时打开指南，模块列表也应可用。
+    await page.locator('nav [data-page="more"]').evaluate(async entry => {
+      entry.click()
+      await Promise.resolve()
+      entry.ownerDocument.querySelector('[aria-label="更多使用指南"]').click()
+    })
+    await expect(button('查看位置')).toBeVisible()
+    await page.keyboard.press('Escape')
+    const more = page.locator('.more-page')
+    await more.evaluate(el => { el.scrollTop = 70 })
+    const before = await more.evaluate(el => el.scrollTop)
+    await button('更多使用指南').click()
+    await button('查看位置').click()
+    const count = Number((await page.locator('.ob-count').innerText()).split('/')[1])
+    for (let i = 1; i < count; i++) await page.keyboard.press('ArrowRight')
+    await expect(title).toHaveText('新手教程')
+    await aligned('[data-entry="tour"]')
+    expect(await more.evaluate(el => el.scrollTop)).toBeGreaterThan(before)
+    await button('完成').click()
+    await expect(button('更多使用指南')).toBeFocused()
+    expect(await more.evaluate(el => el.scrollTop)).toBe(before)
+    await page.setViewportSize({ width: 1140, height: 760 })
+    await page.locator('[data-entry="tour"]').click()
+    await expect(title).toHaveText('记下第一条日程')
+    await aligned('.quick-capture-field')
+    await button('下一步').click()
+    await aligned('.agent-page .composer')
+    await button('跳过教程').click()
+    await expect(more).toBeVisible()
+  })
+})
+
+test('插件市场按类型查找和复制协议，导入、使用、分享和卸载', async () => {
+  await withDesktop(async page => {
+    page.setDefaultTimeout(8500)
+    const go = (key: string) => page.locator('nav [data-page="' + key + '"]').click()
+    const button = (name: string) => page.getByRole('button', { name, exact: true })
+    const market = async () => {
+      await go('more')
+      await page.locator('.more-row').filter({ hasText: '插件市场' }).click()
+    }
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, 'clipboard', { value: {
+        async writeText(text: string) {
+          if (!text.includes('function check(') || !text.includes('delivery-text') || !text.includes('个人助理插件开发协议') ||
+              !text.includes('提交稿文字 draft')) throw Error('文档不完整')
+        }
+      } })
+    })
+    await page.setViewportSize({ width: 1240, height: 820 })
+    await market()
+    const cards = page.locator('.plugin-card')
+    await expect(cards).toHaveCount(9)
+    const search = page.getByRole('searchbox', { name: '搜索插件' })
+    await search.fill('高数')
+    await expect(cards).toHaveCount(1)
+    await expect(cards).toContainText('课程表文本导入')
+    await search.clear()
+    await page.screenshot({ path: test.info().outputPath('market.png'), animations: 'disabled' })
+    await button('交付检查').click()
+    await expect(cards).toHaveCount(1)
+    await button('AI 开发文档').click()
+    await expect(page.getByLabel('开发类型')).toHaveValue('check')
+    await button('复制给 AI').click()
+    await expect(page.getByText('已复制规范、接口和示例')).toBeVisible()
+    await page.keyboard.press('Escape')
+    await button('安装').click()
+    const modal = page.getByRole('dialog', { name: '安装插件', exact: true })
+    await expect(modal).toContainText('所需权限')
+    await button('确认导入').click()
+    await button('使用').click()
+    await page.getByLabel('任务要求').fill('提交截图和合照')
+    await page.getByLabel('提交稿正文').fill('附上截图')
+    await button('运行插件').click()
+    await expect(page.locator('.plugin-questions')).toContainText('合照')
+    await page.keyboard.press('Escape')
+    await button('暂停').click()
+    await expect(button('使用')).toHaveCount(0)
+    await button('启用').click()
+    await button('详情').click()
+    await expect(page.getByLabel('已安装插件源码')).toHaveValue(/function check/)
+    await page.keyboard.press('Escape')
+    await button('导入插件').click()
+    await modal.locator('input[type=file]').setInputFiles('examples/theme.plugin.json')
+    await button('确认导入').click()
+    const accent = () => page.locator('html').evaluate(el => el.style.getPropertyValue('--accent'))
+    await expect.poll(accent).toBe('#7052B5')
+    const theme = cards.filter({ hasText: '暮色鸢尾' })
+    await theme.getByText('暂停', { exact: true }).click()
+    await expect.poll(accent).toBe('')
+    await page.setViewportSize({ width: 420, height: 680 })
+    await page.screenshot({ path: test.info().outputPath('market-small.png'), animations: 'disabled' })
+    expect(await page.locator('.plugins-page').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+    await theme.getByTitle('卸载').click()
+    await button('确认卸载').click()
+    await expect(cards).toHaveCount(1)
+    await page.setViewportSize({ width: 1240, height: 820 })
+    await go('community')
+    await button('发布帖子').click()
+    const editor = page.locator('.fw-editor')
+    await editor.locator('[name=title]').fill('核对材料')
+    await editor.getByRole('textbox', { name: '正文' }).fill('报告材料核查')
+    await button('添加应用插件').click()
+    await editor.getByLabel('从插件市场选择').selectOption('assistant.check')
+    await expect(editor.locator('.fw-plugin')).toContainText('报告交付核对')
+    await button('发布').click()
+    await expect(page.locator('.fw-feed .fw-plugin')).toContainText('报告交付核对')
+    await market()
+    await button('本机社群').click()
+    await expect(cards).toHaveCount(1)
+    await expect(cards).toContainText('报告交付核对')
+    await button('查看替换').click()
+    await expect(button('确认替换')).toBeVisible()
+    await button('取消').click()
+    for (const style of ['classic', 'nebula']) {
+      await page.evaluate(value => {
+        localStorage.setItem('pa-ui-style-v1', value)
+        localStorage.setItem('pa-nav-position-v1', 'center')
+      }, style)
+      await page.reload()
+      await market()
+      await expect(cards).toHaveCount(9)
+      await page.screenshot({ path: test.info().outputPath('market-' + style + '.png'), animations: 'disabled' })
+    }
+  })
+})
+
+test('插件市场扩展日程、复盘、首页、交付检查、自动化和对话', async () => {
+  await withDesktop(async (page, app) => {
+    page.setDefaultTimeout(8500)
+    const go = (key: string) => page.locator('nav [data-page="' + key + '"]').click()
+    const button = (name: string) => page.getByRole('button', { name, exact: true })
+    const sources = ['import', 'review', 'widget', 'check', 'workflow', 'ai'].map(t => readFileSync('examples/' + t + '.plugin.js', 'utf8'))
+    await page.evaluate(async files => {
+      const { connectors } = (globalThis as typeof globalThis & { pa: PaBridge }).pa
+      for (const source of files) {
+        const result = await connectors.installPlugin(source, false)
+        if (!result.ok) throw Error(result.message)
+      }
+      localStorage.setItem('pa-ui-style-v1', 'classic')
+      localStorage.setItem('pa-home-assignments-v1', JSON.stringify([{
+        id: 'test', title: '实验', due: '2030-12-13T12:00', done: false,
+        delivery: { source: '要求附合照', materials: [], receipt: false }
+      }]))
+    }, sources)
+    await page.reload()
+    await expect(page.locator('.plugin-widgets')).toContainText('今日安排')
+    await page.locator('.tile-assignments').click()
+    await button('交付检查').click()
+    await button('插件检查').click()
+    await expect(page.getByRole('textbox', { name: '任务要求', exact: true })).toHaveValue('要求附合照')
+    await button('运行插件').click()
+    await expect(page.locator('.plugin-questions')).toContainText('合照')
+    await page.keyboard.press('Escape')
+    await page.reload()
+    await go('week')
+    await button('插件导入').click()
+    await page.getByLabel('选择数据文件').setInputFiles({ name: 'a.txt', mimeType: 'text/plain',
+      buffer: Buffer.from('测试课程 ' + nextWeekDate(1) + ' 08:00 09:30 图书馆') })
+    await button('运行插件').click()
+    await expect(page.locator('.plugin-draft')).toContainText('图书馆')
+    await button('确认加入日程').click()
+    await expect(button('已加入日程')).toBeDisabled()
+    await page.keyboard.press('Escape')
+    await button('复盘分析').click()
+    await button('运行插件').click()
+    await expect(page.locator('.plugin-text')).toContainText('周')
+    await page.keyboard.press('Escape')
+    await go('station')
+    await app.evaluate(() => {
+      const original = globalThis.fetch
+      let version = 0
+      globalThis.fetch = async (url, options) => String(url) === 'https://registry.npmjs.org/typescript/latest'
+        ? Response.json({ version: '5.8.' + ++version }) : original(url, options)
+    })
+    await page.evaluate(async source => {
+      const { connectors } = (globalThis as typeof globalThis & { pa: PaBridge }).pa
+      await connectors.installPlugin(source, false)
+      await connectors.checkFeeds('plugin:npm.typescript')
+      await connectors.checkFeeds('plugin:npm.typescript')
+    }, readFileSync('examples/typescript.monitor.js', 'utf8'))
+    await button('自动化 · 1').click()
+    await expect(page.locator('.plugin-draft')).toContainText('阅读 · TypeScript 5.8.2')
+    await button('忽略').click()
+    await expect(page.locator('.plugin-draft')).toHaveCount(0)
+    await page.keyboard.press('Escape')
+    await button('自动化').click()
+    await page.getByLabel('试运行动态标题').fill('新一期周报')
+    await button('试运行').click()
+    await expect(page.locator('.plugin-draft')).toContainText('阅读 · 新一期周报')
+    await page.keyboard.press('Escape')
+    await go('agent')
+    await button('AI 工具').click()
+    await page.getByLabel('输入文字', { exact: true }).fill('期末笔记')
+    await button('运行插件').click()
+    await button('填入对话框').click()
+    await expect(page.locator('textarea:visible').first()).toHaveValue(/期末笔记/)
+  })
+})
 
 test('监控站导入本地插件、复制开发文档、监测、暂停和卸载', async () => {
   await withDesktop(async (page, app) => {

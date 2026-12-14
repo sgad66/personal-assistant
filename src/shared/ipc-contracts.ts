@@ -312,6 +312,8 @@ export const IPC_CHANNELS = {
   screenshotsOpenArchiveFolder: 'screenshots:open-archive-folder',
   connectorsGetView: 'connectors:get-view',
   connectorsExportPlugin: 'connectors:export-plugin',
+  connectorsRunPlugin: 'connectors:run-plugin',
+  connectorsDismissSuggestion: 'connectors:dismiss-suggestion',
   connectorsValidatePlugin: 'connectors:validate-plugin',
   connectorsInstallPlugin: 'connectors:install-plugin',
   connectorsManagePlugin: 'connectors:manage-plugin',
@@ -1029,6 +1031,8 @@ export interface PaBridge {
   }
   connectors: {
     exportPlugin(id: string): Promise<string>
+    runPlugin(id: string, input: import('./plugins').PluginInput): Promise<import('./plugins').PluginResult>
+    dismissSuggestion(id: string, suggestionId: string): Promise<void>
     validatePlugin(source: string): Promise<void>
     installPlugin(source: string, replace: boolean): Promise<ConnectorActionResult>
     managePlugin(id: string, action: 'pause' | 'resume' | 'remove'): Promise<ConnectorActionResult>

@@ -42,7 +42,7 @@ function HomeViewButtons({ view, onChangeView, layout, onSaveLayout, pixel }: {
         const definition = HOME_VIEWS.find((item) => item.id === id)
         if (!definition) return null
         return (
-          <button key={id} type="button" className={buttonClass + ' focus-week-button focus-view-button'}
+          <button key={id} type="button" data-view={id} className={buttonClass + ' focus-week-button focus-view-button'}
             aria-pressed={view === id} onClick={() => onChangeView(id)}>
             <Icon name={definition.icon} size={14} />
             {definition.label}

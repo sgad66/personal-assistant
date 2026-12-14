@@ -26,7 +26,9 @@ import { isGithubSource, repoEvent, type RepoEvent } from '@shared/monitor-sourc
 import type { FeedUpdate, StationSettings, WechatArticle, WechatLatest, WeReadAccount } from '@shared/connectors'
 import { WeRead, isWeReadAccount } from './weread'
 import { WeReadSessionStore } from './weread-session'
-import { preparePlugin, queryPlugin, restorePlugins, type InstalledPlugin } from './monitor-plugin'
+import { queryPlugin, restorePlugins, type InstalledPlugin } from './monitor-plugin'
+import { collectSuggestions, prepareAnyPlugin, putExtension, restoreExtensions, runExtension, type InstalledExtension } from './extensions'
+import type { MonitorChange } from '@shared/plugins'
 import { isSafeFetchUrl } from '@shared/web/rules'
 import type { Incoming } from '../concierge/inbox'
 import { fetchPublicUrl, readLimitedText } from '../web/public-fetch'
@@ -113,6 +115,7 @@ interface StoredState {
   feishu?: FeishuConfig
   feeds?: FeedConfig[]
   plugins?: InstalledPlugin[]
+  extensions?: InstalledExtension[]
 }
 
 interface FeishuSender {
@@ -184,10 +187,12 @@ export class ConnectorService {
     if (!existsSync(this.filePath)) return { version: 1, feeds: [] }
     try {
       const raw = JSON.parse(readFileSync(this.filePath, 'utf-8')) as Partial<StoredState>
+      const plugins = restorePlugins(raw.plugins)
       return {
         version: 1,
         station: stationSettings(raw.station),
-        plugins: restorePlugins(raw.plugins),
+        plugins,
+        extensions: restoreExtensions(raw.extensions, plugins),
         stationUnread: typeof raw.stationUnread === 'string' ? raw.stationUnread : undefined,
         lastStationCheck: Number.isFinite(raw.lastStationCheck) ? raw.lastStationCheck : undefined,
         articles: Object.fromEntries(Object.entries(raw.articles ?? {}).filter(([, article]) =>
@@ -658,11 +663,14 @@ export class ConnectorService {
     return {
       items, emailPresets: EMAIL_PRESETS, emailUpdates: email?.updates ?? [], feeds: feeds.map(toFeedView), weReadAccounts: this.accounts,
       plugins: (this.state.plugins ?? []).map(({ code: _code, ...view }) => view),
+      extensions: (this.state.extensions ?? []).map(({ source: _source, ...view }) => view),
       station: this.station, stationUnread: this.state.stationUnread, articles: this.state.articles ?? {}
     }
   }
 
   exportPlugin(id: unknown): string {
+    const extension = this.state.extensions?.find(item => item.id === id)
+    if (extension) return extension.source
     const plugin = this.state.plugins?.find(item => item.id === id)
     if (!plugin) throw new Error('找不到此插件，请重新选择')
     const { apiVersion, name, version, description, url, code } = plugin
@@ -671,29 +679,59 @@ export class ConnectorService {
   }
 
   async installPlugin(source: unknown, replace: unknown = false): Promise<ConnectorActionResult> {
-    let plugin: InstalledPlugin
+    let plugin: InstalledPlugin | InstalledExtension
     try {
-      plugin = await preparePlugin(source)
+      plugin = await prepareAnyPlugin(source)
     } catch (error) {
       return this.result(false, error instanceof Error ? error.message : '插件校验失败')
     }
     const plugins = this.state.plugins ?? []
-    const previous = plugins.find(item => item.id === plugin.id)
+    const extensions = this.state.extensions ?? []
+    const previous = plugins.find(item => item.id === plugin.id) ?? extensions.find(item => item.id === plugin.id)
     if (previous && replace !== true) return this.result(false, '此 ID 的插件已存在，请确认是否替换')
+    if (previous && ('type' in previous ? previous.type : 'monitor') !== ('type' in plugin ? plugin.type : 'monitor')) {
+      return this.result(false, '相同 ID 对应不同类型，请更换 ID 或先卸载旧插件')
+    }
     if (previous) plugin.enabled = previous.enabled
-    const next = [plugin, ...plugins.filter(item => item !== previous)]
-    if (!this.persist({ ...this.state, plugins: next })) return this.result(false, '无法保存插件，请检查资料目录权限')
+    if ('type' in plugin && previous && 'type' in previous && plugin.type === 'workflow') plugin.suggestions = previous.suggestions
+    const next = 'type' in plugin ? { extensions: putExtension(extensions, plugin) }
+      : { plugins: [plugin, ...plugins.filter(item => item !== previous)] }
+    if (!this.persist({ ...this.state, ...next })) return this.result(false, '无法保存插件，请检查资料目录权限')
     return this.result(true, (previous ? '已替换插件 · ' : '已导入插件 · ') + plugin.name)
+  }
+
+  async runPlugin(id: unknown, input: unknown) {
+    const plugin = this.state.extensions?.find(item => item.id === id)
+    if (!plugin) throw new Error('找不到此插件')
+    const result = await runExtension(plugin, input, this.clock())
+    if (!this.state.extensions?.includes(plugin)) throw new Error('插件已更改，请重试')
+    return result
+  }
+
+  dismissSuggestion(id: unknown, suggestionId: unknown): void {
+    const extensions = this.state.extensions ?? []
+    const plugin = extensions.find(item => item.id === id && item.type === 'workflow')
+    if (!plugin?.suggestions?.some(s => s.id === suggestionId)) return
+    // A station check may still be running against this same workflow instance.
+    const previous = plugin.suggestions
+    plugin.suggestions = previous.filter(s => s.id !== suggestionId)
+    if (!this.persist({ ...this.state })) {
+      plugin.suggestions = previous
+      throw new Error('无法移除草稿，请检查资料目录权限')
+    }
   }
 
   managePlugin(id: unknown, action: unknown): ConnectorActionResult {
     const plugins = this.state.plugins ?? []
-    const current = plugins.find(item => item.id === id)
+    const extensions = this.state.extensions ?? []
+    const current = plugins.find(item => item.id === id) ?? extensions.find(item => item.id === id)
     if (!current) return this.result(false, '找不到此插件')
     if (action !== 'pause' && action !== 'resume' && action !== 'remove') return this.result(false, '未知插件操作')
-    const next = action === 'remove' ? plugins.filter(item => item !== current)
-      : plugins.map(item => item === current ? { ...item, enabled: action === 'resume' } : item)
-    if (!this.persist({ ...this.state, plugins: next })) return this.result(false, '无法保存更改，请检查资料目录权限')
+    const next = 'type' in current
+      ? { extensions: action === 'remove' ? extensions.filter(p => p !== current) : putExtension(extensions, { ...current, enabled: action === 'resume' }) }
+      : { plugins: action === 'remove' ? plugins.filter(item => item !== current)
+        : plugins.map(item => item === current ? { ...item, enabled: action === 'resume' } : item) }
+    if (!this.persist({ ...this.state, ...next })) return this.result(false, '无法保存更改，请检查资料目录权限')
     return this.result(true, { pause: '已暂停', resume: '已启用', remove: '已卸载' }[action] + ' · ' + current.name)
   }
 
@@ -796,6 +834,8 @@ export class ConnectorService {
     let failed = 0
     try {
       const mailCheck = email && this.syncEmail(email)
+      const pluginChanges: MonitorChange[] = []
+      const workflows = this.state.extensions?.filter(p => p.enabled && p.type === 'workflow') ?? []
       for (const plugin of plugins) {
         if (this.disposed || !this.state.plugins?.includes(plugin)) continue
         try {
@@ -804,7 +844,10 @@ export class ConnectorService {
           if (plugin.lastSyncAt !== undefined) {
             for (const item of items) {
               const old = plugin.items.find(previous => previous.id === item.id)
-              if (!old || old.title !== item.title || old.link !== item.link) changes.push(plugin.name + ' · ' + item.title)
+              if (!old || old.title !== item.title || old.link !== item.link) {
+                changes.push(plugin.name + ' · ' + item.title)
+                pluginChanges.push({ source: plugin.name, title: item.title, link: item.link })
+              }
             }
           }
           plugin.items = items
@@ -814,6 +857,11 @@ export class ConnectorService {
           if (!this.state.plugins?.includes(plugin)) continue
           failed++
           plugin.lastError = error instanceof Error ? error.message : '插件监测失败'
+        }
+      }
+      for (const workflow of workflows) {
+        if (pluginChanges.length && !this.disposed && this.state.extensions?.includes(workflow)) {
+          await collectSuggestions(workflow, pluginChanges, this.clock())
         }
       }
       for (const feed of feeds) {

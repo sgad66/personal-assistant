@@ -1,0 +1,14 @@
+{
+  "apiVersion": 1,
+  "id": "assistant.theme",
+  "type": "theme",
+  "name": "暮色鸢尾",
+  "version": "1.0.0",
+  "description": "为按钮、选中项和提示色换上柔和的鸢尾紫。",
+  "permissions": [],
+  "colors": {
+    "accent": "#7052B5",
+    "accentSoft": "#EDE7FB",
+    "accentText": "#FFFFFF"
+  }
+}

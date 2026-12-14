@@ -4,6 +4,7 @@ import { findPreset, orderedPresets, supportsChannel } from '@shared/ai/preset-c
 import { translate } from '@shared/message-catalog'
 import { useAiSettingsStore } from '../../stores/ai-settings-store'
 import Icon from '../Icon'
+import PageHelp from '../PageHelp'
 
 interface AiSettingsDialogProps {
   readonly onClose: () => void
@@ -235,6 +236,7 @@ export default function AiSettingsDialog({
       >
         <header className="settings-head">
           <h2>AI 服务连接设置</h2>
+          <PageHelp topic="connection"/>
           <button type="button" className="icon-button" onClick={requestClose} aria-label="关闭设置" disabled={saving}>
             <Icon name="close" size={18} />
           </button>

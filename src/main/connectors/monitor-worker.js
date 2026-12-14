@@ -27,7 +27,7 @@ async function run() {
     }
     return result.value.consume(value => {
       if (!input) return '[]'
-      if (vm.typeof(value) !== 'string') throw new Error('parse 未返回记录数组')
+      if (vm.typeof(value) !== 'string') throw new Error('插件未返回可用的 JSON 结果')
       const json = vm.getString(value)
       if (Buffer.byteLength(json) > 128 * 1024) throw new Error('插件输出超过 128 KiB')
       return json

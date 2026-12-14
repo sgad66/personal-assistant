@@ -29,7 +29,7 @@ export function restorePlugins(raw: unknown): InstalledPlugin[] {
   return plugins
 }
 
-function runWorker(code: string, input?: { text: string; url: string }): Promise<string> {
+export function runWorker(code: string, input?: object): Promise<string> {
   return new Promise((resolve, reject) => {
     const worker = new Worker(join(__dirname, 'monitor-worker.js'), { workerData: { code, input }, env: {} })
     let result: { json?: string; error?: string } | undefined

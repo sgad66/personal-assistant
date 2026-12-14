@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { categories, parseConfig, type Category, type CommunityConfig } from '@shared/forum'
-import type { MonitorPluginView } from '@shared/monitor-plugin'
-import { readPluginFile } from '../../pages/MonitorPluginImport'
+import { parsePluginFile, type PluginManifest } from '@shared/plugins'
+import { readPluginFile } from '../../plugin-files'
 import { PluginAttachment } from './PluginAttachment'
 import { PostBodyEditor } from './PostBodyEditor'
 import { cleanThoughtHtml } from '../home/thoughts'
@@ -19,13 +19,16 @@ function readJson(raw: string): CommunityConfig {
 }
 
 export function PostEditor({ close }: { close: () => void }) {
-  const [category, setCategory] = useState<Category>(() =>
-    useForumStore.getState().query.filter === '监控插件' ? '监控插件' : '过滤规则')
-  const sharingPlugin = category === '监控插件'
+  const [category, setCategory] = useState<Category>(() => {
+    const filter = useForumStore.getState().query.filter
+    return filter === '监控插件' || filter === '应用插件' ? filter : '过滤规则'
+  })
+  const sharingPlugin = category === '监控插件' || category === '应用插件'
+  const monitor = category === '监控插件'
   const previousCategory = useRef<Category>('过滤规则')
   const bodyEditor = useRef<HTMLDivElement>(null)
   const [pluginSource, setPluginSource] = useState('')
-  const [installed, setInstalled] = useState<readonly MonitorPluginView[]>([])
+  const [installed, setInstalled] = useState<readonly Pick<PluginManifest, 'id' | 'name' | 'version'>[]>([])
   const picker = useRef<HTMLInputElement>(null)
   const [json, setJson] = useState('')
   const [photo, setPhoto] = useState<Blob>()
@@ -37,20 +40,23 @@ export function PostEditor({ close }: { close: () => void }) {
   const publish = useForumStore(s => s.publish)
   function changeCategory(next: Category) {
     if (!sharingPlugin) previousCategory.current = category
+    if (next !== category) setPluginSource('')
     setCategory(next)
     setError('')
   }
   useEffect(() => {
     if (!sharingPlugin) return
     let active = true
-    window.pa.connectors.getView().then(view => { if (active) setInstalled(view.plugins) })
+    setInstalled([])
+    window.pa.connectors.getView().then(view => { if (active) setInstalled(monitor ? view.plugins : view.extensions ?? []) })
       .catch(() => { if (active) setError('无法读取已安装插件，仍可选择本地文件') })
     return () => { active = false }
-  }, [sharingPlugin])
+  }, [sharingPlugin, monitor])
   function choosePlugin(input: File | string) {
     void perform(async () => {
       setPluginSource('')
-      const source = typeof input === 'string' ? await window.pa.connectors.exportPlugin(input) : await readPluginFile(input)
+      const source = typeof input === 'string' ? await window.pa.connectors.exportPlugin(input) : await readPluginFile(input, !monitor)
+      if ((parsePluginFile(source).manifest.type === 'monitor') !== monitor) throw new Error('请先切换到对应的插件分类')
       await window.pa.connectors.validatePlugin(source)
       setPluginSource(source)
     })
@@ -67,7 +73,7 @@ export function PostEditor({ close }: { close: () => void }) {
     try { setJson(JSON.stringify(readJson(json), null, 2)); setError('') }
     catch (err) { setError(errorMessage(err)); attachment.current?.focus() }
   }
-  return <ForumDialog title="发布帖子" close={close}>
+  return <ForumDialog title="发布帖子" close={close} help="post">
     <form className="fw-editor" onSubmit={e => {
       e.preventDefault()
       const fields = new FormData(e.currentTarget)
@@ -77,7 +83,7 @@ export function PostEditor({ close }: { close: () => void }) {
         if (!title || !body) throw new Error('请填写标题和正文')
         if (body.length > 10000) throw new Error('正文不能超过 10000 个字符')
         const bodyHtml = cleanThoughtHtml(bodyEditor.current!.innerHTML)
-        if (sharingPlugin && !pluginSource) throw new Error('请先选择要分享的监控插件')
+        if (sharingPlugin && !pluginSource) throw new Error('请先选择要分享的' + category)
         const payload = sharingPlugin ? { pluginSource } : { configPayload: json.trim() ? readJson(json) : undefined }
         await publish({ title, body, bodyHtml, category, ...payload }, photo)
         close()
@@ -106,15 +112,18 @@ export function PostEditor({ close }: { close: () => void }) {
               changeCategory(sharingPlugin ? previousCategory.current : '监控插件')
             }}>
             <Icon name={sharingPlugin ? 'close' : 'code'} size={16}/>
-            {sharingPlugin ? (pluginSource ? '移除监控插件' : '取消添加插件') : '添加监控插件'}
+            {sharingPlugin ? (pluginSource ? '移除' + category : '取消添加插件') : '添加监控插件'}
           </button>
+          {!sharingPlugin && <button type="button" className="fw-secondary" disabled={busy} onClick={() => changeCategory('应用插件')}>
+            <Icon name="panel" size={16}/>添加应用插件
+          </button>}
           {photo ? <button type="button" className="fw-text" onClick={() => setPhoto(undefined)}>移除图片</button> :
             <small>图片支持 JPG、PNG、WebP，最大 15 MB</small>}
         </div>
         {preview && <img className="fw-preview" src={preview} alt="待发布图片"/>}
         {sharingPlugin ? <>
           <div className="fw-row fw-plugin-picker">
-            <input ref={picker} type="file" hidden accept=".js" aria-label="插件文件" onChange={e => {
+            <input ref={picker} type="file" hidden accept={monitor ? '.js' : '.js,.json'} aria-label="插件文件" onChange={e => {
               const file = e.target.files?.[0]
               e.target.value = ''
               if (file) choosePlugin(file)
@@ -122,13 +131,13 @@ export function PostEditor({ close }: { close: () => void }) {
             <button type="button" className="fw-secondary" disabled={busy} onClick={() => picker.current?.click()}>
               <Icon name="attach" size={16}/>{pluginSource ? '更换插件文件' : '选择插件文件'}
             </button>
-            {!!installed.length && <select aria-label="从监控站选择" value="" disabled={busy}
+            {!!installed.length && <select aria-label={monitor ? '从监控站选择' : '从插件市场选择'} value="" disabled={busy}
               onChange={e => { if (e.target.value) choosePlugin(e.target.value) }}>
-              <option value="" disabled>从监控站选择</option>
+              <option value="" disabled>{monitor ? '从监控站选择' : '从插件市场选择'}</option>
               {installed.map(p => <option key={p.id} value={p.id}>{p.name} · v{p.version}</option>)}
             </select>}
           </div>
-          {pluginSource ? <PluginAttachment source={pluginSource} preview/> : <small>UTF-8 · .monitor.js · 最大 64 KiB</small>}
+          {pluginSource ? <PluginAttachment source={pluginSource} preview/> : <small>UTF-8 · {monitor ? '.monitor.js' : '.plugin.js / .plugin.json'} · 最大 64 KiB</small>}
           <small>仅在本机发布。源码和网址会随帖保存，请先检查是否含有密钥或私人信息。跨设备分享可在发布后保存文件。</small>
         </> : <>
           <div className="fw-row fw-json-tools">

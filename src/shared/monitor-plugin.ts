@@ -6,14 +6,15 @@ export const MAX_PLUGIN_BYTES = 64 * 1024
 const label = (limit: number) => z.string().trim().min(1).max(limit)
   .regex(/^[^\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]+$/u)
 
-const manifestSchema = z.object({
+export const pluginMetadata = z.object({
   apiVersion: z.literal(1),
   id: z.string().regex(/^[a-z][a-z0-9.-]{0,63}$/),
   name: label(60),
   version: z.string().regex(/^\d{1,6}\.\d{1,6}\.\d{1,6}$/),
-  description: label(240).optional(),
-  url: label(2048)
+  description: label(240).optional()
 }).strict()
+
+const manifestSchema = pluginMetadata.extend({ url: label(2048) })
 
 export type MonitorManifest = z.infer<typeof manifestSchema>
 

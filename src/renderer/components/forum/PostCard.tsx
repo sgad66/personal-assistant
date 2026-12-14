@@ -43,7 +43,7 @@ export function PostCard({ post, open, zoom, detail = false }: {
     </button>}
     {photo === '' && <small>图片暂时无法读取</small>}
     {post.configPayload && <ConfigAttachment payload={post.configPayload} detail={detail}/>}
-    {post.category === '监控插件' && post.pluginSource && <PluginAttachment source={post.pluginSource}/>}
+    {post.pluginSource && <PluginAttachment source={post.pluginSource}/>}
     <footer className="fw-row fw-actions">
       <button aria-label={post.liked ? '取消点赞' : '点赞'} aria-pressed={post.liked} onClick={() => interact(post.id, 'like')}>
         <Icon name="heart" size={17}/>{post.likes}

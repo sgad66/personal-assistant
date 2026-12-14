@@ -10,6 +10,7 @@ import { usePreferencesStore } from '../stores/preferences-store'
 import { readAssignments } from '../components/home/AssignmentTodos'
 import { estimate, readProgress, resumeRequest, type Progress } from '../focus-progress'
 import FocusReview from './FocusReview'
+import PageHelp from '../components/PageHelp'
 
 function focusError(error: unknown, fallback: string): string {
   return error instanceof Error ? error.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '') : fallback
@@ -265,6 +266,7 @@ export default function FocusPage({ onExit }: { readonly onExit: () => void }): 
         <div className="focus-current-clock">
           <span>{formatDateLabel(now)}</span>
           <time dateTime={formatTime(now)}>{formatTime(now)}</time>
+          <PageHelp topic="focus"/>
         </div>
       </header>
       {timer ? (
@@ -398,7 +400,10 @@ export default function FocusPage({ onExit }: { readonly onExit: () => void }): 
       <FocusScenes task={task} timer={timer} now={now} />
       {timer && (
         <dialog ref={confirm} className="focus-end" aria-labelledby="focus-end-title" onCancel={() => setReview(false)}>
-          <h2 id="focus-end-title">{timer.session ? '进度复盘' : '结束本次专注？'}</h2>
+          <div className="guide-heading">
+            <h2 id="focus-end-title">{timer.session ? '进度复盘' : '结束本次专注？'}</h2>
+            <PageHelp topic={timer.session ? 'review' : 'focus'}/>
+          </div>
           {timer.session && <p className="focus-review-task" title={timer.task}>{timer.task}</p>}
           {timer.session ? review && <FocusReview timer={timer}
             previous={saved ? { ...saved, spentMs: previous?.spentMs ?? 0 } : previous}
@@ -430,6 +435,7 @@ export function FloatingFocusTimer(): React.ReactElement {
   }
   return (
     <main className="focus-float">
+      <PageHelp topic="float" placement="corner"/>
       {timer && !scene.plain && <img className="focus-float-art" alt="" style={{ opacity: scene.brightness / 100 }}
         src={catalog[style][scene.activeScene ?? matchScene(timer.task)].image} />}
       {timer && <TimerDisplay compact timer={timer} now={now} onAction={(value) => void action(value)}

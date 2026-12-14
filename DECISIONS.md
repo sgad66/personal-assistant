@@ -34,6 +34,8 @@
 | D18 | 专注预览以时间与事项为主，自定义分钟和步骤按需显示。待办、续做和日程用原生对话框，避免列表把计时挤出画面。计时中以暂停和继续为主，浮窗入口移到左上，星云以轨道表达进度，保留无障碍进度值。 | `renderer/pages/FocusPage.tsx`、`renderer/styles/focus-*.css` |
 | D19 | 监控插件 v1 用带 JSON 清单的单个 .monitor.js。宿主只请求声明的公开 HTTPS 地址，拒绝跳转。QuickJS WASM 在独立 worker 中编译与运行，限制内存和时间，只传入响应文本和 URL，输出按记录契约校验。插件独立保存在 connectors.json，共用 D16 的调度、未读和通知。首轮建立基线，按 ID 比较标题和链接，失败保留旧结果。 | monitor-plugin、monitor-worker、connector-service |
 | D20 | 社群沿用本地帖子存储。监控插件附件只存单文件源码，和 JSON 配置互斥。按 ID 导出已安装插件时只取清单字段与代码，避免带出结果和状态。选择时在 QuickJS 编译，浏览不运行，安装沿用 D19 的确认和校验。跨设备可保存文件后自行转交。 | forum、connector-service、MonitorPluginImport |
+| D21 | 统一市场复用 D19 的运行隔离和 D20 的本地社群。保留监控文件格式，新脚本按固定类型接收最小输入，主题仅允许颜色。使用者逐条确认日程，AI 工具只能生成输入文字。市场不自动下载更新或发布。 | plugins、extensions、connector-service |
+| D22 | 小问号首屏仍展示本页原说明。位置引导只查找当前页面或所在弹窗可见的控件，按实际位置高亮，退出还原滚动。复用新手教程的画面，分开处理导航与完成标记，避免切页或丢失草稿。 | PageHelp、Spotlight、guide-locations |
 | W1 | 桌面周视图按 eventId 记录反馈。完成沿用管家 completedEvents，部分完成、未完成和说明存本机 concierge.eventFeedback。清除恢复为未反馈。与原备注、提醒和改期独立，说明不发给复盘模型。 | schedule-service、concierge/inbox、WeekFeedback |
 | A1 | 对话确认、改期和回执统一显示实际截止点或跨天两端日期。单独改截止时间时以新时刻为截止点，保留展示区间长度。确认请求处理完才允许再次确认或切换会话，失败保留原勾选。 | `formatScheduleTime`、conversation-orchestrator、agent-store |
 | A2 | 同一份通知的日期、起止时间与备注分开提取，同名字段重复时保留独立记录。每条只用自身原文和明确的日期表头计算时刻，签到提前量不充当时长，非法日期和时刻先澄清。星期紧接钟点时分开读取，提醒里的查看内容与触发日期分开，明确写出“分别”或两个完整时段才分配并列标题。本地轻量模型可精简标题、补全原文地点与备注，查询、改期、取消和周期目标依照明确意图，普通问答单独处理。 | `shared/parse/`、`time-kit.ts`、parse-orchestrator |

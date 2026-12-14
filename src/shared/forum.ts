@@ -1,7 +1,7 @@
 import { z } from 'zod'
-import { parseMonitorFile } from './monitor-plugin'
+import { parsePluginFile } from './plugins'
 
-export const categories = ['过滤规则', '日程 Prompt', '悬浮球皮肤', '模型调优', 'AI 翻车日常', '监控插件'] as const
+export const categories = ['过滤规则', '日程 Prompt', '悬浮球皮肤', '模型调优', 'AI 翻车日常', '监控插件', '应用插件'] as const
 export type Category = typeof categories[number]
 export type Filter = Category | '全部' | '我的收藏'
 export type Sort = '最新' | '最热'
@@ -37,10 +37,11 @@ const draft = z.object({
   pluginSource: z.string().optional(), bodyHtml: z.string().optional()
 }).strict()
 export const postDraftSchema = draft.refine(post => {
-  if (post.category !== '监控插件') return post.pluginSource === undefined
+  if (post.category !== '监控插件' && post.category !== '应用插件') return post.pluginSource === undefined
   if (post.configPayload) return false
-  try { parseMonitorFile(post.pluginSource); return true } catch { return false }
-}, '请为监控插件分类选择有效的 .monitor.js 文件')
+  try { return (parsePluginFile(post.pluginSource).manifest.type === 'monitor') === (post.category === '监控插件') }
+  catch { return false }
+}, '请选择符合分类的插件文件')
 export type PostDraft = z.infer<typeof postDraftSchema>
 export const commentSchema = z.object({
   id: z.string(), author: text(60), body: text(1000), createdAt: z.number()

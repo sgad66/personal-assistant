@@ -7,6 +7,7 @@ import { events, isGithubSource, repoEvent, repositoryFeed, type RepoEvent } fro
 import Icon from '../components/Icon'
 import EmailConnectForm from '../components/EmailConnectForm'
 import MonitorPluginImport from './MonitorPluginImport'
+import { PluginTools } from '../components/PluginTools'
 import { useNavigationStore } from '../stores/navigation-store'
 import './monitor-page.css'
 
@@ -396,11 +397,14 @@ export default function MonitorPage(): React.ReactElement {
         {settings && <p>{STATION_INTERVALS[settings.intervalMinutes]} · {STATION_NOTIFICATIONS[settings.notification]}</p>}
       </div>
       <div className="station-actions">
+        <button className="btn btn-quiet" data-guide="market" onClick={() => useNavigationStore.getState().navigate('plugins')}>
+          <Icon name="panel" size={16}/>插件市场
+        </button>
         <MonitorPluginImport plugins={plugins} disabled={busy || !view} onInstalled={result => {
           setView(result.view)
           setNotice(result.message)
         }}/>
-        <button className="btn btn-quiet" onClick={() => openSettings('notify')}>
+        <button className="btn btn-quiet" data-guide="interval" onClick={() => openSettings('notify')}>
           <Icon name="settings" size={16}/>监控设置
         </button>
         <button className="btn btn-primary" disabled={busy || !view} onClick={() => void run(() => api.checkFeeds(), () => setSelected(''))}>
@@ -409,6 +413,7 @@ export default function MonitorPage(): React.ReactElement {
       </div>
     </header>
     {notice && <p role="status">{notice}</p>}
+    <PluginTools type="workflow"/>
     {!!plugins.length && <section className="station-box" aria-label="我的插件">
       <h2><Icon name="panel" size={19}/>我的插件 <span>{plugins.length}</span></h2>
       {plugins.map(plugin => {

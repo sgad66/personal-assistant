@@ -10,6 +10,7 @@
 
 - `main/index.ts` 管理进程、窗口、托盘和全局快捷键。`main/app-context.ts` 的 `createAppContext` 装配数据仓库、服务、模型和调度器。
 - `renderer/main.tsx` 加载样式并启动 React，`renderer/App.tsx`、`renderer/stores/navigation-store.ts` 负责界面与导航。页面在 `renderer/pages/`，状态在 `renderer/stores/`。
+- 右上角使用指南由 `renderer/components/PageHelp.tsx` 展示，`page-guides.ts` 按页面、设置分区和工具维护内容，`guide-locations.ts` 将可见模块关联到引导，`onboarding/Spotlight.tsx` 与新手教程共用高亮和卡片布局，样式见 `styles/page-help.css` 和 `styles/onboarding.css`。常规入口在 Sidebar，专注、工具和独立弹窗使用各自的标题栏。
 - 工作区按钮在 `renderer/App.tsx` 捕获点击，通过 `renderer/components/Icon.tsx` 的 `data-icon` 和同目录 `button-motion.ts` 播放图标动作。回归见 `tests/e2e/desktop.spec.ts`。
 - 桌面字体从 `renderer/components/settings/FontSettings.tsx` 选择，`renderer/stores/preferences-store.ts` 恢复并同步。字族和预设标识在 `shared/ui/font-presets.css` 与同名 TS 模块，主进程小窗复用同一份样式。回归见 `tests/e2e/font-presets.spec.ts`。
 - 页面或 store → `window.pa` → `preload/index.ts` → `main/ipc/handlers.ts` 或专用注册点 → 服务与存储。先查 `shared/ipc-contracts.ts` 的通道和类型，再查对应两端。共享数据校验见 `shared/schemas.ts` 与各领域的 Zod 定义。
@@ -28,6 +29,7 @@
 | 专注与浮窗 | `renderer/pages/FocusPage.tsx`、`shared/focus-timer.ts`、`main/focus-timer.ts`，窗口生命周期见 `main/index.ts`。场景匹配、画布、像素角色和环境声见 `renderer/focus/`，本地插画在 `renderer/assets/focus/` | focus-timer、renderer-focus、desktop-window-lifecycle |
 | 监控站 | `renderer/pages/MonitorPage.tsx`、`monitor-page.css`（仓库与订阅、微信公众号、邮件）、`renderer/components/EmailConnectForm.tsx`（与消息接入共用）、`shared/monitor-source.ts`、`shared/connectors.ts`、`main/connectors/connector-service.ts`（监控站调度、IMAP 邮件摘要、账号、订阅和未读）、`renderer/components/settings/NotifySettings.tsx`、`main/reminder/notifier.ts`、`weread.ts`（全称匹配与查询）、`weread-session.ts`（本机加密登录） | weread、monitor-station、feed-parse、connectors、notifier、desktop |
 | 监控插件 | `shared/monitor-plugin.ts`（格式）、`main/connectors/monitor-plugin.ts`（请求与校验）、`monitor-worker.js`（QuickJS，electron.vite.config.ts 独立入口）、`renderer/pages/MonitorPluginImport.tsx` 直接使用 [开发文档](docs/monitor-plugin.md) 和 [示例](examples/typescript.monitor.js)。[老番茄视频插件](examples/bilibili-laofanqie.monitor.js) 单独导入 | monitor-plugin、bilibili-laofanqie、public-fetch、desktop |
+| 插件市场 | `shared/plugins.ts` 八类协议、`main/connectors/extensions.ts` 编译和执行。`connector-service.ts` 统一安装、启停、导出和待确认日程，沿用监控 worker 与本地存储。`renderer/pages/PluginsPage.tsx` 读取 [开发资料](docs/plugins/README.md)、examples 和社群附件，复用 MonitorPluginImport 与 `renderer/plugin-files.ts`。`renderer/components/PluginTools.tsx` 接入日程、对话、交付、监控与首页，`renderer/stores/plugin-store.ts` 同步启用状态和主题。 | D21、plugins、desktop、community |
 | 监听、灵感、管家、接入 | `main/monitor/`、`main/mind/`、`main/proactive/`、`main/concierge/`、`main/connectors/` | monitor、mind、proactive-pacing、concierge、connectors |
 | 好友、社群 | `main/social/runtime.ts`、`shared/social.ts`、`renderer/pages/FriendsPage.tsx`、`CommunityPage.tsx`、`renderer/stores/forum-store.ts`。好友协议见 [说明](docs/social.md) | social、renderer-community-config、renderer-forum-service |
 | 社群插件分享 | `shared/forum.ts` 校验帖子，`renderer/components/forum/PostEditor.tsx` 选择文件或已安装插件，`PluginAttachment.tsx` 预览、保存及复用 `MonitorPluginImport.tsx`。导出与语法校验见 D20。 | renderer-forum-service、monitor-plugin、community |

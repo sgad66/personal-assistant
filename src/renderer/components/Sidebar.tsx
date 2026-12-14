@@ -7,6 +7,7 @@ import { usePreferencesStore } from '../stores/preferences-store'
 import { usePixelStore } from '../pixel/pixel-store'
 import { skyModeOfHour } from '../pixel/sky-math'
 import Icon, { type IconName } from './Icon'
+import PageHelp from './PageHelp'
 
 interface SidebarProps {
   readonly page: Page
@@ -33,7 +34,7 @@ const NAV_ITEMS: readonly { page: NavTarget; label: string; icon: IconName; shor
   { page: 'more', label: '更多', icon: 'more', shortcut: 'Ctrl+5' }
 ]
 
-const SECONDARY_PAGES: readonly Page[] = ['board', 'memory', 'settings']
+const SECONDARY_PAGES: readonly Page[] = ['board', 'memory', 'settings', 'plugins']
 
 interface IndicatorBox {
   readonly left: number
@@ -83,6 +84,8 @@ export default function Sidebar({
   const navRef = useRef<HTMLElement>(null)
   const activeNavPage = SECONDARY_PAGES.includes(page) ? 'more' : page
   const vertical = usePreferencesStore((state) => state.navPosition === 'left')
+  const section = useNavigationStore(state => state.settingsSection)
+  const topic = page === 'settings' ? section : page
   const indicator = useNavIndicator(navRef, activeNavPage, uiStyle === 'classic' && !vertical)
   const go = (target: NavTarget): void => {
     if (target === 'focus') onEnterFocus()
@@ -99,7 +102,7 @@ export default function Sidebar({
   const shieldLabel = shield?.active ? '保护中' : shield?.pausedUntil ? '已暂停' : shield?.enabled ? '已开启' : '未开启'
   const toggleLabel = pixel ? '切换白昼或星夜' : '切换深浅模式'
   return (
-    <header className={layout}>
+    <><header className={layout}>
       <button type="button" className={vertical ? 'side-brand' : 'dock-brand app-topbar-brand'}
         title="回到今天" aria-label="回到今天" onClick={() => go('home')}>
         <Icon name={pixel ? 'pixelCalendar' : nebula ? 'orbit' : 'book'} size={vertical ? 29 : 24} />
@@ -157,7 +160,9 @@ export default function Sidebar({
         <button type="button" className={toolClass} onClick={onShowMini} title="小窗模式" aria-label="打开右下角小窗">
           <Icon name="mini" size={17} />
         </button>
+        {!vertical && <PageHelp key={topic} topic={topic} placement="topbar"/>}
       </div>
     </header>
+    {vertical && <PageHelp key={topic} topic={topic} placement="corner"/>}</>
   )
 }
