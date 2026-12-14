@@ -78,8 +78,9 @@ fun AiFeedbackBanner(
     ) {
         if (feedback != null) {
             Surface(
-                color = AppColors.TextPrimary,
+                color = AppColors.SubtleSurface,
                 shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(1.dp, AppColors.CardBorderStrong),
                 shadowElevation = 6.dp,
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -91,14 +92,14 @@ fun AiFeedbackBanner(
                     Icon(
                         imageVector = Icons.Rounded.AutoAwesome,
                         contentDescription = null,
-                        tint = Color(0xFF93C5FD),
+                        tint = AppColors.PrimaryAccent,
                         modifier = Modifier.size(16.dp)
                     )
                     Text(
                         text = feedback.message,
                         fontSize = 12.5.sp,
                         lineHeight = 17.sp,
-                        color = Color.White,
+                        color = AppColors.TextPrimary,
                         modifier = Modifier.weight(1f)
                     )
                     if (feedback.canUndo) {
@@ -106,7 +107,7 @@ fun AiFeedbackBanner(
                             text = "撤销",
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = Color(0xFF93C5FD),
+                            color = AppColors.Primary,
                             modifier = Modifier
                                 .clip(RoundedCornerShape(8.dp))
                                 .clickable(onClick = onUndo)
@@ -116,7 +117,7 @@ fun AiFeedbackBanner(
                     Icon(
                         imageVector = Icons.Rounded.Close,
                         contentDescription = "关闭提示",
-                        tint = Color(0xFF94A3B8),
+                        tint = AppColors.TextSecondary,
                         modifier = Modifier
                             .size(16.dp)
                             .clickable(onClick = onDismiss)
@@ -162,9 +163,10 @@ fun AiQuickInputBar(
                 contentAlignment = Alignment.CenterEnd
             ) {
                 Surface(
-                    color = AppColors.Primary,
-                    contentColor = Color.White,
+                    color = Color(0xFF1D294D),
+                    contentColor = AppColors.TextPrimary,
                     shape = RoundedCornerShape(999.dp),
+                    border = BorderStroke(1.dp, AppColors.Primary.copy(alpha = 0.45f)),
                     shadowElevation = 6.dp,
                     modifier = Modifier
                         .clip(RoundedCornerShape(999.dp))
@@ -299,7 +301,7 @@ fun AiQuickInputBar(
                             Icon(
                                 imageVector = Icons.AutoMirrored.Rounded.Send,
                                 contentDescription = "发送",
-                                tint = if (canSend) Color.White else AppColors.TextMuted,
+                                tint = if (canSend) AppColors.OnPrimary else AppColors.TextMuted,
                                 modifier = Modifier.size(16.dp)
                             )
                         }

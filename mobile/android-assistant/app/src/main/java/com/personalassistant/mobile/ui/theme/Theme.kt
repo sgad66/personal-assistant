@@ -1,29 +1,37 @@
 package com.personalassistant.mobile.ui.theme
 
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.lightColorScheme
+import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 
 object AppColors {
-    val BgCanvas = Color(0xFFF6F7F9)
-    val CardSurface = Color(0xFFFFFFFF)
-    val SubtleSurface = Color(0xFFF1F5F9)
-    val CardBorder = Color(0xFFE5E9F0)
-    val TextPrimary = Color(0xFF0F172A)
-    val TextSecondary = Color(0xFF64748B)
-    val TextMuted = Color(0xFF94A3B8)
-    val Primary = Color(0xFF2563EB)
-    val PrimarySoft = Color(0xFFEFF4FF)
-    val Success = Color(0xFF059669)
-    val SuccessSoft = Color(0xFFECFDF5)
-    val Warning = Color(0xFFD97706)
-    val WarningSoft = Color(0xFFFFFBEB)
+    val BgCanvas = Color(0xFF090E20)
+    val BgDeep = Color(0xFF050816)
+    val CardSurface = Color(0xFF141B34)
+    val SubtleSurface = Color(0xFF1E2746)
+    val CardBorder = Color(0x1FC4D6FF)
+    val CardBorderStrong = Color(0x38CEE0FF)
+    val TextPrimary = Color(0xFFF4F7FF)
+    val TextSecondary = Color(0xFF93A1CC)
+    val TextMuted = Color(0xFF64719E)
+    val Primary = Color(0xFF7FB2FF)
+    val PrimaryAccent = Color(0xFFBBA8FB)
+    val OnPrimary = Color(0xFF0C142B)
+    val PrimarySoft = Color(0x267FB2FF)
+    val LavenderSoft = Color(0x26B396FF)
+    val Success = Color(0xFF5CE1B8)
+    val SuccessSoft = Color(0x225CE1B8)
+    val Warning = Color(0xFFF5B971)
+    val WarningSoft = Color(0x24F5B971)
+    val NowRose = Color(0xFFFF7B9C)
+    val NowRoseSoft = Color(0x26FF7B9C)
 }
 
-private val LightPalette = lightColorScheme(
+private val NebulaDarkPalette = darkColorScheme(
     primary = AppColors.Primary,
-    onPrimary = Color.White,
+    onPrimary = AppColors.OnPrimary,
+    secondary = AppColors.PrimaryAccent,
     background = AppColors.BgCanvas,
     onBackground = AppColors.TextPrimary,
     surface = AppColors.CardSurface,
@@ -36,7 +44,7 @@ private val LightPalette = lightColorScheme(
 @Composable
 fun PaAndroidTheme(content: @Composable () -> Unit) {
     MaterialTheme(
-        colorScheme = LightPalette,
+        colorScheme = NebulaDarkPalette,
         content = content
     )
 }

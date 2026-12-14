@@ -251,7 +251,7 @@ private fun MilestoneRow(
                 Icon(
                     imageVector = Icons.Rounded.Check,
                     contentDescription = null,
-                    tint = Color.White,
+                    tint = AppColors.OnPrimary,
                     modifier = Modifier.size(12.dp)
                 )
             }

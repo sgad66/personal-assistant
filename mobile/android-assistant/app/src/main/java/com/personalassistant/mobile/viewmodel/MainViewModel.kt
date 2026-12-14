@@ -51,6 +51,7 @@ data class MainUiState(
     ),
     val weekViewMode: WeekViewMode = WeekViewMode.CLEAR,
     val selectedDayOffset: Int = 0,
+    val fullWeekOpen: Boolean = false,
     val composerExpanded: Boolean = false,
     val aiInputText: String = "",
     val feedback: AiFeedback? = null,
@@ -144,9 +145,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(selectedDayOffset = dayOffset) }
     }
 
+    fun openFullWeek() {
+        _uiState.update { it.copy(fullWeekOpen = true, composerExpanded = false) }
+    }
+
+    fun closeFullWeek() {
+        _uiState.update { it.copy(fullWeekOpen = false) }
+    }
+
     fun openComposer(prefill: String? = null) {
         _uiState.update {
             it.copy(
+                fullWeekOpen = false,
                 composerExpanded = true,
                 aiInputText = prefill ?: it.aiInputText
             )

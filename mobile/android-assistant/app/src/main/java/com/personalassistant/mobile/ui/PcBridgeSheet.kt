@@ -151,7 +151,10 @@ fun PcBridgeSheet(
                     ) {
                         Button(
                             onClick = { codeError = onConnect(codeInput) },
-                            colors = ButtonDefaults.buttonColors(containerColor = AppColors.Primary),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = AppColors.Primary,
+                                contentColor = AppColors.OnPrimary
+                            ),
                             modifier = Modifier.weight(1f)
                         ) {
                             Text(
@@ -296,7 +299,7 @@ fun PcBridgeSheet(
                             Icon(
                                 imageVector = Icons.AutoMirrored.Rounded.Send,
                                 contentDescription = "发送消息",
-                                tint = if (canSend) Color.White else AppColors.TextMuted,
+                                tint = if (canSend) AppColors.OnPrimary else AppColors.TextMuted,
                                 modifier = Modifier.size(17.dp)
                             )
                         }
