@@ -6,6 +6,7 @@ import { noteText, personalNotes, localNotes } from '@shared/delivery-notes'
 import type { DeliveryNote } from '@shared/ipc-contracts'
 import Icon from '../Icon'
 import { refreshChecklist, type Delivery, type Material } from './delivery-check-data'
+import ReportFeedback from './ReportFeedback'
 
 const reviewLabels = { missing: '正文未找到', manual: '需人工核对', found: '正文有依据' }
 
@@ -69,9 +70,11 @@ function revealQuote(area: HTMLTextAreaElement, quote: string) {
   measure.remove()
 }
 
-export default function DeliveryCheck({ initial, save }: {
+export default function DeliveryCheck({ initial, save, assignmentId, title }: {
   initial?: Delivery
   save: (check: Delivery) => boolean
+  assignmentId: string
+  title: string
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const text = useRef<HTMLTextAreaElement>(null)
@@ -79,6 +82,7 @@ export default function DeliveryCheck({ initial, save }: {
   const draftInput = useRef<HTMLInputElement>(null)
   const errorMessage = useRef<HTMLParagraphElement>(null)
   const [check, setCheck] = useState<Delivery>(initial ?? { source: '', materials: [], receipt: false })
+  const [opened, setOpened] = useState(false)
   const [previous, setPrevious] = useState<Delivery>()
   const [showSource, setShowSource] = useState(false)
   const [expanded, setExpanded] = useState('')
@@ -197,9 +201,10 @@ export default function DeliveryCheck({ initial, save }: {
     <button className="btn btn-quiet btn-sm" onClick={() => {
       setShowSource(false)
       setExpanded('')
+      setOpened(true)
       dialog.current?.showModal()
     }}>交付检查</button>
-    <dialog className="delivery-check" aria-label="交付检查" ref={dialog} onClose={() => changeDraft()}
+    <dialog className="delivery-check" aria-label="交付检查" ref={dialog} onClose={() => { setOpened(false); changeDraft() }}
       onCancel={event => { if (busy) event.preventDefault() }}>
       <header>
         <h3>交付检查</h3>
@@ -290,6 +295,7 @@ export default function DeliveryCheck({ initial, save }: {
             </div>
           })}
         </section>}
+        {opened && <ReportFeedback assignmentId={assignmentId} title={title} check={check} update={update} />}
         {(hasTasks || notes.length > 0 || !!source.trim()) && <section className="delivery-notes" aria-label="注意事项">
           <div className="delivery-heading">
             <h4><Icon name="bookmark" size={16} />注意事项</h4>

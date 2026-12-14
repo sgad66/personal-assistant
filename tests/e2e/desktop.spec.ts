@@ -272,6 +272,111 @@ test('简约首页输入框独占一行，卡片和展开面板不被挤压', as
   })
 })
 
+test('合并跨来源任务、按手机空档挑待办并沿用老师反馈', async () => {
+  await withDesktop(async page => {
+    await page.setViewportSize({ width: 1220, height: 800 })
+    await page.evaluate(() => localStorage.setItem('pa-ui-style-v1', 'classic'))
+    await page.reload()
+    const consoleErrors: string[] = []
+    page.on('console', message => {
+      if (message.type() === 'error' && !message.location().url.includes('fonts.')) consoleErrors.push(message.text())
+    })
+    const shot = async (file: string, region: ReturnType<Page['locator']>) => {
+      await expect(page.locator('vite-error-overlay,.fatal-screen')).toHaveCount(0)
+      expect(await region.evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true)
+      if (process.env.PA_TEST_SCREENSHOTS) await region.screenshot({
+        animations: 'disabled', path: join(process.env.PA_TEST_SCREENSHOTS, file + '.png')
+      })
+    }
+    const button = (name: string) => page.getByRole('button', { name, exact: true })
+    const send = async (text: string) => {
+      const input = page.getByLabel('对话输入框')
+      await input.fill(text)
+      await button('发送').click()
+      await expect(page.locator('.bubble.assistant').last()).toBeVisible()
+    }
+    await expect(page).toHaveTitle('AI 日程助手')
+    await page.keyboard.press('Control+2')
+    await send('截图文字：嵌入式实验答辩，明天下午两点，带学生证。')
+    await send('邮件：发件人：实验通知\n主题：嵌入式实验答辩\n时间：明天下午两点\n地点：教三楼302')
+    await send('手记：嵌入式实验答辩记得准备演示视频')
+    const suggestion = page.locator('.task-merge-card').filter({ hasText: '建议合并「嵌入式实验答辩」 · 3 个来源' })
+    await suggestion.locator('summary').first().click()
+    for (const [name, fact] of [
+      ['截图', '带学生证'], ['邮件', '教三楼302'], ['手记', '演示视频']
+    ]) {
+      const proof = suggestion.locator('.source-proof').filter({ hasText: '来源凭证 · ' + name })
+      await proof.locator('summary').click()
+      await expect(proof.locator('blockquote')).toContainText(fact)
+    }
+    await shot('merge-desktop', suggestion)
+    await button('合并到待办').click()
+    await expect(page.getByText('已合并到待办「嵌入式实验答辩」')).toBeVisible()
+
+    await page.keyboard.press('Control+1')
+    await page.locator('.tile-assignments').click()
+    const row = (title: string) => page.getByRole('list', { name: '待办清单' })
+      .getByRole('listitem').filter({ has: page.getByRole('checkbox', { name: '完成：' + title, exact: true }) })
+    const add = async (title: string) => {
+      await page.getByPlaceholder('例如：交高数作业').fill(title)
+      await button('添加待办').click()
+      await expect(row(title)).toHaveCount(1)
+    }
+    const merged = row('嵌入式实验答辩')
+    await expect(merged).toHaveCount(1)
+    await merged.getByText('查看来源 · 3').click()
+    await merged.getByText('来源凭证 · 邮件', { exact: false }).click()
+    await expect(merged.getByText('教三楼302', { exact: false })).toBeVisible()
+    await add('用电脑打开 MATLAB 整理讲义提纲')
+    await add('回复导师确认答辩时间')
+    await page.keyboard.press('Control+2')
+    await send('还有 15 分钟，我现在只有手机')
+    await expect(page.locator('.bubble.assistant').last()).toContainText('先推进待办「回复导师确认答辩时间」')
+    await expect(page.locator('.bubble.assistant').last()).toContainText('预计约 5 分钟')
+    await shot('quick-task-desktop', page.locator('.bubble.assistant').last())
+    await send('还有 2 分钟，我现在只有手机')
+    await expect(page.locator('.bubble.assistant').last()).toContainText('暂时没有找到')
+
+    await page.keyboard.press('Control+1')
+    await page.locator('.tile-assignments').click()
+    await add('第一次嵌入式实验报告')
+    await add('第二次嵌入式实验报告')
+    await add('参观调研报告')
+    const openDelivery = async (title: string) => {
+      await row(title).getByRole('button', { name: '交付检查' }).click()
+      return page.getByRole('dialog', { name: '交付检查' })
+    }
+    const first = await openDelivery('第一次嵌入式实验报告')
+    await first.getByText('记录老师反馈', { exact: true }).click()
+    await expect(first.getByLabel('报告类型')).toHaveValue('实验报告')
+    await first.getByLabel('老师的原话').fill('图表没标单位')
+    await first.getByRole('button', { name: '保存到同类报告' }).click()
+    await expect(first.getByText('已保存，将用于后续实验报告。')).toBeVisible()
+    await first.getByRole('button', { name: '关闭' }).click()
+
+    const checkLabel = '检查图表的坐标轴、表头和数值是否标明单位。'
+    const revision = await openDelivery('第二次嵌入式实验报告')
+    const learned = revision.getByRole('checkbox', { name: checkLabel })
+    await expect(learned).not.toBeChecked()
+    await revision.getByText('查看老师反馈', { exact: true }).click()
+    await expect(revision.getByText('第一次嵌入式实验报告 · 图表没标单位')).toBeVisible()
+    await learned.check()
+    await page.setViewportSize({ width: 390, height: 740 })
+    await shot('report-feedback-narrow', revision)
+    await revision.getByRole('button', { name: '关闭' }).click()
+
+    await page.reload()
+    await page.locator('.tile-assignments').click()
+    await expect(merged).toHaveCount(1)
+    const reopened = await openDelivery('第二次嵌入式实验报告')
+    await expect(reopened.getByRole('checkbox', { name: checkLabel })).toBeChecked()
+    await reopened.getByRole('button', { name: '关闭' }).click()
+    const unrelated = await openDelivery('参观调研报告')
+    await expect(unrelated.getByRole('checkbox', { name: checkLabel })).toHaveCount(0)
+    expect(consoleErrors).toEqual([])
+  })
+})
+
 test('交付检查保留导入文件名和正文，替换失败可重选同一文件', async () => {
   await withDesktop(async page => {
     await page.evaluate(() => {

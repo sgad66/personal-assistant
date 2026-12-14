@@ -13,6 +13,7 @@ import Icon from '../Icon'
 import { THOUGHTS_STORAGE_KEY } from '../home/thoughts'
 import { FOCUS_GRAPH_KEY, FOCUS_POSITIONS_KEY } from '../home/focus-graph-storage'
 import { useReviewBookStore } from '../home/review-book-storage'
+import { REPORT_FEEDBACK_KEY } from '../home/report-feedback'
 
 export default function DataSettings({ onOpenAiSettings }: { onOpenAiSettings: () => void }): React.ReactElement {
   const [confirmReset, setConfirmReset] = useState(false)
@@ -44,6 +45,7 @@ export default function DataSettings({ onOpenAiSettings }: { onOpenAiSettings: (
         localStorage.removeItem(FOCUS_GRAPH_KEY)
         localStorage.removeItem(FOCUS_POSITIONS_KEY)
         localStorage.removeItem('pa-home-assignments-v1')
+        localStorage.removeItem(REPORT_FEEDBACK_KEY)
         localStorage.removeItem('pa-focus-progress-v1')
         localStorage.removeItem('pa-routes-v1')
         localStorage.removeItem('pa-weather-answer-v1')

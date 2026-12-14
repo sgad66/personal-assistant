@@ -11,6 +11,8 @@ export interface Delivery {
   sourceFileName?: string
   materials: Material[]
   notes?: DeliveryExcerpt[]
+  reportCategory?: string
+  personalChecks?: Record<string, boolean>
   receipt: boolean
 }
 

@@ -1,5 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { AiChannelKind, InputPart } from '@shared/ipc-contracts'
+import { quickTaskWindow } from '@shared/context/quick-task'
 import { DEFAULT_CHANNEL_STATES, inputHintOf } from '@shared/ai/capability-gate'
 import { useNavigationStore } from '../stores/navigation-store'
 import { hasOpenModal } from '../modal'
@@ -18,6 +19,7 @@ import type { ImportPanelContext } from '../components/ImportContextBlock'
 import InputBar from '../components/InputBar'
 import MessageList from '../components/MessageList'
 import ActionPanel from '../components/ActionPanel'
+import TaskMergeSuggestions from '../components/TaskMergeSuggestions'
 import ConversationHistoryDrawer from '../components/ConversationHistoryDrawer'
 import Icon from '../components/Icon'
 import { aiStatusShortLabel } from '../ui-text'
@@ -124,7 +126,7 @@ export default function AgentPage({ onOpenSettings }: AgentPageProps): React.Rea
   const handleSend = async (parts: InputPart[]): Promise<boolean> => {
     setNewChatNotice(undefined)
     const text = parts.length === 1 && parts[0]?.kind === 'text' ? parts[0].text : undefined
-    if (conversationState === 'clarifying' && text) {
+    if (conversationState === 'clarifying' && text && !quickTaskWindow(text)) {
       return resolve({ kind: 'supplement', text })
     }
     return sendParts(parts)
@@ -451,6 +453,7 @@ export default function AgentPage({ onOpenSettings }: AgentPageProps): React.Rea
           onReparse={() => void resolve({ kind: 'reparse' })}
           importContext={importContext}
         />
+        <TaskMergeSuggestions lastMessageId={messages.at(-1)?.messageId} />
       </div>
 
       {error && (

@@ -214,6 +214,8 @@ export function registerIpcHandlers(ctx: AppContext, mainContents?: () => Electr
     }
   })
 
+  ipcMain.handle(IPC_CHANNELS.agentTaskSources, () => ctx.concierge.taskSources())
+
   ipcMain.handle(IPC_CHANNELS.agentResolve, async (_event, command: unknown): Promise<ConversationTurn> => {
     const parsed = resolutionCommandSchema.safeParse(command)
     if (!parsed.success) throwWith('请求参数有误')

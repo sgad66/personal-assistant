@@ -44,6 +44,10 @@
 
 ## 日程与待办辅助功能
 
+- `renderer/components/TaskMergeSuggestions.tsx` 从 `agent.taskSources` 读取管家接收的材料，结合本地随想交给 `shared/task-merge.ts` 匹配。确认后通过 `components/home/assignment-storage.ts` 写入待办。同一 `TaskSources` 组件展示预览与已合并待办的来源。
+- 对话的短时待办推荐由 `renderer/stores/agent-store.ts` 读取待办与专注检查点，`shared/context/quick-task.ts` 筛选，主进程从正常提交入口返回本机建议。
+- `renderer/components/home/DeliveryCheck.tsx` 打开时加载 `ReportFeedback.tsx` 的个人检查项。反馈按报告类型保存在 `report-feedback.ts`，核对状态存于当前待办。
+
 - `renderer/context/ToolDialog.tsx` 在当前页打开独立窗口。好友列表提供邀约，主导航盾牌打开护盾设置，侧边栏与 `pages/FocusPage.tsx` 共用 `components/ShieldSwitch.tsx` 和 `stores/shield-store.ts`，周日程提供节奏缓冲和弹性标记，待办提供路线。隐私与来源在 `components/settings/DataSettings.tsx`。护盾与节奏规则在 `main/reminder/shield.ts`、`rhythm.ts`，改期复用 `ScheduleService.rescheduleBatch`。
 - `renderer/context/TripPanel.tsx` 中的 `AmapControls.tsx` 由 `main/ipc/travel.ts` 接入 `main/services/amap-key.ts`，密文在 `userData/amap-key.enc`。地图请求和折线投影见 `main/services/walking-route.ts`，路线保存在 pa-routes-v1。
 - `renderer/context/ContextNotice.tsx` 汇集待办、小行星及两周日程，`shared/context/travel.ts` 匹配路线，`errand-slots.ts` 排空档。`ErrandSuggestion.tsx` 供首页、星云和看板 `FreeTimeSuggestions.tsx` 使用，`main/ipc/travel.ts` 校验预约。日程与周视图用 errandIds 关联无路线待办，tripFor 只用于有目的日程的出发清单。

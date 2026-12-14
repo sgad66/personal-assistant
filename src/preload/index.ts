@@ -137,6 +137,7 @@ const api: PaBridge = {
     onChanged: (callback) => subscribe(IPC_CHANNELS.shieldChanged, callback)
   },
   agent: {
+    taskSources: () => ipcRenderer.invoke(IPC_CHANNELS.agentTaskSources),
     submit: (envelope: SubmitEnvelope) =>
       ipcRenderer.invoke(IPC_CHANNELS.agentSubmit, envelope) as Promise<ConversationTurn>,
     resolve: (command: ResolutionCommand) =>
