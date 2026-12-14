@@ -1,0 +1,13 @@
+# Keep renders, artwork and portable project archives local.
+/work/
+/lib/
+/art/
+/renders/
+/assets/
+/review/
+*.blend*
+*.zip
+*.mp4
+*.png
+*.exr
+__pycache__/

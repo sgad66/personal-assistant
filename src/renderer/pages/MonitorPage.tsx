@@ -50,7 +50,7 @@ function EmailMonitor({ view, disabled, onView }: {
   const [removing, setRemoving] = useState(false)
   const [expanded, setExpanded] = useState(false)
   const [pending, setPending] = useState(false)
-  const [notice, setNotice] = useState<{ ok: boolean; message: string }>()
+  const [notice, setNotice] = useState<{ ok: boolean; message: string; checkedAt?: number }>()
   const mail = view.items.find(item => item.id === 'email')
   const updates = view.emailUpdates ?? []
   const busy = pending || disabled
@@ -62,13 +62,15 @@ function EmailMonitor({ view, disabled, onView }: {
     try {
       const result = await action()
       onView(result.view)
-      if (!result.ok || !adding) setNotice({ ok: result.ok, message: result.message })
+      const next = result.view.items.find(item => item.id === 'email')
+      if (!result.ok || !adding) setNotice({ ok: result.ok, message: result.message, checkedAt: next?.lastSyncAt })
       if (result.ok) {
         setAdding(false)
         setRemoving(false)
+        if (!next?.account) setExpanded(false)
       }
     } catch {
-      setNotice({ ok: false, message: '邮箱操作失败，请稍后重试。' })
+      setNotice({ ok: false, message: '邮箱操作失败，请稍后重试。', checkedAt: mail?.lastSyncAt })
     } finally {
       setPending(false)
     }
@@ -94,31 +96,32 @@ function EmailMonitor({ view, disabled, onView }: {
         </>}
       </div>}
     </div>
-    {!mail?.account ? adding ? <div className="station-account">
-      <p>仅监测连接后的新邮件，按监控站设置检查。只读取主题、发件人和时间，不下载正文和附件。</p>
+    {!mail?.account && !adding && <p>点击右上角的「＋」连接邮箱，查看新邮件的主题、发件人和时间。</p>}
+    {!mail?.account && adding && <div className="station-account">
+      <p>按监控站设置检查连接后的新邮件。显示最近 20 封的主题、发件人和时间，不下载正文和附件。</p>
       <EmailConnectForm presets={view.emailPresets} disabled={busy}
         onConnect={input => void run(() => api.connectEmail({ ...input, stationOnly: true }))}>
         <button className="btn btn-primary" disabled={busy}>{pending ? '正在连接…' : '连接邮箱'}</button>
       </EmailConnectForm>
-    </div> : <p>点击右上角的「＋」连接邮箱，查看新邮件的主题、发件人和时间。</p> : <>
-      <div className="station-account">
-        <h3>{mail.account}<small>{mail.lastError ? '检查失败' : '已连接'}</small></h3>
-        <p>{mail.detail}</p>
-        <p>{mail.lastSyncAt ? '最近检查 ' + date(mail.lastSyncAt) : '尚未检查'} · 已收 {mail.received} 封</p>
-        {mail.lastError && <p role="alert">{mail.lastError}</p>}
-        {removing && <p>断开后会停止收信并清除本站的邮件摘要，原邮箱中的邮件会保留。</p>}
-      </div>
-      {!!updates.length && <div className="station-mail-list">
-        {(expanded ? updates : updates.slice(0, 3)).map(({ subject, sender, time }, i) =>
-          <article key={i}>
-            <strong>{subject}</strong>
-            <p>{sender} · {date(time)}</p>
-          </article>)}
-        {updates.length > 3 && <button className="btn btn-quiet btn-sm" aria-expanded={expanded}
-          onClick={() => setExpanded(!expanded)}>{expanded ? '收起' : '查看最近 ' + updates.length + ' 封'}</button>}
-      </div>}
-    </>}
-    {notice && !mail?.lastError && <p role={notice.ok ? 'status' : 'alert'}>{notice.message}</p>}
+    </div>}
+    {mail?.account && <div className="station-account">
+      <h3>{mail.account}<small>{mail.lastError ? '检查失败' : '已连接'}</small></h3>
+      <p>{mail.detail}</p>
+      <p>{mail.lastSyncAt ? '最近检查 ' + date(mail.lastSyncAt) : '尚未检查'} · 已收 {mail.received} 封</p>
+      {mail.lastError && <p role="alert">{mail.lastError}</p>}
+      {removing && <p>断开后会停止收信并清除本站的邮件摘要，原邮箱中的邮件会保留。</p>}
+    </div>}
+    {notice && notice.checkedAt === mail?.lastSyncAt && (!mail?.lastError || removing) &&
+      <p role={notice.ok ? 'status' : 'alert'}>{notice.message}</p>}
+    {!!updates.length && <div className="station-mail-list">
+      {(expanded ? updates : updates.slice(0, 3)).map(({ subject, sender, time }, i) =>
+        <article key={i}>
+          <strong>{subject}</strong>
+          <p>{sender} · {date(time)}</p>
+        </article>)}
+      {updates.length > 3 && <button className="btn btn-quiet btn-sm" aria-expanded={expanded}
+        onClick={() => setExpanded(!expanded)}>{expanded ? '收起' : '查看最近 ' + updates.length + ' 封'}</button>}
+    </div>}
   </section>
 }
 
@@ -468,7 +471,7 @@ export default function MonitorPage(): React.ReactElement {
         </div>}
       </section>
       <WechatQuery accounts={view.weReadAccounts} rss={list.filter(feed => feed.wechat)} articles={view.articles}/>
-      <EmailMonitor view={view} disabled={busy} onView={setView}/>
+      <EmailMonitor view={view} disabled={busy} onView={next => { setView(next); setNotice('') }}/>
     </>}
   </main>
 }

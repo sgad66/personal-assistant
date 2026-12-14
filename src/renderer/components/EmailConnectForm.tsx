@@ -34,7 +34,7 @@ export default function EmailConnectForm({ presets, disabled, onConnect, childre
       </label>
       <label className="connector-field">
         <span>授权码 / 应用密码</span>
-        <input required disabled={disabled} type="password" name="password" autoComplete="current-password" placeholder="请输入授权码或应用密码"/>
+        <input key={provider} required disabled={disabled} type="password" name="password" autoComplete="current-password" placeholder="请输入授权码或应用密码"/>
       </label>
       {preset?.custom && <div className="connector-field-row">
         <label className="connector-field">

@@ -159,11 +159,11 @@ test('监控站独立添加邮箱、检查新邮件、展开摘要和确认断�
     await app.evaluate(({ app }) => {
       const load = process.getBuiltinModule('module').createRequire(app.getAppPath() + '/package.json')
       const { ImapFlow } = load('imapflow')
-      let uid = 40
+      const batches = [[41], [42, 43, 44]]
       Object.assign(ImapFlow.prototype, {
         async connect(this: { mailbox: { uidNext: number } }) { this.mailbox = { uidNext: 41 } },
         async getMailboxLock() { return { release() {} } },
-        async search() { return uid === 40 ? [++uid] : [++uid, ++uid, ++uid] },
+        async search() { return batches.shift() ?? [] },
         async fetchAll(ids: number[]) {
           const subjects = ['春季讲座报名确认', '图书馆预约成功', '课程资料已更新', '本周组会安排']
           return ids.map(id => ({ uid: id, envelope: { subject: subjects[id - 41], from: [{ name: '校园通知' }] } }))
@@ -209,9 +209,11 @@ test('监控站独立添加邮箱、检查新邮件、展开摘要和确认断�
     await expect(mail.locator('form')).toHaveCount(0)
     await mail.getByText('检查新邮件').click()
     await expect(mail.getByText('春季讲座报名确认')).toBeVisible()
+    await expect(mail.getByRole('status')).toContainText('收到 1 封新邮件')
     await page.setViewportSize({ width: 1280, height: 940 })
     await station.getByText('立即监测').click()
     await expect(mail.getByText('本周组会安排')).toBeVisible()
+    await expect(mail.getByRole('status')).toHaveCount(0)
     await mail.getByText('查看最近 4 封').click()
     await expect(mail.locator('article')).toHaveCount(4)
     await mail.scrollIntoViewIfNeeded()
@@ -222,6 +224,18 @@ test('监控站独立添加邮箱、检查新邮件、展开摘要和确认断�
     await mail.getByText('确认断开邮箱').click()
     await expect(add).toBeVisible()
     await expect(mail.locator('article')).toHaveCount(0)
+    await station.getByText('监控设置').click()
+    await page.getByRole('button', { name: 'AI 与连接' }).click()
+    const email = page.locator('.connector-item').filter({ has: page.getByText('邮件', { exact: true }) })
+    await email.getByRole('button', { name: '连接', exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: '连接邮箱' })
+    await dialog.getByLabel('邮箱地址').fill('demo@example.org')
+    await dialog.getByLabel('授权码 / 应用密码').fill('test-only')
+    await dialog.getByRole('button', { name: '连接', exact: true }).click()
+    await expect(email.getByText('已连接')).toBeVisible()
+    await page.locator('.side-pages [data-page="station"]').click()
+    await expect(mail.getByText('demo@example.org')).toBeVisible()
+    await expect(mail.getByText(/每 2 分钟收取新邮件/)).toBeVisible()
     expect(errors).toEqual([])
   })
 })

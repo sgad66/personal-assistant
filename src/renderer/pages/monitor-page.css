@@ -16,9 +16,11 @@
   margin: 14px 0 8px;
 }
 .station-email .connector-field { min-width: 0; font-size: 13px; color: var(--ink-2); }
-.station-email .connector-field-row { grid-column: 1 / -1; grid-row: 2; }
-.station-email .connector-field-row .connector-field:first-child { flex: 0 1 340px; }
+.station-email .connector-field-row { grid-column: 1 / -2; }
 .station-email .connector-form button { min-height: 39px; }
+@container (width > 760px) {
+  .station-email .connector-form:has(.connector-field-row) > label:last-of-type { grid-column: 3 / -1; }
+}
 .station-email .connector-hint { background: none; padding: 0; }
 .station-mail-list article { border-top: 1px solid var(--line); margin-top: 10px; padding-top: 12px; font-size: 14px; }
 .station-mail-list p { margin: 2px 0; }
@@ -100,7 +102,7 @@
 .station-link:hover { color: var(--accent); text-decoration: underline; }
 @container (max-width: 760px) {
   .station-email .connector-form { grid-template-columns: 1fr 1fr; }
-  .station-email .connector-field-row { grid-row: auto; }
+  .station-email .connector-field-row { grid-column: 1 / -1; }
   .station-email .connector-form button { justify-self: start; }
   .station-columns { grid-template-columns: minmax(0, 1fr); gap: 12px; }
   .station-columns > div + div { border: 0; border-top: 1px solid var(--line); padding: 12px 0 0; }
