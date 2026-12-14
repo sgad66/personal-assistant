@@ -43,7 +43,7 @@ vec3 artifact(vec3 normal, int material, float part, vec3 base) {
   if (part == 1.) return mix(base,vec3(1.),.35) * (.66 + .32*r.y + .45 * pow(1.-abs(n.z),.6));
   if (part == 2. && material == 5) base = colors[5];
   if (part == 6.) base = mix(colors[3],vec3(.95),.3);
-  if ((part == 6. && length(P)<.19 && hasGoal && growth > count*.2) || part == 2.) {
+  if ((part == 6. && length(P)<.19 && hasGoal) || part == 2.) {
     vec3 metal = part == 2. ? mix(colors[5], base,.38) : colors[5];
     float key = lobe(length((n.xy - vec2(-.18,.55))*vec2(1.,1.55)), .42);
     return metal*(.17 + .36*n.y*n.y + .32*rim + lobe(r.x+.85,.1)*.32)
@@ -68,6 +68,11 @@ vec3 artifact(vec3 normal, int material, float part, vec3 base) {
 
 vec3 rock(vec3 n, vec3 base, bool side) {
   vec2 uv = coord;
+  if (count == 0. || data.x >= growth || growth == 0.) {
+    float grid = side ? line(uv.y*4.,.012) : max(line(uv.x*24.,.01),line(uv.y*24.,.01));
+    float edge = 1. - smoothstep(0., .005, min(min(uv.x,1.-uv.x),min(uv.y,1.-uv.y)));
+    return vec3(.62,.72,.85) * (.064 + .14 * grid + .69 * edge);
+  }
   float f = sin(12.*uv.x + 3.*sin(9.*uv.y)) + .52*sin(31.*uv.x+19.*uv.y) + .16*sin(117.*uv.y);
   float shine = pow(max(0.,dot(-n,normalize(vec3(-.55,.73,.26)))),6.);
   vec3 stone = vec3(.028,.031,.038);
@@ -96,7 +101,7 @@ void main() {
   float id = data.x;
   if (data.z == 4. && id >= growth) discard;
   if (picking) {
-    int k = max(0,int(id)+1);
+    int k = id >= growth ? 0 : max(0,int(id)+1);
     pixel = vec4(float(k&255),float((k>>8)&255),float((k>>16)&255),255.)/255.;
     return;
   }

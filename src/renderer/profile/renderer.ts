@@ -68,14 +68,14 @@ export function createRenderer(canvas: HTMLCanvasElement): Renderer {
     if (!uniforms.has(key)) uniforms.set(key, gl!.getUniformLocation(program, key)!)
     return uniforms.get(key)!
   }
-  let length = 0
+  let length = 0, firstGoal = -1
   return {
     upload(mesh) {
       gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(mesh.vertices), gl.STATIC_DRAW)
       gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(mesh.indices), gl.STATIC_DRAW)
       length = mesh.indices.length
       gl.uniform1f(at('count'), mesh.rows.length)
-      gl.uniform1i(at('hasGoal'), Number(mesh.rows.some(row => row.kind === '目标')))
+      firstGoal = mesh.rows.findIndex(row => row.kind === '目标')
     },
     draw(frame, pick) {
       const { appearance } = frame
@@ -85,6 +85,7 @@ export function createRenderer(canvas: HTMLCanvasElement): Renderer {
       gl.uniform2fv(at('pointer'), frame.pointer)
       gl.uniform1f(at('time'), frame.time)
       gl.uniform1f(at('growth'), frame.growth)
+      gl.uniform1i(at('hasGoal'), Number(firstGoal >= 0 && frame.growth > firstGoal))
       gl.uniform1f(at('selected'), frame.selected)
       gl.uniform1f(at('reveal'), frame.reveal)
       gl.uniform1f(at('burst'), frame.burst)

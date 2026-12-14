@@ -41,7 +41,7 @@ export default function Exhibit({ rows, view, mode, appearance, canvas, paused, 
   const [day, setDay] = useState('')
   const [sliceList, setSliceList] = useState(false)
   const [pin, setPin] = useState<string>()
-  const [cursor, setCursor] = useState(rows.length - 1)
+  const [cursor, setCursor] = useState(running ? 0 : rows.length - 1)
   const [unavailable, setUnavailable] = useState(false)
   const label = useRef<HTMLButtonElement>(null)
   const guide = useRef<SVGPathElement>(null)
@@ -92,12 +92,13 @@ export default function Exhibit({ rows, view, mode, appearance, canvas, paused, 
     setPin(undefined)
     if (mode === '俯视') angles.current = [0, Math.PI / 2]
     else angles.current = terrain ? [.74, .44] : [0, 0]
-    if (cut || reduced || mode === '解剖' || mode === '俯视') {
+    if (!total || cut || reduced || mode === '解剖' || mode === '俯视') {
       progress.current = 1
       setCursor(total - 1)
       setRunning(false)
-    } else if (mode === '时间' && total) {
+    } else if (mode === '时间') {
       progress.current = 0
+      setCursor(0)
       setRunning(true)
     } else if (progress.current === 1) setCursor(total - 1)
   }, [mesh, generation, mode, total, terrain, cut, reduced])
@@ -112,7 +113,7 @@ export default function Exhibit({ rows, view, mode, appearance, canvas, paused, 
     const start = last
     const update = (pick?: [number,number]) => {
       const ratio = target.width / target.height
-      const sx = Math.min(terrain ? .84 : .85, (terrain ? 1.07 : 1.03) / ratio)
+      const sx = Math.min(terrain ? .84 : .85, (terrain ? 1.07 : 1.03) / ratio) * (terrain && !total ? .59 : 1)
       const [yaw, pitch] = angles.current
       const wobble = reduced || mode !== '实体' ? 0 : .18 * Math.sin(clock.current * .32)
       const rotation = rotate(yaw + wobble, pitch)
@@ -138,9 +139,8 @@ export default function Exhibit({ rows, view, mode, appearance, canvas, paused, 
         guideLine.setAttribute('d', 'M' + left + ',' + top +
           'L' + (tx-27) + ',' + ty + 'H' + tx)
       } else guideLine?.removeAttribute('d')
-      if (ruler.current) ruler.current.value = String(Math.round(progress.current * total))
+      if (ruler.current) ruler.current.value = String(Math.ceil(growth - 1e-8))
       if (marker.current) marker.current.style.left = (100 * progress.current) + '%'
-      if (playing && step !== displayed.current) setCursor(step)
       // The silver spine and bedrock are shared. Resolve those pixels to their nearest deposit.
       if (pick && hit === -1) {
         let nearest = -1, min = Infinity
@@ -171,6 +171,8 @@ export default function Exhibit({ rows, view, mode, appearance, canvas, paused, 
       clock.current += elapsed / 1000
       if (playing) {
         progress.current = Math.min(1,progress.current + elapsed / duration)
+        const step = Math.min(total - 1, Math.floor(progress.current * total))
+        if (step !== displayed.current) setCursor(step)
         if (progress.current === 1) setRunning(false)
       }
       update()
@@ -191,18 +193,21 @@ export default function Exhibit({ rows, view, mode, appearance, canvas, paused, 
     setRunning(false)
     setPin(undefined)
     progress.current = n / total
-    setCursor(Math.max(0, n - 1))
-    displayed.current = Math.max(0, n - 1)
+    setCursor(n - 1)
+    displayed.current = n - 1
     renderNow.current?.()
   }
   function toggle() {
     setPin(undefined)
-    if (!running && progress.current === 1) progress.current = 0
+    if (!running && progress.current === 1) {
+      progress.current = 0
+      setCursor(0)
+    }
     setRunning(!running)
   }
   return <>
-    <canvas ref={canvas} className="art-canvas" aria-label={terrain ? '时间地质三维地形' : '自演化数字造物'}
-      title="拖动旋转，点击结构查看完成记录" tabIndex={0}
+    <canvas ref={canvas} className="art-canvas" data-empty={!total} aria-label={terrain ? '时间地质三维地形' : '自演化数字造物'}
+      title={total ? '拖动旋转，点击结构查看完成记录' : '拖动旋转'} tabIndex={0}
       onKeyDown={event => {
         if (event.key === 'Enter' && current) inspect(current)
         if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {

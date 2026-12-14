@@ -39,7 +39,13 @@ test('头像、个人造物与时间地质共用完成记录，跨主题重启�
           await button('回放').click()
           await button('暂停').click()
           await button('继续').click()
-          await page.getByLabel('完成时间轴').press('End')
+          const timeline = page.getByLabel('完成时间轴')
+          await timeline.press('Home')
+          await expect(page.locator('.art-label')).toHaveCount(0)
+          await timeline.press('ArrowRight')
+          await expect(page.locator('.art-label')).toContainText('写作')
+          await timeline.press('End')
+          await expect(button('回放')).toBeVisible()
           await button('人生造物').click()
           for (const [theme,nav,width,height] of [
             ['classic','center',1090,690], ['pixel16','left',374,349], ['nebula','center',390,844],
@@ -67,13 +73,24 @@ test('头像、个人造物与时间地质共用完成记录，跨主题重启�
         await button('个人主页').click()
         await expect(total).toHaveText('0')
         await expect(button('预览演化')).toBeVisible()
+        await button('预览演化').click()
+        await expect(total).toHaveText('36')
+        await page.locator('.art-count').filter({hasText: '目标'}).click()
+        await button('完成记录').click()
+        await expect(page.locator('.art-entries button')).toHaveCount(3)
+        await page.keyboard.press('Escape')
+        await page.getByLabel('完成时间范围').selectOption('2026-01')
+        await expect(total).toHaveText('4')
+        await button('示例演示 · 退出').click()
+        await expect(total).toHaveText('0')
         await button('编辑头像和昵称').click()
         await page.getByLabel('昵称', { exact: true }).fill('造物测试')
         await page.getByLabel('选择头像文件').setInputFiles(join(process.cwd(), 'src/renderer/assets/profile/materials.png'))
         await expect(page.getByAltText('头像预览')).toBeVisible()
         await button('保存').click()
         const eventId = await page.evaluate(async () => {
-          const pa = (window as unknown as { pa: PaBridge }).pa
+          const host = globalThis as typeof globalThis & { pa: PaBridge; dispatchEvent(e: Event): boolean }
+          const pa = host.pa
           const startAt = Date.now() + 86400000
           const event = await pa.schedule.create({ title: '实验报告', startAt, endAt: startAt + 7200000 })
           await pa.schedule.feedback({ eventId: event.eventId, feedback: { status: 'done', note: '' } })
@@ -83,7 +100,7 @@ test('头像、个人造物与时间地质共用完成记录，跨主题重启�
             { id: 'a', title: '取件', done: true, due: '', completedAt: startAt - 3*86400000 },
             { id: 'b', title: '写作', done: true, due: '', completedAt: startAt - 5*86400000 }
           ]))
-          window.dispatchEvent(new Event('pa:assignments'))
+          host.dispatchEvent(new Event('pa:assignments'))
           return event.eventId
         })
         await expect(total).toHaveText('4')
@@ -119,7 +136,7 @@ test('头像、个人造物与时间地质共用完成记录，跨主题重启�
         await page.keyboard.press('Escape')
         for (const done of [false, true]) {
           await page.evaluate(async ({eventId, done}) => {
-            await (window as unknown as { pa: PaBridge }).pa.schedule.feedback({
+            await (globalThis as typeof globalThis & { pa: PaBridge }).pa.schedule.feedback({
               eventId, feedback: done ? { status: 'done', note: '' } : null
             })
           }, {eventId, done})

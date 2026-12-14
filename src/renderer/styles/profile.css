@@ -165,6 +165,7 @@ html[data-ui-theme] .art-ruler input {
 .art-ruler:focus-within { outline: 1px solid #888; }
 .art-canvas { position: absolute; inset: 8% 12% 11%; width: 76%; height: 81%; touch-action: none; cursor: grab; }
 .art-canvas:active { cursor: grabbing; }
+.art-canvas[data-empty=true] { transform: translateY(-8%); }
 .art-label {
   left: 78%;
   top: 70%;
@@ -342,6 +343,7 @@ html[data-ui-theme] .art-ruler input {
   .art-modes { bottom: 11%; }
   .art-canvas { top: 105px; height: calc(100% - 105px - 24%); }
   .art-page:is([data-mode=解剖],[data-mode=剖切]) .art-canvas { height: calc(100% - 105px - 27%); }
+  .art-page .art-canvas[data-empty=true] { transform: translateY(-14%) scale(.75); }
   .art-empty { bottom: 21%; }
   .art-page .art-label, .art-page[data-view=strata] .art-label { bottom: 21%; }
   .art-page:is([data-mode=解剖],[data-mode=剖切]) .art-label { display: none; }

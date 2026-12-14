@@ -18,7 +18,7 @@ void main() {
   vec3 p = position;
   float index = record.x;
   float part = record.z;
-  float duration = min(1.0, (growth+0.001) / max(count,1.0));
+  float duration = count == 0. ? 1. : min(1., growth / count);
   float age = growth - index;
   float born = smoothstep(0., 1., age);
   fresh = index < 0. ? 0. : sin(born * 3.14159);
@@ -26,7 +26,10 @@ void main() {
   if (part == 3. || part == 4.) {
     float stack = smoothstep(0., 1., duration);
     float raised = index < 0. ? stack : born;
-    if (part == 3.) p.y *= raised * folds;
+    if (part == 3.) {
+      altitude *= raised;
+      p.y = altitude * folds;
+    }
     else {
       float thickness = p.y > 0. ? p.y * folds : p.y;
       p.y = thickness * min(stack, raised + .03);

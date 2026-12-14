@@ -7,7 +7,8 @@ const { sin, cos, PI, sqrt, max, min } = Math
 function pearl(mesh: Mesh, i: number, center: Point, radius: number, detail: number) {
   mesh.grid(detail, detail * 2, i < 0 ? 'core' : 'bead', i, (u, v) => {
     const a = (u * .998 + .001) * PI, b = v * tau
-    const r = radius * (i < 0 ? 1 + .065 * sin(3 * b + a) * sin(a) ** 2 : 1)
+    const ripple = mesh.rows.length ? .065 * sin(3 * b + a) : .16 * sin(4 * b + 5 * cos(a)) + .11 * sin(6 * a + 2 * b)
+    const r = radius * (i < 0 ? 1 + ripple * sin(a) ** 2 : 1)
     return [center[0] + r * sin(a) * cos(b), center[1] + r * cos(a), center[2] + r * sin(a) * sin(b)]
   }, true)
 }
@@ -33,7 +34,16 @@ export function morphMesh(rows: readonly Achievement[], mode: Mode, pending: rea
   const broad = rows.filter(row => row.kind !== '小事' || row.level === '挑战').length
   const phase = rows.reduce((sum, row) => sum + seed(row.id) * .31, 0)
   const size = min(1, sqrt(42 / max(1, count)))
-  if (mode === '实体' || !count) pearl(mesh, -1, [0, 0, 0], count ? .13 : .34, 48)
+  if (mode === '实体' || !count) pearl(mesh, -1, [0, 0, 0], count ? .13 : .38, count ? 48 : 96)
+  // The empty sculpture is the silver nucleus, with no task beads or countable records.
+  if (!count) for (const tilt of [.33, .48]) {
+    mesh.grid(240, 8, 'core', -1, (u,v) => {
+      const t = u * tau
+      const r = .69 + .05 * cos(3 * t) + (.006 + .005 * sin(2 * t)) * cos(v * tau)
+      const x = r * cos(t), y = r * sin(t) * tilt
+      return [x * .9 - y * .43, x * .43 + y * .9, r * sin(t) * .86 + .003 * sin(v * tau)]
+    }, true)
+  }
 
   function strand(i: number, key: string, shell = false) {
     const row = rows[i]
