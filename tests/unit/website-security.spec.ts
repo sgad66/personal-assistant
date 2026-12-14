@@ -4,12 +4,13 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, vi } from 'vitest'
 import { BUPT_NOTICES } from '@shared/website'
-import { websiteRows, websiteUrl } from '@main/connectors/website-rules'
+import { allowWebsiteRequest, websiteLoadError, websiteRows, websiteTarget, websiteUrl } from '@main/connectors/website-rules'
 import { WebsiteVault } from '@main/connectors/website-vault'
 
 it('网站登录只能使用安全地址，拒绝凭据、登录回调、内网 IP 与跨域详情', () => {
-  expect(websiteUrl(BUPT_NOTICES.replace('https:', 'http:'))).toBe(BUPT_NOTICES)
-  expect(websiteUrl('../info/123.html?utm_source=x#section', BUPT_NOTICES)).toBe('https://my.bupt.edu.cn/info/123.html')
+  expect(websiteUrl(BUPT_NOTICES)).toBe(BUPT_NOTICES)
+  expect(websiteUrl('../info/123.html?utm_source=x#section', BUPT_NOTICES)).toBe('http://my.bupt.edu.cn/info/123.html')
+  expect(websiteUrl('http://other.example/list')).toBe('https://other.example/list')
   for (const value of [
     'file:///secret', 'javascript:alert(1)', 'https://person:pw@site.example/', 'https://127.1/',
     'https://[::1]/', 'https://localhost/', 'https://portal.example/logout', 'https://portal.example/list;jsessionid=ab',
@@ -29,9 +30,28 @@ it('只识别本站通知和日期，过滤重复、导航、认证页和带签�
   ] }
   const rows = websiteRows(page, BUPT_NOTICES)
   expect(rows).toHaveLength(1)
-  expect(rows[0]).toMatchObject({ title: '通知内容', link: 'https://my.bupt.edu.cn/info/123.html', date: '2026-01-02' })
+  expect(rows[0]).toMatchObject({ title: '通知内容', link: 'http://my.bupt.edu.cn/info/123.html', date: '2026-01-02' })
   expect(() => websiteRows({ ...page, login: true }, BUPT_NOTICES)).toThrow('登录')
   expect(() => websiteRows({ ...page, links: [] }, BUPT_NOTICES)).toThrow('列表')
+})
+
+it('北邮兼容仅开放指定门户的只读请求和前台 HTTPS 统一认证，错误不含回调参数', () => {
+  const portal = new URL(BUPT_NOTICES)
+  const auth = new URL('https://auth.bupt.edu.cn/authserver/login')
+  expect(websiteTarget(BUPT_NOTICES)).toBeUndefined()
+  expect(websiteTarget(BUPT_NOTICES, true)?.origin).toBe(portal.origin)
+  for (const url of ['http://my.bupt.edu.cn.evil.example/', 'http://my.bupt.edu.cn:8080/', 'http://auth.bupt.edu.cn/', 'http://x@my.bupt.edu.cn/']) {
+    expect(websiteTarget(url, true)).toBeUndefined()
+  }
+  expect(allowWebsiteRequest(portal, portal, 'GET', false, true)).toBe(true)
+  expect(allowWebsiteRequest(portal, portal, 'POST', true, true)).toBe(false)
+  expect(allowWebsiteRequest(portal, auth, 'GET', false, true)).toBe(false)
+  expect(allowWebsiteRequest(portal, auth, 'POST', true, true)).toBe(true)
+  expect(allowWebsiteRequest(portal, new URL('https://example.org/'), 'GET', true, true)).toBe(false)
+  const closed = websiteLoadError({ code: 'ERR_CONNECTION_CLOSED', message: 'ticket=sample' }, BUPT_NOTICES.replace('http:', 'https:'))
+  expect(closed.kind).toBe('portal')
+  expect(closed.message).not.toContain('ticket')
+  expect(websiteLoadError({ code: 'ERR_CERT_DATE_INVALID' }, BUPT_NOTICES).kind).toBe('tls')
 })
 
 it('系统加密不可用时不落盘，已有密文无法解密时保留，清除仅删除当前来源', () => {

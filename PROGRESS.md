@@ -2,7 +2,7 @@
 
 ## 最新检查点
 
-- 2026-12-14 北京时间 · 用户要求推送 GitHub。checkout personal-assistant-main，main / 04f463962445696fa9e8450a730153de5c484092，开始时工作树干净，无需新建代码提交。git push origin main 失败：Git 配置代理 127.0.0.1:7897 无法连接；仅对单次命令禁用代理后 ls-remote 也失败，无法解析 github.com，未修改代理配置。通过 GitHub 连接核对远端 main 为 0626e1170a94f9478869dbd3f6a931b7c9ed7511；本机已有该对象，merge-base 为 c20f96d15cf530da1f1f98da3eca9f56c57ef27a，本地与远端分叉。本轮未改代码、未提交、未成功推送、未合并或强推，无在途命令；仅补本检查点。下一步恢复 Git 网络后先 fetch 并核对最新两端，保留双方改动合并，按开发指南验证后正常 push；不可直接用本地覆盖远端。既有功能验证见后续记录。
+- 2026-12-14 北京时间 — 用户要求 push GitHub；personal-assistant-main / main / 7947220。接手时存在 PROGRESS.md、TODO.md 及网站模块 website-browser.ts、website-rules.ts、shared/website.ts 未提交改动，已查看普通与暂存 diff（暂存为空），保留进行中的网站工作。git fetch origin 失败：.git/FETCH_HEAD Permission denied；git push origin main 失败：本机代理 127.0.0.1 无法连接；单次禁用代理重试 push 失败：无法解析 github.com。未修改代理配置、未提交、未成功推送、未合并或强推，无在途操作。此前记录双方 main 分叉，网络与元数据写权限恢复后须先 fetch 核对并保留双方变更，再验证提交与推送。
 
 - 2026-12-14 11:21 北京时间 · 个人成就 AT · personal-assistant-main / main / d53c58d（起点 cb20a83），保留并行 StudyRoom 与交接记录。AT1–3 完成。入口、双视图与统计规则见 ARCHITECTURE、DECISIONS 的 AT 和 README 个人主页。既有自动同步 0c95736、17be968、9a54b49、d53c58d 含主体，工作树补 renderer/profile 下 mesh、strata、renderer、两项着色器、profile-art 测试及交接。npm run typecheck、npm run build、npm test -- --maxWorkers=4 --minWorkers=1（1152/1152）、npm run e2e -- tests/e2e/profile.spec.ts 通过，隔离实测切换、点选、头像、回放、剖切、撤销、三主题、窄窗和重启。%TEMP%/pa-atlas-cb20a83/{type6,build6,all6,e2e6,preview6,capture6,decode}.log，含实机图及 14 秒 MORPH-STRATA.mp4，336 帧解码通过。未访问实际资料，缺失时间或已清理记录参见使用说明。无在途或阻塞。已运行的旧版需从托盘退出重启，点击导航栏头像。 未手动提交推送。
 

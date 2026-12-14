@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
 import { BrowserWindow, session, type Cookie, type Session } from 'electron'
+import { BUPT_AUTH, BUPT_PORTAL } from '@shared/website'
 import { captureDesktopScreen } from '../monitor/screen-capture'
 import { extractDocument } from '../providers/local-media'
 import { WEBSITE_DOM } from './website-dom'
-import { httpsTarget, WebsiteError, type WebsitePage, websiteUrl } from './website-rules'
+import { allowWebsiteRequest, WebsiteError, websiteLoadError, type WebsitePage, websiteTarget, websiteUrl } from './website-rules'
 import type { WebsiteVault } from './website-vault'
 
 interface Site { id: string; url: string }
@@ -50,6 +51,7 @@ export class LocalWebsiteBrowser implements WebsiteBrowser {
     const existing = this.contexts.get(site.id)
     if (existing) return existing
     const target = new URL(site.url)
+    const campus = target.origin === BUPT_PORTAL
     const isolated = session.fromPartition('website-' + randomUUID(), { cache: false })
     const ctx: Context = { session: isolated, interactive: false, redirected: false, abort: new AbortController() }
     this.contexts.set(site.id, ctx)
@@ -57,14 +59,22 @@ export class LocalWebsiteBrowser implements WebsiteBrowser {
     isolated.setPermissionRequestHandler((_contents, _permission, done) => done(false))
     isolated.on('will-download', event => event.preventDefault())
     isolated.webRequest.onBeforeRequest(({ url, method, resourceType }, done) => {
-      const dest = httpsTarget(url)
-      // Only the visible sign-in can follow an HTTPS redirect to a separate identity provider.
-      const same = dest?.origin === target.origin
-      const allow = dest && !ctx.abort.signal.aborted &&
-        (ctx.interactive || (same && ['GET', 'HEAD'].includes(method)))
-      if (!allow && resourceType === 'mainFrame' && dest && !same) ctx.redirected = true
+      const dest = websiteTarget(url, campus)
+      const main = resourceType === 'mainFrame'
+      const allow = dest && !ctx.abort.signal.aborted && allowWebsiteRequest(target, dest, method, ctx.interactive, main)
+      if (!allow && main && dest && (campus ? dest.origin === BUPT_AUTH : dest.origin !== target.origin)) ctx.redirected = true
       done({ cancel: !allow })
     })
+    // The legacy portal supplies HTML over HTTP. Only its HTTPS identity provider may run a login form.
+    if (campus) {
+      isolated.webRequest.onHeadersReceived({ urls: [BUPT_PORTAL + '/*'] }, (request, done) => {
+        if (request.resourceType !== 'mainFrame' || request.statusCode !== 200) return done({})
+        const headers = { ...request.responseHeaders }
+        headers['Content-Security-Policy'] = ["default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'none'"]
+        headers['Referrer-Policy'] = ['no-referrer']
+        done({ responseHeaders: headers })
+      })
+    }
     try {
       const stored = this.vault.read(site.id) as { origin: string; cookies: Cookie[] } | undefined
       if (stored) {
@@ -104,14 +114,33 @@ export class LocalWebsiteBrowser implements WebsiteBrowser {
     win.setMenu(null)
     win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
     win.webContents.on('will-attach-webview', event => event.preventDefault())
-    win.webContents.on('will-navigate', (event, url) => { if (!httpsTarget(url)) event.preventDefault() })
+    const target = new URL(site.url)
+    const campus = target.origin === BUPT_PORTAL
+    win.webContents.on('will-navigate', (event, url) => {
+      const dest = websiteTarget(url, campus)
+      if (!dest || !allowWebsiteRequest(target, dest, 'GET', interactive, true)) event.preventDefault()
+    })
     if (interactive) {
       this.generation++
       win.setContentProtection(true)
       win.on('page-title-updated', event => event.preventDefault())
-      const setTitle = (url: string) => win.setTitle('网站访问 · ' + (httpsTarget(url)?.origin ?? '') + ' · 完成后关闭此窗口')
+      const setTitle = (url: string) => {
+        const origin = websiteTarget(url, campus)?.origin
+        win.setTitle(origin === BUPT_PORTAL ? '北邮门户 · HTTP 只读，请勿输入账号或密码 · 查看后关闭此窗口'
+          : '网站访问 · ' + (origin ?? '') + ' · 完成后关闭此窗口')
+      }
       setTitle(site.url)
       win.webContents.on('did-navigate', (_event, url) => setTitle(url))
+      if (campus) {
+        win.webContents.on('before-input-event', (event) => {
+          if (websiteTarget(win.webContents.getURL())?.origin !== BUPT_AUTH) event.preventDefault()
+        })
+        win.webContents.on('dom-ready', () => {
+          if (websiteTarget(win.webContents.getURL(), true)?.origin === BUPT_PORTAL) {
+            void win.webContents.insertCSS('input, textarea, select, button, [contenteditable] { display: none !important }').catch(() => undefined)
+          }
+        })
+      }
     }
     return { ctx, win }
   }
@@ -123,9 +152,9 @@ export class LocalWebsiteBrowser implements WebsiteBrowser {
     return new Promise<void>((resolve, reject) => {
       win.once('closed', resolve)
       win.show()
-      void win.loadURL(url).catch(() => {
+      void win.loadURL(url).catch(error => {
         if (win.isDestroyed() || win.webContents.isLoading()) return
-        reject(new WebsiteError('network'))
+        reject(websiteLoadError(error, site.url))
         win.destroy()
       })
     })
@@ -138,7 +167,11 @@ export class LocalWebsiteBrowser implements WebsiteBrowser {
     const web = win.webContents
     let status = 0
     web.on('did-navigate', (_event, _url, code) => { status = code })
-    const timer = setTimeout(() => { if (!win.isDestroyed()) win.destroy() }, 20_000)
+    let timedOut = false
+    const timer = setTimeout(() => {
+      timedOut = true
+      if (!win.isDestroyed()) win.destroy()
+    }, 20_000)
     try {
       await win.loadURL(url)
       if (status === 401 || status === 403) throw new WebsiteError('login')
@@ -153,7 +186,9 @@ export class LocalWebsiteBrowser implements WebsiteBrowser {
       }
     } catch (error) {
       if (error instanceof WebsiteError) throw error
-      throw new WebsiteError(ctx.redirected ? 'login' : 'network')
+      if (ctx.redirected) throw new WebsiteError('login')
+      if (timedOut) throw new WebsiteError('timeout')
+      throw websiteLoadError(error, site.url)
     } finally {
       clearTimeout(timer)
       if (!win.isDestroyed()) win.destroy()
@@ -194,8 +229,9 @@ export class LocalWebsiteBrowser implements WebsiteBrowser {
     if (!ctx) return 'memory'
     const { origin, hostname } = new URL(site.url)
     // Persist only the target site's cookies. Browser storage and identity-provider profiles stay in memory.
-    const cookies = (await ctx.session.cookies.get({})).filter(cookie => {
+    const cookies = (await ctx.session.cookies.get(origin === BUPT_PORTAL ? { url: site.url } : {})).filter(cookie => {
       const domain = cookie.domain?.replace(/^\./, '')
+      if (origin === BUPT_PORTAL) return domain === hostname && !cookie.secure
       return domain && (domain === hostname || (!cookie.hostOnly && hostname.endsWith('.' + domain)))
     })
     if (!cookies.length || ctx.abort.signal.aborted) return 'memory'

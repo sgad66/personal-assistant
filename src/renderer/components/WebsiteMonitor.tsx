@@ -1,23 +1,27 @@
 import React, { useState } from 'react'
 import type { ConnectorActionResult, ConnectorsView } from '@shared/connectors'
-import { BUPT_NOTICES, WEBSITE_INTERVALS, type WebsiteAction, type WebsiteNotice, type WebsiteView } from '@shared/website'
+import { BUPT_AUTH, BUPT_NOTICES, WEBSITE_INTERVALS, buptListAddress, type WebsiteAction, type WebsiteNotice, type WebsiteView } from '@shared/website'
 import { addWebsiteAssignment, readAssignments } from './home/AssignmentTodos'
 import Icon from './Icon'
 
-type Submit = (action: WebsiteAction) => void
+type Submit = (action: WebsiteAction) => Promise<boolean>
 const stamp = new Intl.DateTimeFormat('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
 
-function SiteForm({ site, disabled, submit, cancel }: {
-  site?: WebsiteView; disabled: boolean; submit: Submit; cancel: () => void
+function SiteForm({ site, initialUrl, disabled, submit, cancel }: {
+  site?: WebsiteView; initialUrl?: string; disabled: boolean; submit: Submit; cancel: () => void
 }) {
-  const [url, setUrl] = useState(site?.url ?? '')
+  const [url, setUrl] = useState(initialUrl ?? site?.url ?? '')
   const [name, setName] = useState(site?.name ?? '')
+  const changing = site && site.url !== url.trim()
+  const campus = buptListAddress(url.trim()) === url.trim()
+  const campusLogin = campus && (!site || changing)
   return <form className="station-account website-form" onSubmit={e => {
     e.preventDefault()
     const data = new FormData(e.currentTarget)
-    const fields = { name, keywords: String(data.get('keywords') ?? ''), details: data.has('details'),
+    const fields = { name, url, confirmCampusHttp: data.has('campus'), keywords: String(data.get('keywords') ?? ''), details: data.has('details'),
       intervalMinutes: Number(data.get('interval')) as WebsiteView['intervalMinutes'] }
-    submit(site ? { ...fields, action: 'edit', id: site.id } : { ...fields, action: 'add', url })
+    void submit(site ? { ...fields, action: 'edit', id: site.id } : { ...fields, action: 'add' })
+      .then(ok => { if (ok) cancel() })
   }}>
     {!site && <div className="station-actions">
       <button className="btn btn-sm" type="button" disabled={disabled} onClick={() => {
@@ -28,7 +32,7 @@ function SiteForm({ site, disabled, submit, cancel }: {
     </div>}
     <div className="station-fields">
       <label>通知列表网址<input type="url" required autoFocus={!site} autoComplete="off" spellCheck={false}
-        disabled={!!site || disabled} maxLength={2048} placeholder="https://example.edu.cn/news/" value={url}
+        disabled={disabled} maxLength={2048} placeholder="https://example.edu.cn/news/" value={url}
         onChange={e => setUrl(e.target.value)}/></label>
       <label>网站名称<input maxLength={80} value={name} disabled={disabled} placeholder="默认使用域名"
         onChange={e => setName(e.target.value)}/></label>
@@ -41,9 +45,15 @@ function SiteForm({ site, disabled, submit, cancel }: {
     <label className="website-details"><input type="checkbox" name="details" disabled={disabled} defaultChecked={site?.details ?? true}/>
       读取新通知正文和同站 PDF、DOCX 附件，使用本机模型摘要</label>
     <p>关键词用逗号分隔，匹配任一词，留空接收全部。首次检查仅记录当前列表。请遵守网站的访问频率限制。</p>
-    <p>只用 HTTPS。请勿粘贴含登录票据的地址。需要认证时，在独立窗口登录，登录状态仅在本机加密保存。</p>
+    {campus ? <>
+      <p>北邮门户使用 HTTP，网页和会话信息可能以明文传输。仅在 {BUPT_AUTH} 输入账号、密码或验证码。</p>
+      {campusLogin && <label className="website-details"><input name="campus" required type="checkbox" disabled={disabled}/>
+        我已连接可信校园网或学校 VPN，同意访问北邮 HTTP 门户</label>}
+    </> : <p>请填写 HTTPS 列表网址，勿粘贴含登录票据的地址。登录状态仅在本机加密保存。</p>}
+    {changing && !!site.updates.length && <label className="website-details"><input type="checkbox" required/>
+      更换网址后清空此来源的通知记录，重新记录当前列表</label>}
     <div className="station-actions website-submit">
-      <button type="submit" className="btn btn-primary btn-sm" disabled={disabled}>{site ? '保存设置' : '添加并检查'}</button>
+      <button type="submit" className="btn btn-primary btn-sm" disabled={disabled}>{campusLogin ? '保存并登录' : site ? '保存设置' : '添加并检查'}</button>
       <button type="button" className="btn btn-quiet btn-sm" onClick={cancel} disabled={disabled}>取消</button>
     </div>
   </form>
@@ -100,7 +110,9 @@ function Site({ site, disabled, submit, check }: {
   site: WebsiteView; disabled: boolean; submit: Submit; check: () => void
 }) {
   const { id, browsing, checking, updates, session } = site
-  const [panel, setPanel] = useState<'edit' | 'clear' | 'remove'>()
+  const [panel, setPanel] = useState<'edit' | 'campus' | 'clear' | 'remove'>()
+  const campusAddress = buptListAddress(site.url)
+  const canSwitch = campusAddress && site.url !== campusAddress && site.lastError && !site.lastSyncAt
   const [expanded, setExpanded] = useState(false)
   const busy = disabled || checking || browsing
   const status = browsing ? '窗口已打开' : checking ? '正在检查…' : site.requiresLogin ? '待登录' :
@@ -115,7 +127,7 @@ function Site({ site, disabled, submit, check }: {
         </button>
         <button className="btn btn-quiet btn-sm" disabled={busy} onClick={check}><Icon name="refresh" size={16}/>检查网站</button>
         <button className="icon-button" title="编辑网站" aria-label={'编辑网站 ' + site.name} disabled={busy}
-          onClick={() => setPanel(panel === 'edit' ? undefined : 'edit')}><Icon name="pencil" size={16}/></button>
+          onClick={() => setPanel(panel === 'edit' || panel === 'campus' ? undefined : 'edit')}><Icon name="pencil" size={16}/></button>
         <button className="icon-button" title="移除网站" aria-label={'移除网站 ' + site.name} disabled={disabled}
           onClick={() => setPanel('remove')}><Icon name="trash" size={16}/></button>
       </div>
@@ -125,13 +137,15 @@ function Site({ site, disabled, submit, check }: {
       {site.keywords.length ? ' · ' + site.keywords.join('、') : ''}</p>
     <div className="station-actions">
       {session !== 'none' && <p>{session === 'saved' ? '登录状态已在本机加密保存' : '登录仅在此次运行期间保留，重启后可能需要重新登录'}</p>}
-      {(session !== 'none' || site.lastError || browsing) && <button className="btn btn-sm btn-quiet" disabled={disabled}
+      {(session !== 'none' || site.requiresLogin || browsing) && <button className="btn btn-sm btn-quiet" disabled={disabled}
         onClick={() => setPanel('clear')}>清除本机登录</button>}
     </div>
     {browsing ? <p role="status">请核对窗口顶部的域名。登录完成后关闭网站窗口，助手会重新检查列表。</p>
       : site.lastError && !checking && <p role="alert">{site.lastError}</p>}
-    {panel === 'edit' && <SiteForm site={site} disabled={busy} cancel={() => setPanel(undefined)}
-      submit={data => { setPanel(undefined); submit(data) }}/>}
+    {canSwitch && panel !== 'campus' && <button className="btn btn-primary btn-sm" disabled={busy}
+      onClick={() => setPanel('campus')}>改用北邮原网址</button>}
+    {(panel === 'edit' || panel === 'campus') && <SiteForm key={panel} site={site}
+      initialUrl={panel === 'campus' ? campusAddress : undefined} disabled={busy} cancel={() => setPanel(undefined)} submit={submit}/>}
     {(panel === 'remove' || panel === 'clear') && <div className="station-actions">
       <p>{panel === 'remove' ? '将删除本站的登录、设置和通知记录。' : '将清除本站登录并暂停自动检查，保留已收通知。'}</p>
       <button className="btn btn-quiet btn-sm" disabled={disabled} onClick={() => setPanel(undefined)}>取消</button>
@@ -165,10 +179,11 @@ export default function WebsiteMonitor({ view, disabled, onView }: {
       onView(result.view)
       if (!result.ok && !result.view.websites?.some(site => site.id === checkedId && site.lastError)) setError(result.message)
       if (added && result.ok) setAdding(false)
-    } catch { setError('网站操作失败，请稍后重试。') }
+      return result.ok
+    } catch { setError('网站操作失败，请稍后重试。'); return false }
     finally { setPending(false) }
   }
-  const submit: Submit = action => void run(() => window.pa.connectors.website(action), action.action === 'add')
+  const submit: Submit = action => run(() => window.pa.connectors.website(action), action.action === 'add')
   return <section className="station-box station-websites" aria-label="网站监听">
     <div className="station-foot">
       <h2><Icon name="globe" size={19}/>网站监听 <span>{sites.length}</span></h2>

@@ -6,7 +6,7 @@ import { ConnectorService } from '@main/connectors/connector-service'
 import { WebsiteError, type WebsitePage } from '@main/connectors/website-rules'
 import { BUPT_NOTICES } from '@shared/website'
 
-const fixture = { action: 'add', url: BUPT_NOTICES, name: '校园门户', keywords: '报名，选课', intervalMinutes: 5, details: true }
+const fixture = { action: 'add', url: BUPT_NOTICES.replace('http:', 'https:'), name: '校园门户', keywords: '报名，选课', intervalMinutes: 5, details: true }
 const old = { title: '上期报名通知', href: '/info/10.html', date: '2026-12-01' }
 const fresh = { title: '新一期通知', href: '/info/11.html', date: '2026-12-12' }
 const cleanup: Array<() => void> = []
@@ -49,6 +49,29 @@ function setup() {
   }
   return { add, service, site, browser, list, details, notify, ingest, summarize, vault, restart: start, dir }
 }
+
+it('仅经用户确认修复旧版北邮地址，保留关键词、频率与编号，重启不自动打开登录窗', async () => {
+  const { service, browser, add, site, restart } = setup()
+  browser.read.mockRejectedValueOnce(new WebsiteError('portal'))
+  const id = await add()
+  expect(site().lastError).toContain('HTTPS')
+  const edit = { ...fixture, action: 'edit', url: BUPT_NOTICES, id }
+  expect(service.website(edit).ok).toBe(false)
+  expect(browser.open).not.toHaveBeenCalled()
+  expect(browser.clear).not.toHaveBeenCalled()
+  expect(service.website({ ...edit, confirmCampusHttp: true }).ok).toBe(true)
+  await vi.waitFor(() => expect(site().session).toBe('saved'))
+  expect(site()).toMatchObject({ id, name: fixture.name, intervalMinutes: 5, keywords: ['报名', '选课'], url: BUPT_NOTICES })
+  expect(browser.clear).toHaveBeenCalledWith(id)
+  expect(browser.open).toHaveBeenCalledTimes(1)
+  expect(service.website({ ...edit, url: 'https://other.example/list' }).ok).toBe(false)
+  expect(site().url).toBe(BUPT_NOTICES)
+  service.stop()
+  const again = restart()
+  expect(again.view().websites?.[0]).toMatchObject({ id, session: 'saved', url: BUPT_NOTICES })
+  await again.checkFeeds(id)
+  expect(browser.open).toHaveBeenCalledTimes(1)
+})
 
 it('建立基线、去重、按正文筛选、只分析新通知并合并提醒，重启和跨站安全', async () => {
   const { add, service, site, browser, list, details, notify, ingest, summarize, restart, dir } = setup()

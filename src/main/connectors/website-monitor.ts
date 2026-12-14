@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
-import type { WebsiteView } from '@shared/website'
+import { BUPT_PORTAL, type WebsiteView } from '@shared/website'
 import type { WebsiteBrowser } from './website-browser'
 import { baseline, readNotice, type StoredNotice, type SummarizeNotice } from './website-notices'
 import { WebsiteError, websiteRows, websiteUrl } from './website-rules'
@@ -8,13 +8,14 @@ import type { WebsiteVault } from './website-vault'
 
 const id = z.string().uuid()
 const settings = {
+  confirmCampusHttp: z.boolean().optional(),
   name: z.string().trim().max(80), keywords: z.string().trim().max(300),
   intervalMinutes: z.union([z.literal(0), z.literal(5), z.literal(15), z.literal(60), z.literal(1440)]),
   details: z.boolean()
 }
 const actionSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('add'), url: z.string().trim().max(2048), ...settings }).strict(),
-  z.object({ action: z.literal('edit'), id, ...settings }).strict(),
+  z.object({ action: z.literal('edit'), id, url: z.string().trim().max(2048).optional(), ...settings }).strict(),
   z.object({ action: z.literal('login'), id }).strict(),
   z.object({ action: z.literal('open'), id, itemId: z.string().regex(/^[0-9a-f]{64}$/) }).strict(),
   z.object({ action: z.literal('clear'), id }).strict(),
@@ -97,23 +98,42 @@ export class WebsiteMonitor {
     const data = parsed.data
     if (data.action === 'add' || data.action === 'edit') {
       const existing = data.action === 'edit' ? this.sites.find(site => site.id === data.id) : undefined
-      const url = data.action === 'add' ? websiteUrl(data.url) : existing?.url
-      if (!url) return fail('请填写 HTTPS 通知列表地址，不要包含账号、密钥、登录票据或跳转地址。')
+      if (data.action === 'edit' && !existing) return fail('没有找到这个网站。')
+      const url = data.url === undefined ? existing?.url : websiteUrl(data.url)
+      if (!url) return fail('请填写有效的通知列表地址，不要包含账号、密钥、登录票据或跳转地址。')
+      const campusLogin = url !== existing?.url && new URL(url).origin === BUPT_PORTAL
+      if (campusLogin && !data.confirmCampusHttp) return fail('北邮门户使用 HTTP，请先确认网络可信。')
       if (existing && this.busy(existing)) return fail(new WebsiteError('busy').message)
-      if (!existing && this.sites.some(site => site.url === url)) return fail('已添加该网址，请直接编辑现有网站。')
+      if (this.sites.some(site => site !== existing && site.url === url)) return fail('已添加该网址，请直接编辑现有网站。')
       const keywords = [...new Set(data.keywords.split(/[,，、;；\n]/).map(word => word.trim()).filter(Boolean))]
       if (keywords.length > 20) return fail('最多设置 20 个关键词。')
       const fields = { url, keywords, name: data.name || new URL(url).hostname, intervalMinutes: data.intervalMinutes, details: data.details }
-      if (existing) {
+      if (existing && url === existing.url) {
         Object.assign(existing, fields)
         this.save()
         return ok('已更新网站设置，将对后续通知生效。')
       }
-      const site: Site = { ...fields, id: randomUUID(), session: 'none', updates: [], seen: [] }
-      this.sites.unshift(site)
+      const site: Site = { ...fields, id: existing?.id ?? randomUUID(), session: 'none', updates: [], seen: [] }
+      if (existing) {
+        if (new URL(existing.url).origin !== new URL(url).origin) {
+          // Never replay an HTTPS cookie in a different origin, even on the same hostname.
+          if (existing.session !== 'none') return fail('切换网站或协议前，请先清除原网站的本机登录。')
+          try { this.runtime.browser.clear(existing.id) }
+          catch { return fail('不能清除旧会话，网址未更改。') }
+        } else {
+          site.session = existing.session
+        }
+        this.sites[this.sites.indexOf(existing)] = site
+      } else {
+        this.sites.unshift(site)
+      }
       this.save()
+      if (campusLogin) {
+        void this.browse(site)
+        return ok('请在北邮统一身份认证页面登录。')
+      }
       void this.run([site])
-      return ok('网站已添加，正在读取通知列表。')
+      return ok('网址已保存，正在读取通知列表。')
     }
     const site = this.sites.find(row => row.id === data.id)
     if (!site) return fail('没有找到这个网站。')

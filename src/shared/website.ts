@@ -1,5 +1,20 @@
 export const WEBSITE_INTERVALS = { 0: '手动检查', 5: '每 5 分钟', 15: '每 15 分钟', 60: '每 1 小时', 1440: '每 1 天' } as const
-export const BUPT_NOTICES = 'https://my.bupt.edu.cn/list.jsp?urltype=tree.TreeTempUrl&wbtreeid=1154'
+export const BUPT_PORTAL = 'http://my.bupt.edu.cn'
+export const BUPT_AUTH = 'https://auth.bupt.edu.cn'
+export const BUPT_NOTICES = BUPT_PORTAL + '/list.jsp?urltype=tree.TreeTempUrl&wbtreeid=1154'
+
+export function buptListAddress(raw: string): string | undefined {
+  try {
+    const url = new URL(raw)
+    if (url.hostname !== 'my.bupt.edu.cn' || url.port || url.username || url.password || url.hash ||
+        !['http:', 'https:'].includes(url.protocol) || url.pathname !== '/list.jsp' ||
+        url.searchParams.get('urltype') !== 'tree.TreeTempUrl' ||
+        !/^\d{1,10}$/.test(url.searchParams.get('wbtreeid') ?? '') || url.searchParams.size !== 2) return
+    return BUPT_PORTAL + url.pathname + url.search
+  } catch {
+    return undefined
+  }
+}
 
 export interface WebsiteSettings {
   name: string
@@ -9,8 +24,8 @@ export interface WebsiteSettings {
 }
 
 export type WebsiteAction =
-  | ({ action: 'add'; url: string } & WebsiteSettings)
-  | ({ action: 'edit'; id: string } & WebsiteSettings)
+  | ({ action: 'add'; url: string; confirmCampusHttp?: boolean } & WebsiteSettings)
+  | ({ action: 'edit'; id: string; url?: string; confirmCampusHttp?: boolean } & WebsiteSettings)
   | { action: 'login' | 'clear' | 'remove'; id: string }
   | { action: 'open'; id: string; itemId: string }
 

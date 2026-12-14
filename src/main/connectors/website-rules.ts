@@ -1,22 +1,36 @@
 import { createHash } from 'node:crypto'
 import { isSafeFetchUrl } from '@shared/web/rules'
+import { BUPT_AUTH, BUPT_PORTAL, buptListAddress } from '@shared/website'
 
 const unsafePath = /(?:^|[/.;?&=_-])(?:logout|logoff|sign[-_]?out|delete|remove|unsubscribe|login|signin|authorize|oauth2?|callback|token|ticket|session(?:id)?|jsessionid|sso|password|reset|注销|退出)(?:\b|[./;?&=_-]|$)/i
 const unsafeParam = /auth|session|token|ticket|pass|cookie|secret|cred|signature|callback|(?:^|_)(?:code|sid|sig|key|state|jwt|saml\w*|relaystate|service|redirect\w*|access\w*|skey)(?:$|_)/i
 
-export function httpsTarget(raw: string): URL | undefined {
+export function websiteTarget(raw: string, campus = false): URL | undefined {
   const safe = isSafeFetchUrl(raw)
   if (!safe) return
   const url = new URL(safe)
+  if (campus && url.origin === BUPT_PORTAL) return url
   if (url.protocol !== 'https:' || !url.hostname.includes('.') || url.port) return
   return url
+}
+
+export function allowWebsiteRequest(target: URL, dest: URL, method: string, interactive: boolean, mainFrame: boolean): boolean {
+  const read = method === 'GET' || method === 'HEAD'
+  if (target.origin === BUPT_PORTAL) {
+    if (dest.origin === BUPT_PORTAL) return read
+    return interactive && dest.protocol === 'https:' && (!mainFrame || dest.origin === BUPT_AUTH)
+  }
+  return dest.protocol === 'https:' && (interactive || (read && dest.origin === target.origin))
 }
 
 // Never accept a login callback or signed link as a reusable polling address.
 export function websiteUrl(raw: string, base?: string): string | undefined {
   try {
     if (raw.length > 2048 || /[\x00-\x20\\]/.test(raw)) return
-    const url = httpsTarget(new URL(raw.replace(/^http:\/\//i, 'https://'), base).href)
+    const parsed = new URL(raw, base)
+    const campus = base ? new URL(base).origin === BUPT_PORTAL : parsed.href === buptListAddress(parsed.href)
+    if (parsed.protocol === 'http:' && !campus) parsed.protocol = 'https:'
+    const url = websiteTarget(parsed.href, campus)
     if (!url || (base && url.origin !== new URL(base).origin) || (!base && url.hash)) return
     url.hash = ''
     if (unsafePath.test(decodeURIComponent(url.pathname)) || /[a-zA-Z0-9_-]{48,}/.test(url.pathname)) return
@@ -32,15 +46,30 @@ export function websiteUrl(raw: string, base?: string): string | undefined {
 }
 
 export class WebsiteError extends Error {
-  constructor(readonly kind: 'login' | 'network' | 'list' | 'locked' | 'busy') {
+  constructor(readonly kind: 'login' | 'network' | 'list' | 'locked' | 'busy' | 'portal' | 'proxy' | 'tls' | 'timeout') {
     super({
       login: '需要登录或登录已过期，请在本机打开网站完成认证。',
-      network: '网站暂时不可达，请检查 HTTPS 地址、校园网或学校提供的 VPN。',
+      network: '网站暂时不可达，请检查网址、校园网或学校提供的 VPN。',
+      portal: '北邮门户的 HTTPS 连接失败。可在可信校园网内改用北邮原网址。',
+      proxy: '无法通过系统代理连接网站，请检查代理和校园网连接。',
+      tls: '安全连接或证书校验失败，已停止访问。请核对地址和网络。',
+      timeout: '网站响应超时，请检查校园网或学校提供的 VPN 后重试。',
       list: '没有识别到通知列表。请确认已登录，并填写含通知链接的列表页地址。',
       locked: '无法解密已保存的登录，请恢复系统密钥或清除本机登录后重试。',
       busy: '网站正在使用中，请先关闭网站窗口或等待检查完成。'
     }[kind])
   }
+}
+
+export function websiteLoadError(error: unknown, address: string): WebsiteError {
+  const code = error && typeof error === 'object' && 'code' in error ? String(error.code) : ''
+  if (/PROXY|TUNNEL/.test(code)) return new WebsiteError('proxy')
+  if (/ERR_CERT|ERR_SSL/.test(code)) return new WebsiteError('tls')
+  if (/TIMED_OUT/.test(code)) return new WebsiteError('timeout')
+  if (address.startsWith('https:') && buptListAddress(address) && /ERR_CONNECTION_(CLOSED|RESET|REFUSED)/.test(code)) {
+    return new WebsiteError('portal')
+  }
+  return new WebsiteError('network')
 }
 
 export interface RawLink { href: string; title: string; date?: string; row?: boolean }
