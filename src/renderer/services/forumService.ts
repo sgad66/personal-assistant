@@ -19,7 +19,8 @@ export function selectPosts(posts: ForumPost[], query: Partial<ForumQuery> = {})
   const key = keyword.trim().toLowerCase()
   return posts.filter(p => {
     if (filter === '我的收藏' ? !p.bookmarked : filter !== '全部' && p.category !== filter) return false
-    return !key || [p.title, p.body, p.author, p.category, JSON.stringify(p.configPayload)].join(' ').toLowerCase().includes(key)
+    return !key || [p.title, p.body, p.author, p.category, JSON.stringify(p.configPayload), p.pluginSource?.split('*/', 1)[0]]
+      .join(' ').toLowerCase().includes(key)
   }).sort((a, b) => (sort === '最热' ? heat(b) - heat(a) : 0) || b.createdAt - a.createdAt)
 }
 
@@ -50,7 +51,8 @@ export function createForumService(repo: ForumRepository) {
     async getImage(id: string) { return repo.readImage(id) },
     async createPost(draft: PostDraft, image?: Blob) {
       const parsed = postDraftSchema.safeParse(draft)
-      if (!parsed.success) throw new Error('请填写有效的标题、正文和配置')
+      if (!parsed.success) throw new Error(parsed.error.issues[0].code === 'custom'
+        ? parsed.error.issues[0].message : '请填写有效的标题、正文和配置')
       return write(async () => {
         const id = crypto.randomUUID()
         const posts = await repo.list()

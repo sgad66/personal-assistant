@@ -27,7 +27,7 @@ export function ForumToolbar({ open }: { open: (panel: ForumPanel) => void }) {
       <h1>创意工坊</h1>
       <div className="fw-search">
         <Icon name="search" size={17}/>
-        <input type="search" aria-label="搜索帖子" placeholder="搜索帖子、配置或作者" value={query.keyword}
+        <input type="search" aria-label="搜索帖子" placeholder="搜索帖子、插件、配置或作者" value={query.keyword}
           onChange={e => search({ keyword: e.target.value })}/>
       </div>
       <button className="fw-primary" onClick={() => open('editor')}><Icon name="plus" size={17}/>发布帖子</button>

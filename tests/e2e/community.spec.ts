@@ -1,8 +1,92 @@
 import { test, expect } from '@playwright/test'
 import { _electron as electron } from 'playwright'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+
+test('社群分享监控插件、保存源码、确认导入和再次分享', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'pa-forum-plugin-'))
+  const app = await electron.launch({ args: ['.'], env: { ...process.env,
+    PA_USER_DATA: dir, PA_SHARED_DIR: join(dir, 'shared'), PA_SPLASH_MS: '100' } })
+  try {
+    const page = app.windows().find(w => w.url().startsWith('file:')) ??
+      await app.waitForEvent('window', { predicate: w => w.url().startsWith('file:') })
+    page.setDefaultTimeout(8000)
+    const button = (name: string) => page.getByRole('button', { name, exact: true })
+    await page.getByText('跳过教程', { exact: true }).click()
+    await page.locator('nav [data-page="community"]').click()
+    await button('发布帖子').click()
+    const editor = page.locator('.fw-editor')
+    await editor.locator('[name=title]').fill('投稿提醒')
+    const body = editor.getByRole('textbox', { name: '正文' })
+    await body.fill('关注最新视频')
+    await body.press('Control+a')
+    for (const [label, key] of [['加粗', 'Control+b'], ['下划线', 'Control+u'], ['删除线', 'Control+Shift+x'], ['分点', 'Control+Shift+8']]) {
+      await button(label).click()
+      await expect(button(label)).toHaveAttribute('aria-pressed', 'true')
+      await body.press(key)
+      await expect(button(label)).toHaveAttribute('aria-pressed', 'false')
+      await body.press(key)
+      await expect(button(label)).toHaveAttribute('aria-pressed', 'true')
+    }
+    await button('添加监控插件').click()
+    await expect(editor.getByLabel('分类')).toHaveValue('监控插件')
+    await button('发布').click()
+    await expect(editor).toContainText('请先选择')
+    const picker = editor.locator('input[aria-label="插件文件"]')
+    const path = 'examples/bilibili-laofanqie.monitor.js'
+    const source = readFileSync(path, 'utf8')
+    await picker.setInputFiles({ name: 'bad.monitor.js', mimeType: 'text/javascript', buffer: Buffer.from(source + ')') })
+    await expect(editor).toContainText('插件语法错误')
+    await picker.setInputFiles(path)
+    await expect(editor.locator('.fw-plugin')).toContainText('api.bilibili.com')
+    await button('发布').click()
+    await page.getByRole('searchbox').fill('老番茄')
+    await expect(page.locator('.fw-feed .fw-post')).toHaveCount(1)
+    await page.locator('.fw-read').click()
+    const post = page.getByRole('dialog', { name: '帖子详情' })
+    for (const tag of ['b', 'u', 'strike', 'ul li']) {
+      await expect(post.locator('.fw-body ' + tag)).toContainText('关注最新视频')
+    }
+    await post.locator('.fw-config-title').click()
+    await expect(post.locator('pre')).toContainText('function parse')
+    const saved = join(dir, 'bilibili.video.546195.monitor.js')
+    await app.evaluate(({ session }, folder) => {
+      session.defaultSession.once('will-download', (_, item) => item.setSavePath(folder + '/' + item.getFilename()))
+    }, dir)
+    await post.getByText('保存文件').click()
+    await expect.poll(() => existsSync(saved) && readFileSync(saved, 'utf8')).toBe(source)
+    const modal = page.getByRole('dialog', { name: '导入监控插件' })
+    await post.getByText('导入监控站').click()
+    await expect(modal).toContainText('https://api.bilibili.com/x/space/arc/list?mid=546195')
+    await page.keyboard.press('Escape')
+    await expect(post).toBeVisible()
+    await post.getByText('导入监控站').click()
+    await modal.getByText('确认导入').click()
+    await expect(modal).not.toBeVisible()
+    await post.getByText('导入监控站').click()
+    await expect(modal.getByText('确认替换')).toBeVisible()
+    await modal.getByText('取消').click()
+    await page.keyboard.press('Escape')
+    await page.locator('nav [data-page="station"]').click()
+    await expect(page.getByRole('region', { name: '我的插件' })).toContainText('老番茄')
+    await page.locator('nav [data-page="community"]').click()
+    await button('发布帖子').click()
+    await editor.getByLabel('分类').selectOption('监控插件')
+    await editor.getByLabel('从监控站选择').selectOption('bilibili.video.546195')
+    await expect(editor.locator('.fw-plugin')).toContainText('老番茄')
+    await page.setViewportSize({ width: 420, height: 680 })
+    expect(await editor.locator('.fw-fields').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+    await editor.locator('[name=title]').fill('已安装插件')
+    await body.fill('从监控站分享')
+    await button('发布').click()
+    await expect(page.locator('.fw-feed .fw-plugin')).toHaveCount(2)
+    expect(await page.locator('.fw-feed').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+  } finally {
+    await app.close()
+    rmSync(dir, { recursive: true, force: true, maxRetries: 3 })
+  }
+})
 
 test('社群导入、图文发帖、互动持久化与独立重置', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'pa-forum-demo-'))
@@ -31,10 +115,13 @@ test('社群导入、图文发帖、互动持久化与独立重置', async () =>
     await button('发布帖子').click()
     const editor = page.locator('.fw-editor')
     await editor.locator('[name=title]').fill('本地分享')
-    await editor.locator('[name=body]').fill('分享我的过滤规则')
+    await editor.getByRole('textbox', { name: '正文' }).fill('分享我的过滤规则')
     await editor.locator('input[type=file]').setInputFiles('src/renderer/assets/forum-orbit.png')
     await expect(editor.locator('.fw-preview')).toBeVisible()
     await editor.locator('#fw-json').fill('{')
+    await button('添加监控插件').click()
+    await button('取消添加插件').click()
+    await expect(editor.locator('#fw-json')).toHaveValue('{')
     await button('发布').click()
     await expect(editor).toContainText('JSON 格式有误')
     await button('填入当前助手配置').click()

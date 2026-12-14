@@ -311,6 +311,8 @@ export const IPC_CHANNELS = {
   screenshotsOpenFolder: 'screenshots:open-folder',
   screenshotsOpenArchiveFolder: 'screenshots:open-archive-folder',
   connectorsGetView: 'connectors:get-view',
+  connectorsExportPlugin: 'connectors:export-plugin',
+  connectorsValidatePlugin: 'connectors:validate-plugin',
   connectorsInstallPlugin: 'connectors:install-plugin',
   connectorsManagePlugin: 'connectors:manage-plugin',
   connectorsConnectEmail: 'connectors:connect-email',
@@ -1026,6 +1028,8 @@ export interface PaBridge {
     openArchiveFolder(): Promise<{ readonly opened: boolean }>
   }
   connectors: {
+    exportPlugin(id: string): Promise<string>
+    validatePlugin(source: string): Promise<void>
     installPlugin(source: string, replace: boolean): Promise<ConnectorActionResult>
     managePlugin(id: string, action: 'pause' | 'resume' | 'remove'): Promise<ConnectorActionResult>
     getView(): Promise<ConnectorsView>

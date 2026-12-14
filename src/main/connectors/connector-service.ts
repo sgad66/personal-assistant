@@ -662,6 +662,14 @@ export class ConnectorService {
     }
   }
 
+  exportPlugin(id: unknown): string {
+    const plugin = this.state.plugins?.find(item => item.id === id)
+    if (!plugin) throw new Error('找不到此插件，请重新选择')
+    const { apiVersion, name, version, description, url, code } = plugin
+    const manifest = JSON.stringify({ apiVersion, id: plugin.id, name, version, description, url }).replaceAll('*/', '*\\/')
+    return '/* @monitor\n' + manifest + '\n*/\n' + code
+  }
+
   async installPlugin(source: unknown, replace: unknown = false): Promise<ConnectorActionResult> {
     let plugin: InstalledPlugin
     try {

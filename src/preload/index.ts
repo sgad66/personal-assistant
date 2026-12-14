@@ -356,6 +356,8 @@ const api: PaBridge = {
       ipcRenderer.invoke(IPC_CHANNELS.screenshotsOpenArchiveFolder) as Promise<{ readonly opened: boolean }>
   },
   connectors: {
+    exportPlugin: id => ipcRenderer.invoke(IPC_CHANNELS.connectorsExportPlugin, id),
+    validatePlugin: source => ipcRenderer.invoke(IPC_CHANNELS.connectorsValidatePlugin, source),
     installPlugin: (source, replace) => ipcRenderer.invoke(IPC_CHANNELS.connectorsInstallPlugin, source, replace),
     managePlugin: (id, action) => ipcRenderer.invoke(IPC_CHANNELS.connectorsManagePlugin, id, action),
     getView: () => ipcRenderer.invoke(IPC_CHANNELS.connectorsGetView) as Promise<ConnectorsView>,

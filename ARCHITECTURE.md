@@ -30,6 +30,8 @@
 | 监控插件 | `shared/monitor-plugin.ts`（格式）、`main/connectors/monitor-plugin.ts`（请求与校验）、`monitor-worker.js`（QuickJS，electron.vite.config.ts 独立入口）、`renderer/pages/MonitorPluginImport.tsx` 直接使用 [开发文档](docs/monitor-plugin.md) 和 [示例](examples/typescript.monitor.js)。[老番茄视频插件](examples/bilibili-laofanqie.monitor.js) 单独导入 | monitor-plugin、bilibili-laofanqie、public-fetch、desktop |
 | 监听、灵感、管家、接入 | `main/monitor/`、`main/mind/`、`main/proactive/`、`main/concierge/`、`main/connectors/` | monitor、mind、proactive-pacing、concierge、connectors |
 | 好友、社群 | `main/social/runtime.ts`、`shared/social.ts`、`renderer/pages/FriendsPage.tsx`、`CommunityPage.tsx`、`renderer/stores/forum-store.ts`。好友协议见 [说明](docs/social.md) | social、renderer-community-config、renderer-forum-service |
+| 社群插件分享 | `shared/forum.ts` 校验帖子，`renderer/components/forum/PostEditor.tsx` 选择文件或已安装插件，`PluginAttachment.tsx` 预览、保存及复用 `MonitorPluginImport.tsx`。导出与语法校验见 D20。 | renderer-forum-service、monitor-plugin、community |
+| 社群正文 | `renderer/components/forum/PostBodyEditor.tsx` 工具栏与快捷键，`PostEditor.tsx` 和 `PostCard.tsx` 复用随想的 `cleanThoughtHtml`。保留纯文本供搜索和旧帖显示。 | community、renderer-home-features |
 | 设备互通 | `main/sync/mobile-api.ts`、`main/sync/`、`shared/sync/`。原生工程在根目录 `mobile/` 下的 `android-assistant/`、`android-konbini/`、`ios-konbini/` | mobile-api、sync-pairing、sync-storage |
 
 ## 容易混淆的入口
