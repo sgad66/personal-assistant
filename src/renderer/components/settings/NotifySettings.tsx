@@ -71,7 +71,7 @@ function StationPreferences(): React.ReactElement {
   return <section className="settings-card" aria-label="监控站">
     <header className="settings-head">
       <h2>监控站</h2>
-      <p>统一检查 GitHub 仓库、订阅源和已登录的微信公众号。</p>
+      <p>统一检查 GitHub 仓库、订阅源、已登录的微信公众号和已连接的邮箱。通过「消息接入」连接的邮箱仍会每 2 分钟收信。</p>
     </header>
     <div className="settings-row">
       <div className="settings-row-copy">

@@ -15,7 +15,7 @@ export interface ConnectorStatusView {
   readonly detail: string
   readonly lastSyncAt?: number
   readonly lastError?: string
-  /** 本次连接后成功送进收件箱的消息数 */
+  /** 本次连接后收到的消息数 */
   readonly received: number
   /** 是否由应用内授权流程直连（false 表示只能借助桌面监听等本机能力） */
   readonly canConnect: boolean
@@ -78,6 +78,14 @@ export interface EmailConnectInput {
   readonly password: string
   readonly host?: string
   readonly port?: number
+  /** 监控站只取信封信息，原消息接入仍收取正文。 */
+  readonly stationOnly?: boolean
+}
+
+export interface EmailUpdate {
+  readonly subject: string
+  readonly sender: string
+  readonly time: number
 }
 
 export interface FeishuConnectInput {
@@ -99,6 +107,7 @@ export interface ConnectorsView {
   readonly articles: Readonly<Record<string, WechatArticle>>
   readonly items: readonly ConnectorStatusView[]
   readonly emailPresets: readonly EmailProviderPreset[]
+  readonly emailUpdates?: readonly EmailUpdate[]
   readonly feeds: readonly FeedStatusView[]
   readonly weReadAccounts: readonly WeReadAccount[]
 }

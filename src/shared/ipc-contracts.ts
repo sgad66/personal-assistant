@@ -212,6 +212,8 @@ export const IPC_CHANNELS = {
   agentStream: 'event:agent-stream',
   scheduleWeek: 'schedule:week',
   travelRoute: 'context:route',
+  amapKeyStatus: 'context:amap-key-status',
+  setAmapKey: 'context:set-amap-key',
   travelPlace: 'context:place',
   travelCreate: 'context:trip',
   travelDelay: 'context:delay',
@@ -940,6 +942,8 @@ export interface PaBridge {
     readMedia(mediaId: string): Promise<ReadMediaResponse | null>
   }
   schedule: {
+    amapKeyStatus(): Promise<import('./context/travel').AmapKeyStatus>
+    setAmapKey(key: string | null): Promise<import('./context/travel').AmapKeyStatus>
     route(input: import('./context/travel').MapQuery): Promise<import('./context/travel').Route>
     suggestPlace(title: string): Promise<string>
     bookTrip(input: import('./context/travel').Booking): Promise<CreateOutcome>

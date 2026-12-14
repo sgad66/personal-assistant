@@ -1,10 +1,11 @@
-import { useState, type FormEvent } from 'react'
+import { useState } from 'react'
 import { formatTime, MINUTE_MS } from '@shared/time-kit'
 import { planTrip, type AgendaItem, type Route, type Errand } from '@shared/context/travel'
 import Icon from '../components/Icon'
 import AssignmentTodos from '../components/home/AssignmentTodos'
 import { useNavigationStore } from '../stores/navigation-store'
 import { useScheduleStore } from '../stores/schedule-store'
+import { AmapControls } from './AmapControls'
 import { dateTime, destinations, nextTrip, readRoutes, readableError, replaceRoute, sampleDay, useAgenda, useErrands } from './planner'
 
 function RouteEditor({ destination, route, tasks, save }: {
@@ -24,8 +25,7 @@ function RouteEditor({ destination, route, tasks, save }: {
   const hints = Array.from(new Set(tasks.filter(t => !t.done && t.location).map(t => t.location!)))
     .filter(name => !places.includes(name) && name !== destination && name !== origin.trim())
 
-  async function submit(e: FormEvent) {
-    e.preventDefault()
+  async function submit() {
     if (busy) return
     if (!origin.trim() || places.length > 8 || places.some(s => s.length > 100)) {
       setError('请检查起点，并填写最多 8 个地点，每个不超过 100 字。')
@@ -47,7 +47,11 @@ function RouteEditor({ destination, route, tasks, save }: {
     }
   }
 
-  return <form className="ctx-card" onSubmit={submit}>
+  return <form className="ctx-card" onSubmit={e => {
+    e.preventDefault()
+    // Only the explicit consent button may send places to Amap.
+    if (!map) void submit()
+  }}>
     <div className="ctx-row"><h3>常用路线</h3>
       {route && <button className="ctx-link" type="button" disabled={busy} onClick={() => {
         try { save() } catch (err) { setError(readableError(err)) }
@@ -70,12 +74,16 @@ function RouteEditor({ destination, route, tasks, save }: {
       </div>}
       {map ? <>
         <label>所在城市<input required placeholder="北京市" maxLength={60} value={city} onChange={e => setCity(e.target.value)} /></label>
-        <p>点击查询会把城市、起终点和上方地点发给高德。请使用详细地名。需要主进程配置 PA_AMAP_KEY。</p>
+        <AmapControls setError={setError}>
+          <button className="btn btn-primary" type="button" disabled={!origin.trim() || !city.trim() || busy} onClick={() => void submit()}>
+            {busy ? '正在规划…' : '同意查询并保存路线'}
+          </button>
+        </AmapControls>
       </> : <>
         <label>直接步行时间（分钟）<input type="number" min={1} max={240} value={minutes} required onChange={e => setMinutes(e.target.value)} /></label>
         <p>途经地点用顿号分隔，视为就在路上。保存后，去同一目的地时会自动复用。</p>
+        <button className="btn btn-primary" type="submit" disabled={!origin.trim() || busy}>保存路线</button>
       </>}
-      <button className="btn btn-primary" disabled={!origin.trim() || busy}>{busy ? '正在规划…' : map ? '同意查询并保存路线' : '保存路线'}</button>
     </fieldset>
     {error && <p role="alert">{error}</p>}
   </form>

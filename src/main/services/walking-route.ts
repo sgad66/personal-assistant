@@ -36,19 +36,25 @@ export function projectStop(name: string, [lng, lat]: Point, path: Point[]): Sto
   return { name, position: offset / total, meters: Math.ceil(best) }
 }
 
-export async function walkingRoute(query: MapQuery, key = process.env.PA_AMAP_KEY, request = fetch): Promise<Route> {
-  if (!key) throw new Error('未配置 PA_AMAP_KEY，可先使用手填路线。')
+export async function walkingRoute(query: MapQuery, key: string | undefined, request = fetch): Promise<Route> {
+  if (!key) throw new Error('未配置高德 Web 服务 Key，请先保存 Key 或使用手填路线。')
   const { origin, destination, places, city } = query
   if ([origin, destination, ...places, city].some(containsSensitiveText)) throw new Error('地点疑似含隐私信息，请只保留地名。')
   const signal = AbortSignal.timeout(16000)
   const get = async (api: string, params: Record<string, string>): Promise<unknown> => {
+    let data: unknown
     try {
       const url = new URL('https://restapi.amap.com/v3/' + api)
       url.search = new URLSearchParams({ ...params, key }).toString()
       const res = await request(url, { signal, redirect: 'error' })
-      if (res.ok) return await res.json()
+      if (res.ok) data = await res.json()
     } catch { /* Don't forward URLs, addresses or credentials through IPC errors. */ }
-    throw new Error('高德查询失败，请检查网络或改用手填路线。')
+    if (!data) throw new Error('高德查询失败，请检查网络或改用手填路线。')
+    const failure = z.object({ status: z.literal('0'), infocode: z.string() }).safeParse(data)
+    if (failure.success && ['10001', '10009', '10013'].includes(failure.data.infocode)) {
+      throw new Error('高德 Key 无效或平台不匹配，请更换为有效的 Web 服务 Key。')
+    }
+    return data
   }
   const coords = new Map<string, Point>()
   for (const name of new Set([origin, destination, ...places])) {

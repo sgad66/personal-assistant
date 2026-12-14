@@ -6,6 +6,7 @@ import { MINUTE_MS } from '@shared/time-kit'
 import { LIMITS } from '@shared/schemas'
 import { errorText } from '@shared/message-catalog'
 import { walkingRoute } from '../services/walking-route'
+import { amapKeyStatus, readAmapKey, setAmapKey } from '../services/amap-key'
 import { containsSensitiveText, redactSensitiveText } from '@shared/privacy'
 import type { AppContext } from '../app-context'
 import type { ITextUnderstandingProvider } from '../providers/types'
@@ -14,6 +15,7 @@ const name = z.string().trim().min(1).max(100)
 const id = z.string().min(1).max(128)
 const minutes = z.number().int().min(1).max(360)
 const mapQuery = z.object({ city: name, origin: name, destination: name, places: z.array(name).max(8) }).strict()
+const amapKey = z.string().trim().regex(/^[a-zA-Z0-9_-]{8,128}$/).nullable()
 const booking = z.object({
   anchor: z.object({ eventId: id, title: z.string().min(1).max(LIMITS.titleChars), startAt: z.number().int(), location: name }),
   depart: z.number().int().multipleOf(MINUTE_MS),
@@ -43,10 +45,16 @@ export function registerTravelHandlers(ctx: AppContext): void {
     }
     return place
   })
+  ipcMain.handle(IPC_CHANNELS.amapKeyStatus, () => amapKeyStatus())
+  ipcMain.handle(IPC_CHANNELS.setAmapKey, (_, raw: unknown) => {
+    const input = amapKey.safeParse(raw)
+    if (!input.success) throw new Error('请粘贴完整的高德 Web 服务 Key，不要包含空格或网址。')
+    return setAmapKey(input.data)
+  })
   ipcMain.handle(IPC_CHANNELS.travelRoute, (_, raw: unknown) => {
     const input = mapQuery.safeParse(raw)
     if (!input.success) throw new Error('请填写城市、起终点和最多 8 个途经地点。')
-    return walkingRoute(input.data)
+    return walkingRoute(input.data, readAmapKey())
   })
   ipcMain.handle(IPC_CHANNELS.travelCreate, (_, raw: unknown) => {
     const parsed = booking.safeParse(raw)

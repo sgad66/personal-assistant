@@ -5,6 +5,7 @@ import {
 } from '@shared/connectors'
 import { events, isGithubSource, repoEvent, repositoryFeed, type RepoEvent } from '@shared/monitor-source'
 import Icon from '../components/Icon'
+import EmailConnectForm from '../components/EmailConnectForm'
 import { useNavigationStore } from '../stores/navigation-store'
 import './monitor-page.css'
 
@@ -38,6 +39,87 @@ function SourceHeader({ wechat, count, kind, disabled, onChange }: {
         aria-pressed={kind === k} disabled={disabled} onClick={() => onChange(k)}>{k}</button>)}
     </div>}
   </>
+}
+
+function EmailMonitor({ view, disabled, onView }: {
+  view: ConnectorsView
+  disabled: boolean
+  onView: (view: ConnectorsView) => void
+}): React.ReactElement {
+  const [adding, setAdding] = useState(false)
+  const [removing, setRemoving] = useState(false)
+  const [expanded, setExpanded] = useState(false)
+  const [pending, setPending] = useState(false)
+  const [notice, setNotice] = useState<{ ok: boolean; message: string }>()
+  const mail = view.items.find(item => item.id === 'email')
+  const updates = view.emailUpdates ?? []
+  const busy = pending || disabled
+  const api = window.pa.connectors
+
+  async function run(action: () => Promise<ConnectorActionResult>) {
+    setPending(true)
+    setNotice(undefined)
+    try {
+      const result = await action()
+      onView(result.view)
+      if (!result.ok || !adding) setNotice({ ok: result.ok, message: result.message })
+      if (result.ok) {
+        setAdding(false)
+        setRemoving(false)
+      }
+    } catch {
+      setNotice({ ok: false, message: '邮箱操作失败，请稍后重试。' })
+    } finally {
+      setPending(false)
+    }
+  }
+
+  const label = adding ? '收起添加邮箱' : '添加邮箱'
+  return <section className="station-box station-email" aria-label="邮件监测">
+    <div className="station-foot">
+      <h2><Icon name="mail" size={19}/>邮件监测 <span>{mail?.account ? 1 : 0}</span></h2>
+      {!mail?.account ? <button type="button" className="icon-button station-add" title={label} aria-label={label}
+        aria-expanded={adding} disabled={busy} onClick={() => { setAdding(!adding); setNotice(undefined) }}>
+        <Icon name={adding ? 'close' : 'plus'} size={18}/>
+      </button> : <div className="station-actions">
+        {removing ? <>
+          <button className="btn btn-quiet btn-sm" disabled={busy} onClick={() => setRemoving(false)}>取消</button>
+          <button className="btn btn-quiet btn-sm" disabled={busy} onClick={() => void run(() => api.disconnect('email'))}>确认断开邮箱</button>
+        </> : <>
+          <button className="btn btn-quiet btn-sm" disabled={busy} onClick={() => void run(() => api.checkFeeds('email'))}>
+            <Icon name="search" size={16}/>{pending ? '检查中…' : '检查新邮件'}
+          </button>
+          <button className="icon-button" title="断开邮箱" aria-label="断开邮箱" disabled={busy}
+            onClick={() => { setRemoving(true); setNotice(undefined) }}><Icon name="trash" size={16}/></button>
+        </>}
+      </div>}
+    </div>
+    {!mail?.account ? adding ? <div className="station-account">
+      <p>仅监测连接后的新邮件，按监控站设置检查。只读取主题、发件人和时间，不下载正文和附件。</p>
+      <EmailConnectForm presets={view.emailPresets} disabled={busy}
+        onConnect={input => void run(() => api.connectEmail({ ...input, stationOnly: true }))}>
+        <button className="btn btn-primary" disabled={busy}>{pending ? '正在连接…' : '连接邮箱'}</button>
+      </EmailConnectForm>
+    </div> : <p>点击右上角的「＋」连接邮箱，查看新邮件的主题、发件人和时间。</p> : <>
+      <div className="station-account">
+        <h3>{mail.account}<small>{mail.lastError ? '检查失败' : '已连接'}</small></h3>
+        <p>{mail.detail}</p>
+        <p>{mail.lastSyncAt ? '最近检查 ' + date(mail.lastSyncAt) : '尚未检查'} · 已收 {mail.received} 封</p>
+        {mail.lastError && <p role="alert">{mail.lastError}</p>}
+        {removing && <p>断开后会停止收信并清除本站的邮件摘要，原邮箱中的邮件会保留。</p>}
+      </div>
+      {!!updates.length && <div className="station-mail-list">
+        {(expanded ? updates : updates.slice(0, 3)).map(({ subject, sender, time }, i) =>
+          <article key={i}>
+            <strong>{subject}</strong>
+            <p>{sender} · {date(time)}</p>
+          </article>)}
+        {updates.length > 3 && <button className="btn btn-quiet btn-sm" aria-expanded={expanded}
+          onClick={() => setExpanded(!expanded)}>{expanded ? '收起' : '查看最近 ' + updates.length + ' 封'}</button>}
+      </div>}
+    </>}
+    {notice && !mail?.lastError && <p role={notice.ok ? 'status' : 'alert'}>{notice.message}</p>}
+  </section>
 }
 
 function WechatQuery({ accounts, rss, articles }: {
@@ -386,6 +468,7 @@ export default function MonitorPage(): React.ReactElement {
         </div>}
       </section>
       <WechatQuery accounts={view.weReadAccounts} rss={list.filter(feed => feed.wechat)} articles={view.articles}/>
+      <EmailMonitor view={view} disabled={busy} onView={setView}/>
     </>}
   </main>
 }

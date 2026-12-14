@@ -18,6 +18,7 @@ import {
   type EmailConnectInput,
   type EmailProviderId,
   type EmailProviderPreset,
+  type EmailUpdate,
   type FeishuConnectInput,
   type FeedStatusView
 } from '@shared/connectors'
@@ -58,6 +59,8 @@ interface EmailConfig {
   host: string
   port: number
   secret: string
+  stationOnly?: boolean
+  updates?: EmailUpdate[]
   lastUid: number
   received: number
   lastSyncAt?: number
@@ -149,7 +152,7 @@ export class ConnectorService {
   private emailState: ConnectorState = 'off'
   private feishuState: ConnectorState = 'off'
   private emailTimer: NodeJS.Timeout | null = null
-  private emailSyncing = false
+  private emailSync?: { config: EmailConfig; task: Promise<void> }
   private feedTimer: NodeJS.Timeout | null = null
   private stationChanges?: string[]
   private feishuClient: Lark.WSClient | null = null
@@ -171,7 +174,7 @@ export class ConnectorService {
     this.clock = options.clock ?? (() => Date.now())
     this.pollMs = options.emailPollMs ?? EMAIL_POLL_MS
     this.state = this.load()
-    this.emailState = this.state.email ? 'on' : 'off'
+    this.emailState = this.state.email?.lastError ? 'error' : this.state.email ? 'on' : 'off'
     this.feishuState = this.state.feishu ? 'on' : 'off'
   }
 
@@ -278,59 +281,92 @@ export class ConnectorService {
     if (list.length > SEEN_LIMIT) list.splice(0, list.length - SEEN_LIMIT)
   }
 
-  private deliverEmail(config: EmailConfig, from: string, subject: string, text: string, id: string): boolean {
-    if (config.seen.includes(id)) return false
-    const body = [subject ? `主题：${subject}` : '', text.trim()].filter(Boolean).join('\n').slice(0, BODY_LIMIT)
-    if (!body) return false
-    this.options.ingest({ source: '邮件', sender: from || '未知发件人', body, group: false }, `email:${id}`)
-    this.remember(config.seen, id)
+  private rememberEmail(config: EmailConfig, sender: string, subject: string, date?: Date | string): void {
+    const time = date ? new Date(date).getTime() : NaN
+    const update = {
+      sender: sender.slice(0, 160) || '未知发件人',
+      subject: subject.trim().slice(0, 240) || '（无主题）',
+      time: Number.isFinite(time) ? time : this.clock()
+    }
+    config.updates = [update, ...(config.updates ?? [])].slice(0, EMAIL_BATCH_SIZE)
     config.received += 1
-    config.lastSyncAt = this.clock()
-    delete config.lastError
-    return true
   }
 
-  private async syncEmail(reason: 'poll' | 'connect'): Promise<void> {
-    const config = this.state.email
-    if (!config || this.emailSyncing || this.disposed) return
-    this.emailSyncing = true
-    if (reason === 'poll') this.emailState = this.emailState === 'error' ? 'connecting' : this.emailState
+  private async readEmailUpdates(client: ImapFlow, config: EmailConfig, uids: number[]): Promise<void> {
+    if (!uids.length) return
+    // 监控站只展示最近一批，即使两次手动检查相隔很久也不下载正文或附件。
+    const recent = uids.slice(-EMAIL_BATCH_SIZE)
+    const messages = await client.fetchAll(recent, { uid: true, envelope: true, internalDate: true }, { uid: true })
+    if (this.disposed || this.state.email !== config) return
+    config.received += uids.length - recent.length
+    for (const message of messages.sort((a, b) => a.uid - b.uid)) {
+      const from = message.envelope?.from?.[0]
+      this.rememberEmail(config, from?.name || from?.address || '', message.envelope?.subject ?? '',
+        message.internalDate ?? message.envelope?.date)
+    }
+    config.lastUid = recent[recent.length - 1]!
+  }
+
+  private async receiveInbox(client: ImapFlow, config: EmailConfig, uids: number[]): Promise<void> {
+    for (const uid of uids.slice(0, EMAIL_BATCH_SIZE)) {
+      const message = await client.fetchOne(String(uid), { uid: true, source: true }, { uid: true })
+      if (message) {
+        if (!message.source) throw new Error('邮件正文读取失败')
+        const parsed = await simpleParser(message.source)
+        if (this.disposed || this.state.email !== config) return
+        const from = parsed.from?.value?.[0]
+        const sender = from?.name || from?.address || '未知发件人'
+        const text = parsed.text ?? htmlToText(typeof parsed.html === 'string' ? parsed.html : '')
+        const id = parsed.messageId?.replace(/[<>]/g, '') || `uid-${uid}`
+        const body = [parsed.subject ? `主题：${parsed.subject}` : '', text.trim()].filter(Boolean).join('\n').slice(0, BODY_LIMIT)
+        if (body && !config.seen.includes(id)) {
+          this.options.ingest({ source: '邮件', sender, body, group: false }, `email:${id}`)
+          this.remember(config.seen, id)
+          this.rememberEmail(config, sender, parsed.subject ?? '', parsed.date)
+        }
+      }
+      config.lastUid = uid
+    }
+  }
+
+  private syncEmail(config: EmailConfig): Promise<void> {
+    // 手动检查可以等待收件箱正在进行的轮询，避免重复收取。
+    if (this.emailSync?.config === config) return this.emailSync.task
+    const task = this.fetchEmail(config).finally(() => {
+      if (this.emailSync?.config === config) this.emailSync = undefined
+    })
+    this.emailSync = { config, task }
+    return task
+  }
+
+  private async fetchEmail(config: EmailConfig): Promise<void> {
+    const before = config.received
     let client: ImapFlow | null = null
     try {
       client = this.emailClient(config)
       await client.connect()
-      const lock = await client.getMailboxLock('INBOX')
+      const lock = await client.getMailboxLock('INBOX', { readOnly: true })
       try {
         const uids = await this.fetchUids(client, config)
-        for (const uid of uids.slice(0, EMAIL_BATCH_SIZE)) {
-          const message = await client.fetchOne(String(uid), { uid: true, source: true }, { uid: true })
-          if (message) {
-            if (!message.source) throw new Error('邮件正文读取失败')
-            const parsed = await simpleParser(message.source)
-            const senderValue = parsed.from?.value?.[0]
-            const from = senderValue ? senderValue.name || senderValue.address || '' : ''
-            const text = parsed.text ?? htmlToText(typeof parsed.html === 'string' ? parsed.html : '')
-            const id = parsed.messageId?.replace(/[<>]/g, '') || `uid-${uid}`
-            this.deliverEmail(config, from, parsed.subject ?? '', text, id)
-          }
-          config.lastUid = uid
-        }
+        if (this.disposed || this.state.email !== config) return
+        if (config.stationOnly) await this.readEmailUpdates(client, config, uids)
+        else await this.receiveInbox(client, config, uids)
         config.lastSyncAt = this.clock()
+        delete config.lastError
       } finally {
         lock.release()
       }
-      this.emailState = 'on'
-      delete config.lastError
-      this.persist()
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
       config.lastError = friendlyImapError(message)
-      this.emailState = 'error'
-      this.persist()
     } finally {
       if (client) await this.closeEmailClient(client)
-      this.emailSyncing = false
     }
+    if (this.disposed || this.state.email !== config) return
+    this.emailState = config.lastError ? 'error' : 'on'
+    const changes = this.stationChanges ?? []
+    if (config.received > before) changes.push(`收到 ${config.received - before} 封新邮件`)
+    if (!this.stationChanges) this.publishChanges(changes)
   }
 
   private async fetchUids(client: ImapFlow, config: EmailConfig): Promise<number[]> {
@@ -348,12 +384,14 @@ export class ConnectorService {
   }
 
   private ensureEmailTimer(): void {
-    if (this.emailTimer) return
-    this.emailTimer = setInterval(() => {
-      void this.syncEmail('poll')
-    }, this.pollMs)
+    const config = this.state.email
+    if (this.emailTimer || !config || config.stationOnly) return
+    const poll = () => {
+      if (!this.disposed && this.state.email === config) void this.syncEmail(config)
+    }
+    this.emailTimer = setInterval(poll, this.pollMs)
     // 首次启动时稍等界面加载完再收
-    setTimeout(() => void this.syncEmail('poll'), 4_000)
+    setTimeout(poll, 4_000)
   }
 
   private stopEmailTimer(): void {
@@ -365,17 +403,20 @@ export class ConnectorService {
   async connectEmail(input: unknown): Promise<ConnectorActionResult> {
     const parsed = parseEmailInput(input)
     if (!parsed.ok) return this.result(false, parsed.message)
+    if (this.emailState === 'connecting') return this.result(false, '正在连接邮箱，请稍候')
+    if (this.state.email) return this.result(false, '请先断开当前邮箱，再连接其他邮箱')
     const preset = this.preset(parsed.value.provider)
     const host = parsed.value.host?.trim() || preset.host
     const port = parsed.value.port ?? preset.port
     if (!host) return this.result(false, '请填写 IMAP 服务器地址')
-    if (!/^\d{2,5}$/.test(String(port))) return this.result(false, '端口格式不正确')
+    if (!Number.isInteger(port) || port < 1 || port > 65535) return this.result(false, '端口格式不正确')
 
     this.emailState = 'connecting'
     this.options.onChanged?.()
     const probe: EmailConfig = {
       provider: parsed.value.provider,
       email: parsed.value.email,
+      stationOnly: parsed.value.stationOnly,
       host,
       port,
       secret: this.secretBox.seal(parsed.value.password),
@@ -387,36 +428,40 @@ export class ConnectorService {
     try {
       client = this.emailClient(probe)
       await client.connect()
-      const lock = await client.getMailboxLock('INBOX')
+      const lock = await client.getMailboxLock('INBOX', { readOnly: true })
       const mailbox = client.mailbox
       try {
-        probe.lastUid = Math.max(0, Number(mailbox && 'uidNext' in mailbox ? mailbox.uidNext : 0) - 1)
+        if (!mailbox || !Number.isSafeInteger(mailbox.uidNext) || mailbox.uidNext < 1) throw new Error('无法确定新邮件的起点，请重试')
+        probe.lastUid = mailbox.uidNext - 1
+        probe.lastSyncAt = this.clock()
       } finally {
         lock.release()
       }
     } catch (error) {
-      this.emailState = this.state.email ? 'on' : 'off'
+      this.emailState = 'off'
+      this.options.onChanged?.()
       const message = error instanceof Error ? error.message : String(error)
       return this.result(false, `连接失败：${friendlyImapError(message)}`)
     } finally {
       if (client) await this.closeEmailClient(client)
     }
 
-    this.state.email = probe
     this.emailState = 'on'
-    this.persist()
-    this.stopEmailTimer()
+    if (!this.persist({ ...this.state, email: probe })) {
+      this.emailState = 'off'
+      return this.result(false, '邮箱保存失败，请检查资料目录权限')
+    }
+    if (probe.stationOnly) return this.result(true, '邮箱已连接，将按监控站设置检查新邮件')
     this.ensureEmailTimer()
-    void this.syncEmail('connect')
+    void this.syncEmail(probe)
     return this.result(true, '邮件已连接，之后收到的新邮件会自动进入助手收件箱')
   }
 
   async disconnect(id: ConnectorId): Promise<ConnectorActionResult> {
     if (id === 'email') {
-      delete this.state.email
+      if (!this.persist({ ...this.state, email: undefined })) return this.result(false, '断开邮箱失败，请检查资料目录权限')
       this.emailState = 'off'
       this.stopEmailTimer()
-      this.persist()
       return this.result(true, '邮件监听已断开')
     }
     if (id === 'feishu') {
@@ -574,9 +619,9 @@ export class ConnectorService {
         name: '邮件',
         state: email ? this.emailState : 'off',
         ...(email ? { account: email.email } : {}),
-        detail: email
-          ? `${email.host} · 每 ${Math.round(this.pollMs / 60_000)} 分钟检查新邮件`
-          : '支持 QQ 邮箱、163、Gmail、学校邮箱，填授权码即可自动收信',
+        detail: !email ? '支持 QQ 邮箱、163、126、Gmail 和自定义 IMAP 邮箱'
+          : email.stationOnly ? `监控站 · ${STATION_INTERVALS[this.station.intervalMinutes]} · 仅查看邮件摘要`
+          : `消息接入 · 每 ${Math.round(this.pollMs / 60_000)} 分钟收取新邮件到助手收件箱`,
         ...(email?.lastSyncAt ? { lastSyncAt: email.lastSyncAt } : {}),
         ...(email?.lastError ? { lastError: email.lastError } : {}),
         received: email?.received ?? 0,
@@ -608,7 +653,7 @@ export class ConnectorService {
       }
     ]
     return {
-      items, emailPresets: EMAIL_PRESETS, feeds: feeds.map(toFeedView), weReadAccounts: this.accounts,
+      items, emailPresets: EMAIL_PRESETS, emailUpdates: email?.updates ?? [], feeds: feeds.map(toFeedView), weReadAccounts: this.accounts,
       station: this.station, stationUnread: this.state.stationUnread, articles: this.state.articles ?? {}
     }
   }
@@ -699,16 +744,18 @@ export class ConnectorService {
   }
 
   async checkFeeds(id?: unknown): Promise<ConnectorActionResult> {
-    if (this.stationChanges || this.disposed) return this.result(false, '正在检查订阅，请稍候')
+    if (this.stationChanges || this.disposed) return this.result(false, '正在监测，请稍候')
     const feeds = (this.state.feeds ?? []).filter(feed => id === undefined || feed.id === id)
     const accounts = id === undefined && this.weRead.connected ? this.accounts : []
-    if (!feeds.length && !accounts.length) {
+    const email = id === undefined || id === 'email' ? this.state.email : undefined
+    if (!feeds.length && !accounts.length && !email) {
       return this.result(false, id === undefined ? '请先添加监控源，或点击「查询最新推文」登录微信读书' : '未找到该监控源')
     }
     const changes: string[] = []
     this.stationChanges = changes
     let failed = 0
     try {
+      const mailCheck = email && this.syncEmail(email)
       for (const feed of feeds) {
         if (this.disposed || !this.state.feeds?.includes(feed)) continue
         try {
@@ -730,6 +777,8 @@ export class ConnectorService {
         if (this.disposed || !this.weRead.connected) break
         if (this.accounts.includes(account) && !(await this.weRead.latest(account)).ok) failed++
       }
+      if (mailCheck) await mailCheck
+      if (email && email === this.state.email && email.lastError) failed++
       if (!this.disposed) {
         if (id === undefined) this.state.lastStationCheck = this.clock()
         this.publishChanges(changes)
@@ -737,7 +786,8 @@ export class ConnectorService {
     } finally {
       this.stationChanges = undefined
     }
-    if (failed) return this.result(false, failed + ' 个来源检查失败，请检查订阅地址或公众号登录状态')
+    if (failed) return this.result(false, failed + ' 个来源检查失败，请查看对应来源的连接状态')
+    if (email && !feeds.length && !accounts.length) return this.result(true, changes[0] ?? '暂无新邮件')
     return this.result(true, changes.length ? '检测到 ' + changes.length + ' 条更新' : '监测完成')
   }
 
@@ -873,7 +923,9 @@ function parseEmailInput(
   const host = typeof raw.host === 'string' ? raw.host.trim() : undefined
   const portRaw = raw.port
   const port = typeof portRaw === 'number' ? portRaw : typeof portRaw === 'string' ? Number(portRaw) : undefined
-  return { ok: true, value: { provider, email, password, ...(host ? { host } : {}), ...(port ? { port } : {}) } }
+  if (provider === 'custom' && !host) return { ok: false, message: '请填写 IMAP 服务器地址' }
+  return { ok: true, value: { provider, email, password, stationOnly: raw.stationOnly === true,
+    ...(provider === 'custom' ? { host, port } : {}) } }
 }
 
 function parseFeishuInput(input: unknown): { ok: true; value: FeishuConnectInput } | { ok: false; message: string } {

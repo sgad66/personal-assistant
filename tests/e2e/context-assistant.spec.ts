@@ -1,9 +1,128 @@
 import { expect, test } from '@playwright/test'
 import { _electron as electron } from 'playwright'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { randomBytes } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { PaBridge } from '@shared/ipc-contracts'
+
+test('高德步行 · 本机加密，保存后显式查询，重启可更换和移除', async () => {
+  test.setTimeout(90000)
+  const dir = mkdtempSync(join(tmpdir(), 'pa-amap-test-'))
+  const file = join(dir, 'amap-key.enc')
+  const secret = randomBytes(16).toString('hex')
+  const failures: string[] = []
+  try {
+    writeFileSync(join(dir, 'monitor-state.json'), JSON.stringify({ settings: { checkinEnabled: false } }))
+    for (const restart of [false, true]) {
+      const app = await electron.launch({
+        args: ['.'], env: { ...process.env, PA_USER_DATA: dir, PA_SHARED_DIR: join(dir, 'shared'), PA_AMAP_KEY: '', PA_SPLASH_MS: '100' }
+      })
+      try {
+        // The walking service uses Node fetch in the main process, outside page.route().
+        await app.evaluate((_, expected) => {
+          const calls: string[] = []
+          Object.assign(globalThis, { amapCalls: calls })
+          const original = globalThis.fetch
+          globalThis.fetch = async (input, init) => {
+            const url = new URL(input instanceof Request ? input.url : String(input))
+            if (url.hostname !== 'restapi.amap.com') return original(input, init)
+            calls.push(url.searchParams.get('key') === expected ? url.pathname : 'wrong key')
+            if (url.pathname.endsWith('/geo')) return Response.json({
+              status: '1', geocodes: [{ location: calls.length === 1 ? '116,39' : '116,39.01' }]
+            })
+            return Response.json({ status: '1', route: { paths: [{ duration: '610', steps: [{ polyline: '116,39;116,39.01' }] }] } })
+          }
+        }, secret)
+        const calls = () => app.evaluate(() => (globalThis as typeof globalThis & { amapCalls: string[] }).amapCalls)
+        const page = app.windows().find(w => w.url().startsWith('file:')) ??
+          await app.waitForEvent('window', { predicate: w => w.url().startsWith('file:') })
+        page.on('pageerror', e => failures.push(e.message))
+        page.on('console', msg => {
+          if (['error', 'warning'].includes(msg.type()) && !msg.location().url.includes('fonts.')) failures.push(msg.text().slice(0, 180))
+        })
+        const button = (name: string) => page.getByRole('button', { name, exact: true })
+        const key = page.getByLabel('高德 Web 服务 Key')
+        const query = button('同意查询并保存路线')
+        const editor = page.locator('form.ctx-card')
+        const shot = async (name: string) => {
+          await expect(page.locator('vite-error-overlay,.fatal-screen')).toHaveCount(0)
+          expect(await editor.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+          if (process.env.PA_TEST_SCREENSHOTS) await editor.screenshot({
+            animations: 'disabled', path: join(process.env.PA_TEST_SCREENSHOTS, name + '.png')
+          })
+        }
+        await expect(page).toHaveTitle('AI 日程助手')
+        await page.setViewportSize({ width: restart ? 390 : 1320, height: 880 })
+        if (!restart) {
+          await page.getByText('跳过教程', { exact: true }).click()
+          await page.evaluate(() => localStorage.setItem('pa-ui-style-v1', 'classic'))
+          await page.reload()
+          await page.evaluate(async () => {
+            const startAt = Math.floor(Date.now() / 60000) * 60000 + 3600000
+            await (globalThis as typeof globalThis & { pa: PaBridge }).pa.schedule.create({
+              title: '算法课', startAt, endAt: startAt + 2700000, location: '教学楼'
+            })
+          })
+        }
+        await page.locator('nav [data-page="more"]').click()
+        await page.getByRole('button', { name: /^情境助手/ }).click()
+        await expect(page.locator('.context-page h1')).toHaveText('情境助手')
+        if (!restart) {
+          await button('高德步行').click()
+          await page.getByLabel('从哪里出发').fill('图书馆')
+          await page.getByLabel('所在城市').fill('北京市')
+          const canSave = await app.evaluate(({ safeStorage }) => safeStorage.isEncryptionAvailable() &&
+            (process.platform !== 'linux' || safeStorage.getSelectedStorageBackend() !== 'basic_text'))
+          if (!canSave) {
+            await expect(editor).toContainText('系统加密不可用')
+            await expect(key).toHaveCount(0)
+            expect(await calls()).toEqual([])
+            return
+          }
+          await expect(key).toHaveAttribute('type', 'password')
+          await expect(query).toHaveCount(0)
+          await shot('amap-entry')
+          await key.fill('unsaved-example')
+          await button('手填路线').click()
+          await button('高德步行').click()
+          await expect(key).toHaveValue('')
+          await key.fill(secret)
+          await key.press('Enter')
+          await expect(query).toBeEnabled()
+          await expect(key).toHaveCount(0)
+          await expect(editor).toContainText('已加密保存在本机')
+          expect(readFileSync(file, 'utf8')).not.toContain(secret)
+          expect(readFileSync(file, 'utf8')).not.toBe(Buffer.from(secret).toString('base64'))
+          await page.getByLabel('所在城市').press('Enter')
+          expect(await calls()).toEqual([])
+          await expect(query).toBeEnabled()
+          await shot('amap-saved')
+          await query.click()
+          await expect(page.getByLabel('顺路方案')).toContainText('高德步行 · 已保存')
+          expect(await calls()).toEqual(['/v3/geocode/geo', '/v3/geocode/geo', '/v3/direction/walking'])
+          expect(await page.evaluate(value => JSON.stringify(localStorage).includes(value), secret)).toBe(false)
+        } else {
+          await button('编辑路线').click()
+          await expect(editor).toContainText('已加密保存在本机')
+          await expect(key).toHaveCount(0)
+          await shot('amap-narrow')
+          await button('更换 Key').click()
+          await expect(key).toHaveValue('')
+          await key.fill(randomBytes(16).toString('hex'))
+          await button('保存 Key').click()
+          await button('移除 Key').click()
+          await button('确认移除').click()
+          await expect(key).toHaveValue('')
+          expect(existsSync(file)).toBe(false)
+          expect(await calls()).toEqual([])
+          await shot('amap-removed')
+        }
+      } finally { await app.close() }
+    }
+    expect(failures).toEqual([])
+  } finally { rmSync(dir, { recursive: true, force: true, maxRetries: 5 }) }
+})
 
 test('情境助手 · 顺路、联动、邀约、护盾与溯源', async ({ request }) => {
   test.setTimeout(120000)

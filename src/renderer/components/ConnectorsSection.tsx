@@ -3,11 +3,12 @@ import type {
   ConnectorActionResult,
   ConnectorStatusView,
   ConnectorsView,
-  EmailProviderId
+  EmailConnectInput
 } from '@shared/ipc-contracts'
 import { formatDateLabel, formatTime } from '@shared/time-kit'
 import { STATION_INTERVALS } from '@shared/connectors'
 import Icon from './Icon'
+import EmailConnectForm from './EmailConnectForm'
 
 const STATE_LABEL: Readonly<Record<ConnectorStatusView['state'], string>> = {
   off: '未连接',
@@ -30,11 +31,6 @@ export default function ConnectorsSection(): React.ReactElement {
   const [dialog, setDialog] = useState<'email' | 'feishu' | 'feed' | null>(null)
   const [tip, setTip] = useState<{ readonly text: string; readonly ok: boolean } | undefined>(undefined)
 
-  const [provider, setProvider] = useState<EmailProviderId>('qq')
-  const [emailAddress, setEmailAddress] = useState('')
-  const [emailSecret, setEmailSecret] = useState('')
-  const [customHost, setCustomHost] = useState('')
-  const [customPort, setCustomPort] = useState('993')
   const [feishuAppId, setFeishuAppId] = useState('')
   const [feishuSecret, setFeishuSecret] = useState('')
   const [feedUrl, setFeedUrl] = useState('')
@@ -50,8 +46,6 @@ export default function ConnectorsSection(): React.ReactElement {
     return window.pa?.connectors?.onChanged?.((next) => setView(next))
   }, [])
 
-  const preset = view?.emailPresets.find((item) => item.id === provider)
-
   const applyResult = (res: ConnectorActionResult | undefined): void => {
     if (!res) return
     setView(res.view)
@@ -59,27 +53,17 @@ export default function ConnectorsSection(): React.ReactElement {
     if (res.ok) {
       setDialog(null)
       setFormError(undefined)
-      setEmailSecret('')
       setFeishuSecret('')
     } else {
       setFormError(res.message)
     }
   }
 
-  const connectEmail = async (): Promise<void> => {
+  const connectEmail = async (input: EmailConnectInput): Promise<void> => {
     setFormError(undefined)
     setBusy('email-test')
     try {
-      applyResult(
-        await window.pa.connectors.connectEmail({
-          provider,
-          email: emailAddress.trim(),
-          password: emailSecret,
-          ...(provider === 'custom'
-            ? { host: customHost.trim(), port: Number(customPort) || 993 }
-            : {})
-        })
-      )
+      applyResult(await window.pa.connectors.connectEmail(input))
     } catch (error) {
       setFormError(error instanceof Error ? error.message : '连接失败，请稍后重试')
     } finally {
@@ -165,7 +149,7 @@ export default function ConnectorsSection(): React.ReactElement {
     <section className="settings-card connector-card">
       <header className="settings-head">
         <h2>消息接入</h2>
-        <p>新邮件和飞书消息会进入收件箱，订阅动态可在监控站查看。</p>
+        <p>在此连接的邮箱和飞书会将新消息送入收件箱。只想查看新邮件摘要，可在监控站连接邮箱。</p>
       </header>
 
       {tip && (
@@ -218,7 +202,7 @@ export default function ConnectorsSection(): React.ReactElement {
                       添加订阅
                     </button>
                   </>
-                ) : item.state === 'on' ? (
+                ) : item.state === 'on' || (item.id === 'email' && item.account) ? (
                   <button
                     type="button"
                     className="btn btn-quiet btn-sm"
@@ -316,69 +300,8 @@ export default function ConnectorsSection(): React.ReactElement {
             </header>
 
             {dialog === 'email' ? (
-              <div className="connector-form">
-                <label className="connector-field">
-                  <span>邮箱类型</span>
-                  <select
-                    value={provider}
-                    onChange={(event) => {
-                      setProvider(event.target.value as EmailProviderId)
-                      setFormError(undefined)
-                    }}
-                  >
-                    {(view?.emailPresets ?? []).map((item) => (
-                      <option key={item.id} value={item.id}>
-                        {item.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-
-                <label className="connector-field">
-                  <span>邮箱地址</span>
-                  <input
-                    type="email"
-                    value={emailAddress}
-                    placeholder="you@qq.com"
-                    autoComplete="username"
-                    onChange={(event) => setEmailAddress(event.target.value)}
-                  />
-                </label>
-
-                <label className="connector-field">
-                  <span>授权码 / 应用密码</span>
-                  <input
-                    type="password"
-                    value={emailSecret}
-                    placeholder="不是登录密码"
-                    autoComplete="current-password"
-                    onChange={(event) => setEmailSecret(event.target.value)}
-                  />
-                </label>
-
-                {provider === 'custom' && (
-                  <div className="connector-field-row">
-                    <label className="connector-field">
-                      <span>IMAP 服务器</span>
-                      <input
-                        value={customHost}
-                        placeholder="imap.school.edu.cn"
-                        onChange={(event) => setCustomHost(event.target.value)}
-                      />
-                    </label>
-                    <label className="connector-field is-narrow">
-                      <span>端口</span>
-                      <input
-                        value={customPort}
-                        inputMode="numeric"
-                        onChange={(event) => setCustomPort(event.target.value)}
-                      />
-                    </label>
-                  </div>
-                )}
-
-                {preset && <p className="connector-hint">{preset.hint}</p>}
-              </div>
+              <EmailConnectForm presets={view?.emailPresets ?? []} disabled={busy === 'email-test'}
+                onConnect={input => void connectEmail(input)}/>
             ) : dialog === 'feishu' ? (
               <div className="connector-form">
                 <ol className="connector-steps">
@@ -444,12 +367,11 @@ export default function ConnectorsSection(): React.ReactElement {
                 取消
               </button>
               <button
-                type="button"
+                type={dialog === 'email' ? 'submit' : 'button'}
+                form={dialog === 'email' ? 'connect-email' : undefined}
                 className="btn btn-primary btn-sm"
                 disabled={busy === 'email-test' || busy === 'feishu-test' || busy === 'feed-add'}
-                onClick={() =>
-                  void (dialog === 'email' ? connectEmail() : dialog === 'feishu' ? connectFeishu() : addFeed())
-                }
+                onClick={dialog === 'email' ? undefined : () => void (dialog === 'feishu' ? connectFeishu() : addFeed())}
               >
                 {busy === 'email-test' || busy === 'feishu-test' || busy === 'feed-add'
                   ? dialog === 'feed'

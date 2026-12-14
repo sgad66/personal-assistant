@@ -2,7 +2,7 @@ import React from 'react'
 
 export type IconName =
   | 'book' | 'pixelCalendar' | 'orbit' | 'mini' | 'crt' | 'pencil' | 'checkCircle'
-  | 'community' | 'heart' | 'bookmark' | 'copy' | 'code' | 'download'
+  | 'community' | 'heart' | 'bookmark' | 'copy' | 'code' | 'download' | 'mail'
   | 'friends' | 'search' | 'smile' | 'panel' | 'muted' | 'attach' | 'reply' | 'thumbtack'
   | 'today'
   | 'spark'
@@ -63,6 +63,8 @@ export default function Icon({ name, size = 20, strokeWidth = 1.7, className }: 
   }
 
   switch (name) {
+    case 'mail':
+      return <svg {...common}><rect x="2" y="4.5" width="20" height="15" rx="2.5"/><path d="m3 6 8 6a1.7 1.7 0 0 0 2 0l8-6"/></svg>
     case 'book':
       return <svg {...common}><path d="M12 7Q9 4 2 4v14q7 0 10 3 3-3 10-3V4q-7 0-10 3zm0 0v14"/></svg>
     case 'orbit':

@@ -2,15 +2,15 @@
 
 ## 最新检查点
 
-- 2026-12-14 03:06 北京时间 · 录入排障，personal-assistant-main / main / 52ae4be，基准 0199ae5。A1–A8 完成，验收为窄窗确认和来源可用、截止及跨日准确、文字与截图区分查询和录入。技术入口见 ARCHITECTURE 对话行及 DECISIONS A1–A5。保留专注改动。仓库定时同步至 52ae4be，最后的图片筛选、否定语义、相应测试及开发记录以 git status 为准，未手动提交推送。
-- `npm run typecheck`、`npm run build`、`npm test -- --maxWorkers=4 --minWorkers=1`（143 文件 1126 项）、`npm run e2e`（17 项）、`python -I -B -X utf8 tests/python/test_media_ocr.py`（3 项）及本轮路径空白检查通过。已修正测试替身缺失错误码，并在整段回复显示后检查教室。
-- %TEMP%/pa-input-0199ae5/compare.html 可离线核对 8 组截图。隔离 Electron 三主题 14 个状态无整页横溢，重启后 3 项日程与 5 次查询一致。实测两批 29 条文字、9 图自动和 3 图强制视觉，能指定第二张、缩放并高亮来源，4 选 3 后仅保存勾选项且均有原图和坐标。日志见同目录 verified-*.log、auto-improved.log、vl-improved.log。
-- 临时模型、运行时和联接已清除，原有 OCR 运行时复验通过。无在途操作、阻塞或本轮待办。未测真实私人素材、云端服务或安装包。后续启动应用需完全退出旧主进程再打开，重跑视觉实测需重新准备隔离模型。
+- 2026-12-14 09:03 北京时间 · 邮件监测 E1–2，见 D16 和 ARCHITECTURE 监控站。personal-assistant-main / main / e18c78c，保留并行高德 M1–3。修改该行邮件与监控模块、Icon、ConnectorsSection、tests/integration/connectors.spec.ts 和开发记录，未手动提交推送。monitor-station 8 项通过，替换 Vitest 不支持的断言后单跑 connectors 8 项通过。E3 准备 npm run typecheck、npm run build、全量单测和隔离桌面监控流程，日志 %TEMP%/pa-station-mail-e18c78c/。Browser plugin not available，使用项目 Playwright。未测真实邮箱，无阻塞。
+- 2026-12-14 08:59 北京时间 · 高德步行密钥 M1–3。personal-assistant-main / main / e18c78c，接手时工作树干净，保留并行邮件改动及原桌面进程。原版只查环境变量，本机未设。M1–2 已更新 D11、架构所列主进程与路线页、shared 契约、preload、README、开发记录和 tests/integration/amap-key.spec.ts。未手动提交推送。
+- 09:03 · M3。定向 amap-key context-travel 12 项、build、typecheck、npm run e2e -- tests/e2e/context-assistant.spec.ts 2 项通过。Browser plugin not available，项目 Playwright 隔离 Windows 系统加密、重启、模拟查询和手填通过。首次类型和全量测试只在并行邮件测试断言上失败，邮件会话已修复，类型复跑通过。日志与截图在 %TEMP%/pa-amap-e18c78c/。
+- 09:04 · 模拟高德请求的新增用例在旧构建复现城市框回车触发 3 次调用，见 enter-before.log。改为仅同意按钮触发，处理旧 preload 取配置失败。准备重新执行 npm run build、npm run typecheck、npm test -- --maxWorkers=4 --minWorkers=1 及上述 e2e，日志 build-final、type-final、all-final、desktop-final。未使用真实 Key 或私人资料。
 
 ## 近期里程碑
 
+- e18c78c · 录入排障 A1–8 完成。类型、构建、1126 项测试、17 项桌面测试与 3 项 OCR 测试通过。对照见 %TEMP%/pa-input-0199ae5/compare.html。
 - 3ccddb7 · F37–38 专注 UI 和收尾测试已同步，三主题 54 状态及 24 组对照见该提交检查点、D18 和 %TEMP%/pa-focus-ui-a688a0/compare.html。
 - ce2027f · 产品方向梳理。校园实验可串联原通知、执行和交付，可探索新版通知差异与基于实耗的空档推演。仅为建议，待选定方向后从 `DeliveryCheck.tsx` 和 `focus-progress.ts` 评估。
 - 241d24e · F36 经典和星云恢复人物静止、环境动态，像素继续动。12 对影片与海报同 7240aa9，解码与 1054 项测试见 5510620 检查点。
 - 0199ae5 · 合并 35a906c 的周日程反馈、监控站、交付检查、专注接续和复盘。类型、构建与 1054 项测试通过。
-- ea6a6a0 · 字体预设 T1–3，入口见 D17。三主题、窄屏、浮窗及重启验证见 c157862 的检查点。

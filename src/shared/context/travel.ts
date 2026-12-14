@@ -22,6 +22,11 @@ export interface MapQuery {
   city: string
 }
 
+export interface AmapKeyStatus {
+  source: 'local' | 'environment' | 'none' | 'unreadable'
+  canSave: boolean
+}
+
 export interface Errand {
   id: string
   title: string

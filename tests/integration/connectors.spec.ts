@@ -10,6 +10,8 @@ const mocks = vi.hoisted(() => ({
   closeEmail: vi.fn(),
   search: vi.fn(),
   fetchOne: vi.fn(),
+  fetchAll: vi.fn(),
+  uidNext: 1,
   register: vi.fn(),
   start: vi.fn(),
   closeFeishu: vi.fn(),
@@ -18,7 +20,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('imapflow', () => ({
   ImapFlow: class {
-    mailbox = { uidNext: 1 }
+    mailbox = { uidNext: mocks.uidNext }
     connect = async () => {}
     on = () => {}
     getMailboxLock = mocks.lock
@@ -26,6 +28,7 @@ vi.mock('imapflow', () => ({
     close = mocks.closeEmail
     search = mocks.search
     fetchOne = mocks.fetchOne
+    fetchAll = mocks.fetchAll
   }
 }))
 
@@ -54,6 +57,7 @@ describe('消息连接器', () => {
 
   beforeEach(() => {
     vi.resetAllMocks()
+    mocks.uidNext = 1
     dir = mkdtempSync(join(tmpdir(), 'pa-connectors-'))
     service = new ConnectorService({ userDataDir: dir, ingest, emailPollMs: 100 })
   })
@@ -67,6 +71,95 @@ describe('消息连接器', () => {
 
   const email = { provider: 'qq', email: 'test@example.com', password: 'test-token' }
   const feishu = { appId: 'cli_test', appSecret: 'test-token' }
+
+  it('监控站新增邮箱从当前 UID 开始，单独和整站检查只读新邮件摘要，重启后不重复通知', async () => {
+    vi.useFakeTimers()
+    mocks.uidNext = 51
+    mocks.lock.mockResolvedValue({ release: vi.fn() })
+    mocks.search.mockResolvedValue([52, 50, 51])
+    mocks.fetchAll.mockResolvedValue([
+      { uid: 52, envelope: { subject: '会议安排', from: [{ name: '办公室' }] }, internalDate: new Date(23456) },
+      { uid: 51, envelope: { from: [{ address: 'test@example.org' }] } }
+    ])
+    service.start()
+    expect((await service.connectEmail({ ...email, stationOnly: true })).ok).toBe(true)
+    await vi.advanceTimersByTimeAsync(15 * 60_000)
+    expect(mocks.search).not.toHaveBeenCalled()
+    await service.checkFeeds('missing')
+    expect(mocks.search).not.toHaveBeenCalled()
+    const result = await service.checkFeeds('email')
+    expect(result.ok).toBe(true)
+    expect(mocks.search).toHaveBeenCalledWith({ uid: '51:*' }, { uid: true })
+    expect(mocks.fetchAll).toHaveBeenCalledWith([51, 52], { uid: true, envelope: true, internalDate: true }, { uid: true })
+    expect(mocks.fetchOne).not.toHaveBeenCalled()
+    expect(ingest).not.toHaveBeenCalled()
+    expect(result.view.stationUnread).toBeTruthy()
+    expect(result.view.emailUpdates).toMatchObject([
+      { subject: '会议安排', sender: '办公室', time: 23456 },
+      { subject: '（无主题）', sender: 'test@example.org' }
+    ])
+    expect(JSON.stringify(result.view)).not.toContain(email.password)
+    service.markStationSeen(result.view.stationUnread)
+    service.stop()
+    service = new ConnectorService({ userDataDir: dir, ingest })
+    const next = await service.checkFeeds()
+    expect(next.ok).toBe(true)
+    expect(next.view.stationUnread).toBeUndefined()
+    expect(next.view.emailUpdates).toEqual(result.view.emailUpdates)
+    expect(mocks.fetchAll).toHaveBeenCalledTimes(1)
+    expect(mocks.search).toHaveBeenLastCalledWith({ uid: '53:*' }, { uid: true })
+  })
+
+  it('定时检查失败可重试，批量新邮件只保留最近 20 封，合并提醒不带主题', async () => {
+    vi.useFakeTimers()
+    service.stop()
+    const onStationUpdate = vi.fn()
+    service = new ConnectorService({ userDataDir: dir, ingest, onStationUpdate })
+    mocks.lock.mockResolvedValue({ release: vi.fn() })
+    mocks.search.mockRejectedValueOnce(new Error('timeout')).mockResolvedValue(Array.from({ length: 25 }, (_, i) => i + 1))
+    mocks.fetchAll.mockImplementation(async (uids: number[]) => uids.map(uid => ({ uid, envelope: { subject: '主题' + uid } })))
+    await service.connectEmail({ ...email, stationOnly: true })
+    service.setStation({ intervalMinutes: 15, notification: 'app' })
+    service.start()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(service.view().items[0]).toMatchObject({ state: 'error', lastError: expect.stringContaining('服务器') })
+    expect(onStationUpdate).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(15 * 60_000)
+    expect(service.view().items[0]).toMatchObject({ state: 'on', received: 25 })
+    expect(service.view().emailUpdates).toHaveLength(20)
+    expect(service.view().emailUpdates?.[0].subject).toBe('主题25')
+    expect(onStationUpdate).toHaveBeenCalledOnce()
+    expect(onStationUpdate).toHaveBeenCalledWith('app', '收到 25 封新邮件')
+    expect(ingest).not.toHaveBeenCalled()
+    await service.disconnect('email')
+    expect(service.view().emailUpdates).toEqual([])
+    await vi.advanceTimersByTimeAsync(15 * 60_000)
+    expect(mocks.search).toHaveBeenCalledTimes(2)
+  })
+
+  it('既有收件箱轮询可与整站查询共享，新邮件只接入一次，断开后丢弃在途结果', async () => {
+    vi.useFakeTimers()
+    mocks.lock.mockResolvedValue({ release: vi.fn() })
+    mocks.search.mockResolvedValue([1])
+    mocks.fetchOne.mockResolvedValue({ source: Buffer.from('1') })
+    await service.connectEmail(email)
+    const checked = await service.checkFeeds()
+    expect(checked.view.emailUpdates).toHaveLength(1)
+    expect(JSON.stringify(checked.view)).not.toContain('正文')
+    expect(mocks.search).toHaveBeenCalledOnce()
+    expect(ingest).toHaveBeenCalledOnce()
+    service.markStationSeen(checked.view.stationUnread)
+    mocks.search.mockResolvedValue([2])
+    let finish!: (result: unknown) => void
+    mocks.fetchOne.mockReturnValue(new Promise(resolve => { finish = resolve }))
+    await vi.advanceTimersByTimeAsync(100)
+    await service.disconnect('email')
+    finish({ source: Buffer.from('2') })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(service.view().stationUnread).toBeUndefined()
+    expect(ingest).toHaveBeenCalledOnce()
+    expect(service.view().emailUpdates).toEqual([])
+  })
 
   it('从空邮箱的新邮件开始收取，UID 失败后从该封重试，分批按序收完', async () => {
     vi.useFakeTimers()

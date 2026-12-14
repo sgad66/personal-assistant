@@ -168,6 +168,8 @@ const api: PaBridge = {
       ipcRenderer.invoke(IPC_CHANNELS.agentReadMedia, mediaId) as Promise<ReadMediaResponse | null>
   },
   schedule: {
+    amapKeyStatus: () => ipcRenderer.invoke(IPC_CHANNELS.amapKeyStatus),
+    setAmapKey: key => ipcRenderer.invoke(IPC_CHANNELS.setAmapKey, key),
     route: input => ipcRenderer.invoke(IPC_CHANNELS.travelRoute, input),
     suggestPlace: title => ipcRenderer.invoke(IPC_CHANNELS.travelPlace, title),
     bookTrip: input => ipcRenderer.invoke(IPC_CHANNELS.travelCreate, input),

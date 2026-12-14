@@ -182,7 +182,9 @@ npm run test:watch
 2. 选中目的日程，填起点、沿途地点和直接步行时间。手填模式把途经点视为就在路上。同一目的地只保留一条常用路线。保存后，出发前 45 分钟内有可行方案时，首页会显示提示。
 3. 顺路卡合并同一地点的待办，列出步行、绕行和办理时间。确认后，新建一条带清单和提醒的出发日程，办完仍需手动勾选。目的日程另有变动时，请从「已安排的出发清单」核对提醒。
 
-可选的高德模式从主进程环境变量 `PA_AMAP_KEY` 读取 Web 服务密钥。重启应用后填写城市和具体地名，点「同意查询并保存路线」才会发送这些地点。应用调用[地理编码](https://lbs.amap.com/api/webservice/guide/api/georegeo)及[步行路径规划](https://lbs.amap.com/api/webservice/guide/api/direction)，在本机按路线附近 200 米筛选，往返绕行按每分钟 75 米估算。路线会留在本机，路况或起点变化时请重新查询。
+如需自动估算步行时间，在「常用路线 → 高德步行」粘贴[高德 Web 服务 Key](https://lbs.amap.com/api/webservice/create-project-and-key)，点「保存 Key」后即可查询。Key 由系统加密保存在本机，可在同处更换或移除。系统加密不可用时不保存。没有本机记录时沿用主进程环境变量 `PA_AMAP_KEY`。没有 Key 也可手填路线。
+
+保存 Key 不联网。填写城市和具体地名，点「同意查询并保存路线」才会把这些地点发给高德并验证 Key。应用调用[地理编码](https://lbs.amap.com/api/webservice/guide/api/georegeo)及[步行路径规划](https://lbs.amap.com/api/webservice/guide/api/direction)，在本机按路线附近 200 米筛选，往返绕行按每分钟 75 米估算。路线会留在本机，路况或起点变化时请重新查询。
 
 #### 联动调整
 

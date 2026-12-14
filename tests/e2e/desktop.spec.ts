@@ -153,6 +153,79 @@ test('监控站校验公众号地址，按全称监控 GitHub，切换通知并�
   })
 })
 
+test('监控站独立添加邮箱、检查新邮件、展开摘要和确认断开', async () => {
+  await withDesktop(async (page, app) => {
+    // 仅替换隔离主进程的 IMAP 网络操作，保留表单、IPC、存储和监控站调度。
+    await app.evaluate(({ app }) => {
+      const load = process.getBuiltinModule('module').createRequire(app.getAppPath() + '/package.json')
+      const { ImapFlow } = load('imapflow')
+      let uid = 40
+      Object.assign(ImapFlow.prototype, {
+        async connect(this: { mailbox: { uidNext: number } }) { this.mailbox = { uidNext: 41 } },
+        async getMailboxLock() { return { release() {} } },
+        async search() { return uid === 40 ? [++uid] : [++uid, ++uid, ++uid] },
+        async fetchAll(ids: number[]) {
+          const subjects = ['春季讲座报名确认', '图书馆预约成功', '课程资料已更新', '本周组会安排']
+          return ids.map(id => ({ uid: id, envelope: { subject: subjects[id - 41], from: [{ name: '校园通知' }] } }))
+        },
+        async logout() {}
+      })
+    })
+    const errors: string[] = []
+    page.on('console', msg => {
+      if (['error', 'warning'].includes(msg.type()) && !msg.location().url.includes('fonts.')) errors.push(msg.text())
+    })
+    await page.setViewportSize({ width: 1280, height: 940 })
+    await page.evaluate(() => localStorage.setItem('pa-ui-style-v1', 'classic'))
+    await page.reload()
+    await expect(page).toHaveTitle('AI 日程助手')
+    await expect(page).toHaveURL(/^file:.*index\.html/)
+    await page.locator('.side-pages [data-page="station"]').click()
+    const station = page.locator('.station')
+    const mail = station.getByRole('region', { name: '邮件监测' })
+    const add = mail.getByRole('button', { name: '添加邮箱', exact: true })
+    const shot = async (name: string) => {
+      await expect(page.locator('vite-error-overlay,.fatal-screen')).toHaveCount(0)
+      expect(await station.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+      if (process.env.PA_TEST_SCREENSHOTS) await page.screenshot({
+        animations: 'disabled', path: join(process.env.PA_TEST_SCREENSHOTS, name + '.png')
+      })
+    }
+    await expect(add).toHaveAttribute('aria-expanded', 'false')
+    await shot('station')
+    await add.click()
+    await expect(station.locator('form')).toHaveCount(1)
+    await mail.getByLabel('邮箱类型').selectOption('custom')
+    await expect(mail.getByLabel('端口')).toHaveValue('993')
+    await mail.getByLabel('邮箱地址').fill('student@example.org')
+    await mail.getByLabel('IMAP 服务器').fill('imap.example.org')
+    await shot('custom')
+    await page.setViewportSize({ width: 420, height: 820 })
+    await mail.getByRole('button', { name: '连接邮箱' }).scrollIntoViewIfNeeded()
+    await shot('narrow')
+    await mail.getByLabel('授权码 / 应用密码').fill('test-only')
+    await mail.getByRole('button', { name: '连接邮箱' }).click()
+    await expect(mail.getByText('已连接')).toBeVisible()
+    await expect(mail.locator('form')).toHaveCount(0)
+    await mail.getByText('检查新邮件').click()
+    await expect(mail.getByText('春季讲座报名确认')).toBeVisible()
+    await page.setViewportSize({ width: 1280, height: 940 })
+    await station.getByText('立即监测').click()
+    await expect(mail.getByText('本周组会安排')).toBeVisible()
+    await mail.getByText('查看最近 4 封').click()
+    await expect(mail.locator('article')).toHaveCount(4)
+    await mail.scrollIntoViewIfNeeded()
+    await shot('connected')
+    await mail.getByRole('button', { name: '断开邮箱' }).click()
+    await mail.getByText('取消').click()
+    await mail.getByRole('button', { name: '断开邮箱' }).click()
+    await mail.getByText('确认断开邮箱').click()
+    await expect(add).toBeVisible()
+    await expect(mail.locator('article')).toHaveCount(0)
+    expect(errors).toEqual([])
+  })
+})
+
 test('简约首页输入框独占一行，卡片和展开面板不被挤压', async () => {
   await withDesktop(async page => {
     await page.evaluate(() => {
