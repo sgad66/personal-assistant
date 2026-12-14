@@ -1,4 +1,5 @@
-.app-shell:has(> .ob-layer) .app-main > .page {
+.app-shell:has(> .ob-layer) .app-main > .page,
+body:has(> .page-guide[open], > .guide-tour[open]) .app-main > .page {
   /* 定位高亮框时已取到控件最终位置，避免切页动画带来的偏移。 */
   animation-duration: 0s;
 }

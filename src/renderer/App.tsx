@@ -5,6 +5,9 @@ import AgentPage from './pages/AgentPage'
 import FocusPage from './pages/FocusPage'
 import GoalsPage from './pages/GoalsPage'
 import MorePage from './pages/MorePage'
+import PluginsPage from './pages/PluginsPage'
+import { HomeWidgets } from './components/PluginTools'
+import { syncPlugins, usePluginColors } from './stores/plugin-store'
 import { WeatherNotice } from './context/Weather'
 import { useWeatherMonitor } from './stores/weather-store'
 import { HomePlanning } from './context/ContextNotice'
@@ -103,6 +106,7 @@ export default function App(): React.ReactElement {
   const fontPreset = usePreferencesStore((state) => state.fontPreset)
   const closeToTray = usePreferencesStore((state) => state.closeToTray)
   const navPosition = usePreferencesStore((state) => state.navPosition)
+  usePluginColors()
 
   const bodyRef = useRef<HTMLDivElement>(null)
   const [inFocus, setInFocus] = useState(false)
@@ -157,10 +161,14 @@ export default function App(): React.ReactElement {
     const api = window.pa.connectors
     let initial = true
     void api.getView().then(view => {
-      if (initial) setStationUnread(view.stationUnread)
+      if (initial) {
+        syncPlugins(view)
+        setStationUnread(view.stationUnread)
+      }
     }).catch(() => {})
     const offChanged = api.onChanged(view => {
       initial = false
+      syncPlugins(view)
       setStationUnread(view.stationUnread)
       if (view.station?.notification !== 'app') setStationPopup('')
     })
@@ -436,6 +444,7 @@ export default function App(): React.ReactElement {
           />
           <PageDraft.Provider value={pageDraft}>
             <div className="app-main">
+              {page === 'home' && <HomeWidgets/>}
               {page === 'home' && <HomePlanning>
                 {uiStyle === 'nebula' ? <NebulaHome onOpenSettings={() => setSettingsOpen(true)} /> : <HomePage />}
               </HomePlanning>}
@@ -447,6 +456,7 @@ export default function App(): React.ReactElement {
               {page === 'station' && <MonitorPage />}
               {page === 'community' && <CommunityPage />}
               {page === 'more' && <MorePage />}
+              {page === 'plugins' && <PluginsPage />}
               {page === 'board' && <HomePlanning showNotice={false}>
                 <BoardPage onOpenSettings={() => setSettingsOpen(true)} />
               </HomePlanning>}

@@ -4,6 +4,7 @@ import { useScheduleStore } from '../stores/schedule-store'
 import EventForm from './EventForm'
 import Icon from './Icon'
 import DrawerLayer from './DrawerLayer'
+import PageHelp from './PageHelp'
 
 interface CreateEventDrawerProps {
   readonly startAt: number
@@ -20,6 +21,7 @@ export default function CreateEventDrawer({ startAt, onClose, onCreated }: Creat
       <aside className="event-drawer">
         <header className="drawer-head">
           <h2 className="drawer-title">手动新建日程</h2>
+          <PageHelp topic="newEvent"/>
           <button type="button" className="icon-button" onClick={onClose} disabled={creating} aria-label="关闭新建日程">
             <Icon name="close" size={18} />
           </button>

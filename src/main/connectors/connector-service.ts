@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { dirname } from 'node:path'
 import * as Lark from '@larksuiteoapi/node-sdk'
 import { ImapFlow } from 'imapflow'
+import { friendlyImapError } from './email-errors'
 import { simpleParser } from 'mailparser'
 import {
   CONNECTOR_NAMES,
@@ -27,6 +28,9 @@ import type { FeedUpdate, StationSettings, WechatArticle, WechatLatest, WeReadAc
 import { WeRead, isWeReadAccount } from './weread'
 import { WeReadSessionStore } from './weread-session'
 import { WebsiteMonitor, type WebsiteRuntime } from './website-monitor'
+import { queryPlugin, restorePlugins, type InstalledPlugin } from './monitor-plugin'
+import { collectSuggestions, prepareAnyPlugin, putExtension, restoreExtensions, runExtension, type InstalledExtension } from './extensions'
+import type { MonitorChange } from '@shared/plugins'
 import { isSafeFetchUrl } from '@shared/web/rules'
 import type { Incoming } from '../concierge/inbox'
 import { fetchPublicUrl, readLimitedText } from '../web/public-fetch'
@@ -112,6 +116,8 @@ interface StoredState {
   email?: EmailConfig
   feishu?: FeishuConfig
   feeds?: FeedConfig[]
+  plugins?: InstalledPlugin[]
+  extensions?: InstalledExtension[]
 }
 
 interface FeishuSender {
@@ -195,9 +201,12 @@ export class ConnectorService {
     if (!existsSync(this.filePath)) return { version: 1, feeds: [] }
     try {
       const raw = JSON.parse(readFileSync(this.filePath, 'utf-8')) as Partial<StoredState>
+      const plugins = restorePlugins(raw.plugins)
       return {
         version: 1,
         station: stationSettings(raw.station),
+        plugins,
+        extensions: restoreExtensions(raw.extensions, plugins),
         stationUnread: typeof raw.stationUnread === 'string' ? raw.stationUnread : undefined,
         lastStationCheck: Number.isFinite(raw.lastStationCheck) ? raw.lastStationCheck : undefined,
         articles: Object.fromEntries(Object.entries(raw.articles ?? {}).filter(([, article]) =>
@@ -370,8 +379,7 @@ export class ConnectorService {
         lock.release()
       }
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error)
-      config.lastError = friendlyImapError(message)
+      config.lastError = friendlyImapError(error)
     } finally {
       if (client) await this.closeEmailClient(client)
     }
@@ -453,8 +461,7 @@ export class ConnectorService {
     } catch (error) {
       this.emailState = 'off'
       this.options.onChanged?.()
-      const message = error instanceof Error ? error.message : String(error)
-      return this.result(false, `连接失败：${friendlyImapError(message)}`)
+      return this.result(false, `连接失败：${friendlyImapError(error)}`)
     } finally {
       if (client) await this.closeEmailClient(client)
     }
@@ -668,6 +675,8 @@ export class ConnectorService {
     return {
       websites: this.websites?.view(), websiteWarning: this.websites?.warning,
       items, emailPresets: EMAIL_PRESETS, emailUpdates: email?.updates ?? [], feeds: feeds.map(toFeedView), weReadAccounts: this.accounts,
+      plugins: (this.state.plugins ?? []).map(({ code: _code, ...view }) => view),
+      extensions: (this.state.extensions ?? []).map(({ source: _source, ...view }) => view),
       station: this.station, stationUnread: this.state.stationUnread, articles: this.state.articles ?? {}
     }
   }
@@ -676,6 +685,73 @@ export class ConnectorService {
     if (!this.websites) return this.result(false, '请从系统托盘退出并重新启动助手，以启用网站监听。')
     const { ok, message } = this.websites.action(input)
     return this.result(ok, message)
+  }
+
+  exportPlugin(id: unknown): string {
+    const extension = this.state.extensions?.find(item => item.id === id)
+    if (extension) return extension.source
+    const plugin = this.state.plugins?.find(item => item.id === id)
+    if (!plugin) throw new Error('找不到此插件，请重新选择')
+    const { apiVersion, name, version, description, url, code } = plugin
+    const manifest = JSON.stringify({ apiVersion, id: plugin.id, name, version, description, url }).replaceAll('*/', '*\\/')
+    return '/* @monitor\n' + manifest + '\n*/\n' + code
+  }
+
+  async installPlugin(source: unknown, replace: unknown = false): Promise<ConnectorActionResult> {
+    let plugin: InstalledPlugin | InstalledExtension
+    try {
+      plugin = await prepareAnyPlugin(source)
+    } catch (error) {
+      return this.result(false, error instanceof Error ? error.message : '插件校验失败')
+    }
+    const plugins = this.state.plugins ?? []
+    const extensions = this.state.extensions ?? []
+    const previous = plugins.find(item => item.id === plugin.id) ?? extensions.find(item => item.id === plugin.id)
+    if (previous && replace !== true) return this.result(false, '此 ID 的插件已存在，请确认是否替换')
+    if (previous && ('type' in previous ? previous.type : 'monitor') !== ('type' in plugin ? plugin.type : 'monitor')) {
+      return this.result(false, '相同 ID 对应不同类型，请更换 ID 或先卸载旧插件')
+    }
+    if (previous) plugin.enabled = previous.enabled
+    if ('type' in plugin && previous && 'type' in previous && plugin.type === 'workflow') plugin.suggestions = previous.suggestions
+    const next = 'type' in plugin ? { extensions: putExtension(extensions, plugin) }
+      : { plugins: [plugin, ...plugins.filter(item => item !== previous)] }
+    if (!this.persist({ ...this.state, ...next })) return this.result(false, '无法保存插件，请检查资料目录权限')
+    return this.result(true, (previous ? '已替换插件 · ' : '已导入插件 · ') + plugin.name)
+  }
+
+  async runPlugin(id: unknown, input: unknown) {
+    const plugin = this.state.extensions?.find(item => item.id === id)
+    if (!plugin) throw new Error('找不到此插件')
+    const result = await runExtension(plugin, input, this.clock())
+    if (!this.state.extensions?.includes(plugin)) throw new Error('插件已更改，请重试')
+    return result
+  }
+
+  dismissSuggestion(id: unknown, suggestionId: unknown): void {
+    const extensions = this.state.extensions ?? []
+    const plugin = extensions.find(item => item.id === id && item.type === 'workflow')
+    if (!plugin?.suggestions?.some(s => s.id === suggestionId)) return
+    // A station check may still be running against this same workflow instance.
+    const previous = plugin.suggestions
+    plugin.suggestions = previous.filter(s => s.id !== suggestionId)
+    if (!this.persist({ ...this.state })) {
+      plugin.suggestions = previous
+      throw new Error('无法移除草稿，请检查资料目录权限')
+    }
+  }
+
+  managePlugin(id: unknown, action: unknown): ConnectorActionResult {
+    const plugins = this.state.plugins ?? []
+    const extensions = this.state.extensions ?? []
+    const current = plugins.find(item => item.id === id) ?? extensions.find(item => item.id === id)
+    if (!current) return this.result(false, '找不到此插件')
+    if (action !== 'pause' && action !== 'resume' && action !== 'remove') return this.result(false, '未知插件操作')
+    const next = 'type' in current
+      ? { extensions: action === 'remove' ? extensions.filter(p => p !== current) : putExtension(extensions, { ...current, enabled: action === 'resume' }) }
+      : { plugins: action === 'remove' ? plugins.filter(item => item !== current)
+        : plugins.map(item => item === current ? { ...item, enabled: action === 'resume' } : item) }
+    if (!this.persist({ ...this.state, ...next })) return this.result(false, '无法保存更改，请检查资料目录权限')
+    return this.result(true, { pause: '已暂停', resume: '已启用', remove: '已卸载' }[action] + ' · ' + current.name)
   }
 
   addFeed(input: unknown): ConnectorActionResult {
@@ -766,11 +842,12 @@ export class ConnectorService {
   async checkFeeds(id?: unknown, scheduled = false): Promise<ConnectorActionResult> {
     if (this.stationChanges || this.disposed) return this.result(false, '正在监测，请稍候')
     const feeds = (this.state.feeds ?? []).filter(feed => id === undefined || feed.id === id)
+    const plugins = (this.state.plugins ?? []).filter(plugin => plugin.enabled && (id === undefined || id === 'plugin:' + plugin.id))
     const accounts = id === undefined && this.weRead.connected ? this.accounts : []
     const email = id === undefined || id === 'email' ? this.state.email : undefined
     // Websites have per-source timers. Only the manual full check includes them.
     const websites = !scheduled && this.websites?.has(id) ? this.websites : undefined
-    if (!feeds.length && !accounts.length && !email && !websites) {
+    if (!feeds.length && !accounts.length && !email && !websites && !plugins.length) {
       return this.result(false, id === undefined ? '请先添加监控源，或点击「查询最新推文」登录微信读书' : '未找到该监控源')
     }
     const changes: string[] = []
@@ -779,6 +856,36 @@ export class ConnectorService {
     try {
       const mailCheck = email && this.syncEmail(email)
       const webCheck = websites?.check(id, changes)
+      const pluginChanges: MonitorChange[] = []
+      const workflows = this.state.extensions?.filter(p => p.enabled && p.type === 'workflow') ?? []
+      for (const plugin of plugins) {
+        if (this.disposed || !this.state.plugins?.includes(plugin)) continue
+        try {
+          const items = await queryPlugin(plugin)
+          if (this.disposed || !this.state.plugins?.includes(plugin)) continue
+          if (plugin.lastSyncAt !== undefined) {
+            for (const item of items) {
+              const old = plugin.items.find(previous => previous.id === item.id)
+              if (!old || old.title !== item.title || old.link !== item.link) {
+                changes.push(plugin.name + ' · ' + item.title)
+                pluginChanges.push({ source: plugin.name, title: item.title, link: item.link })
+              }
+            }
+          }
+          plugin.items = items
+          plugin.lastSyncAt = this.clock()
+          delete plugin.lastError
+        } catch (error) {
+          if (!this.state.plugins?.includes(plugin)) continue
+          failed++
+          plugin.lastError = error instanceof Error ? error.message : '插件监测失败'
+        }
+      }
+      for (const workflow of workflows) {
+        if (pluginChanges.length && !this.disposed && this.state.extensions?.includes(workflow)) {
+          await collectSuggestions(workflow, pluginChanges, this.clock())
+        }
+      }
       for (const feed of feeds) {
         if (this.disposed || !this.state.feeds?.includes(feed)) continue
         try {
@@ -811,7 +918,7 @@ export class ConnectorService {
       this.stationChanges = undefined
     }
     if (failed) return this.result(false, failed + ' 个来源检查失败，请查看对应来源的连接状态')
-    if (email && !feeds.length && !accounts.length && !websites) return this.result(true, changes[0] ?? '暂无新邮件')
+    if (email && !feeds.length && !accounts.length && !websites && !plugins.length) return this.result(true, changes[0] ?? '暂无新邮件')
     return this.result(true, changes.length ? '检测到 ' + changes.length + ' 条更新' : '监测完成')
   }
 
@@ -963,13 +1070,6 @@ function parseFeishuInput(input: unknown): { ok: true; value: FeishuConnectInput
   return { ok: true, value: { appId, appSecret } }
 }
 
-function friendlyImapError(message: string): string {
-  const text = message.toLowerCase()
-  if (/auth|login|invalid credentials|authenticationfailed/.test(text)) return '账号或授权码不正确（需要邮箱授权码，不是登录密码）'
-  if (/certificate|self signed|ssl|tls/.test(text)) return 'SSL 证书或加密方式不匹配，请检查端口（一般是 993）'
-  if (/timeout|etimedout|econnrefused|enotfound/.test(text)) return '连不上邮件服务器，请检查网络或服务器地址'
-  return message
-}
 
 function htmlToText(html: string): string {
   return html

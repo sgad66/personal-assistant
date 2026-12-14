@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
+import { PluginTools } from '../PluginTools'
 import { DOCUMENT_ACCEPT, readChatAttachment } from '../../chat-attachment'
 import { LIMITS } from '@shared/schemas'
 import { noteText, personalNotes, localNotes } from '@shared/delivery-notes'
 import type { DeliveryNote } from '@shared/ipc-contracts'
 import Icon from '../Icon'
+import PageHelp from '../PageHelp'
 import { refreshChecklist, type Delivery, type Material } from './delivery-check-data'
 
 const reviewLabels = { missing: '正文未找到', manual: '需人工核对', found: '正文有依据' }
@@ -203,6 +205,7 @@ export default function DeliveryCheck({ initial, save }: {
       onCancel={event => { if (busy) event.preventDefault() }}>
       <header>
         <h3>交付检查</h3>
+        <PageHelp topic="delivery"/>
         <button type="button" className="delivery-icon" aria-label="关闭" disabled={busy} onClick={() => dialog.current?.close()}>
           <Icon name="close" size={19} />
         </button>
@@ -293,6 +296,7 @@ export default function DeliveryCheck({ initial, save }: {
         {(hasTasks || notes.length > 0 || !!source.trim()) && <section className="delivery-notes" aria-label="注意事项">
           <div className="delivery-heading">
             <h4><Icon name="bookmark" size={16} />注意事项</h4>
+            <PluginTools type="check" requirements={source} draft={draft}/>
             <button type="button" className="btn btn-ghost btn-sm" aria-expanded={draft !== undefined}
               onClick={() => changeDraft(draft === undefined ? '' : undefined)}>
               {draft === undefined ? '对照提交稿' : '移除提交稿'}

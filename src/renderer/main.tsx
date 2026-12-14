@@ -29,6 +29,7 @@ import './styles/workpages.css'
 import './styles/preferences.css'
 import './styles/classic-home-cover.css'
 import './styles/profile-nav.css'
+import './styles/page-help.css'
 import '@shared/ui/font-presets.css'
 
 const savedTheme = localStorage.getItem('pa-theme-v2')

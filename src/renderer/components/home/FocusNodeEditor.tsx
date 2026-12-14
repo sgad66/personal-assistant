@@ -1,5 +1,6 @@
 import React, { useLayoutEffect, useRef, useState } from 'react'
 import type { FocusGraph } from '@shared/focus-graph'
+import PageHelp from '../PageHelp'
 
 export default function FocusNodeEditor({ node, onClose, onSave, onRemove, onPick, error }: {
   readonly node: FocusGraph['nodes'][number]
@@ -23,7 +24,7 @@ export default function FocusNodeEditor({ node, onClose, onSave, onRemove, onPic
         event.preventDefault()
         if (title.trim() && detail.trim()) onSave({ ...node, title: title.trim(), detail: detail.trim() })
       }}>
-        <h3>编辑焦点</h3>
+        <div className="guide-heading"><h3>编辑焦点</h3><PageHelp topic="node"/></div>
         <label>
           标题
           <input value={title} required maxLength={24} onChange={(event) => setTitle(event.target.value)} />

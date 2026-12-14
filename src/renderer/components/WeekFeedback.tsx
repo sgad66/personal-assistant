@@ -3,6 +3,7 @@ import type { EventFeedback, WeekItem } from '@shared/domain/types'
 import { LIMITS } from '@shared/schemas'
 import { eventWhen } from '../schedule-display'
 import DrawerLayer from './DrawerLayer'
+import PageHelp from './PageHelp'
 import Icon from './Icon'
 
 const choices = [
@@ -69,6 +70,7 @@ function WeekFeedback({ item, onClose, onDetail }: {
       <aside className="event-drawer">
         <header className="drawer-head">
           <span className="drawer-caption">完成情况</span>
+          <PageHelp topic="feedback"/>
           <button type="button" className="icon-button" disabled={saving} onClick={onClose} aria-label="关闭反馈">
             <Icon name="close" size={18} />
           </button>

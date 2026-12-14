@@ -36,6 +36,7 @@ export async function fetchPublicUrl(
 
     const location = response.headers.get('location')
     await response.body?.cancel()
+    if (init.redirect === 'error') throw new Error('数据源发生重定向，请使用最终的 HTTPS 地址')
     if (!location || redirects >= MAX_REDIRECTS) throw new Error('订阅或网页重定向无效')
     target = new URL(location, url).href
   }

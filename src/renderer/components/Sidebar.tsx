@@ -9,6 +9,7 @@ import { usePixelStore } from '../pixel/pixel-store'
 import { skyModeOfHour } from '../pixel/sky-math'
 import Icon, { type IconName } from './Icon'
 import { Avatar } from '../profile/Avatar'
+import PageHelp from './PageHelp'
 
 interface SidebarProps {
   readonly page: Page
@@ -35,7 +36,7 @@ const NAV_ITEMS: readonly { page: NavTarget; label: string; icon: IconName; shor
   { page: 'more', label: '更多', icon: 'more', shortcut: 'Ctrl+5' }
 ]
 
-const SECONDARY_PAGES: readonly Page[] = ['board', 'memory', 'settings']
+const SECONDARY_PAGES: readonly Page[] = ['board', 'memory', 'settings', 'plugins']
 
 interface IndicatorBox {
   readonly left: number
@@ -85,6 +86,8 @@ export default function Sidebar({
   const navRef = useRef<HTMLElement>(null)
   const activeNavPage = SECONDARY_PAGES.includes(page) ? 'more' : page
   const vertical = usePreferencesStore((state) => state.navPosition === 'left')
+  const section = useNavigationStore(state => state.settingsSection)
+  const topic = page === 'settings' ? section : page
   const indicator = useNavIndicator(navRef, activeNavPage, uiStyle === 'classic' && !vertical)
   const go = (target: NavTarget): void => {
     if (target === 'focus') onEnterFocus()
@@ -109,7 +112,7 @@ export default function Sidebar({
   )
   const toggleLabel = pixel ? '切换白昼或星夜' : '切换深浅模式'
   return (
-    <header className={layout}>
+    <><header className={layout}>
       <div className={vertical ? 'side-brand profile-brand' : 'dock-brand app-topbar-brand profile-brand'}>
         <button type="button" className="profile-entry" title="个人主页 · 成就与回放" aria-label="个人主页"
           data-page="profile" aria-current={page === 'profile' ? 'page' : undefined} onClick={() => go('profile')}>
@@ -172,7 +175,9 @@ export default function Sidebar({
         <button type="button" className={toolClass} onClick={onShowMini} title="小窗模式" aria-label="打开右下角小窗">
           <Icon name="mini" size={17} />
         </button>
+        {!vertical && <PageHelp key={topic} topic={topic} placement="topbar"/>}
       </div>
     </header>
+    {vertical && <PageHelp key={topic} topic={topic} placement="corner"/>}</>
   )
 }

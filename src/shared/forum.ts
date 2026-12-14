@@ -1,6 +1,7 @@
 import { z } from 'zod'
+import { parsePluginFile } from './plugins'
 
-export const categories = ['过滤规则', '日程 Prompt', '悬浮球皮肤', '模型调优', 'AI 翻车日常'] as const
+export const categories = ['过滤规则', '日程 Prompt', '悬浮球皮肤', '模型调优', 'AI 翻车日常', '监控插件', '应用插件'] as const
 export type Category = typeof categories[number]
 export type Filter = Category | '全部' | '我的收藏'
 export type Sort = '最新' | '最热'
@@ -31,15 +32,22 @@ export function parseConfig(input: unknown): CommunityConfig {
   return parsed.data
 }
 
-export const postDraftSchema = z.object({
-  title: text(100), body: text(10000), category: z.enum(categories), configPayload: configSchema.optional()
+const draft = z.object({
+  title: text(100), body: text(10000), category: z.enum(categories), configPayload: configSchema.optional(),
+  pluginSource: z.string().optional(), bodyHtml: z.string().optional()
 }).strict()
+export const postDraftSchema = draft.refine(post => {
+  if (post.category !== '监控插件' && post.category !== '应用插件') return post.pluginSource === undefined
+  if (post.configPayload) return false
+  try { return (parsePluginFile(post.pluginSource).manifest.type === 'monitor') === (post.category === '监控插件') }
+  catch { return false }
+}, '请选择符合分类的插件文件')
 export type PostDraft = z.infer<typeof postDraftSchema>
 export const commentSchema = z.object({
   id: z.string(), author: text(60), body: text(1000), createdAt: z.number()
 })
 export type ForumComment = z.infer<typeof commentSchema>
-export const postSchema = postDraftSchema.extend({
+export const postSchema = draft.extend({
   id: z.string(), author: text(60), createdAt: z.number(), imageId: z.string().optional(),
   likes: z.number().int().nonnegative(), liked: z.boolean(),
   bookmarks: z.number().int().nonnegative(), bookmarked: z.boolean(), comments: z.array(commentSchema)

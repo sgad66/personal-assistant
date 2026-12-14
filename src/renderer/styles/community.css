@@ -107,6 +107,11 @@ html[data-ui-theme] .fw-search input:focus-visible { outline: none; }
 .fw-feed .fw-picture img { max-height: 204px; object-fit: cover; }
 .fw-attachment { margin-top: 14px; padding: 11px 13px; background: var(--fw-fill); border-radius: var(--r-md); overflow-wrap: anywhere; }
 .fw-attachment > .fw-row { flex-wrap: wrap; }
+.fw-plugin > p { margin: 10px 0 0; line-height: 1.6; }
+.fw-plugin > small { display: block; margin-top: 6px; user-select: text; }
+.fw-plugin .fw-config-actions { flex-wrap: wrap; }
+.fw-plugin-picker select { flex: 1 1 180px; min-width: 0; }
+.fw-fields .fw-plugin { margin-top: 0; }
 .fw-page .fw-config-title { text-align: left; min-width: 0; gap: 11px; justify-content: flex-start; }
 .fw-code-icon {
   display: inline-grid; place-items: center; width: 34px; height: 34px; flex: none;
@@ -194,7 +199,7 @@ html[data-ui-theme] .fw-search input:focus-visible { outline: none; }
 .fw-fields label { display: grid; gap: 6px; min-width: 0; font-weight: 550; }
 .fw-fields .fw-row { flex-wrap: wrap; }
 .fw-editor-head { display: grid; grid-template-columns: minmax(0,1fr) minmax(125px,29%); gap: 12px; }
-.fw-fields :is(input:not([hidden]),textarea,select), .fw-comment-form textarea, .orb-skin-select {
+.fw-fields :is(input:not([hidden]),textarea,select,.fw-body-editor), .fw-comment-form textarea, .orb-skin-select {
   display: block; width: 100%; min-width: 0; background: var(--fw-fill, var(--surface-2));
   border: var(--fw-edge,1px) solid var(--fw-line, var(--line-strong)); border-radius: var(--fw-control, var(--r-sm));
   color: var(--ink); font: inherit; font-weight: 400; padding: 9px 11px;
@@ -202,6 +207,21 @@ html[data-ui-theme] .fw-search input:focus-visible { outline: none; }
 .orb-skin-select { flex: none; width: auto; max-width: 48%; font-size: 13px; }
 .fw-fields select, .fw-fields input:not([hidden]) { height: 40px; }
 .fw-fields textarea, .fw-comment-form textarea { resize: vertical; line-height: 1.65; }
+.fw-format { gap: 3px; margin-bottom: 6px; }
+.fw-format > span { font-weight: 550; margin-right: 9px; }
+.fw-format button { width: 29px; height: 28px; font: 15px Arial, sans-serif; border-radius: var(--fw-control); }
+.fw-format button:hover { background: var(--fw-fill); }
+.fw-format button[aria-pressed=true] { color: var(--fw-brand); background: var(--accent-soft); }
+.fw-fields .fw-body-editor {
+  min-height: 120px; max-height: 36vh; line-height: 1.65; white-space: pre-wrap;
+  overflow: auto; resize: vertical; cursor: text; user-select: text; overflow-wrap: anywhere;
+}
+.fw-body-editor:focus { outline: 2px solid var(--fw-brand); outline-offset: 1px; }
+.fw-body-editor:empty::before { content: attr(data-placeholder); color: var(--fw-soft); pointer-events: none; }
+.fw-rich ul { list-style: disc; margin: 0; padding-inline-start: 1.5em; }
+.fw-rich li { display: list-item; }
+.fw-rich b, .fw-rich strong { font-weight: 700; }
+.fw-fields .fw-secondary[aria-expanded=true] { color: var(--fw-brand); border-color: currentColor; }
 .fw-fields option { background: var(--surface); }
 .fw-fields .fw-json-tools { margin-bottom: -9px; }
 .fw-json-tools label { margin-right: auto; }

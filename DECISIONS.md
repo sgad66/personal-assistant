@@ -35,6 +35,10 @@
 | WS | 网站用独立内存分区，禁用 Node 和 preload，后台限同源只读。通常升级 HTTPS。北邮 my 门户的 HTTPS 会关闭连接，仅经本人确认的指定 HTTP 列表允许例外，门户禁止脚本、表单和写请求，登录只允许跳转至北邮 HTTPS 统一认证。改源不迁移凭据。记录和目标站 Cookie 经系统加密存于本地用户目录，不进共享资料、同步、Git、云 AI 和日志。加密不可用不写入。网站窗口可见时阻止助手采集。各站独立计时，整站手动检查及通知沿用 D16。首轮建基线，匹配的新通知才用本机模型，待办须核对确认。 | `main/connectors/website-*` |
 | D17 | 字体偏好独立于主题，默认继承每个主题原有字族。四种可选方案组合本机中西文字体，样本和实际界面复用相同字族。代码与配置编辑保留等宽。 | `shared/ui/font-presets.css`、`renderer/font-presets.ts` |
 | D18 | 专注预览以时间与事项为主，自定义分钟和步骤按需显示。待办、续做和日程用原生对话框，避免列表把计时挤出画面。计时中以暂停和继续为主，浮窗入口移到左上，星云以轨道表达进度，保留无障碍进度值。 | `renderer/pages/FocusPage.tsx`、`renderer/styles/focus-*.css` |
+| D19 | 监控插件 v1 用带 JSON 清单的单个 .monitor.js。宿主只请求声明的公开 HTTPS 地址，拒绝跳转。QuickJS WASM 在独立 worker 中编译与运行，限制内存和时间，只传入响应文本和 URL，输出按记录契约校验。插件独立保存在 connectors.json，共用 D16 的调度、未读和通知。首轮建立基线，按 ID 比较标题和链接，失败保留旧结果。 | monitor-plugin、monitor-worker、connector-service |
+| D20 | 社群沿用本地帖子存储。监控插件附件只存单文件源码，和 JSON 配置互斥。按 ID 导出已安装插件时只取清单字段与代码，避免带出结果和状态。选择时在 QuickJS 编译，浏览不运行，安装沿用 D19 的确认和校验。跨设备可保存文件后自行转交。 | forum、connector-service、MonitorPluginImport |
+| D21 | 统一市场复用 D19 的运行隔离和 D20 的本地社群。保留监控文件格式，新脚本按固定类型接收最小输入，主题仅允许颜色。使用者逐条确认日程，AI 工具只能生成输入文字。市场不自动下载更新或发布。 | plugins、extensions、connector-service |
+| D22 | 小问号首屏仍展示本页原说明。位置引导只查找当前页面或所在弹窗可见的控件，按实际位置高亮，退出还原滚动。复用新手教程的画面，分开处理导航与完成标记，避免切页或丢失草稿。 | PageHelp、Spotlight、guide-locations |
 | W1 | 桌面周视图按 eventId 记录反馈。完成沿用管家 completedEvents，部分完成、未完成和说明存本机 concierge.eventFeedback。清除恢复为未反馈。与原备注、提醒和改期独立，说明不发给复盘模型。 | schedule-service、concierge/inbox、WeekFeedback |
 | AT | 个人页在本机按完成状态汇总，撤销后随来源移除。旧记录缺少时间时标明未知，不以截止时间代替。日程与同源待办按关联 ID 去重。根据时长和任务数估计难度，允许单独调整，避免回写业务记录。仅记录明确完成的独立专注步骤，关联待办的实耗归入对应待办。 | renderer/profile、main/services/completions |
 | AT 视图 | 两套视图共享筛选和记录标识，由记录实时生成网格。地形按顶点保留历次沉积高度和对应记录，回放时后来的峰体不会遮掉先前的地表。用 WebGL 2 绘制，缺少 WebGL 2 时用 Canvas 线框。按系统减弱动画设置跳过自动开场。头像缩放为 WebP 后随个人偏好存入本机 localStorage，空数据示例只存内存。 | renderer/profile、pages/ProfilePage |

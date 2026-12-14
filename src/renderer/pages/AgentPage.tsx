@@ -3,6 +3,7 @@ import type { AiChannelKind, InputPart } from '@shared/ipc-contracts'
 import { DEFAULT_CHANNEL_STATES, inputHintOf } from '@shared/ai/capability-gate'
 import { useNavigationStore } from '../stores/navigation-store'
 import { hasOpenModal } from '../modal'
+import { PluginTools } from '../components/PluginTools'
 import { useAgentStore, type RetryState } from '../stores/agent-store'
 import { useAppStore } from '../stores/app-store'
 import { useImportStore } from '../stores/import-store'
@@ -371,6 +372,7 @@ export default function AgentPage({ onOpenSettings }: AgentPageProps): React.Rea
           )}
         </div>
         <div className="page-top-actions agent-rail-actions">
+          <PluginTools type="ai"/>
           <button
             type="button"
             className="btn btn-primary btn-sm agent-rail-btn agent-new-chat-btn"

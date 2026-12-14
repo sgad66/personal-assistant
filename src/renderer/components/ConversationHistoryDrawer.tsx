@@ -3,6 +3,7 @@ import type { ConversationSummaryItemDto } from '@shared/ipc-contracts'
 import { DAY_MS, formatDateLabel, formatTime, startOfDay } from '@shared/time-kit'
 import Icon from './Icon'
 import DrawerLayer from './DrawerLayer'
+import PageHelp from './PageHelp'
 
 interface ConversationHistoryDrawerProps {
   readonly busy: boolean
@@ -63,6 +64,7 @@ export default function ConversationHistoryDrawer({
             <h2>历史对话</h2>
             <p className="history-drawer-sub">切换或新建对话不会影响日程、目标与长期记忆</p>
           </div>
+          <PageHelp topic="history"/>
           <button
             type="button"
             className="btn btn-quiet btn-sm history-drawer-close"

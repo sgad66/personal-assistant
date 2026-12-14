@@ -3,6 +3,8 @@ import { categories } from '@shared/forum'
 import { useForumStore } from '../../stores/forum-store'
 import Icon from '../Icon'
 import { ConfigAttachment } from './ConfigAttachment'
+import { PluginAttachment } from './PluginAttachment'
+import { cleanThoughtHtml } from '../home/thoughts'
 import { usePhoto } from './image'
 
 export function timeLabel(date: number) {
@@ -33,12 +35,15 @@ export function PostCard({ post, open, zoom, detail = false }: {
       <span className="fw-category">{post.category}</span>
     </header>
     <Heading>{detail ? post.title : <button onClick={() => open(false)}>{post.title}</button>}</Heading>
-    <p className="fw-body">{post.body}</p>
+    {post.bodyHtml
+      ? <div className="fw-body fw-rich" dangerouslySetInnerHTML={{ __html: cleanThoughtHtml(post.bodyHtml) }}/>
+      : <p className="fw-body">{post.body}</p>}
     {photo && <button className="fw-picture" aria-label="预览大图" onClick={() => zoom(photo)}>
       <img src={photo} alt={post.title} loading="lazy"/>
     </button>}
     {photo === '' && <small>图片暂时无法读取</small>}
     {post.configPayload && <ConfigAttachment payload={post.configPayload} detail={detail}/>}
+    {post.pluginSource && <PluginAttachment source={post.pluginSource}/>}
     <footer className="fw-row fw-actions">
       <button aria-label={post.liked ? '取消点赞' : '点赞'} aria-pressed={post.liked} onClick={() => interact(post.id, 'like')}>
         <Icon name="heart" size={17}/>{post.likes}

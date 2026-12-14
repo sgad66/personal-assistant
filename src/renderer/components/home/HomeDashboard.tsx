@@ -248,6 +248,7 @@ export default function HomeDashboard({
             return (
               <section
                 key={item.id}
+                data-widget={item.id}
                 className={`widget panel ${item.span === 2 ? 'is-wide' : ''} ${
                   editing ? 'is-editing' : ''
                 } ${dragging === item.id ? 'is-dragging' : ''} ${

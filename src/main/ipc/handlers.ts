@@ -1,3 +1,4 @@
+import { prepareAnyPlugin } from '../connectors/extensions'
 import { extractDocument } from '../providers/local-media'
 import { modelExcerpt } from '@shared/privacy'
 import { registerTravelHandlers } from './travel'
@@ -721,6 +722,15 @@ export function registerIpcHandlers(ctx: AppContext, mainContents?: () => Electr
   })
 
   ipcMain.handle(IPC_CHANNELS.connectorsGetView, () => ctx.connectors.view())
+  ipcMain.handle(IPC_CHANNELS.connectorsExportPlugin, (_event, id: unknown) => ctx.connectors.exportPlugin(id))
+  ipcMain.handle(IPC_CHANNELS.connectorsValidatePlugin, async (_event, source: unknown) => { await prepareAnyPlugin(source) })
+  ipcMain.handle(IPC_CHANNELS.connectorsRunPlugin, (_event, id: unknown, input: unknown) => ctx.connectors.runPlugin(id, input))
+  ipcMain.handle(IPC_CHANNELS.connectorsDismissSuggestion, (_event, id: unknown, suggestionId: unknown) =>
+    ctx.connectors.dismissSuggestion(id, suggestionId))
+  ipcMain.handle(IPC_CHANNELS.connectorsInstallPlugin, (_event, source: unknown, replace: unknown) =>
+    ctx.connectors.installPlugin(source, replace))
+  ipcMain.handle(IPC_CHANNELS.connectorsManagePlugin, (_event, id: unknown, action: unknown) =>
+    ctx.connectors.managePlugin(id, action))
 
   ipcMain.handle(IPC_CHANNELS.connectorsConnectEmail, (_event, input: unknown) =>
     ctx.connectors.connectEmail(input)

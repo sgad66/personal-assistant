@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import Icon from '../components/Icon'
+import PageHelp from '../components/PageHelp'
 import { useNavigationStore, type Panel } from '../stores/navigation-store'
 import { ShieldPanel } from './ShieldPanel'
 import { TripPanel } from './TripPanel'
@@ -21,6 +22,7 @@ export default function ToolDialog({ panel }: { panel: Panel }) {
     onClick={event => { if (event.target === ref.current) close() }}>
     <header>
       <h2>{titles[panel]}</h2>
+      <PageHelp topic={panel}/>
       <button type="button" className="icon-button" aria-label={'关闭' + titles[panel]} onClick={close}>
         <Icon name="close" size={18} />
       </button>

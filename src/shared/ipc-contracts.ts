@@ -312,6 +312,12 @@ export const IPC_CHANNELS = {
   screenshotsOpenFolder: 'screenshots:open-folder',
   screenshotsOpenArchiveFolder: 'screenshots:open-archive-folder',
   connectorsGetView: 'connectors:get-view',
+  connectorsExportPlugin: 'connectors:export-plugin',
+  connectorsRunPlugin: 'connectors:run-plugin',
+  connectorsDismissSuggestion: 'connectors:dismiss-suggestion',
+  connectorsValidatePlugin: 'connectors:validate-plugin',
+  connectorsInstallPlugin: 'connectors:install-plugin',
+  connectorsManagePlugin: 'connectors:manage-plugin',
   connectorsConnectEmail: 'connectors:connect-email',
   connectorsConnectFeishu: 'connectors:connect-feishu',
   connectorsAddFeed: 'connectors:add-feed',
@@ -1037,6 +1043,12 @@ export interface PaBridge {
     openArchiveFolder(): Promise<{ readonly opened: boolean }>
   }
   connectors: {
+    exportPlugin(id: string): Promise<string>
+    runPlugin(id: string, input: import('./plugins').PluginInput): Promise<import('./plugins').PluginResult>
+    dismissSuggestion(id: string, suggestionId: string): Promise<void>
+    validatePlugin(source: string): Promise<void>
+    installPlugin(source: string, replace: boolean): Promise<ConnectorActionResult>
+    managePlugin(id: string, action: 'pause' | 'resume' | 'remove'): Promise<ConnectorActionResult>
     getView(): Promise<ConnectorsView>
     connectEmail(input: EmailConnectInput): Promise<ConnectorActionResult>
     connectFeishu(input: FeishuConnectInput): Promise<ConnectorActionResult>

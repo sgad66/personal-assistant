@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { addDays, addWeeks, getWeekStart, startOfDay } from '@shared/time-kit'
 import { hasOpenModal } from '../modal'
+import { PluginTools } from '../components/PluginTools'
 import { dateWithYear, eventWeekStart, initialWeekStartTime, weekRangeLabel } from '../schedule-display'
 import { translate } from '@shared/message-catalog'
 import { planWeekRequest, weekNavOf } from '@shared/week-nav'
@@ -241,6 +242,8 @@ export default function WeekPage(): React.ReactElement {
         </div>
 
         <div className="week-controls">
+          <PluginTools type="import"/>
+          <PluginTools type="review" weekStart={viewWeekStart}/>
           <button type="button" className="btn btn-secondary btn-sm week-buffer" aria-haspopup="dialog"
             onClick={() => useNavigationStore.getState().showPanel('buffer')}>
             <Icon name="clock" size={16} />节奏缓冲
