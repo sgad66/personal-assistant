@@ -22,6 +22,46 @@ it('识别公开仓库和事件，Issue 排除 PR', () => {
   expect(parseRepository(JSON.stringify([{...row, tag_name: 'v1'}]), 'releases')[0].title).toBe('v1')
 })
 
+it('编辑订阅只在确认更换来源后重建记录，公众号备注独立于登录身份', async () => {
+  const userDataDir = mkdtempSync(join(tmpdir(), 'station-edit-'))
+  const service = new ConnectorService({ userDataDir, ingest: vi.fn() })
+  try {
+    const repo = repositoryFeed('dev/test', 'releases')
+    const id = service.addFeed(repo).view.feeds[0].id
+    const other = repositoryFeed('org/app', 'issues')
+    service.addFeed(other)
+    vi.mocked(fetchPublicUrl).mockResolvedValueOnce({ url: repo.url, response: Response.json([
+      { tag_name: 'v1', html_url: 'https://github.com/dev/test/releases/tag/v1' }
+    ]) })
+    const initial = (await service.checkFeeds(id)).view.feeds[0]
+    expect(initial.updates?.[0]?.title).toBe('v1')
+    const edit = { kind: 'feed', id, ...repo, keywords: '公开，测试', reset: false }
+    expect((await service.editSource(edit)).view.feeds[0]).toEqual({ ...initial, keywords: ['公开', '测试'] })
+    const commits = repositoryFeed('dev/test', 'commits')
+    expect((await service.editSource({ ...edit, ...commits })).ok).toBe(false)
+    expect((await service.editSource({ ...edit, ...other, reset: true })).ok).toBe(false)
+    expect((await service.editSource({ ...edit, url: 'file:///test', reset: true })).ok).toBe(false)
+    expect(service.view().feeds[0].updates).toEqual(initial.updates)
+    const changed = await service.editSource({ ...edit, ...commits, reset: true })
+    expect(changed.ok).toBe(true)
+    expect(changed.view.feeds[0]).toMatchObject({ ...commits, received: 0, keywords: [] })
+    expect(changed.view.feeds[0].lastSyncAt).toBeUndefined()
+    const account = service.view().weReadAccounts[0]
+    const note = { kind: 'publisher', id: account.id, alias: '校内通知' }
+    expect((await service.editSource({ ...note, name: '改名' })).ok).toBe(false)
+    expect((await service.editSource(note)).ok).toBe(true)
+    const restored = new ConnectorService({ userDataDir, ingest: vi.fn() })
+    try {
+      expect(restored.view().weReadAccounts[0]).toEqual({ ...account, alias: '校内通知' })
+      expect(restored.view().feeds[0]).toMatchObject({ ...commits, received: 0, updates: [] })
+      expect(restored.view().feeds).toHaveLength(2)
+    } finally { restored.stop() }
+  } finally {
+    service.stop()
+    rmSync(userDataDir, { recursive: true, force: true })
+  }
+})
+
 it('公众号 RSS 在整站检查时缓存最新一条，普通网页不返回旧结果', async () => {
   const userDataDir = mkdtempSync(join(tmpdir(), 'station-rss-'))
   const ingest = vi.fn()
@@ -190,6 +230,64 @@ it('首次同步、未变化、请求失败都不弹窗，合并通知且旧页�
     n++
     expect((await service.checkFeeds()).view.stationUnread).toBeTruthy()
     expect(options.onStationUpdate).toHaveBeenCalledTimes(2)
+  } finally {
+    service.stop()
+    rmSync(userDataDir, { recursive: true, force: true })
+  }
+})
+
+it('仓库直连失败后匿名走系统网络，失败保留最新提交，恢复后清除错误', async () => {
+  const userDataDir = mkdtempSync(join(tmpdir(), 'station-github-'))
+  const githubFetch = vi.fn()
+  const service = new ConnectorService({ userDataDir, ingest: vi.fn(), githubFetch })
+  try {
+    const repo = repositoryFeed('a/b', 'commits')
+    const id = service.addFeed(repo).view.feeds[0].id
+    const direct = vi.mocked(fetchPublicUrl)
+    const commit = { html_url: 'https://github.com/a/b/commit/1', commit: { message: '首次提交' } }
+    direct.mockRejectedValueOnce(new TypeError('fetch failed'))
+    githubFetch.mockResolvedValueOnce(Response.json([commit]))
+    const first = await service.checkFeeds(id)
+    expect(first.ok).toBe(true)
+    expect(first.view.feeds[0].updates?.[0].title).toBe('首次提交')
+    expect(githubFetch).toHaveBeenCalledWith(repo.url + '?per_page=1', expect.objectContaining({
+      credentials: 'omit', redirect: 'error', signal: expect.any(AbortSignal)
+    }))
+    direct.mockRejectedValueOnce(new DOMException('timeout', 'TimeoutError'))
+    githubFetch.mockRejectedValueOnce(new Error('net::ERR_NAME_NOT_RESOLVED'))
+    const failed = await service.checkFeeds(id)
+    expect(failed.ok).toBe(false)
+    expect(failed.view.feeds[0].lastError).toContain('DNS')
+    expect(failed.view.feeds[0].updates).toEqual(first.view.feeds[0].updates)
+    expect(failed.view.feeds[0].lastSyncAt).toBe(first.view.feeds[0].lastSyncAt)
+    direct.mockResolvedValueOnce({ url: repo.url, response: Response.json([commit]) })
+    expect((await service.checkFeeds(id)).view.feeds[0].lastError).toBeUndefined()
+    expect(githubFetch).toHaveBeenCalledTimes(2)
+  } finally {
+    service.stop()
+    rmSync(userDataDir, { recursive: true, force: true })
+  }
+})
+
+it('GitHub 限流和仓库不存在不重复请求，普通订阅不走系统网络', async () => {
+  const userDataDir = mkdtempSync(join(tmpdir(), 'station-github-'))
+  const githubFetch = vi.fn()
+  const service = new ConnectorService({ userDataDir, ingest: vi.fn(), githubFetch })
+  try {
+    const repo = repositoryFeed('a/b', 'pulls')
+    const id = service.addFeed(repo).view.feeds[0].id
+    const direct = vi.mocked(fetchPublicUrl)
+    for (const [status, hint] of [[403, '上限'], [429, '上限'], [404, '公开仓库']] as const) {
+      direct.mockResolvedValueOnce({ url: repo.url, response: new Response(null, {
+        status, headers: { 'x-ratelimit-remaining': '0' }
+      }) })
+      expect((await service.checkFeeds(id)).view.feeds[0].lastError).toContain(hint)
+    }
+    const rss = 'https://github.com/a/b/releases.atom'
+    const feed = service.addFeed({ url: rss }).view.feeds.find(item => item.url === rss)!
+    direct.mockRejectedValueOnce(new TypeError('fetch failed'))
+    expect((await service.checkFeeds(feed.id)).ok).toBe(false)
+    expect(githubFetch).not.toHaveBeenCalled()
   } finally {
     service.stop()
     rmSync(userDataDir, { recursive: true, force: true })

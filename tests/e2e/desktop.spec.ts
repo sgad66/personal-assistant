@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { _electron as electron, type ElectronApplication, type Page } from 'playwright'
 import type { PaBridge } from '@shared/ipc-contracts'
+import type { ScheduleEvent } from '@shared/domain/types'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -12,11 +13,11 @@ function nextWeekDate(offset: number): string {
   return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}`
 }
 
-async function withDesktop(run: (page: Page, app: ElectronApplication) => Promise<void>): Promise<void> {
+async function withDesktop(run: (page: Page, app: ElectronApplication) => Promise<void>, events: ScheduleEvent[] = []): Promise<void> {
   const dir = mkdtempSync(join(tmpdir(), 'pa-desktop-flow-'))
   // Both check-ins and daily summaries can populate the empty conversation on startup.
   writeFileSync(join(dir, 'monitor-state.json'), JSON.stringify({ settings: { checkinEnabled: false } }))
-  writeFileSync(join(dir, 'data.json'), JSON.stringify({ careSettings: { enabled: false } }))
+  writeFileSync(join(dir, 'data.json'), JSON.stringify({ careSettings: { enabled: false }, events }))
   const app = await electron.launch({
     args: ['.'],
     env: { ...process.env, PA_USER_DATA: dir, PA_SHARED_DIR: join(dir, 'shared'), PA_SPLASH_MS: '100' }
@@ -35,69 +36,79 @@ async function withDesktop(run: (page: Page, app: ElectronApplication) => Promis
   }
 }
 
-test('配对手机同步首页三类记录，重试与冲突不会重复写入', async () => {
+test('像素主题的在线字体未响应时仍可完成启动并输入对话', async () => {
   await withDesktop(async page => {
-    await page.evaluate(() => localStorage.setItem('pa-ui-style-v1', 'classic'))
-    await page.reload()
-    await page.locator('.tile-assignments').waitFor()
-    const { port, code } = await page.evaluate(async () => {
-      const { sync } = (globalThis as typeof globalThis & { pa: PaBridge }).pa
-      const { port } = await sync.setEnabled(true)
-      const { code } = await sync.beginPairing()
-      return { port, code }
+    await page.evaluate(() => localStorage.setItem('pa-ui-style-v1', 'pixel16'))
+    const fonts = 'https://fonts.googleapis.com/**'
+    let release!: () => void
+    const pending = new Promise<void>(resolve => { release = resolve })
+    await page.route(fonts, async route => {
+      await pending
+      await route.fulfill({ contentType: 'text/css', body: '' })
     })
-    const base = 'http://127.0.0.1:' + port
-    const deviceId = 'android-records-test'
-    const pairing = await fetch(base + '/sync/v1/pair/complete', {
-      method: 'POST', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ pairingCode: code, deviceId, deviceName: 'Test phone', fingerprintConfirm: '' })
-    })
-    expect(pairing.status).toBe(200)
-    const { deviceSecret } = await pairing.json() as { deviceSecret: string }
-    const tool = async (body: unknown) => fetch(base + '/api/v1/tools', {
-      method: 'POST',
-      headers: { 'x-pa-device': deviceId, authorization: 'Bearer ' + deviceSecret, 'content-type': 'application/json' },
-      body: JSON.stringify(body)
-    })
-    const draft = { op: 'publish', id: '日程 Prompt', option: '手机发布测试', text: '临时本地社群正文' }
-    expect((await tool(draft)).status).toBe(400)
-    const published = await (await tool({ ...draft, confirmed: true })).json() as { posts: { id: string; title: string }[] }
-    const post = published.posts.find(p => p.title === draft.option)!
-    expect(post).toMatchObject({ category: draft.id })
-    const commented = await tool({ op: 'comment', id: post.id, text: '本地回复', confirmed: true })
-    expect(JSON.stringify(await commented.json())).toContain('本地回复')
-    expect((await tool({ op: 'chat', text: '未确认' })).status).toBe(400)
-    const exchange = async (request: unknown) => {
-      const reply = await fetch(base + '/api/v1/records/sync', {
-        method: 'POST',
-        headers: { 'x-pa-device': deviceId, authorization: 'Bearer ' + deviceSecret, 'content-type': 'application/json' },
-        body: JSON.stringify(request)
-      })
-      expect(reply.status).toBe(200)
-      return await reply.json() as import('@shared/record-sync').RecordReply
+    try {
+      await Promise.all([
+        page.waitForRequest(fonts, { timeout: 5000 }),
+        page.reload({ waitUntil: 'commit' })
+      ])
+      await page.waitForLoadState('load', { timeout: 5000 })
+      await page.locator('nav [data-page="agent"]').click({ timeout: 5000 })
+      const input = page.getByLabel('对话输入框')
+      await input.fill('离线草稿')
+      await expect(input).toHaveValue('离线草稿')
+    } finally {
+      release()
+      await page.unrouteAll({ behavior: 'wait' })
     }
-    const changes = [
-      { key: 'todo:a', after: { text: '整理课堂记录' } },
-      { key: 'thought:b', after: { text: '考虑周末去图书馆' } },
-      { key: 'review:review-2026-12-01', after: { text: '第一天' } }
-    ]
-    const first = await exchange({ changes })
-    expect(first.entries).toHaveLength(3)
-    await expect(page.locator('.tile-assignments')).toContainText('整理课堂记录')
-    await expect(page.locator('.tile-thoughts')).toContainText('考虑周末去图书馆')
-    await page.locator('.tile-assignments').click()
-    await exchange({ changes })
-    expect(await exchange({ cursor: first.cursor })).toMatchObject({ full: false, entries: [] })
-    await page.getByLabel('完成：整理课堂记录').click()
-    const conflict = await exchange({ cursor: first.cursor, changes: [
-      { key: 'todo:a', before: { text: '整理课堂记录' }, after: { text: '手机修改' } }
-    ] })
-    expect(conflict.entries).toMatchObject([{ key: 'todo:a', value: { done: true }, issue: '两端内容不同' }])
-    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('pa-home-review-book-v1')!)))
-      .toMatchObject({ '2026-12-01': { note: '第一天' } })
-    await exchange({ changes: [{ key: 'thought:b', before: { text: '考虑周末去图书馆' } }] })
-    await expect(page.getByText('考虑周末去图书馆', { exact: true })).toHaveCount(0)
   })
+})
+
+test('更多的工具、设置、模型连接和教程都能一键返回更多', async () => {
+  await withDesktop(async page => {
+    await page.locator('nav [data-page="more"]').click()
+    const entries = page.locator('.more-service, .more-row')
+    const count = await entries.count()
+    expect(count).toBeGreaterThan(0)
+    for (let i = 0; i < count; i++) {
+      await entries.nth(i).click()
+      await page.getByRole('button', { name: '返回更多', exact: true }).click()
+      await expect(page.locator('.more-page')).toBeVisible()
+    }
+  })
+})
+
+test('桌面识别只列出监听产生的疑似文件误报，经详情确认才删除', async () => {
+  const now = Date.now()
+  const row: ScheduleEvent = {
+    eventId: 'evt_file_scan', title: '应用安装程序_7.2.exe 14:54 应用程序 142MB',
+    startAt: now + 86400000, endAt: now + 90000000, createdAt: now, updatedAt: now,
+    sourceModality: 'image', importSourceLabel: '桌面监听', status: 'active', hasConflict: false,
+    reminderStatus: 'not_reminded', snoozeCount: 0
+  }
+  await withDesktop(async page => {
+    await page.locator('nav [data-page="more"]').click()
+    await page.locator('.more-row').filter({ hasText: '通用' }).click()
+    await page.locator('.settings-nav-item').filter({ hasText: '桌面识别' }).click()
+    const review = page.locator('.monitor-file-review')
+    await review.locator('summary').click()
+    await expect(review.getByRole('listitem')).toHaveCount(1)
+    await expect(review).toContainText(row.title)
+    await page.setViewportSize({ width: 390, height: 800 })
+    await expect.poll(() => review.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+    await review.getByRole('button', { name: '查看详情' }).click()
+    const dialog = page.getByRole('dialog', { name: '事项详情' })
+    await expect(dialog).toContainText(row.title)
+    await dialog.getByRole('button', { name: '删除', exact: true }).click()
+    await expect(review).toHaveCount(1)
+    await dialog.getByRole('button', { name: '确认删除' }).click()
+    await expect(dialog).toHaveCount(0)
+    await expect(review).toHaveCount(0)
+  }, [
+    row,
+    { ...row, eventId: 'evt_manual', sourceModality: 'text', importSourceLabel: undefined },
+    { ...row, eventId: 'evt_cancelled', status: 'cancelled' },
+    { ...row, eventId: 'evt_notice', title: '提交实验报告.docx' }
+  ])
 })
 
 test('使用指南跟随当前页面和设置，关闭后保留原窗口与草稿', async () => {
@@ -213,7 +224,7 @@ test('位置引导对齐实际控件，支持前后翻页、还原滚动和重�
     await aligned('.quick-capture-field')
     await button('下一步').click()
     await aligned('.agent-page .composer')
-    await button('跳过教程').click()
+    await button('返回更多').click()
     await expect(more).toBeVisible()
   })
 })
@@ -313,6 +324,14 @@ test('插件市场按类型查找和复制协议，导入、使用、分享和�
   })
 })
 
+async function expectCompactChatHeader(page: Page): Promise<void> {
+  await expect(page.getByRole('button', { name: '新对话', exact: true })).toBeInViewport({ ratio: 1 })
+  await expect.poll(() => page.locator('.agent-rail').evaluate(rail => {
+    const start = rail.querySelector('.agent-rail-actions')!.getBoundingClientRect().left
+    return [...rail.querySelectorAll('h1, .chat-provider')].every(el => el.getBoundingClientRect().right <= start)
+  })).toBe(true)
+}
+
 test('插件市场扩展日程、复盘、首页、交付检查、自动化和对话', async () => {
   await withDesktop(async (page, app) => {
     page.setDefaultTimeout(8500)
@@ -378,7 +397,11 @@ test('插件市场扩展日程、复盘、首页、交付检查、自动化和�
     await expect(page.locator('.plugin-draft')).toContainText('阅读 · 新一期周报')
     await page.keyboard.press('Escape')
     await go('agent')
+    await page.setViewportSize({ width: 374, height: 620 })
+    await expect(button('AI 工具')).toBeInViewport({ ratio: 1 })
+    await expectCompactChatHeader(page)
     await button('AI 工具').click()
+    await page.setViewportSize({ width: 1240, height: 820 })
     await page.getByLabel('输入文字', { exact: true }).fill('期末笔记')
     await button('运行插件').click()
     await button('填入对话框').click()
@@ -439,13 +462,54 @@ test('监控站导入本地插件、复制开发文档、监测、暂停和卸�
   })
 })
 
+test('助手处理已保存的日程冲突，重新打开对话后可继续确认改期', async () => {
+  await withDesktop(async (page) => {
+    const startAt = new Date(`${nextWeekDate(0)}T15:00:00`).getTime()
+    const hour = 60 * 60_000
+    const ids = await page.evaluate(async ({ startAt, hour }) => {
+      const { schedule } = (globalThis as typeof globalThis & { pa: PaBridge }).pa
+      const first = await schedule.create({ title: '设计评审', startAt, endAt: startAt + hour })
+      const second = await schedule.create({ title: '课程答疑', startAt: startAt + hour / 2, endAt: startAt + hour * 1.5 })
+      return [first.eventId, second.eventId]
+    }, { startAt, hour })
+    const openAgent = () => page.locator('nav [data-page="agent"]').click()
+    const details = () => page.evaluate((ids) => Promise.all(ids.map(eventId =>
+      (globalThis as typeof globalThis & { pa: PaBridge }).pa.schedule.detail({ eventId }))), ids)
+    await openAgent()
+    await page.locator('.composer textarea').fill('处理日程冲突')
+    await page.getByRole('button', { name: '发送', exact: true }).click()
+    await page.getByRole('button', { name: '优先保留本次时段' }).click()
+    const suggestion = page.getByRole('region', { name: '改期建议' })
+    await expect(suggestion).toContainText('16:10-17:10')
+    expect((await details()).map(event => event.startAt)).toEqual([startAt, startAt + hour / 2])
+
+    await page.reload()
+    await openAgent()
+    await expect(suggestion).toContainText('16:10-17:10')
+    await page.setViewportSize({ width: 420, height: 740 })
+    expect(await suggestion.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+    await suggestion.getByRole('button', { name: '确认排期' }).click()
+    await expect(suggestion).toHaveCount(0)
+    expect(await details()).toMatchObject([
+      { startAt, endAt: startAt + hour, hasConflict: false },
+      { startAt: startAt + hour + 10 * 60_000, endAt: startAt + 2 * hour + 10 * 60_000, hasConflict: false }
+    ])
+  })
+})
+
 test('监控站校验公众号地址，按全称监控 GitHub，切换通知并查看未读', async () => {
   await withDesktop(async (page, app) => {
-    await app.evaluate(() => {
+    await app.evaluate(({ net }) => {
       const original = globalThis.fetch
+      const systemFetch = net.fetch.bind(net)
+      const endpoint = 'https://api.github.com/repos/microsoft/vscode/releases'
       let version = 0
       globalThis.fetch = async (url, options) => {
-        if (!String(url).startsWith('https://api.github.com/repos/microsoft/vscode/releases')) return original(url, options)
+        if (String(url) === endpoint) throw new TypeError('fetch failed')
+        return original(url, options)
+      }
+      net.fetch = async (url, options) => {
+        if (String(url) !== endpoint) return systemFetch(url, options)
         const tag = 'v' + ++version
         return Response.json([{ tag_name: tag, html_url: 'https://github.com/microsoft/vscode/releases/tag/' + tag }])
       }
@@ -583,7 +647,7 @@ test('监控站独立添加邮箱、检查新邮件、展开摘要和确认断�
     await page.setViewportSize({ width: 1280, height: 940 })
     await page.evaluate(() => localStorage.setItem('pa-ui-style-v1', 'classic'))
     await page.reload()
-    await expect(page).toHaveTitle('AI 日程助手')
+    await expect(page).toHaveTitle('时屿')
     await expect(page).toHaveURL(/^file:.*index\.html/)
     await page.locator('.side-pages [data-page="station"]').click()
     const station = page.locator('.station')
@@ -645,6 +709,96 @@ test('监控站独立添加邮箱、检查新邮件、展开摘要和确认断�
   })
 })
 
+test('时屿在切换主题时保留名称，仅简约暖纸显示敦煌云纹', async () => {
+  await withDesktop(async page => {
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await page.locator('nav [data-page="more"]').click()
+    await page.getByRole('button', { name: /^通用/ }).click()
+    const picker = page.getByRole('radiogroup', { name: '界面主题' })
+    const shell = page.locator('.app-shell')
+    for (const [name, count] of [[/简约暖纸/, 2], [/星云轨道/, 0], [/16-Bit 像素 RPG/, 0]] as const) {
+      const option = picker.getByRole('radio', { name })
+      await option.click()
+      await expect(option).toBeChecked()
+      await expect(page).toHaveTitle('时屿')
+      await expect(page.locator('.dock-brand-name')).toHaveText('时屿')
+      const clouds = await shell.evaluate(el => ['::before', '::after'].flatMap(pseudo => {
+        const style = el.ownerDocument.defaultView!.getComputedStyle(el, pseudo)
+        return style.backgroundImage.includes('dunhuang-') ? [style.pointerEvents] : []
+      }))
+      expect(clouds).toEqual(Array(count).fill('none'))
+    }
+    await page.getByRole('button', { name: '回到今天' }).click()
+    await expect(page.locator('.home-page')).toBeVisible()
+  })
+})
+
+test('三主题桌面小窗与侧边悬浮球复用真实日程、进度与独立皮肤', async () => {
+  await withDesktop(async (page, app) => {
+    const opened = app.waitForEvent('window', { predicate: w => w.url().startsWith('data:') })
+    await page.getByRole('button', { name: '打开右下角小窗' }).click()
+    const mini = await opened
+    const errors: string[] = []
+    mini.on('pageerror', error => errors.push(error.message))
+    await expect(mini).toHaveTitle('时屿 · 今日概览')
+    await expect(mini.locator('#next')).toHaveText('今天还没有安排')
+    await expect(mini.locator('#orbCount')).toBeHidden()
+    const id = await page.evaluate(async () => {
+      const { schedule, goal } = (globalThis as typeof globalThis & { pa: PaBridge }).pa
+      const { eventId } = await schedule.create({
+        title: '检查日程 <b>标题</b>', startAt: new Date().setHours(0, 0, 0, 0), endAt: new Date().setHours(24, 0, 0, 0)
+      })
+      const { goalId } = await goal.create({
+        title: '阅读新书', instruction: '按章节读完这本书', cadence: 'daily', steps: ['第一章', '第二章']
+      })
+      await goal.setStep({ goalId, stepIndex: 0, done: true })
+      return eventId
+    })
+    await expect(mini.locator('#next')).toHaveText('检查日程 <b>标题</b>')
+    await expect(mini.locator('.card .when')).toHaveText('进行中')
+    await expect(mini.locator('#count')).toHaveText('今日还剩 1 项')
+    // Keep the cursor over the native caption without moving the host pointer.
+    await app.evaluate(({ screen, BrowserWindow }) => {
+      const win = BrowserWindow.getAllWindows().find(w => w.isAlwaysOnTop())!
+      screen.getCursorScreenPoint = () => {
+        const { x, y, width } = win.getBounds()
+        return { x: x + width - 32, y: y + 32 }
+      }
+    })
+    for (const [style, skin] of [['classic', 'pixel16'], ['pixel16', 'nebula'], ['nebula', 'classic']] as const) {
+      await page.evaluate(async ([style, skin]) => {
+        const { desktop, community } = (globalThis as typeof globalThis & { pa: PaBridge }).pa
+        await desktop.setUiStyle(style, 'theme')
+        await community.orbSkin(skin)
+      }, [style, skin] as const)
+      await expect(mini.locator('html')).toHaveAttribute('data-ui-theme', style)
+      await expect(mini.locator('#open')).toBeInViewport({ ratio: 1 })
+      await mini.getByRole('button', { name: '缩成侧边悬浮球' }).click()
+      await expect(mini.locator('html')).toHaveAttribute('data-ui-theme', skin)
+      await expect(mini.locator('#orbCount')).toHaveText('1')
+      await expect(mini.locator('.orb-panel')).toBeVisible()
+      await expect(mini.locator('#orbLabel')).toHaveText('进行中')
+      await expect(mini.locator('#orbPercent')).toHaveText('50%')
+      await expect(mini.locator('#orbOpen')).toBeInViewport({ ratio: 1 })
+      await mini.locator('#orbExpand').click()
+      await expect(mini.locator('html')).toHaveAttribute('data-ui-theme', style)
+    }
+    await page.evaluate(eventId => (globalThis as typeof globalThis & { pa: PaBridge }).pa.schedule.feedback({
+      eventId, feedback: { status: 'done', note: '' }
+    }), id)
+    await expect(mini.locator('#next')).toHaveText('今天的安排已完成')
+    await expect(mini.locator('#count')).toHaveText('今日还剩 0 项')
+    await mini.emulateMedia({ reducedMotion: 'reduce' })
+    await mini.locator('#collapse').click()
+    await expect(mini.locator('#orbCount')).toBeHidden()
+    await expect(mini.locator('#orbOpen')).toBeVisible()
+    await expect.poll(() => mini.locator('body').evaluate(body => body.getAnimations({ subtree: true }).length)).toBe(0)
+    await mini.locator('#orbOpen').click()
+    await expect.poll(() => page.locator('body').evaluate(body => body.ownerDocument.hidden)).toBe(false)
+    expect(errors).toEqual([])
+  })
+})
+
 test('简约首页输入框独占一行，卡片和展开面板不被挤压', async () => {
   await withDesktop(async page => {
     await page.evaluate(() => {
@@ -674,6 +828,111 @@ test('简约首页输入框独占一行，卡片和展开面板不被挤压', as
     await expect(cover.locator('.assignment-panel')).toBeVisible()
     await cover.getByText('返回封面').click()
     await expect(cover.locator('.tile-assignments')).toBeFocused()
+  })
+})
+
+test('合并跨来源任务、按手机空档挑待办并沿用老师反馈', async () => {
+  await withDesktop(async page => {
+    await page.setViewportSize({ width: 1220, height: 800 })
+    await page.evaluate(() => localStorage.setItem('pa-ui-style-v1', 'classic'))
+    await page.reload()
+    const consoleErrors: string[] = []
+    page.on('console', message => {
+      if (message.type() === 'error' && !message.location().url.includes('fonts.')) consoleErrors.push(message.text())
+    })
+    const shot = async (file: string, region: ReturnType<Page['locator']>) => {
+      await expect(page.locator('vite-error-overlay,.fatal-screen')).toHaveCount(0)
+      expect(await region.evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true)
+      if (process.env.PA_TEST_SCREENSHOTS) await region.screenshot({
+        animations: 'disabled', path: join(process.env.PA_TEST_SCREENSHOTS, file + '.png')
+      })
+    }
+    const button = (name: string) => page.getByRole('button', { name, exact: true })
+    const send = async (text: string) => {
+      const input = page.getByLabel('对话输入框')
+      await input.fill(text)
+      await button('发送').click()
+      await expect(page.locator('.bubble.assistant').last()).toBeVisible()
+    }
+    await expect(page).toHaveTitle('时屿')
+    await page.keyboard.press('Control+2')
+    await send('截图文字：嵌入式实验答辩，明天下午两点，带学生证。')
+    await send('邮件：发件人：实验通知\n主题：嵌入式实验答辩\n时间：明天下午两点\n地点：教三楼302')
+    await send('手记：嵌入式实验答辩记得准备演示视频')
+    const suggestion = page.locator('.task-merge-card').filter({ hasText: '建议合并「嵌入式实验答辩」 · 3 个来源' })
+    await suggestion.locator('summary').first().click()
+    for (const [name, fact] of [
+      ['截图', '带学生证'], ['邮件', '教三楼302'], ['手记', '演示视频']
+    ]) {
+      const proof = suggestion.locator('.source-proof').filter({ hasText: '来源凭证 · ' + name })
+      await proof.locator('summary').click()
+      await expect(proof.locator('blockquote')).toContainText(fact)
+    }
+    await shot('merge-desktop', suggestion)
+    await button('合并到待办').click()
+    await expect(page.getByText('已合并到待办「嵌入式实验答辩」')).toBeVisible()
+
+    await page.keyboard.press('Control+1')
+    await page.locator('.tile-assignments').click()
+    const row = (title: string) => page.getByRole('list', { name: '待办清单' })
+      .getByRole('listitem').filter({ has: page.getByRole('checkbox', { name: '完成：' + title, exact: true }) })
+    const add = async (title: string) => {
+      await page.getByPlaceholder('例如：交高数作业').fill(title)
+      await button('添加待办').click()
+      await expect(row(title)).toHaveCount(1)
+    }
+    const merged = row('嵌入式实验答辩')
+    await expect(merged).toHaveCount(1)
+    await merged.getByText('查看来源 · 3').click()
+    await merged.getByText('来源凭证 · 邮件', { exact: false }).click()
+    await expect(merged.getByText('教三楼302', { exact: false })).toBeVisible()
+    await add('用电脑打开 MATLAB 整理讲义提纲')
+    await add('回复导师确认答辩时间')
+    await page.keyboard.press('Control+2')
+    await send('还有 15 分钟，我现在只有手机')
+    await expect(page.locator('.bubble.assistant').last()).toContainText('先推进待办「回复导师确认答辩时间」')
+    await expect(page.locator('.bubble.assistant').last()).toContainText('预计约 5 分钟')
+    await shot('quick-task-desktop', page.locator('.bubble.assistant').last())
+    await send('还有 2 分钟，我现在只有手机')
+    await expect(page.locator('.bubble.assistant').last()).toContainText('暂时没有找到')
+
+    await page.keyboard.press('Control+1')
+    await page.locator('.tile-assignments').click()
+    await add('第一次嵌入式实验报告')
+    await add('第二次嵌入式实验报告')
+    await add('参观调研报告')
+    const openDelivery = async (title: string) => {
+      await row(title).getByRole('button', { name: '交付检查' }).click()
+      return page.getByRole('dialog', { name: '交付检查' })
+    }
+    const first = await openDelivery('第一次嵌入式实验报告')
+    await first.getByText('记录老师反馈', { exact: true }).click()
+    await expect(first.getByLabel('报告类型')).toHaveValue('实验报告')
+    await first.getByLabel('老师的原话').fill('图表没标单位')
+    await first.getByRole('button', { name: '保存到同类报告' }).click()
+    await expect(first.getByText('已保存，将用于后续实验报告。')).toBeVisible()
+    await first.getByRole('button', { name: '关闭' }).click()
+
+    const checkLabel = '检查图表的坐标轴、表头和数值是否标明单位。'
+    const revision = await openDelivery('第二次嵌入式实验报告')
+    const learned = revision.getByRole('checkbox', { name: checkLabel })
+    await expect(learned).not.toBeChecked()
+    await revision.getByText('查看老师反馈', { exact: true }).click()
+    await expect(revision.getByText('第一次嵌入式实验报告 · 图表没标单位')).toBeVisible()
+    await learned.check()
+    await page.setViewportSize({ width: 390, height: 740 })
+    await shot('report-feedback-narrow', revision)
+    await revision.getByRole('button', { name: '关闭' }).click()
+
+    await page.reload()
+    await page.locator('.tile-assignments').click()
+    await expect(merged).toHaveCount(1)
+    const reopened = await openDelivery('第二次嵌入式实验报告')
+    await expect(reopened.getByRole('checkbox', { name: checkLabel })).toBeChecked()
+    await reopened.getByRole('button', { name: '关闭' }).click()
+    const unrelated = await openDelivery('参观调研报告')
+    await expect(unrelated.getByRole('checkbox', { name: checkLabel })).toHaveCount(0)
+    expect(consoleErrors).toEqual([])
   })
 })
 
@@ -970,6 +1229,7 @@ test('对话缩窗后长标题和文件名可换行，跨天与截止时间可�
     await expect(rows.nth(0)).toContainText(/截止 .*15:00/)
     await expect(rows.nth(1)).toContainText(/23:30 至 .*01:00/)
     await checkFit('写入 3 项')
+    await expectCompactChatHeader(page)
     await rows.last().click()
     await expect(button('写入 2 项')).toBeEnabled()
     await button('全部放弃').click()
@@ -979,6 +1239,20 @@ test('对话缩窗后长标题和文件名可换行，跨天与截止时间可�
     await send('明天上午10点到11点提醒我给同事发邮件，备注：' + fileName)
     await expect(page.locator('.preview-block')).toContainText(fileName)
     await checkFit('确认安排')
+    await page.setViewportSize({ width: 374, height: 349 })
+    await expectCompactChatHeader(page)
+    await expect(button('确认安排')).toBeInViewport({ ratio: 1 })
+
+    // Reading older messages must suspend automatic following until the user returns.
+    await scroll.evaluate(el => { el.scrollTop = 0 })
+    await expect(button('确认安排')).not.toBeInViewport()
+    await page.setViewportSize({ width: 390, height: 580 })
+    await expect.poll(() => scroll.evaluate(el => el.scrollTop)).toBe(0)
+    await expect(button('确认安排')).not.toBeInViewport()
+    await scroll.evaluate(el => { el.scrollTop = el.scrollHeight })
+    await expect(button('确认安排')).toBeInViewport({ ratio: 1 })
+    await page.setViewportSize({ width: 390, height: 510 })
+    await expect(button('确认安排')).toBeInViewport({ ratio: 1 })
     await button('放弃').click()
     await expect(page.locator('.decision-card')).toHaveCount(0)
   })

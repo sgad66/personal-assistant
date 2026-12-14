@@ -78,6 +78,9 @@ export class GoalService {
   }
 
   create(input: GoalCreateInput, mobile?: { goalId: string; progress: number; status: 'active' | 'paused' | 'completed' }): Result<GoalView> {
+    if (mobile && (input.steps || input.draftId || this.find(mobile.goalId))) {
+      return fail('E_VALIDATION_FAILED', messageKeyOf('E_VALIDATION_FAILED'))
+    }
     const now = this.deps.clock()
     const draft = normalizeGoalDraft(input, now)
     if (input.steps === undefined && input.draftId === undefined) {
@@ -308,13 +311,13 @@ export class GoalService {
     draft: GoalDraft,
     now: number,
     details: Pick<Goal, 'createdBy' | 'status' | 'steps' | 'planSource' | 'nextStep'>,
-    mobile?: { goalId: string; progress: number }
+    mobile?: Pick<Goal, 'goalId' | 'progress'>
   ): Result<GoalView> {
     const goal: Goal = {
       goalId: mobile?.goalId ?? `goal_${now.toString(36)}_${Math.random().toString(36).slice(2, 8)}`,
       ...draft,
       ...details,
-      progress: mobile?.progress ?? 0,
+      progress: details.status === 'completed' ? 100 : clampProgress(mobile?.progress),
       createdAt: now,
       updatedAt: now,
       nextRunAt: details.status === 'draft' ? 0 : initialGoalNextRun(draft, now),

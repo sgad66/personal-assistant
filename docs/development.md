@@ -36,16 +36,19 @@ npm run dev
 
 | 任务 | 从这里开始 |
 | --- | --- |
-| 个人主页与完成记录 | [导航头像](../src/renderer/components/Sidebar.tsx)、[个人主页](../src/renderer/pages/ProfilePage.tsx)、[完成数据](../src/main/services/completions.ts)、[本地合并与三维展示](../src/renderer/profile/) |
+| 个人主页与完成记录 | [导航头像](../src/renderer/components/Sidebar.tsx)、[个人主页](../src/renderer/pages/ProfilePage.tsx)、[完成数据](../src/main/services/completions.ts)、[本地合并与三维展示](../src/renderer/profile/)、[像素世界](../src/renderer/profile/world/)、[成就星图](../src/renderer/profile/atlas/) |
 | 首页、简约封面、待办和随想 | [HomePage](../src/renderer/pages/HomePage.tsx)、[ClassicHomeCover](../src/renderer/components/home/ClassicHomeCover.tsx)、[首页组件及布局](../src/renderer/components/home/)和[主题样式](../src/renderer/styles/) |
 | 周日程和冲突 | [WeekPage](../src/renderer/pages/WeekPage.tsx)、[周视图组装](../src/main/services/week-view-assembler.ts)、[日程服务](../src/main/services/schedule-service.ts)、[共享时间工具](../src/shared/time-kit.ts) |
 | 待办排期、天气和提醒 | [待办建议](../src/renderer/context/ErrandSuggestion.tsx)、[空档规则](../src/shared/context/errand-slots.ts)、[路线](../src/shared/context/travel.ts)、[天气查询](../src/main/web/weather.ts)、[天气提醒](../src/renderer/context/Weather.tsx)、[临时邀约](../src/main/gather/)、[护盾与节奏](../src/main/reminder/shield.ts)、[隐私与来源](../src/renderer/components/settings/DataSettings.tsx) |
 | AI 对话和模型配置 | [对话编排](../src/main/services/conversation-orchestrator.ts)、[上下文装配](../src/main/services/context-assembler.ts)、[AI 配置及模型解析](../src/main/ai/)和[服务商实现](../src/main/providers/) |
+| 监控站 | [四区概览](../src/renderer/pages/MonitorPage.tsx)、[本地检索](../src/renderer/pages/station-search.ts)、[订阅与公众号编辑](../src/renderer/components/StationSourceEditor.tsx)、[来源校验、保存与邮箱验证](../src/main/connectors/connector-service.ts) |
+| 邮件监测 | [发件人、检索与 AI 开关](../src/renderer/components/EmailMonitor.tsx)、[只读收信与检索](../src/main/connectors/connector-service.ts)、[正文提取和摘要校验](../src/main/connectors/email-ai.ts)、[邮件整理指令](../src/main/providers/email-model.ts) |
 | 网站监听 | [监控站网站面板](../src/renderer/components/WebsiteMonitor.tsx)、[调度和基线](../src/main/connectors/website-monitor.ts)、[隔离浏览器](../src/main/connectors/website-browser.ts)、[本地加密](../src/main/connectors/website-vault.ts) |
 | 复盘和近期焦点 | [复盘日记书](../src/renderer/components/home/ReviewBook.tsx)、[AI 复盘服务](../src/main/services/daily-review.ts)、[近期焦点](../src/renderer/components/home/FocusCloud.tsx) |
 | 专注模式、小浮窗和提醒 | [FocusPage](../src/renderer/pages/FocusPage.tsx)、[主进程专注计时](../src/main/focus-timer.ts)、[提醒调度和通知](../src/main/reminder/)、[提醒设置](../src/renderer/components/settings/NotifySettings.tsx) |
 | 本地存储、同步和手机端 | [应用服务装配](../src/main/app-context.ts)、[桌面存储](../src/main/storage/)、[同步服务和 Mobile API](../src/main/sync/)、[移动端工程](../mobile/) |
 | Windows 启动和打包 | [启动器脚本](../scripts/launcher/)、[electron-vite 配置](../electron.vite.config.ts)、[npm 脚本与打包配置](../package.json) |
+| 星云启动、托盘小窗与悬浮球 | [星云模板](../src/shared/ui/nebula-splash.html)、[启动器](../scripts/launcher/lib/splash-nebula.cjs)、[小窗文档与交互](../src/main/mini/)、[窗口和拖放](../src/main/index.ts)。用 `npm test -- splash-theme desktop-window-lifecycle`，构建后用 `npm run e2e -- tests/e2e/desktop.spec.ts -g 三主题桌面小窗` 核对三主题和独立皮肤。 |
 
 改 IPC 时同步接口类型、preload 方法和主进程参数校验，复用现有 Zod schema 和错误返回格式。日程、对话等主进程记录主要存于 `userData/data.json`，待办、随想、复盘和部分布局还使用渲染端 `localStorage`。改持久化字段、日期规则或存储键时，验证已有记录能打开、新记录能保存、重启后能恢复。检查不同窗口或入口是否读到同一份状态。
 
@@ -87,10 +90,15 @@ npm run dev
 | --- | --- |
 | `npm run typecheck` | 主进程、渲染端和 Mobile API 对应的 TypeScript 配置 |
 | `npm test` | `tests/unit/` 和 `tests/integration/` 下的 Vitest 测试 |
+| `npm test -- offline ai-failure-text` | 不接入外部服务的日常解析与失败提示。实测 OCR、语音及 Electron 输入框见[离线测试](offline-ai.md)，使用合成输入和隔离目录。 |
+| `npm run test:node` | 按 `tsconfig.test.json` 检查类型，再由 Vitest 运行该范围的用例，排除 `tests/unit/renderer-*.spec.ts` |
+| `npm run test:cov` | 使用 Vitest V8 生成终端和 `coverage/` 报告，统计范围与行覆盖率阈值见 `vitest.config.ts` |
 | `npm test -- tests/integration/reminder.spec.ts` | 定向运行提醒集成测试，路径可换成相关测试 |
+| `npm test -- ai-connection ai-config-service ai-config-store ai-draft` | 走真实服务商请求构造、模拟 HTTP 响应，检查授权头、返回解析、密钥隔离、保存及切换，无需真实账号 |
+| `npm run e2e -- tests/e2e/ai-connection.spec.ts` | 构建后用独立 Electron 资料测试三主题、配置、模型选择、重启和对话。网络响应在主进程模拟，不代表厂商账户已实测 |
 | `npm run build` | 构建 `out/` 下的主进程、preload、渲染端产物 |
 | `npm run e2e -- tests/e2e/desktop.spec.ts` | 先运行 `npm run build`，再在可运行 Electron 的桌面环境执行这个命令 |
-| `npm test -- achievements profile-art` | 完成状态与时间、记录去重、三维生成和跨日分层。构建后运行 `npm run e2e -- tests/e2e/profile.spec.ts` 检查头像、视图切换、点选、回放、剖切、主题和重启恢复 |
+| `npm test -- achievements profile-art profile-world profile-atlas` | 完成状态与时间、记录去重、三维生成、跨日分层、像素世界的单条映射与分岛、星图分类。构建后运行 `npm run e2e -- tests/e2e/profile.spec.ts` 检查头像、点选、回放、剖切、四季天气、主题切换和重启恢复 |
 | `npm run package` | 变更影响 Windows 安装包时验证，产物位于 `release/` |
 
 页面改动应从用户实际使用的入口复现，例如在简约模式点击封面卡片、切换面板并滚动，顺带检查小窗口和空数据状态。定时器和提醒改动应检查触发时间、重复提醒、关闭与恢复，以及受影响的应用内和系统通知。AI 逻辑优先复用 [`tests/helpers/`](../tests/helpers/) 的测试替身和数据，再记录真实模型调用是否实测。启动器改动用实际 `.bat` 和日志验证。
@@ -99,4 +107,6 @@ npm run dev
 
 提交前复核变更，避免暂存 `.launcher/`、`.app-data/`、`out/`、凭据、真实对话与资料、生成的安装包。改变启动方式、模块入口或协作过程时，把本文和相关 README 段落随改动一起更新。
 
-网站监听用 `npm test -- website monitor-station`。构建后在 Windows 上运行 `npm run e2e -- tests/e2e/website-monitor.spec.ts`，测试在独立内存会话里提供模拟校园站点，临时隔离应用资料与本地加密目录。禁止用真实会话录制跟踪文件或提交登录资料。验证实际站点时请由本人手动完成认证，检查记录仅写结果。
+监控站用 `npm test -- station-search monitor-station connectors weread website privacy-sandbox`。构建后运行 `npm run e2e -- tests/e2e/monitor-station.spec.ts tests/e2e/desktop.spec.ts -g 监控站 --trace=off`，检查三主题、宽窄窗口、搜索、编辑和原有监控流程。可设置 `PA_TEST_SCREENSHOTS` 到仓库外的截图目录。
+
+网站监听另在 Windows 上运行 `npm run e2e -- tests/e2e/website-monitor.spec.ts`，测试在独立内存会话里提供模拟校园站点，临时隔离应用资料与本地加密目录。助手 AI 用测试配置切换文字模型，在 Electron 的 `net.fetch` 拦截模拟服务请求，核对发送内容及重复检查次数。禁止用真实会话录制跟踪文件或提交登录资料。验证实际站点时请由本人手动完成认证，检查记录仅写结果。

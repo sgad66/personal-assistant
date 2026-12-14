@@ -22,6 +22,7 @@ import {
   type DesktopMonitorState,
   type MonitorActivityItem
 } from '@shared/monitor/rules'
+import { isFileListRow, stripFileList } from '@shared/monitor/file-list'
 import {
   DAY_MS,
   MINUTE_MS,
@@ -36,17 +37,21 @@ import {
   truncateToMinute
 } from '@shared/time-kit'
 import type { AppContext } from '../app-context'
+import type { MonitorViewDto } from '@shared/ipc-contracts'
+import { UI_TEXT } from '@shared/message-catalog'
 import { LIMITS } from '@shared/schemas'
 import type { ProactiveService } from '../proactive/proactive-service'
 import type { IImageToTextProvider, ParsedCandidate } from '../providers/types'
 import { captureDesktopScreen, type ScreenCaptureFn } from './screen-capture'
+import { desktopReviewer, reviewDesktopTasks, reviewedInboxText } from './assistant-review'
 
 const MAX_RECENT_LOGS = 20
 const MAX_TRACKED_SLOTS = 30
 const MAX_TRACKED_FINGERPRINTS = 200
 const TEXT_DEDUP_WINDOW_MS = 180 * MINUTE_MS
 const DESKTOP_SCAN_HINTS = [
-  '这是一次电脑桌面截图扫描，请忽略「AI 日程助手」自身窗口界面以及微信/通讯软件左侧列表的纯消息时间戳（如 14:30、昨天 17:59）。',
+  `这是一次电脑桌面截图扫描，请忽略「${UI_TEXT.appName}」自身窗口界面以及微信/通讯软件左侧列表的纯消息时间戳（如 14:30、昨天 17:59）。`,
+  '文件列表、下载记录中的文件名、修改时间、类型和大小不是待办，不要据此推断安装、提交或报名。只有正文明确要求的事项才可安排，保留正文提到的附件名。',
   '若画面明确显示聊天或邮件，请在 extractedText 首行写可见的平台名与冒号，每条消息按“实际发件人：原文”分行，保留紧急请求和普通通知。不要猜测发件人或平台。',
   '重点提取聊天正文、群公告或网页中需要用户后续完成的未来事项，包括会议、活动、作业、考试、报名、问卷填写或教学评价等截止提醒（如“请同学们于12月18日前完成问卷填写”）。',
   '只要识别到具体待办或截止日期，就必须将 intentKind 设为 "schedule"，在 title 中写明简明事项（如“填写AI基础与应用教学评价问卷”），在 note 中尽量保留画面里可见的完整详细内容、平台/链接、操作步骤、提交要求与注意事项，并在 startExpression 原样保留截止表达（如“12月18日前”，不要省略“前”或“截止”）。'
@@ -61,13 +66,7 @@ export interface MonitorNoticeEvent {
   readonly eventIds?: readonly string[]
 }
 
-export interface MonitorView {
-  readonly settings: DesktopMonitorSettings
-  readonly state: DesktopMonitorState
-  readonly isBackground: boolean
-  readonly visionReady: boolean
-  readonly nextCheckinLabel?: string
-}
+export type MonitorView = MonitorViewDto
 
 export interface MonitorScanResult {
   readonly status: 'scheduled' | 'detected' | 'unchanged' | 'no_schedule' | 'need_vision' | 'skipped' | 'error'
@@ -157,14 +156,25 @@ export class DesktopMonitorService {
 
   view(): MonitorView {
     const now = this.options.ctx.clock()
-    const visionReady = this.options.ctx.aiAccess().vision.kind === 'ready'
+    const access = this.options.ctx.aiAccess()
+    const visionReady = access.vision.kind === 'ready'
     const next = nextCheckinSlot(this.settings, this.state, now)
     const nextCheckinLabel = next
       ? `${startOfDay(next.at) === startOfDay(now) ? '今天' : '明天'} ${next.slot}`
       : undefined
+    // Review existing items without rewriting them or relying on the 20-entry log.
+    const { events, concierge } = this.options.ctx.store.snapshot()
+    const completed = new Set(concierge?.completedEvents)
+    const fileListEvents = events
+      .filter(event => event.status === 'active' && event.importSourceLabel === '桌面监听' &&
+        event.sourceModality === 'image' && !completed.has(event.eventId) && isFileListRow(event.title))
+      .sort((a, b) => b.createdAt - a.createdAt)
+      .map(({ eventId, title, startAt }) => ({ eventId, title, startAt }))
     return {
       settings: this.settings,
       state: this.state,
+      fileListEvents,
+      reviewModel: desktopReviewer(access.text)?.model,
       isBackground: this.isBackground,
       visionReady,
       ...(nextCheckinLabel ? { nextCheckinLabel } : {})
@@ -172,6 +182,9 @@ export class DesktopMonitorService {
   }
 
   updateSettings(patch: Partial<DesktopMonitorSettings>): MonitorView {
+    if (patch.assistantReview !== undefined && patch.assistantReview !== this.settings.assistantReview) {
+      this.state = { ...this.state, lastImageHash: undefined, lastTextHash: undefined, lastTextHashAt: undefined }
+    }
     this.settings = normalizeMonitorSettings({ ...this.settings, ...patch })
     this.persist()
     return this.view()
@@ -204,11 +217,12 @@ export class DesktopMonitorService {
     hash: string,
     now: number,
     skipChatAppend?: boolean,
-    quiet = false
+    quiet = false,
+    originalText = text
   ): MonitorScanResult | undefined {
     const summary = this.options.ctx.concierge.receive(text, !skipChatAppend, quiet)
     if (!summary) return undefined
-    this.state = { ...this.state, lastScanAt: now, lastImageHash: hash, lastTextHash: hashText(text),
+    this.state = { ...this.state, lastScanAt: now, lastImageHash: hash, lastTextHash: hashText(originalText),
       lastTextHashAt: now, lastScanSummary: summary, lastStatus: 'watching' }
     this.persist()
     return { status: 'detected', summary, createdCount: 0 }
@@ -244,7 +258,9 @@ export class DesktopMonitorService {
     let tempFilePath: string | undefined
 
     try {
-      const vision = this.options.ctx.aiAccess().vision
+      const access = this.options.ctx.aiAccess()
+      const vision = access.vision
+      const reviewer = this.settings.assistantReview ? desktopReviewer(access.text) : undefined
       if (vision.kind !== 'ready') {
         const summary = '视觉识别未就绪，请先在「连接设置」中配置视觉模型（如智谱 GLM / Groq）或启用本地识别'
         this.state = {
@@ -282,24 +298,29 @@ export class DesktopMonitorService {
       let rawCandidates: PendingIntent[] | undefined
       let dedupText = ''
       let regions: OcrResult['regions']
+      let screened: ReturnType<typeof screenTranscript> | undefined
       let resolvedViaSingleHop = false
       let routedResult: MonitorScanResult | undefined
 
       if (typeof ocrProvider.understandImage === 'function') {
         const directRes = await ocrProvider.understandImage(tempFilePath, capture.mimeType, {
           description:
-            '请扫描这张电脑桌面截图，忽略「AI 日程助手」自身界面与侧边栏聊天时间，提取微信/群聊/通知/网页中所有未来需要安排的日程、会议、作业、问卷或截止提醒。',
+            `请扫描这张电脑桌面截图，忽略「${UI_TEXT.appName}」自身界面与侧边栏聊天时间，提取微信/群聊/通知/网页中所有未来需要安排的日程、会议、作业、问卷或截止提醒。`,
           referenceTime: now,
           timeZone: this.options.ctx.timeZone,
           contextHints: [...DESKTOP_SCAN_HINTS]
         })
-        if (directRes.ok) {
-          regions = directRes.data.regions
-          dedupText = sanitizeScreenText(
-            directRes.data.extractedText ||
-              directRes.data.candidates.map((c) => `${c.title ?? ''} ${c.startExpression ?? ''}`).join('\n') ||
-              directRes.data.replyText
-          ).trim()
+        const direct = directRes.ok ? directRes.data : undefined
+        const transcript = screenTranscript(
+          direct?.extractedText?.trim() || direct?.candidates.map(candidateTranscript).join('\n') || direct?.replyText || ''
+        )
+        regions = direct?.regions
+        if (transcript.ignoredFiles) {
+          // The model may already have turned a file timestamp into a plausible
+          // task. Reparse only the surviving text, without scanning the image again.
+          screened = transcript
+        } else if (direct) {
+          dedupText = transcript.text
           const textDigest = dedupText.length >= 4 ? hashText(dedupText) : undefined
           const recentlySameText =
             textDigest !== undefined &&
@@ -318,20 +339,16 @@ export class DesktopMonitorService {
             this.persist()
             return { status: 'unchanged', summary, createdCount: 0 }
           }
-          const hasSchedule = directRes.data.intentKind === 'schedule' && directRes.data.candidates.length > 0
+          const hasSchedule = direct.intentKind === 'schedule' && direct.candidates.length > 0
           // 自动安排开启时静默入箱，避免同一段群消息既出简报又出日程。
-          routedResult = this.routeInbox(
-            dedupText,
-            capture.hash,
-            now,
-            opts.skipChatAppend,
-            hasSchedule && this.settings.autoSchedule
-          )
+          if (!reviewer || !hasSchedule) {
+            routedResult = this.routeInbox(dedupText, capture.hash, now, opts.skipChatAppend, hasSchedule && this.settings.autoSchedule)
+          }
           // 专注盾牌期间只暂存，不擅自写日程。
           if (routedResult?.summary.startsWith('[专注暂存]')) return routedResult
           if (routedResult && !this.settings.autoSchedule) return routedResult
           if (hasSchedule) {
-            rawCandidates = normalizeMonitorCandidates(directRes.data.candidates, dedupText, now)
+            rawCandidates = normalizeMonitorCandidates(direct.candidates, dedupText, now, direct.confidence)
             resolvedViaSingleHop = true
             this.state = {
               ...this.state,
@@ -345,24 +362,18 @@ export class DesktopMonitorService {
       }
 
       if (!resolvedViaSingleHop) {
-        const ocrResult = await ocrProvider.extract(tempFilePath, capture.mimeType)
-        if (!ocrResult.ok) {
-          const summary = '本次桌面文字提取未返回内容'
-          this.state = {
-            ...this.state,
-            lastScanAt: now,
-            lastImageHash: capture.hash,
-            lastStatus: 'watching',
-            lastScanSummary: summary
+        if (!screened) {
+          const ocrResult = await ocrProvider.extract(tempFilePath, capture.mimeType)
+          if (ocrResult.ok) {
+            screened = screenTranscript(ocrResult.data.text)
+            regions = ocrResult.data.regions
           }
-          this.persist()
-          return { status: 'no_schedule', summary, createdCount: 0 }
         }
 
-        const extractedText = sanitizeScreenText(ocrResult.data.text).trim()
-        regions = ocrResult.data.regions
+        const extractedText = screened?.text ?? ''
         if (extractedText.length < 4) {
-          const summary = '桌面未检测到有效文字'
+          const summary = !screened ? '本次桌面文字提取未返回内容'
+            : screened.ignoredFiles ? '已忽略文件列表，未发现需要安排的事项' : '桌面未检测到有效文字'
           this.state = {
             ...this.state,
             lastScanAt: now,
@@ -392,7 +403,7 @@ export class DesktopMonitorService {
           return { status: 'unchanged', summary, createdCount: 0 }
         }
 
-        routedResult = this.routeInbox(extractedText, capture.hash, now, opts.skipChatAppend)
+        if (!reviewer) routedResult = this.routeInbox(extractedText, capture.hash, now, opts.skipChatAppend)
         if (routedResult?.summary.startsWith('[专注暂存]')) return routedResult
         if (routedResult && !this.settings.autoSchedule) return routedResult
         const snippet = extractedText.slice(0, 2400)
@@ -420,6 +431,10 @@ export class DesktopMonitorService {
         }
 
         if (!parseResult.ok || parseResult.data.intentKind !== 'schedule' || parseResult.data.candidates.length === 0) {
+          if (reviewer && !routedResult) {
+            routedResult = this.routeInbox(extractedText, capture.hash, now, opts.skipChatAppend)
+            if (routedResult) return routedResult
+          }
           const summary = '已扫描桌面，未发现需要安排的新日程'
           let fallbackShot: MessageMediaAttachment | undefined
           if (opts.force && extractedText.length >= 4) {
@@ -449,13 +464,13 @@ export class DesktopMonitorService {
         rawCandidates = enrichDateOnlyCandidates(parseResult.data.candidates, extractedText, now)
       }
 
-      const existingEvents = this.options.ctx.store.snapshot().events
-      const qualified = filterAutoScheduleCandidates(
+      const eligible = () => filterAutoScheduleCandidates(
         rawCandidates ?? [],
-        existingEvents,
+        this.options.ctx.store.snapshot().events,
         this.state.scheduledFingerprints,
-        now
+        this.options.ctx.clock()
       )
+      let qualified = eligible()
 
       if (qualified.length === 0) {
         // 候选被过滤掉（已存在/时间不明确）时，仍把这段群消息收进管家收件箱，避免信息丢失。
@@ -484,6 +499,35 @@ export class DesktopMonitorService {
           summary,
           createdCount: 0,
           ...(fallbackShot ? { screenshot: fallbackShot } : {})
+        }
+      }
+
+      if (reviewer) {
+        // Wait for approval before notifying, archiving or sending anything to the inbox.
+        const current = () => this.settings.assistantReview && this.options.ctx.aiAccess().revision === access.revision &&
+          (opts.force || this.settings.screenWatchEnabled)
+        const reviewed = current() ? await reviewDesktopTasks(qualified, reviewer.review) : undefined
+        if (!reviewed || !current()) {
+          const summary = '助手 AI 复核未完成，本次未添加日程，可重新扫描'
+          this.state = { ...this.state, lastStatus: 'error', lastScanSummary: summary,
+            lastImageHash: undefined, lastTextHash: undefined, lastTextHashAt: undefined }
+          this.persist()
+          return { status: 'error', summary, createdCount: 0 }
+        }
+        // An event may have been added or become stale while the model was running.
+        const approved = new Set(reviewed.map(item => item.fingerprint))
+        const selected = eligible().filter(item => approved.has(item.fingerprint))
+        if (!selected.length) {
+          const summary = '助手 AI 复核后，未发现需要安排的新事项'
+          this.state = { ...this.state, lastScanSummary: summary }
+          this.persist()
+          return { status: 'no_schedule', summary, createdCount: 0 }
+        }
+        const inboxText = reviewedInboxText(dedupText, qualified, selected)
+        qualified = selected
+        if (inboxText) {
+          routedResult = this.routeInbox(inboxText, capture.hash, now, opts.skipChatAppend, this.settings.autoSchedule, dedupText)
+          if (routedResult && (!this.settings.autoSchedule || routedResult.summary.startsWith('[专注暂存]'))) return routedResult
         }
       }
 
@@ -577,9 +621,9 @@ export class DesktopMonitorService {
         scheduledFingerprints: [...this.state.scheduledFingerprints, ...newFingerprints].slice(
           -MAX_TRACKED_FINGERPRINTS
         ),
-        lastScanSummary: this.settings.autoSchedule
+        lastScanSummary: (reviewer ? '助手 AI 复核后，' : '') + (this.settings.autoSchedule
           ? `已自动安排 ${createdIds.length} 项日程`
-          : `发现 ${createdLines.length} 项可安排日程`
+          : `发现 ${createdLines.length} 项可安排日程`)
       }
       this.persist()
 
@@ -757,14 +801,20 @@ export function buildCheckinMessage(
   return sections.join('\n\n')
 }
 
+function candidateTranscript({ sourceText, title = '', startExpression = '' }: ParsedCandidate): string {
+  // Don't append a second clock to a file row when the model omits extractedText.
+  return sourceText || (isFileListRow(title) ? title : [title, startExpression].filter(Boolean).join(' '))
+}
+
 function normalizeMonitorCandidates(
   rawCandidates: readonly ParsedCandidate[],
   rawContext: string,
-  now: number
+  now: number,
+  confidence: number
 ): PendingIntent[] {
   const preferDayBefore = isDeadlineExpression(rawContext)
   return rawCandidates.map((candidate) => {
-    const title = (candidate.title ?? '').trim() || '桌面待办提醒'
+    const title = (candidate.title ?? '').trim()
     const startExpr = candidate.startExpression?.trim() ?? ''
     const endExpr = candidate.endExpression?.trim() ?? ''
     const expr =
@@ -812,9 +862,9 @@ function normalizeMonitorCandidates(
       ...(isDeadlineOnly && startAt !== undefined ? { isDeadlineOnly: true } : {}),
       ...(isDeadlineOnly && deadlineAt !== undefined ? { deadlineAt: truncateToMinute(deadlineAt) } : {}),
       sourceModality: 'image',
-      originalText: [title, startExpr].filter(Boolean).join(' '),
+      originalText: candidate.sourceText || [title, startExpr].filter(Boolean).join(' '),
       missingFields: startAt === undefined ? ['startAt', 'duration'] : [],
-      confidence: startAt !== undefined ? 0.85 : 0.45
+      confidence
     }
   })
 }
@@ -851,17 +901,18 @@ function enrichDateOnlyCandidates(
   })
 }
 
-/**
- * 清理视觉模型抄写界面时的杂讯：
- * 微信未读角标/引用编号常被识别进正文，例如「24：#5 00」「#4 🔴 对于…」，
- * 会直接把截止时间拆坏，导致解析不到日期。
- */
-export function sanitizeScreenText(text: string): string {
-  if (!text) return ''
-  return text
+function screenTranscript(input: string) {
+  // Restore clocks broken by unread badges (e.g. 24：#5 00) before matching columns.
+  const original = input
     .replace(/(\d{1,2})\s*[:：]\s*#\d+\s*(\d{2})/g, '$1:$2')
     .replace(/(^|[\s：:（(【])\s*#\d+\s*/g, '$1')
     .replace(/\s+#\d+(?=\s|$)/g, ' ')
     .replace(/[ \t]{2,}/g, ' ')
     .trim()
+  const text = stripFileList(original)
+  return { text, ignoredFiles: text !== original }
+}
+
+export function sanitizeScreenText(text: string): string {
+  return screenTranscript(text).text
 }

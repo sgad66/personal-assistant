@@ -1,7 +1,7 @@
 {
   "name": "personal-assistant",
   "version": "1.0.0",
-  "description": "AI 日程助手 - 多模态录入、周日程表与提前十分钟提醒",
+  "description": "时屿 - 多模态录入、周日程表与提前十分钟提醒",
   "main": "./out/main/index.js",
   "author": "Personal Assistant",
   "license": "MIT",
@@ -12,7 +12,7 @@
     "typecheck": "tsc -p tsconfig.node.json --noEmit && tsc -p tsconfig.web.json --noEmit && tsc -p tsconfig.mobile.json --noEmit",
     "test": "vitest run",
     "social:demo": "vite-node --config vitest.config.ts scripts/social-demo.ts",
-    "test:node": "tsc -p tsconfig.test.json && node scripts/run-tests.cjs",
+    "test:node": "tsc -p tsconfig.test.json --noEmit && vitest run --exclude \"tests/unit/renderer-*.spec.ts\"",
     "test:watch": "vitest",
     "test:cov": "vitest run --coverage",
     "e2e": "playwright test",
@@ -49,6 +49,7 @@
     "@types/react-dom": "^18.3.1",
     "@types/sql.js": "^1.16.1",
     "@vitejs/plugin-react": "^4.3.4",
+    "@vitest/coverage-v8": "2.1.9",
     "electron": "^33.2.1",
     "electron-builder": "^25.1.8",
     "electron-vite": "^2.3.0",
@@ -60,7 +61,7 @@
   },
   "build": {
     "appId": "com.personalassistant.app",
-    "productName": "AI 日程助手",
+    "productName": "时屿",
     "directories": {
       "output": "release"
     },

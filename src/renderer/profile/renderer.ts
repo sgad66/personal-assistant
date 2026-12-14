@@ -1,11 +1,13 @@
 import type { Appearance } from './appearance'
-import { Mesh, stride, type Point } from './mesh'
+import { Mesh, stride, type MorphPose, type Point } from './mesh'
+import { streamAge } from './morph'
 import vertex from './shape.vert?raw'
 import fragment from './material.frag?raw'
 
 export interface Frame {
   time: number
   growth: number
+  pose?: MorphPose
   selected: number
   reveal: number
   burst: number
@@ -13,13 +15,38 @@ export interface Frame {
   rotation: number[]
   scale: [number, number]
   appearance: Appearance
-  cut: boolean
+  cut: number
   bands: number
 }
 export interface Renderer {
   upload(mesh: Mesh): void
   draw(frame: Frame, pick?: [number, number]): number
   dispose(): void
+}
+
+// Both renderers use the same dynamic surface for playback, slicing and picking.
+function geometry(mesh: Mesh) {
+  const vertices = new Float32Array(mesh.vertices)
+  let growth = mesh.rows.length, cut = 0
+  let previous: MorphPose | undefined
+  return {
+    vertices,
+    update(frame: Frame) {
+      const pose = frame.pose
+      if (mesh.morph && pose) {
+        if (previous && previous.flow === pose.flow && previous.nucleus === pose.nucleus &&
+          previous.anatomy === pose.anatomy && previous.timeline === pose.timeline) return 0
+        const end = mesh.morph(pose, vertices, previous)
+        previous = pose
+        return end
+      }
+      if (!mesh.terrain || (growth === frame.growth && cut === frame.cut)) return 0
+      mesh.terrain.update(frame.growth, vertices, frame.cut)
+      growth = frame.growth
+      cut = frame.cut
+      return vertices.length
+    }
+  }
 }
 
 export function rotate(yaw: number, pitch: number) {
@@ -68,40 +95,37 @@ export function createRenderer(canvas: HTMLCanvasElement): Renderer {
     if (!uniforms.has(key)) uniforms.set(key, gl!.getUniformLocation(program, key)!)
     return uniforms.get(key)!
   }
-  let length = 0, firstGoal = -1
-  let surface: { terrain: NonNullable<Mesh['terrain']>; data: Float32Array; growth: number } | undefined
+  let length = 0, count = 0, firstGoal = -1
+  let surface: ReturnType<typeof geometry>
   return {
     upload(mesh) {
-      const vertices = new Float32Array(mesh.vertices)
-      surface = mesh.terrain ? { terrain: mesh.terrain, growth: mesh.rows.length,
-        data: vertices.subarray(0, mesh.terrain.vertexCount * stride) } : undefined
-      gl.bufferData(gl.ARRAY_BUFFER, vertices, surface ? gl.DYNAMIC_DRAW : gl.STATIC_DRAW)
+      surface = geometry(mesh)
+      gl.bufferData(gl.ARRAY_BUFFER, surface.vertices, gl.DYNAMIC_DRAW)
       gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(mesh.indices), gl.STATIC_DRAW)
       length = mesh.indices.length
-      gl.uniform1f(at('count'), mesh.rows.length)
+      count = mesh.rows.length
+      gl.uniform1f(at('count'), count)
       firstGoal = mesh.rows.findIndex(row => row.kind === '目标')
     },
     draw(frame, pick) {
       const { appearance } = frame
-      if (surface && surface.growth !== frame.growth) {
-        surface.terrain.update(frame.growth, surface.data)
-        gl.bufferSubData(gl.ARRAY_BUFFER, 0, surface.data)
-        surface.growth = frame.growth
-      }
+      const changed = surface.update(frame)
+      if (changed) gl.bufferSubData(gl.ARRAY_BUFFER, 0, surface.vertices, 0, changed)
       gl.viewport(0, 0, canvas.width, canvas.height)
       gl.uniformMatrix3fv(at('rotation'), false, frame.rotation)
       gl.uniform2fv(at('scale'), frame.scale)
+      gl.uniform1f(at('arranged'), frame.pose?.trace ?? 0)
       gl.uniform2fv(at('pointer'), frame.pointer)
       gl.uniform1f(at('time'), frame.time)
       gl.uniform1f(at('growth'), frame.growth)
-      gl.uniform1i(at('hasGoal'), Number(firstGoal >= 0 && frame.growth > firstGoal))
+      gl.uniform1f(at('goalLight'), firstGoal < 0 || !frame.pose ? 0 : streamAge(firstGoal, count, frame.pose.flow))
       gl.uniform1f(at('selected'), frame.selected)
       gl.uniform1f(at('reveal'), frame.reveal)
       gl.uniform1f(at('burst'), frame.burst)
       gl.uniform1f(at('light'), appearance.light / 100)
       gl.uniform1f(at('folds'), appearance.folds / 100)
       gl.uniform1f(at('bands'), frame.bands)
-      gl.uniform1i(at('cut'), Number(frame.cut))
+      gl.uniform1f(at('cut'), frame.cut)
       gl.uniform3fv(at('colors[0]'), appearance.colors.flatMap(color =>
         [1,3,5].map(i => parseInt(color.slice(i,i+2),16) / 255)))
       function draw(picking: boolean) {
@@ -140,26 +164,24 @@ export function createRenderer(canvas: HTMLCanvasElement): Renderer {
 function wireframe(canvas: HTMLCanvasElement): Renderer {
   const ctx = canvas.getContext('2d')!
   let mesh: Mesh
-  let vertices: Float32Array
-  let growth: number
+  let surface: ReturnType<typeof geometry>
   return {
-    upload(data) { mesh = data; vertices = new Float32Array(data.vertices); growth = data.rows.length },
+    upload(data) { mesh = data; surface = geometry(data) },
     draw(frame, pick) {
       const { width, height } = canvas
       ctx.clearRect(0, 0, width, height)
       let best = -2, distance = 225
-      const a = vertices
-      if (mesh.terrain && growth !== frame.growth) {
-        mesh.terrain.update(frame.growth, a)
-        growth = frame.growth
-      }
+      surface.update(frame)
+      const a = surface.vertices
       ctx.globalAlpha = .48
       for (let i = 0; i < mesh.indices.length; i += 6) {
         const k = mesh.indices[i] * stride, t = mesh.indices[i + 2] * stride
         const id = a[k+6]
-        if (id >= frame.growth) continue
+        if (mesh.terrain && id >= frame.growth) continue
+        if (a[k] === a[t] && a[k+1] === a[t+1] && a[k+2] === a[t+2]) continue
         const [x,y] = project([a[k], a[k+1], a[k+2]], frame)
         const [tx,ty] = project([a[t], a[t+1], a[t+2]], frame)
+        ctx.globalAlpha = frame.pose && id >= frame.growth ? .48 - .4 * frame.pose.trace : .48
         ctx.strokeStyle = frame.appearance.colors[a[k+7]]
         ctx.beginPath()
         ctx.moveTo(x*width,y*height)

@@ -1,8 +1,15 @@
 import { categories, levels, type Achievement } from './achievements'
 
 export type Point = [number, number, number]
-export type Surface = 'ribbon' | 'thread' | 'bead' | 'rock' | 'layer' | 'ghost' | 'core'
-const surfaces: Surface[] = ['ribbon', 'thread', 'bead', 'rock', 'layer', 'ghost', 'core']
+export const surfaces = ['ribbon', 'thread', 'bead', 'rock', 'layer', 'ghost', 'core', 'nucleus'] as const
+export type Surface = typeof surfaces[number]
+export interface MorphPose {
+  nucleus: number
+  flow: number
+  anatomy: number
+  timeline: number
+  trace: number
+}
 export const stride = 12
 export const tau = Math.PI * 2
 
@@ -18,7 +25,9 @@ export class Mesh {
   vertices: number[] = []
   indices: number[] = []
   anchors: Point[] = []
-  terrain?: { vertexCount: number; update(growth: number, vertices: Float32Array): void }
+  // With a previous pose, reuse this buffer and return the end of the changed prefix in floats.
+  morph?: (pose: MorphPose, vertices: Float32Array, previous?: MorphPose) => number
+  terrain?: { vertexCount: number; update(growth: number, vertices: Float32Array, cut?: number): void }
   constructor(readonly rows: readonly Achievement[]) {}
 
   // Each vertex carries its source index for animation, material and picking.
@@ -41,22 +50,27 @@ export class Mesh {
         this.indices.push(k, k + 1, k + step, k + 1, k + step + 1, k + step)
       }
     }
-    // Symmetric tangents keep the seam smooth along closed, twisted surfaces.
-    for (let i = 0; i <= n; i++) {
-      for (let j = 0; j <= m; j++) {
-        const k = (start + i * step + j) * stride
-        const l = i ? k - step * stride : k
-        const r = i === n ? k : k + step * stride
-        const b = j ? k - stride : wrap ? k + (m - 1) * stride : k
-        const t = j === m ? wrap ? k - (m - 1) * stride : k : k + stride
-        const x = a[r] - a[l], y = a[r + 1] - a[l + 1], z = a[r + 2] - a[l + 2]
-        const s = a[t] - a[b], q = a[t + 1] - a[b + 1], d = a[t + 2] - a[b + 2]
-        const nx = y * d - z * q, ny = z * s - x * d, nz = x * q - y * s
-        const length = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1
-        a[k + 3] = nx / length
-        a[k + 4] = ny / length
-        a[k + 5] = nz / length
-      }
+    surfaceNormals(a, start * stride, n, m, wrap)
+  }
+}
+
+// Symmetric tangents keep the seam smooth, including while the liquid changes shape.
+export function surfaceNormals(a: number[] | Float32Array, start: number, n: number, m: number, wrap = true) {
+  const step = m + 1
+  for (let i = 0; i <= n; i++) {
+    for (let j = 0; j <= m; j++) {
+      const k = start + (i * step + j) * stride
+      const l = i ? k - step * stride : k
+      const r = i === n ? k : k + step * stride
+      const b = j ? k - stride : wrap ? k + (m - 1) * stride : k
+      const t = j === m ? wrap ? k - (m - 1) * stride : k : k + stride
+      const x = a[r] - a[l], y = a[r + 1] - a[l + 1], z = a[r + 2] - a[l + 2]
+      const s = a[t] - a[b], q = a[t + 1] - a[b + 1], d = a[t + 2] - a[b + 2]
+      const nx = y * d - z * q, ny = z * s - x * d, nz = x * q - y * s
+      const length = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1
+      a[k + 3] = nx / length
+      a[k + 4] = ny / length
+      a[k + 5] = nz / length
     }
   }
 }

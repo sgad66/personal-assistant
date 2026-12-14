@@ -105,14 +105,17 @@
 .art-count[data-muted=true] { opacity: .48; }
 .art-count[data-muted=true]:hover { opacity: .9; }
 .art-glyph {
-  display: inline-block;
+  display: block;
+  flex: none;
   width: clamp(26px, min(3.55cqw, 5cqh), 56px);
+  height: auto;
   aspect-ratio: 1;
-  background: url('../assets/profile/materials.png') 100% 0/200% 200%;
-  mix-blend-mode: screen;
+  transition: transform .25s, filter .25s;
 }
-.art-glyph[data-kind="大事"] { background-position: 0 100%; }
-.art-glyph[data-kind="目标"] { background-position: 100% 100%; }
+.art-count[aria-pressed=true] .art-glyph {
+  transform: scale(1.08);
+  filter: drop-shadow(0 0 4px #ffffff59);
+}
 .art-modes { right: 3%; top: 27%; display: grid; gap: 4.4cqh; }
 .art-modes button { color: var(--gray); }
 .art-modes svg { width: clamp(22px, 2.6cqw, 43px); aspect-ratio: 1; }
@@ -197,6 +200,11 @@ html[data-ui-theme] .art-ruler input {
   color: white;
 }
 .art-analysis, .art-slice { inset: auto 18% 13%; flex-wrap: wrap; background: #000b; padding: 8px; }
+.art-analysis { animation: art-analysis-in .4s .32s both; }
+@keyframes art-analysis-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
 .art-slice select, .art-slice input { background: #18181b; border: 1px solid var(--edge); padding: 5px; }
 .art-sheet {
   font: 15px/1.55 var(--interface-font, "Segoe UI"), "Microsoft YaHei UI", sans-serif;
@@ -305,7 +313,6 @@ html[data-ui-theme] .art-ruler input {
   .art-player { bottom: 3%; }
   .art-player button { font-size: 12px; gap: 5px; }
   .art-analysis, .art-slice { inset: auto 2% 23%; gap: 6px 12px; padding: 4px; }
-  .art-page:is([data-mode=解剖],[data-mode=剖切]) .art-canvas { height: 41%; }
   .art-empty { bottom: 20%; inset-inline: 5%; gap: 6px; }
 }
 @container (max-width: 480px) {
@@ -316,7 +323,9 @@ html[data-ui-theme] .art-ruler input {
   .art-ruler::before { background-size: 300% 100%; }
 }
 @container (max-width: 360px) {
-  .art-count .art-glyph { display: none; }
+  .art-stats .art-count { grid-template-columns: auto auto; gap: 0 3px; }
+  .art-count .art-glyph { grid-row: span 2; }
+  .art-count b { text-align: center; font-size: 1em; }
   .art-top .art-tools button { padding-left: 5px; margin-left: 5px; }
   .art-modes svg { width: 17px; }
 }
@@ -342,7 +351,6 @@ html[data-ui-theme] .art-ruler input {
   .art-total span { display: none; }
   .art-modes { bottom: 11%; }
   .art-canvas { top: 105px; height: calc(100% - 105px - 24%); }
-  .art-page:is([data-mode=解剖],[data-mode=剖切]) .art-canvas { height: calc(100% - 105px - 27%); }
   .art-page .art-canvas[data-empty=true] { transform: translateY(-14%) scale(.75); }
   .art-empty { bottom: 21%; }
   .art-page .art-label, .art-page[data-view=strata] .art-label { bottom: 21%; }

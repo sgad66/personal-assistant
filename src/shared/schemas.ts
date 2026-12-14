@@ -1,4 +1,6 @@
 import { z } from 'zod'
+import { PRESET_IDS } from './ai/preset-catalog'
+import { apiOrigin, keyId } from './ai/endpoint-guard'
 import { GOAL_STEP_LENGTH, GOAL_STEP_LIMIT } from './goals/plan'
 import { REMINDER_PRESENTATIONS } from './reminder/presentation'
 
@@ -49,6 +51,11 @@ export const submitEnvelopeSchema = z
     parts: z.array(partSchema).min(1).max(LIMITS.inputParts),
     quotes: z.array(messageQuoteSchema).max(5).optional(),
     memories: z.array(z.string().min(1).max(200)).max(20).optional(),
+    quickTask: z.object({
+      title: z.string().trim().min(1).max(120),
+      step: z.string().trim().min(1).max(240),
+      minutes: z.number().int().min(1).max(120)
+    }).optional(),
     retryOf: z.string().min(8).max(128).optional()
   })
   .superRefine((value, ctx) => {
@@ -84,6 +91,11 @@ export const resolutionCommandSchema = z.discriminatedUnion('kind', [
     choice: z.enum(['apply', 'discard', 'reschedule'])
   }),
   z.object({ kind: z.literal('reparse') }),
+  z.object({
+    kind: z.literal('plan_conflict'),
+    token: z.string().uuid(),
+    choice: z.enum(['existing', 'proposed', 'apply', 'another', 'back'])
+  }),
   z.object({
     kind: z.literal('conflict_decision'),
     choice: z.enum(['reschedule', 'create_anyway', 'abandon'])
@@ -274,12 +286,13 @@ export const monitorSettingsPatchSchema = z
     screenWatchEnabled: z.boolean(),
     intervalMinutes: z.number().int().min(1).max(60),
     autoSchedule: z.boolean(),
+    assistantReview: z.boolean(),
     checkinEnabled: z.boolean(),
     checkinTimes: z.array(careClockSchema).min(1).max(6)
   })
   .partial()
 
-const presetIdSchema = z.enum(['groq', 'deepseek', 'doubao', 'gemini', 'glm', 'openrouter', 'custom'])
+const presetIdSchema = z.enum(PRESET_IDS)
 const confirmationChannelSchema = z.object({ presetId: presetIdSchema, enabled: z.boolean() })
 
 export const channelBindingInputSchema = z.object({
@@ -291,18 +304,22 @@ export const channelBindingInputSchema = z.object({
   source: z.enum(['preset_default', 'custom_override'])
 })
 
+const keyOrigin = z.string().max(300).refine(value => Boolean(value) && apiOrigin(value) === value).optional()
 export const keyOpSchema = z.discriminatedUnion('op', [
   z.object({
     op: z.literal('set'),
     presetId: presetIdSchema,
+    origin: keyOrigin,
     secret: z.string().min(1).max(400)
   }),
   z.object({
     op: z.literal('clear'),
+    origin: keyOrigin,
     presetId: presetIdSchema
   }),
   z.object({
     op: z.literal('keep'),
+    origin: keyOrigin,
     presetId: presetIdSchema
   })
 ])
@@ -315,7 +332,7 @@ export const aiAccessConfigInputSchema = z
       vision: channelBindingInputSchema,
       asr: channelBindingInputSchema
     }),
-    keyOps: z.array(keyOpSchema).max(10),
+    keyOps: z.array(keyOpSchema).max(128),
     solution: z.enum(['deepseek_default', 'deepseek_strict', 'groq_free', 'user_custom']).optional(),
     confirmations: z.array(z.object({
       kind: z.enum(['strict_mode', 'keep_fallback', 'drop_image']),
@@ -334,10 +351,11 @@ export const aiAccessConfigInputSchema = z
     const ops = new Map<string, number>()
     for (const op of value.keyOps) {
       if (op.op === 'keep') continue
-      const count = (ops.get(op.presetId) ?? 0) + 1
-      ops.set(op.presetId, count)
+      const id = keyId(op.presetId, op.origin)
+      const count = (ops.get(id) ?? 0) + 1
+      ops.set(id, count)
       if (count > 1) {
-        ctx.addIssue({ code: z.ZodIssueCode.custom, message: '同一预设最多一条 set 或 clear 操作' })
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: '同一服务商和域名最多一条 set 或 clear 操作' })
       }
     }
   })
@@ -346,6 +364,10 @@ export const aiConnectionTestRequestSchema = z.object({
   channel: z.enum(['text', 'vision', 'asr']),
   binding: channelBindingInputSchema,
   secret: z.string().max(400).optional()
+})
+
+export const aiListModelsRequestSchema = aiConnectionTestRequestSchema.extend({
+  binding: channelBindingInputSchema.extend({ model: z.string().max(150) })
 })
 
 export const mindSettingsPatchSchema = z.object({

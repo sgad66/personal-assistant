@@ -1,7 +1,7 @@
 import { MessageChannelMain, type BrowserWindow } from 'electron'
 import { IPC_CHANNELS } from '@shared/ipc-contracts'
 import { z } from 'zod'
-import { recordReply, type RecordExchange } from '@shared/record-sync'
+import { communityCommand, recordRequest, recordReply, type RecordExchange } from '@shared/record-sync'
 
 // The main window owns the home data. A one-shot port keeps replies private to this request.
 export function recordBridge(getWindow: () => BrowserWindow | null): RecordExchange {
@@ -23,10 +23,17 @@ export function recordBridge(getWindow: () => BrowserWindow | null): RecordExcha
       if (result.success) resolve(result.data)
       else reject(new Error('无法读写桌面记录'))
     })
-    port1.start()
-    win.webContents.postMessage(IPC_CHANNELS.syncRecords, request, [port2])
+    try {
+      port1.start()
+      win.webContents.postMessage(IPC_CHANNELS.syncRecords, request, [port2])
+    } catch (error) {
+      clearTimeout(timeout)
+      port1.close()
+      port2.close()
+      reject(error)
+    }
   })
-  const sync: RecordExchange = request => ask(request, recordReply)
-  sync.community = community => ask({ community }, z.record(z.unknown()))
+  const sync: RecordExchange = async request => ask(recordRequest.parse(request), recordReply)
+  sync.community = async community => ask({ community: communityCommand.parse(community) }, z.record(z.unknown()))
   return sync
 }

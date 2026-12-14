@@ -25,26 +25,14 @@ void main() {
   altitude = p.y;
   if (part == 3. || part == 4.) {
     float stack = smoothstep(0., 1., duration);
-    if (part == 3.) p.y *= folds;
-    else {
-      float thickness = p.y > 0. ? p.y * folds : p.y;
-      p.y = thickness * stack;
-    }
+    if (part == 3. || p.y > 0. || uv.y == 1.) p.y *= folds;
     p.x += .013 * sin(67. * duration) * (1. - stack);
   } else {
-    float seedGrowth = smoothstep(0., .32, duration);
     float motion = sin(p.y * 4. + 1.3 * time) * cos(3.2 * p.x - .58 * time);
     p.z += p.x * (folds - 1.) * .43;
     p.z += .022 * motion + burst * .045 * sin(12.*p.x + 6.*p.z + 3.*time);
     p *= 1. + .017 * sin(time * 1.2 + p.x * 2.) + burst * .055;
-    if (index >= 0.) {
-      float emerge = smoothstep(0., .67, age - .33 * uv.x);
-      p *= emerge;
-      if (part == 0.) p += normal * (.006 * record.w * fresh);
-      if (selected == index) p *= 1. + .09 * reveal;
-    } else if (part == 6.) {
-      p *= length(position) < .17 ? 2.1 - seedGrowth : seedGrowth;
-    }
+    if (index >= 0. && selected == index) p *= 1. + .09 * reveal;
   }
   P = rotation * p;
   N = rotation * normal;
@@ -56,7 +44,7 @@ void main() {
   }
   float dist = length(P.xy - pointer);
   float ripple = exp(-dist*dist*16.) * sin(26.*dist - 3.5*time);
-  if (part < 3. || part == 6.) {
+  if (part < 3. || part >= 6.) {
     P.z += .045 * ripple;
     P.xy += .018 * ripple * (P.xy - pointer);
     N.xy += .16 * ripple;

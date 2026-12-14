@@ -1,5 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { AiChannelKind, InputPart } from '@shared/ipc-contracts'
+import { quickTaskWindow } from '@shared/context/quick-task'
 import { DEFAULT_CHANNEL_STATES, inputHintOf } from '@shared/ai/capability-gate'
 import { useNavigationStore } from '../stores/navigation-store'
 import { hasOpenModal } from '../modal'
@@ -19,9 +20,11 @@ import type { ImportPanelContext } from '../components/ImportContextBlock'
 import InputBar from '../components/InputBar'
 import MessageList from '../components/MessageList'
 import ActionPanel from '../components/ActionPanel'
+import TaskMergeSuggestions from '../components/TaskMergeSuggestions'
 import ConversationHistoryDrawer from '../components/ConversationHistoryDrawer'
 import Icon from '../components/Icon'
 import { aiStatusShortLabel } from '../ui-text'
+import { sourceDisplayNameOf } from '@shared/ai/failure-text'
 
 interface AgentPageProps {
   readonly onOpenSettings: () => void
@@ -79,6 +82,7 @@ export default function AgentPage({ onOpenSettings }: AgentPageProps): React.Rea
   const scrollRef = useRef<HTMLDivElement | null>(null)
   const newChatActionRef = useRef<() => Promise<void>>(async () => undefined)
   const resolvedStates = channelStates ?? DEFAULT_CHANNEL_STATES
+  const localText = aiStatus === 'local' || bindings?.text.endpoint === 'local'
 
   useEffect(() => {
     void init()
@@ -87,21 +91,26 @@ export default function AgentPage({ onOpenSettings }: AgentPageProps): React.Rea
   useLayoutEffect(() => {
     const node = scrollRef.current
     if (!node || !messages.length) return
-    // Replies reveal progressively, and a narrower window reflows already rendered text.
-    // Follow those changes only while the reader stays at the bottom.
+    // A queued scroll event can arrive after text reflows but before ResizeObserver.
+    // Only scrolling up can opt out of following the latest reply.
     let follow = true
+    let lastTop = node.scrollTop
     const rememberPosition = (): void => {
-      follow = node.scrollHeight - node.clientHeight - node.scrollTop <= 24
+      const top = node.scrollTop
+      if (node.scrollHeight - node.clientHeight - top <= 24) follow = true
+      else if (top < lastTop) follow = false
+      lastTop = top
     }
     const scrollToLatest = (): void => {
-      if (follow) node.scrollTop = node.scrollHeight
+      if (!follow) return
+      node.scrollTop = node.scrollHeight
+      lastTop = node.scrollTop
     }
     scrollToLatest()
     if (typeof ResizeObserver === 'undefined') return
     const observer = new ResizeObserver(scrollToLatest)
     observer.observe(node)
-    const list = node.querySelector('.message-list')
-    if (list) observer.observe(list)
+    for (const child of node.children) observer.observe(child)
     node.addEventListener('scroll', rememberPosition, { passive: true })
     return () => {
       observer.disconnect()
@@ -125,7 +134,7 @@ export default function AgentPage({ onOpenSettings }: AgentPageProps): React.Rea
   const handleSend = async (parts: InputPart[]): Promise<boolean> => {
     setNewChatNotice(undefined)
     const text = parts.length === 1 && parts[0]?.kind === 'text' ? parts[0].text : undefined
-    if (conversationState === 'clarifying' && text) {
+    if (conversationState === 'clarifying' && text && !quickTaskWindow(text)) {
       return resolve({ kind: 'supplement', text })
     }
     return sendParts(parts)
@@ -346,15 +355,17 @@ export default function AgentPage({ onOpenSettings }: AgentPageProps): React.Rea
           <div className="chat-heading">
             <h1>对话</h1>
             <span className="chat-provider" title={inputHintOf(aiStatus, resolvedStates, bindings)}>
-              <span className={`status-dot ${aiStatus === 'local' || resolvedStates.text !== 'available' ? 'is-local' : 'is-online'}`} aria-hidden="true" />
-              {aiStatus === 'deepseek_text_only' ? 'DeepSeek' : aiStatusShortLabel(aiStatus)}
+              <span className={`status-dot ${localText || resolvedStates.text !== 'available' ? 'is-local' : 'is-online'}`} aria-hidden="true" />
+              {localText ? '本地解析'
+                : bindings ? sourceDisplayNameOf(bindings.text.presetId) : aiStatusShortLabel(aiStatus)}
             </span>
           </div>
           <div className="chat-capabilities" aria-label="输入能力">
             {(['text', 'vision', 'asr'] as const).map((channel, index) => {
               const ready = resolvedStates[channel] === 'available'
               const label = ['文字', '图片', '语音'][index]
-              const hint = label + (ready ? sandbox && channel !== 'text' ? '在本机识别' : '可用' : '当前不可用')
+              const localMedia = channel !== 'text' && (sandbox || bindings?.[channel].endpoint === 'local')
+              const hint = label + (ready ? localMedia ? '在本机识别' : '可用' : '当前不可用')
               return (
                 <span key={channel} title={hint} aria-label={hint} className={ready ? '' : 'is-unavailable'}>
                   <Icon name={(['note', 'image', 'mic'] as const)[index]} size={13} />
@@ -376,6 +387,7 @@ export default function AgentPage({ onOpenSettings }: AgentPageProps): React.Rea
           <button
             type="button"
             className="btn btn-primary btn-sm agent-rail-btn agent-new-chat-btn"
+            aria-label="新对话"
             disabled={busy}
             title={busy ? '正在生成回复，请稍候' : '开启新对话 (Ctrl+Shift+N)'}
             onClick={() => void handleNewConversation()}
@@ -453,6 +465,7 @@ export default function AgentPage({ onOpenSettings }: AgentPageProps): React.Rea
           onReparse={() => void resolve({ kind: 'reparse' })}
           importContext={importContext}
         />
+        <TaskMergeSuggestions lastMessageId={messages.at(-1)?.messageId} />
       </div>
 
       {error && (

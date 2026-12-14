@@ -25,6 +25,7 @@ import type {
   WeekView
 } from './domain/types'
 import type { TrustedDeviceDto } from './sync/protocol'
+import type { WanSyncStateView } from './sync/wan-protocol'
 import type { FocusGraph } from './focus-graph'
 import type {
   DesktopMonitorSettings,
@@ -191,6 +192,7 @@ export const IPC_CHANNELS = {
   completions: 'app:completions',
   resetLocalRecords: 'app:reset-local-records',
   agentSubmit: 'agent:submit',
+  agentTaskSources: 'agent:task-sources',
   focusRead: 'focus:read',
   progressVoice: 'focus:progress-voice',
   pickResource: 'input:pick-resource',
@@ -248,6 +250,7 @@ export const IPC_CHANNELS = {
   aiConfigGet: 'ai:config-get',
   aiConfigSet: 'ai:config-set',
   aiTestConnection: 'ai:test-connection',
+  aiListModels: 'ai:list-models',
   aiConfigChanged: 'event:ai-config-changed',
   goalList: 'goal:list',
   goalPlan: 'goal:plan',
@@ -279,6 +282,11 @@ export const IPC_CHANNELS = {
   syncSetEnabled: 'sync:set-enabled',
   syncBeginPairing: 'sync:begin-pairing',
   syncRevokeDevice: 'sync:revoke-device',
+  syncSetWanEnabled: 'sync:set-wan-enabled',
+  syncRotateWanCode: 'sync:rotate-wan-code',
+  syncSetWanCode: 'sync:set-wan-code',
+  syncSendWanMessage: 'sync:send-wan-message',
+  syncChanged: 'event:sync-changed',
   conversationChanged: 'event:conversation-changed',
   monitorGetState: 'monitor:get-state',
   monitorUpdateSettings: 'monitor:update-settings',
@@ -320,8 +328,10 @@ export const IPC_CHANNELS = {
   connectorsInstallPlugin: 'connectors:install-plugin',
   connectorsManagePlugin: 'connectors:manage-plugin',
   connectorsConnectEmail: 'connectors:connect-email',
+  connectorsSearchEmail: 'connectors:search-email',
   connectorsConnectFeishu: 'connectors:connect-feishu',
   connectorsAddFeed: 'connectors:add-feed',
+  connectorsEditSource: 'connectors:edit-source',
   connectorsWebsite: 'connectors:website',
   connectorsRemoveFeed: 'connectors:remove-feed',
   connectorsReadPull: 'connectors:read-pull',
@@ -413,6 +423,7 @@ export interface SubmitEnvelope {
   readonly quotes?: readonly MessageQuote[]
   readonly memories?: readonly string[]
   readonly retryOf?: string
+  readonly quickTask?: import('./context/quick-task').QuickTask
 }
 
 export interface ConversationMessageDto {
@@ -440,6 +451,7 @@ export interface ConversationSummaryItemDto {
 }
 
 export interface ConversationListResponse {
+  readonly pendingConflict?: Pick<ConversationTurn, 'parsePreview' | 'conflicts'>
   readonly activeConversationId: string
   readonly items: readonly ConversationSummaryItemDto[]
 }
@@ -484,6 +496,12 @@ export interface GoalCheckpointDto {
   readonly status: GoalCheckpoint['status']
   readonly summary: string
   readonly nextStep?: string
+}
+
+export interface OpenGoal {
+  readonly id: string
+  readonly title: string
+  readonly progress: number
 }
 
 export interface Completion {
@@ -677,6 +695,7 @@ export type ResolutionCommand =
   | { readonly kind: 'confirm_understanding' }
   | { readonly kind: 'discard_understanding' }
   | { readonly kind: 'review_change'; readonly token: string; readonly choice: 'apply' | 'discard' | 'reschedule' }
+  | { readonly kind: 'plan_conflict'; readonly token: string; readonly choice: 'existing' | 'proposed' | 'apply' | 'another' | 'back' }
   | { readonly kind: 'reparse' }
   | {
       readonly kind: 'conflict_decision'
@@ -737,6 +756,7 @@ export interface SyncStateView {
   readonly addresses: readonly string[]
   readonly devices: readonly TrustedDeviceDto[]
   readonly lastError?: string
+  readonly wan?: WanSyncStateView
 }
 
 export interface SyncPairingChallengeView {
@@ -753,6 +773,8 @@ export interface ConversationChangeNotice {
 export interface MonitorViewDto {
   readonly settings: DesktopMonitorSettings
   readonly state: DesktopMonitorState
+  readonly fileListEvents: readonly Pick<ScheduleEventDetail, 'eventId' | 'title' | 'startAt'>[]
+  readonly reviewModel?: string
   readonly isBackground: boolean
   readonly visionReady: boolean
   readonly nextCheckinLabel?: string
@@ -896,6 +918,10 @@ export interface AiConnectionTestResult {
   readonly durationMs: number
 }
 
+export type AiModelListResult =
+  | { readonly ok: true; readonly models: readonly string[] }
+  | { readonly ok: false; readonly error: AiErrorDto }
+
 export interface AiConfigChangedNotice {
   readonly privacySandbox?: boolean
   readonly revision: number
@@ -926,12 +952,13 @@ export interface PaBridge {
   gather(action: import('./gather').GatherAction): Promise<import('./gather').GatherView>
   app: {
     bootstrap(request: BootstrapRequest): Promise<HomeState>
-    completions(): Promise<{ rows: Completion[]; openGoals: { id: string; title: string }[] }>
+    completions(): Promise<{ rows: Completion[]; openGoals: OpenGoal[] }>
     resetLocalRecords(): Promise<ResetLocalRecordsResult>
     onExpiredSummary(callback: (payload: ExpiredSummary) => void): () => void
     getAiConfig(): Promise<AiConfigLoadOutcome>
     setAiConfig(input: AiAccessConfigInput | AiConfigInput): Promise<AiConfigSaveOutcome>
     testConnection(request: AiConnectionTestRequest): Promise<AiConnectionTestResult>
+    listAiModels(request: AiConnectionTestRequest): Promise<AiModelListResult>
     onAiConfigChanged(callback: (notice: AiConfigChangedNotice) => void): () => void
   }
   focus: {
@@ -944,6 +971,7 @@ export interface PaBridge {
   shield: import('./shield').ShieldBridge
   agent: {
     submit(envelope: SubmitEnvelope): Promise<ConversationTurn>
+    taskSources(): Promise<import('./task-merge').TaskSource[]>
     resolve(command: ResolutionCommand): Promise<ConversationTurn>
     history(query: HistoryQuery): Promise<ConversationMessageDto[]>
     generateFocusGraph(thoughts: readonly { readonly text: string; readonly updatedAt: number }[]): Promise<FocusGraph>
@@ -1052,8 +1080,10 @@ export interface PaBridge {
     managePlugin(id: string, action: 'pause' | 'resume' | 'remove'): Promise<ConnectorActionResult>
     getView(): Promise<ConnectorsView>
     connectEmail(input: EmailConnectInput): Promise<ConnectorActionResult>
+    searchEmail(input: import('./connectors').EmailSearchInput): Promise<import('./connectors').EmailSearchResult>
     connectFeishu(input: FeishuConnectInput): Promise<ConnectorActionResult>
     addFeed(input: FeedAddInput): Promise<ConnectorActionResult>
+    editSource(input: import('./connectors').StationSourceEdit): Promise<ConnectorActionResult>
     website(input: import('./website').WebsiteAction): Promise<ConnectorActionResult>
     removeFeed(feedId: string): Promise<ConnectorActionResult>
     weRead(action: 'confirm' | 'cancel' | 'disconnect' | 'status' | 'saved'): Promise<import('./connectors').WechatLatest | boolean>
@@ -1101,6 +1131,11 @@ export interface PaBridge {
     setEnabled(enabled: boolean): Promise<SyncStateView>
     beginPairing(): Promise<SyncPairingChallengeView>
     revokeDevice(deviceId: string): Promise<SyncStateView>
+    setWanEnabled(enabled: boolean): Promise<SyncStateView>
+    rotateWanCode(): Promise<SyncStateView>
+    setWanCode(code: string): Promise<SyncStateView>
+    sendWanMessage(text: string): Promise<SyncStateView>
+    onChanged(callback: (state: SyncStateView) => void): () => void
   }
   localAi: {
     getStatus(): Promise<LocalAiStatusView>

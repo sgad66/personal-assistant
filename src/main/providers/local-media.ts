@@ -67,19 +67,18 @@ async function recognize(channel: 'vision' | 'asr', path: string, logger?: Logge
       : { text: result.stdout.trim() }
     const text = recognized.text.trim()
     if (text.length === 0) {
-      if (channel === 'vision') {
-        return fail('E_OCR_NO_TEXT', messageKeyOf('E_OCR_NO_TEXT'), true, {
-          failureCategory: 'unparsable',
-          failureMeta: { stage: 'result_parse', receivedFirstByte: false, elapsedMs: Date.now() - started }
-        })
-      }
-      return fail('E_ASR_FAIL', messageKeyOf('E_ASR_FAIL'), true)
+      const code = channel === 'vision' ? 'E_OCR_NO_TEXT' : 'E_ASR_FAIL'
+      return fail(code, messageKeyOf(code), true, {
+        failureCategory: 'unparsable',
+        failureMeta: { stage: 'result_parse', receivedFirstByte: false, elapsedMs: Date.now() - started }
+      })
     }
     return ok({ ...recognized, text })
   } catch (error) {
     const processError = error as { code?: number | string; killed?: boolean; stderr?: string }
     const timeout = processError.killed === true
-    const missingRuntime = processError.code === 'ENOENT' || /ModuleNotFoundError|can't open file/.test(processError.stderr ?? '')
+    const missingRuntime = processError.code === 'ENOENT' ||
+      /ModuleNotFoundError|can't open file|missing SenseVoice resources|Load model .*\.onnx failed/i.test(processError.stderr ?? '')
     const invalidImage = channel === 'vision' && /UnidentifiedImageError|image file is truncated|DecompressionBombError/.test(processError.stderr ?? '')
     const reason = timeout ? 'timeout' : missingRuntime ? 'missing_runtime' : invalidImage ? 'invalid_image' : 'process_error'
     const code = timeout ? 'E_AI_TIMEOUT' : invalidImage ? 'E_VALIDATION_FAILED' : channel === 'vision' ? 'E_AI_UNAVAILABLE' : 'E_ASR_FAIL'

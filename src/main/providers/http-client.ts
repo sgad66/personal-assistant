@@ -152,7 +152,7 @@ export async function httpsJson(
   }
   const doFetch: HttpFetchImpl = customFetchImpl ?? ((u, i) => fetch(u, i))
   const outcome = await runWithTwoPhaseBudget(budget, async (signal, markFirstByte) => {
-    const response = await doFetch(url, { ...init, signal: init.signal ? AbortSignal.any([signal, init.signal]) : signal })
+    const response = await doFetch(url, { ...init, redirect: 'error', credentials: 'omit', signal: init.signal ? AbortSignal.any([signal, init.signal]) : signal })
     markFirstByte()
     const text = await response.text()
     return { response, text }
@@ -201,8 +201,9 @@ function appendSseLine(line: string, onDelta: (delta: string) => void): void {
   try {
     const parsed = JSON.parse(payload) as {
       choices?: Array<{ delta?: { content?: unknown } }>
+      delta?: { type?: string; text?: unknown }
     }
-    const delta = parsed.choices?.[0]?.delta?.content
+    const delta = parsed.delta?.type === 'text_delta' ? parsed.delta.text : parsed.choices?.[0]?.delta?.content
     if (typeof delta === 'string' && delta.length > 0) {
       onDelta(delta)
     }
@@ -228,7 +229,7 @@ export async function httpsStreamChat(
 
   const doFetch: HttpFetchImpl = customFetchImpl ?? ((u, i) => fetch(u, i))
   const outcome = await runWithTwoPhaseBudget(budget, async (signal, markFirstByte) => {
-    const response = await doFetch(url, { ...init, signal })
+    const response = await doFetch(url, { ...init, redirect: 'error', credentials: 'omit', signal })
     markFirstByte()
 
     if (!response.ok) {

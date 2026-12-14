@@ -1,0 +1,305 @@
+/* The widget and the hover panel share a landscape, an agenda row and one clock. */
+:root {
+  --paper: #f8ecdc;
+  --text: #203b30;
+  --accent: #b13b22;
+  --line: #b99b726b;
+  --edge: #c89d597a;
+  --icon: var(--text);
+  --surface: var(--ink) center top / 100% 200%;
+  --orb-pos: 6.3%;
+  --display-font: "Times New Roman", "Songti SC", serif;
+  --texture-y: top;
+  --badge: #bf3a26;
+  --radius: 15px;
+}
+[data-ui-theme="classic"][data-theme="dark"] {
+  --paper: #152821;
+  --texture-strength: .04;
+  --text: #f7eed5;
+  --accent: #f3ca85;
+  --line: #ded4a138;
+  --surface: var(--ink) center bottom / 100% 200%;
+}
+[data-ui-theme="pixel16"] {
+  --paper: #1c2042;
+  --texture-y: 50%;
+  --text: #fff6d6;
+  --icon: #9ff6cc;
+  --accent: #ffe27a;
+  --line: #c5bcff4a;
+  --edge: #0b0d27;
+  --surface: var(--meadow) center top / 100% 300%;
+  --orb-pos: 49.7%;
+  --radius: 13px;
+}
+[data-ui-theme="pixel16"][data-sky-mode="day"]:not([data-theme="dark"]) {
+  --surface: var(--meadow) center 50% / 100% 300%;
+  --paper: #fff4d9;
+  --texture-strength: .04;
+  --text: #1a2143;
+  --icon: #1d6058;
+  --line: #a8896e82;
+  --accent: #a43726;
+}
+[data-ui-theme="pixel16"][data-sky-mode="dusk"]:not([data-theme="dark"]) {
+  --surface: var(--meadow) center bottom / 100% 300%;
+  --paper: #312048;
+  --texture-strength: .44;
+}
+[data-ui-theme="nebula"] {
+  --paper: #080f24;
+  --texture-y: bottom;
+  --text: #f3f7ff;
+  --accent: #a5ecff;
+  --line: #b8ccfa47;
+  --edge: #a7d4ff59;
+  --surface: var(--rings) center / 100% 100%;
+  --orb-pos: 93.8%;
+  --badge: #12487e;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; width: 100vw; height: 100vh; overflow: hidden;
+  color: var(--text); user-select: none; font-size: 12px;
+  font-family: var(--interface-font, "Segoe UI", "Microsoft YaHei UI", sans-serif);
+  font-variant-numeric: tabular-nums;
+}
+button {
+  display: inline-flex; justify-content: center; align-items: center; gap: 4px;
+  padding: 0; background: none; border: none; font: inherit; color: inherit;
+  cursor: pointer; transition: color .18s, opacity .18s;
+}
+button:focus-visible { outline: 1px dashed var(--text); outline-offset: -1px; }
+button:active { filter: brightness(.9); }
+.icon { width: 16px; height: 16px; flex: none; color: var(--icon); stroke-width: 1.7; }
+button .icon { width: 14px; height: 14px; color: inherit; stroke-width: 1.65; transition: transform .25s; }
+button:is(:hover, :focus-visible) .expand { transform: scale(1.16); }
+button:is(:hover, :focus-visible) .open { transform: translate(2px, -2px); }
+.surface {
+  --pad: clamp(12px, 5vw, 17px);
+  position: relative; isolation: isolate; display: flex; flex-direction: column; overflow: hidden;
+  background: var(--paper); border-radius: var(--radius); line-height: 1.35;
+}
+.surface::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  border-radius: inherit; box-shadow: inset 0 0 0 1px var(--edge);
+}
+.surface::before {
+  content: ""; position: absolute; inset: auto 0 0; height: 40%; z-index: -2;
+  background: var(--textures) center var(--texture-y) / 100% 318% no-repeat;
+  mask-image: linear-gradient(transparent, black 22%);
+  opacity: var(--texture-strength, 1);
+}
+.card { height: 100%; touch-action: none; cursor: grab; }
+header {
+  flex: 1; position: relative; isolation: isolate; display: flex; flex-direction: column;
+  padding: 10px var(--pad) 9px; justify-content: space-between;
+}
+.scene {
+  position: absolute; inset: 0 0 -6px; overflow: hidden; z-index: -1;
+  mask-image: linear-gradient(black calc(100% - 12px), transparent);
+}
+.scene::before {
+  content: ""; position: absolute; width: 100%; min-height: 100%; aspect-ratio: 3;
+  top: 50%; transform: translateY(-50%); background: var(--surface) no-repeat;
+}
+.brand { display: flex; align-items: center; gap: 6px; font-weight: 700; font-size: 14px; letter-spacing: .12em; }
+.emblem { width: 19px; height: 19px; color: var(--accent); }
+.emblem > *, .bitmap { display: none; }
+.sun, .star, .pixel-star { transform-origin: center; }
+[data-ui-theme="classic"] .sun { display: block; animation: spin 28s linear infinite; }
+[data-ui-theme="nebula"] .star { display: block; animation: beacon 3s ease-in-out infinite; }
+[data-ui-theme="pixel16"] .pixel-star { display: block; animation: beacon 2s steps(3) infinite; }
+time {
+  display: block; width: max-content; line-height: 1; font-size: clamp(38px, 16vw, 51px);
+  font-family: var(--interface-font, var(--display-font)); font-weight: 700;
+  letter-spacing: -.04em; white-space: nowrap;
+}
+#date { font-size: 12px; letter-spacing: .045em; white-space: pre; font-weight: 500; }
+#collapse {
+  position: absolute; top: 6px; right: 8px; width: 27px; height: 27px;
+  opacity: .9;
+}
+#collapse .icon { width: 16px; height: 16px; filter: drop-shadow(0 0 2px var(--paper)); }
+#collapse:hover { opacity: 1; }
+#collapse:is(:focus-visible,:hover) .icon { transform: scale(.76); }
+#open {
+  margin-left: auto; height: 29px; padding-inline: 7px 1px; white-space: nowrap;
+}
+.surface button {
+  font-size: 11.5px; font-weight: 400; letter-spacing: .035em;
+}
+.surface button:not(#collapse):is(:hover,:focus-visible) { color: var(--accent); }
+.row {
+  flex: none; display: flex; align-items: center; margin: 0 var(--pad); gap: 9px;
+  height: 34px; white-space: nowrap;
+}
+.row strong { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; min-width: 0; font-weight: 500; }
+.agenda { height: 36px; font-size: 14px; }
+.card .agenda { border-top: 1px solid var(--line); }
+.row b { font-weight: 700; font-size: 1.05em; color: var(--accent); }
+.card .when { line-height: 1.08; padding-right: 11px; margin-right: 2px; border-right: 1px solid var(--line); }
+.card .row { animation: appear .28s ease-out; }
+.card footer { height: 34px; padding-bottom: 2px; }
+#count { font-size: 12px; }
+#orbStage, .is-orb .card { display: none; }
+.is-orb #orbStage { display: block; position: relative; width: 100%; height: 100%; }
+.orb-panel {
+  --pad: 12px;
+  position: absolute; left: 5px; right: calc(var(--orb-size) + 5px); top: 5px; bottom: 5px;
+  display: none; box-shadow: 0 2px 5px #080e1c45; font-size: 12px;
+  transform-origin: right 30px; animation: unfurl .24s cubic-bezier(.2,.72,.2,1) both;
+}
+.is-orb-up .orb-panel { transform-origin: right calc(100% - 30px); }
+.is-orb-left .orb-panel { left: calc(var(--orb-size) + 5px); right: 5px; transform-origin: left 30px; }
+.is-orb-left.is-orb-up .orb-panel { transform-origin: left calc(100% - 30px); }
+/* Wait for the native surface before showing the panel during a mode change. */
+@media (min-width: 280px) and (min-height: 196px) {
+  .is-orb-hover .orb-panel { display: flex; }
+}
+.orb-panel header { padding-block: 6px; }
+.orb-panel::before { height: 39%; }
+.orb-panel .brand { font-size: 12px; gap: 4px; }
+.orb-panel .emblem { width: 15px; height: 15px; }
+.orb-panel time { font-size: 36px; }
+.orb-panel .row { height: 26px; font-size: 12px; gap: 7px; }
+.orb-panel .icon:not(.open) { width: 14px; height: 14px; }
+.orb-panel .row span, .orb-panel .row b { flex: none; }
+.goal-track { height: 4px; margin: 0 15px 0 34px; border-radius: 3px; background: var(--line); }
+#orbGoalFill { display: block; height: 100%; border-radius: inherit; background: var(--text); transition: width .35s; }
+.orb-actions {
+  margin: 8px var(--pad) 7px; display: flex; justify-content: space-between;
+  border-top: 1px solid var(--line);
+}
+.orb-actions button { white-space: nowrap; width: 48%; height: 33px; justify-content: flex-start; gap: 6px; }
+#orbOpen { justify-content: flex-end; gap: 4px; }
+.orb-ball {
+  position: absolute; top: 0; right: 0; cursor: grab; touch-action: none;
+  width: var(--orb-size); height: var(--orb-size); border-radius: 50%;
+}
+.is-orb-left .orb-ball { left: 0; right: auto; }
+.is-orb-up .orb-ball { top: auto; bottom: 0; }
+.orb-visual {
+  display: block; position: relative; width: 100%; height: 100%; pointer-events: none;
+  transform: translateX(var(--shift, 0px)); transition: transform var(--slide) cubic-bezier(.2,.75,.25,1);
+}
+.is-orb-tucked { --shift: calc(var(--orb-size) / 2); }
+.is-orb-tucked.is-orb-left { --shift: calc(var(--orb-size) / -2); }
+.is-dragging .orb-visual { transition: none; }
+.is-dragging :is(.card,.orb-ball) { cursor: grabbing; }
+.orb-art {
+  display: block; position: absolute; inset: 0;
+  background: var(--orbs) var(--orb-pos) center / 340% auto no-repeat;
+  filter: drop-shadow(0 2px 2px #091d2a52); animation: hover 4.8s ease-in-out infinite;
+}
+.glint {
+  position: absolute; width: 9px; aspect-ratio: 1; top: 21%; left: 18%;
+  background: white; clip-path: polygon(50% 0,62% 36%,100% 50%,62% 62%,50% 100%,38% 62%,0 50%,38% 36%);
+  animation: beacon 3s ease-in-out infinite;
+}
+#orbCount {
+  position: absolute; top: 2px; right: 2px; min-width: 20px; padding: 0 4px;
+  border: 1px solid white; color: white; border-radius: 12px;
+  font: 700 12px/18px "Segoe UI", sans-serif; background: var(--badge); box-shadow: 0 2px 4px #040f374a;
+}
+.is-orb-tucked #orbCount { opacity: 0; }
+.is-orb-tucked .orb-art, .is-orb-tucked .glint { animation-play-state: paused; }
+.is-orb-hover .orb-art { animation: tilt .48s ease-out; }
+.is-orb-hover .glint { animation-duration: 1.2s; }
+.spark, .trail { position: absolute; pointer-events: none; }
+.spark {
+  width: 2px; height: 2px; color: #ffe38d; background: currentColor; box-shadow: 0 0 4px currentColor;
+  border-radius: 50%; bottom: 17%; left: 69%; animation: drift 4.6s ease-out infinite;
+}
+.spark:nth-child(2) { bottom: 12%; left: 89%; animation-delay: -2.8s; }
+.spark:nth-child(3) { bottom: 32%; left: 58%; animation-delay: -1.5s; }
+[data-ui-theme="classic"] .trail {
+  bottom: 6%; left: 40%; width: 30%; height: 18%; border-radius: 50%;
+  background: radial-gradient(ellipse, var(--paper), transparent 72%);
+  animation: mist 9s ease-in-out alternate infinite;
+}
+[data-ui-theme="classic"] .brand { font-family: var(--interface-font, var(--font-serif)); }
+[data-ui-theme="classic"] .spark { color: #ea9b3b; }
+
+/* Bitmap numerals and fireflies. */
+[data-ui-theme="pixel16"] header { padding-top: 12px; }
+[data-ui-theme="pixel16"] .orb-panel header { padding-top: 9px; }
+[data-ui-theme="pixel16"] .orb-panel { animation-timing-function: steps(5); }
+[data-ui-theme="pixel16"] .orb-panel .scene::before { top: -1px; transform: none; }
+[data-ui-theme="pixel16"] .brand { letter-spacing: .06em; }
+[data-ui-theme="pixel16"] #collapse { right: 10px; top: 9px; }
+[data-ui-theme="pixel16"] #date { text-shadow: 0 1px 3px var(--paper); }
+[data-ui-theme="pixel16"][data-sky-mode="dusk"] header { text-shadow: 0 1px 3px #221231; }
+[data-ui-theme="pixel16"][data-font-preset="theme"] .bitmap {
+  display: block; width: clamp(99px,38vw,122px); filter: drop-shadow(2px 2px 0 #161431a6);
+}
+[data-ui-theme="pixel16"][data-font-preset="theme"] .orb-panel .bitmap { width: 94px; }
+[data-ui-theme="pixel16"][data-sky-mode="day"][data-theme="light"] .bitmap {
+  filter: drop-shadow(1px 2px 0 #d0f2ff82);
+}
+[data-ui-theme="pixel16"] button .icon { shape-rendering: crispEdges; stroke-width: 2; transition-timing-function: steps(2); }
+[data-ui-theme="pixel16"][data-font-preset="theme"] .clock {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
+}
+[data-ui-theme="pixel16"] #orbGoalFill { background: var(--icon); border-radius: 0; }
+[data-ui-theme="pixel16"] .spark { border-radius: 0; animation-timing-function: steps(12); }
+[data-ui-theme="pixel16"] .glint { background: #ffdf72; animation-timing-function: steps(3); }
+[data-ui-theme="pixel16"] .orb-art { animation: cat 6s steps(1) infinite; }
+[data-ui-theme="pixel16"] .is-orb-hover .orb-art { animation: greet .52s steps(5); }
+
+/* The planet and orbit stay clear of the schedule text. */
+[data-ui-theme="nebula"] .brand { font-family: var(--interface-font, var(--font-serif)); text-shadow: 0 0 6px #569aff; }
+[data-ui-theme="nebula"] time { font-weight: 400; letter-spacing: .015em; text-shadow: 0 0 6px #75bfff88; }
+[data-ui-theme="nebula"] #orbGoalFill { background: var(--accent); box-shadow: 0 0 5px #83c3ff; }
+[data-ui-theme="nebula"] .emblem { color: white; filter: drop-shadow(0 0 4px #6cadff); }
+[data-ui-theme="nebula"] .spark { background: white; color: #9cdcff; animation-name: beacon; }
+[data-ui-theme="nebula"] .trail {
+  width: 24%; height: 1px; bottom: 18%; left: 45%; transform-origin: right;
+  background: linear-gradient(90deg, transparent, #b8faff 85%, white);
+  filter: drop-shadow(0 0 2px #9aedff); animation: streak 3.8s cubic-bezier(.4,.15,.4,1) infinite;
+}
+[data-ui-theme="nebula"] .glint {
+  top: 0; left: 0; width: 6px; animation: orbit 4s linear infinite;
+  offset-path: path("M 4 50 C 7 57 73 27 68 20 C 64 14 0 42 4 50 Z");
+}
+[data-ui-theme="nebula"] .orb-art { animation: float 6s ease-in-out infinite; }
+[data-ui-theme="nebula"] .is-orb-hover .orb-art { animation: tilt .6s cubic-bezier(.15,.65,.3,1); }
+@keyframes appear { from { opacity: .3; transform: translateY(4px); } }
+@keyframes unfurl { from { opacity: .15; transform: scale(.9,.96); } }
+@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes mist { from { transform: translateX(-26%); } to { transform: translateX(70%); } }
+@keyframes drift { 0%,100% { opacity: 0; } 30% { opacity: 1; } 100% { transform: translate(14px,-30px); } }
+@keyframes hover { 50% { transform: translateY(-2px); } }
+@keyframes tilt { 40% { transform: rotate(-9deg) scale(1.04); } 72% { transform: rotate(3deg); } }
+@keyframes cat { 46%,76% { transform: translateY(-2px); } 52%,88% { transform: translateY(0); } }
+@keyframes greet { 38% { transform: translateY(-4px) rotate(-8deg); } 78% { transform: rotate(5deg); } }
+@keyframes float { 50% { transform: rotate(7deg) translateY(-1.5px); } }
+@keyframes beacon { 0%,100% { opacity: .74; transform: scale(.87); } 50% { opacity: 1; transform: scale(1.1); } }
+@keyframes streak {
+  0% { transform: translate(-68%,7px) rotate(-15deg) scaleX(.2); opacity: 0; }
+  20% { opacity: .95; }
+  52%,100% { transform: translate(126%,-33px) rotate(-23deg); opacity: 0; }
+}
+@keyframes orbit { 0% { offset-distance: 0%; } 50% { opacity: 1; } 70%,82% { opacity: 0; } 100% { offset-distance: 100%; } }
+
+@media (max-width: 284px), (max-height: 169px) {
+  .card header { padding-block: 7px; }
+  .card time { font-size: 37px; }
+  .card .row { height: 31px; gap: 6px; }
+  .card .agenda { font-size: 13px; }
+  .card #open, .card #count { font-size: 11px; }
+}
+@media (max-width: 310px) {
+  .orb-panel { --pad: 9px; }
+  .orb-panel .row { gap: 4px; font-size: 11px; }
+  .orb-panel .orb-actions button { gap: 3px; font-size: 11px; }
+}
+@media (max-height: 205px) {
+  .orb-panel time { font-size: 30px; }
+  .orb-panel .row { height: 24px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+  .spark, .trail, .glint { display: none; }
+}

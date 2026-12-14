@@ -3,9 +3,9 @@ import { z } from 'zod'
 import { fail, ok, type Result } from '@shared/result'
 import { messageKeyOf } from '@shared/error-catalog'
 import { parseResultSchema } from '@shared/schemas'
-import { extractStreamingReplyText } from '@shared/ai/stream-json'
+import { requestChat } from './model-chat'
 import { budgetFor, type ChannelBudget } from '@shared/ai/timeout-policy'
-import { classifyUnsupportedModality, httpsJson, httpsStreamChat, joinUrl, type HttpResult } from './http-client'
+import { classifyUnsupportedModality, httpsJson, joinUrl, type HttpResult } from './http-client'
 import { extractArkOutputText, isVolcArkEndpoint, shouldRetryArkResponsesFallback } from './ark-helpers'
 import { buildParseInput, extractJson, SYSTEM_PROMPT } from './llm-provider'
 import type { IImageToTextProvider, OcrResult, ParseCallOptions, ParseRequest, ParseResult, ProviderConfig } from './types'
@@ -49,6 +49,11 @@ export class OcrProvider implements IImageToTextProvider {
       })
     }
 
+    return this.extractBase64(base64, mimeType)
+  }
+
+  async extractBase64(base64: string, mimeType: string): Promise<Result<OcrResult>> {
+    const started = this.clock()
     const headers = {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${this.config.apiKey}`
@@ -60,29 +65,9 @@ export class OcrProvider implements IImageToTextProvider {
     let response: HttpResult | undefined
 
     if (!isArk || !this.preferResponses) {
-      response = await httpsJson(
-        joinUrl(this.config.baseUrl, '/chat/completions'),
-        {
-          method: 'POST',
-          headers,
-          body: JSON.stringify({
-            model: this.config.visionModel,
-            temperature: 0,
-            max_tokens: 2048,
-            ...(isArk ? { thinking: { type: 'disabled' } } : {}),
-            messages: [
-              {
-                role: 'user',
-                content: [
-                  { type: 'text', text: OCR_PROMPT },
-                  { type: 'image_url', image_url: { url: dataUrl } }
-                ]
-              }
-            ]
-          })
-        },
-        budget
-      )
+      response = await requestChat(this.config, budget, {
+        model: this.config.visionModel, input: OCR_PROMPT, image: { mimeType, base64 }, maxTokens: 2048
+      })
     }
 
     if (
@@ -193,49 +178,12 @@ export class OcrProvider implements IImageToTextProvider {
     const budget = { firstByteMs: this.budget.firstByteMs, overallMs: this.budget.overallMs }
     const dataUrl = `data:${mimeType};base64,${base64}`
     const isArk = isVolcArkEndpoint(this.config.baseUrl, this.config.presetId)
-    const wantsStream = Boolean(options?.onReplyDelta)
-
     let response: HttpResult | undefined
     if (!isArk || !this.preferResponses) {
-      const init: RequestInit = {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({
-          model: this.config.visionModel,
-          temperature: 0.1,
-          max_tokens: 1600,
-          ...(isArk ? { thinking: { type: 'disabled' } } : {}),
-          ...(wantsStream ? { stream: true } : {}),
-          messages: [
-            { role: 'system', content: imageSystem },
-            {
-              role: 'user',
-              content: [
-                { type: 'text', text: userInput },
-                { type: 'image_url', image_url: { url: dataUrl } }
-              ]
-            }
-          ]
-        })
-      }
-      if (wantsStream && options?.onReplyDelta) {
-        let lastEmitted = ''
-        const onDelta = options.onReplyDelta
-        response = await httpsStreamChat(
-          joinUrl(this.config.baseUrl, '/chat/completions'),
-          init,
-          budget,
-          (accumulated) => {
-            const partial = extractStreamingReplyText(accumulated)
-            if (partial && partial !== lastEmitted) {
-              lastEmitted = partial
-              onDelta(partial)
-            }
-          }
-        )
-      } else {
-        response = await httpsJson(joinUrl(this.config.baseUrl, '/chat/completions'), init, budget)
-      }
+      response = await requestChat(this.config, budget, {
+        model: this.config.visionModel, system: imageSystem, input: userInput, image: { mimeType, base64 },
+        maxTokens: 1600, onReplyDelta: options?.onReplyDelta
+      })
     }
 
     if (

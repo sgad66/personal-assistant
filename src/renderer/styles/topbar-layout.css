@@ -52,6 +52,26 @@ html[data-nav-pos="left"][data-ui-theme="nebula"] .app-shell .page.agent-page { 
   min-height: clamp(36px, 5.6vh, 52px);
   font-weight: 500;
 }
+@media (min-width: 1061px) {
+  .side-dock .side-entry {
+    display: grid;
+    grid-template-columns: 20px 3em;
+    gap: clamp(8px, 1vw, 14px);
+    text-align: left;
+  }
+  .side-entry > :is(svg, .station-nav-icon) { justify-self: center; }
+}
+.side-dock .side-entry[aria-current] { position: relative; }
+html:not([data-ui-theme="pixel16"]) .side-entry[aria-current]::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  width: 3px;
+  top: 26%;
+  bottom: 26%;
+  border-radius: 0 3px 3px 0;
+  background: currentColor;
+}
 .station-nav-icon { display: inline-flex; position: relative; }
 .station-dot {
   position: absolute;
@@ -197,7 +217,6 @@ html[data-nav-pos] .sidebar.app-topbar {
 .app-topbar .app-topbar-actions { justify-self: end; }
 .app-topbar .dock-tab { padding-inline: clamp(9px, 1vw, 16px); }
 .app-topbar .dock-tab:not(.is-active, :hover) { color: var(--ink-2); }
-.app-topbar .dock-back { width: 32px; padding: 0; justify-content: center; }
 /* Keep text readable as the selection slides under the intervening tabs. */
 html[data-ui-theme="classic"] .app-topbar .dock-indicator {
   background: var(--accent-soft);
@@ -376,6 +395,7 @@ html[data-ui-theme="pixel16"] .agent-rail .agent-rail-btn {
 /* Keep the conversation and the send action on screen even at minimum window size. */
 @media (max-width: 700px) {
   .page.agent-page .agent-rail {
+    container: chat-bar / inline-size;
     flex-wrap: nowrap;
     gap: 6px;
     padding: 8px;
@@ -389,9 +409,9 @@ html[data-ui-theme="pixel16"] .agent-rail .agent-rail-btn {
   }
   .agent-rail .agent-rail-btn { padding-inline: 8px; white-space: nowrap; }
   html[data-ui-theme] .page.agent-page .agent-rail .agent-rail-btn:not(.agent-new-chat-btn) {
-    flex: 0 0 34px;
-    min-width: 34px;
-    width: 34px;
+    flex: 0 0 var(--chat-button-size, 34px);
+    min-width: var(--chat-button-size, 34px);
+    width: var(--chat-button-size, 34px);
     height: 34px;
     padding: 0;
     justify-content: center;
@@ -408,6 +428,31 @@ html[data-ui-theme="pixel16"] .agent-rail .agent-rail-btn {
   .agent-page .composer-tools, .agent-page .composer-toolbar { flex-wrap: nowrap; }
   .composer-toolbar .tool-button { padding-inline: 7px; }
   .composer-toolbar .composer-submit { gap: 6px; }
+}
+
+/* The sidebar, help button and optional AI tools share the available width. */
+@container chat-bar (max-width: 360px) {
+  .page.agent-page .agent-rail .page-top-actions .plugin-launch {
+    flex: none;
+    width: var(--chat-button-size, 34px);
+    height: 34px;
+    padding: 0;
+    justify-content: center;
+  }
+  .agent-rail .plugin-launch span { display: none; }
+}
+@container chat-bar (max-width: 300px) {
+  .page.agent-page .agent-rail .page-top-actions .agent-new-chat-btn {
+    flex: none;
+    width: var(--chat-button-size, 34px);
+    height: 34px;
+    padding: 0;
+  }
+  .agent-rail .agent-new-chat-btn span { display: none; }
+}
+@container chat-bar (max-width: 255px) {
+  .agent-rail:has(.plugin-launch) > * { --chat-button-size: 30px; }
+  .agent-rail:has(.plugin-launch) .chat-provider { display: none; }
 }
 
 @media (max-width: 480px) {

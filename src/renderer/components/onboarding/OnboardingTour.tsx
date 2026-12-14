@@ -45,5 +45,6 @@ export default function OnboardingTour({ onClose }: OnboardingTourProps): React.
     return () => window.removeEventListener('keydown', onKey, true)
   }, [close, next, prev])
 
-  return <Spotlight step={step} index={index} total={TOUR_STEPS.length} prev={prev} next={next} close={close}/>
+  return <Spotlight step={step} index={index} total={TOUR_STEPS.length} prev={prev} next={next} close={close}
+    returnToMore={entryPageRef.current === 'more'} />
 }

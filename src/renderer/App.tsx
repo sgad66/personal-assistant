@@ -425,7 +425,8 @@ export default function App(): React.ReactElement {
 
   return (
     <ErrorBoundary>
-      <div className={`app-shell ${page === 'home' ? 'is-home-locked' : page === 'profile' ? 'is-profile' : ''}`} onClickCapture={animateButtonIcon}>
+      <div className={`app-shell ${page === 'home' ? 'is-home-locked' : page === 'profile' ? 'is-profile' : ''}`}
+        onPointerDownCapture={animateButtonIcon} onClickCapture={animateButtonIcon}>
         {uiStyle === 'pixel16' && page !== 'profile' && <PixelWorldCanvas currentPage={page} />}
         <div className="app-body" ref={bodyRef}>
           <Sidebar

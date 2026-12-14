@@ -5,7 +5,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const http = require('node:http')
 const { spawn } = require('node:child_process')
-const { CONTRACT_VERSION, LAUNCHER_VERSION, LOG_DIR, TMP_DIR, describe } = require('./lib/messages.cjs')
+const { APP_NAME, CONTRACT_VERSION, LAUNCHER_VERSION, LOG_DIR, TMP_DIR, describe } = require('./lib/messages.cjs')
 const { load } = require('./lib/config.cjs')
 const { useSharedHome, prepareSharedHome, lockSetup } = require('./lib/shared-home.cjs')
 const { probeAll, probeBinary, deriveMode } = require('./lib/env-probe.cjs')
@@ -27,7 +27,7 @@ const { readProgressFile, writeProgressAtomic } = require('./lib/splash-template
 const { section, item, line, waitAnyKey, sleep } = require('./lib/ui.cjs')
 
 const ROOT = path.resolve(__dirname, '..', '..')
-const WINDOW_TITLE = 'AI 日程助手'
+const WINDOW_TITLE = APP_NAME
 
 /**
  * @typedef {object} LaunchArgs
@@ -286,11 +286,11 @@ async function main() {
     }
   }
 
-  section('AI 日程助手启动器')
+  section(`${APP_NAME}启动器`)
   line(`版本 ${LAUNCHER_VERSION} · 契约 ${CONTRACT_VERSION}`)
   for (const warning of warnings) line(`提示：${warning}`)
 
-  emitProgress(12, '检查运行实例', '确认是否已有 AI 日程助手在运行…', 0)
+  emitProgress(12, '检查运行实例', `确认${APP_NAME}是否已在运行…`, 0)
   const now = Date.now()
   const mark = read(home)
   const status = evaluate(mark, now, mark.state === 'running' ? isElectronPidAlive : isPidAlive)
@@ -330,7 +330,7 @@ async function main() {
         writeRunning(home, wakeRes.mainPid, wakeRes.mainPid, Date.now(), mark.mode === 'dev' ? 'dev' : 'prod', mark.port || config.portRange, mark.fallbackUsed)
       }
       line('已唤起应用窗口')
-      emitProgress(100, '已唤起窗口', 'AI 日程助手已在运行', 3, { status: 'done' })
+      emitProgress(100, '已唤起窗口', `${APP_NAME}已在运行`, 3, { status: 'done' })
       return 0
     }
     if (!isElectronPidAlive(mark.pid)) {
@@ -522,7 +522,7 @@ async function main() {
     port = portResult?.port ?? config.portRange
   }
 
-  emitProgress(85, '启动 AI 日程助手', args.silent ? '正在静默启动并驻留系统托盘…' : `正在以${modeLabel}拉起主程序…`, 3)
+  emitProgress(85, `启动${APP_NAME}`, args.silent ? '正在静默启动并驻留系统托盘…' : `正在以${modeLabel}拉起主程序…`, 3)
   const launchNow = Date.now()
   if (mode !== 'dev' && mode !== 'prod') throw new Error('无效的启动模式')
   const started = await startApplication(root, mode, port, { progressFile, useGui, silent: args.silent })
@@ -556,7 +556,7 @@ async function main() {
       writeRunning(home, devStarted.pid, devReady.mainPid, launchNow, 'dev', devPort.port, true)
       section('启动成功')
       line('应用已启动')
-      emitProgress(100, '启动完成', '正在打开 AI 日程助手…', 3, { status: 'done', mainPid: devReady.mainPid || devStarted.pid })
+      emitProgress(100, '启动完成', `正在打开${APP_NAME}…`, 3, { status: 'done', mainPid: devReady.mainPid || devStarted.pid })
       await finish(args.debugWindow, useGui || args.silent)
       return 0
     }
@@ -569,7 +569,7 @@ async function main() {
   section('启动成功')
   line('应用已启动')
   log(root, { phase: '成功', item: '启动', result: '通过', detail: `${modeLabel}，端口 ${port}` })
-  emitProgress(100, '启动完成', '正在打开 AI 日程助手…', 3, { status: 'done', mainPid: ready.mainPid || started.pid })
+  emitProgress(100, '启动完成', `正在打开${APP_NAME}…`, 3, { status: 'done', mainPid: ready.mainPid || started.pid })
   await finish(args.debugWindow, useGui || args.silent)
   return 0
 }

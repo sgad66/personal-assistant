@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import type { AccessStatus } from '@shared/ipc-contracts'
+import MorePageTitle from '../MorePageTitle'
 import type { DayColumn, WeekView } from '@shared/domain/types'
 import {
   ALL_WIDGET_IDS,
@@ -122,7 +123,7 @@ export default function HomeDashboard({
     <section className="board">
       <header className="board-toolbar">
         <div className="board-title">
-          <h1>我的看板</h1>
+          <MorePageTitle title="我的看板" />
           <p>{editing ? '拖动手柄调整顺序，布局自动保存在本机。' : `${layout.length} 个组件`}</p>
         </div>
         <div className="board-actions">

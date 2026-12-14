@@ -2,6 +2,8 @@ import React, { useEffect, useState } from 'react'
 import { useWeatherStore } from '../../stores/weather-store'
 import { useAppStore } from '../../stores/app-store'
 import { aiStatusLabel } from '../../ui-text'
+import { sourceDisplayNameOf } from '@shared/ai/failure-text'
+import { AI_CHANNELS } from '@shared/ai/preset-catalog'
 import LocalAiSection from '../LocalAiSection'
 import ConnectorsSection from '../ConnectorsSection'
 import Toggle from './Toggle'
@@ -12,6 +14,8 @@ interface AiConnectSettingsProps {
 
 export default function AiConnectSettings({ onOpenAiSettings }: AiConnectSettingsProps): React.ReactElement {
   const aiStatus = useAppStore((state) => state.home?.aiStatus ?? 'local')
+  const bindings = useAppStore(state => state.home?.aiBindings)
+  const sandbox = useAppStore(state => state.home?.privacySandbox)
   const [webEnabled, setWebEnabled] = useState(true)
 
   useEffect(() => {
@@ -46,12 +50,16 @@ export default function AiConnectSettings({ onOpenAiSettings }: AiConnectSetting
       <section className="settings-card">
         <header className="settings-head">
           <h2>模型连接与密钥</h2>
-          <p>文字、图片、语音可以分别接入不同的服务商，密钥用系统加密保存在本机。</p>
+          <p>三个通道可分别选择服务商，修改密钥、查看模型和测试连接。</p>
         </header>
         <div className="settings-row">
           <div className="settings-row-copy">
-            <strong>{aiStatusLabel(aiStatus)}</strong>
-            <p>没有配置时，日程解析使用本机规则，不会联网。</p>
+            <strong>{bindings ? AI_CHANNELS.map((channel, index) => {
+              const binding = bindings[channel]
+              const local = aiStatus === 'local' || binding.endpoint === 'local' || (sandbox && channel !== 'text')
+              return ['文字', '图片', '语音'][index] + ' · ' + (local ? '本机' : sourceDisplayNameOf(binding.presetId))
+            }).join('　') : aiStatusLabel(aiStatus)}</strong>
+            <p>{sandbox ? '隐私沙盒已开启，日常图片和录音在本机处理。' : '隐私沙盒已关闭，云端服务可收到原始内容。'}</p>
           </div>
           <button type="button" className="btn btn-primary btn-sm" onClick={onOpenAiSettings}>
             管理连接

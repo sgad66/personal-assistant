@@ -6,9 +6,15 @@ import { achievementsFor, readRatings, RATINGS_KEY, kinds, type Achievement, typ
 import { previewCollection, useCollection } from '../profile/collection'
 import { appearanceKey, modes, readAppearance, type Appearance, type View } from '../profile/appearance'
 import ModeIcon from '../profile/ModeIcon'
+import { KindGlyph, KindGlyphDefs } from '../profile/KindGlyph'
 import Exhibit from '../profile/Exhibit'
+import { usePreferencesStore } from '../stores/preferences-store'
+import StarAtlas, { sampleGoals } from '../profile/atlas/StarAtlas'
+import { kindIcon, StarIcon } from '../profile/atlas/StarIcon'
+import PixelWorld from '../profile/world/PixelWorld'
 import { EditIdentity, RecordList, Sheet, Detail, Materials } from '../profile/ProfileDialog'
 import '../styles/profile.css'
+import '../styles/profile-world.css'
 
 type Panel = 'edit' | 'records' | 'materials' | 'detail'
 const viewKey = 'pa-art-view-v1'
@@ -19,6 +25,11 @@ function initialView(): View {
 }
 
 export default function ProfilePage() {
+  const style = usePreferencesStore(s => s.uiStyle)
+  const [showThemed, setShowThemed] = useState(true)
+  const atlas = style === 'nebula' && showThemed
+  const world = style === 'pixel16' && showThemed
+  const sculpture = !atlas && !world
   const { data, failed, retry } = useCollection()
   const name = useIdentity(state => state.name)
   const [view, setView] = useState(initialView)
@@ -44,6 +55,7 @@ export default function ProfilePage() {
   const goals = goalCount + (collection?.openGoals.length ?? 0)
 
   function switchView(next: View) {
+    if (world || atlas) setShowThemed(false)
     if (next === view) return
     setView(next)
     setMode(modes[next][0])
@@ -78,7 +90,8 @@ export default function ProfilePage() {
     const ctx = frame.getContext('2d')!
     ctx.fillStyle = 'black'
     ctx.fillRect(0, 0, 384, 384)
-    const scale = 360 / Math.max(source.width * .76, source.height)
+    if (world) ctx.imageSmoothingEnabled = false
+    const scale = world || atlas ? 384 / Math.min(source.width, source.height) : 360 / Math.max(source.width * .76, source.height)
     const w = scale * source.width, h = scale * source.height
     ctx.drawImage(source, (384 - w) / 2, (384 - h) / 2, w, h)
     return frame.toDataURL('image/webp', .92)
@@ -86,14 +99,19 @@ export default function ProfilePage() {
   function resetFilters() { setKind(undefined); setPeriod('') }
   const morph = view === 'morph'
   const filtered = !!(period || kind)
-  return <main className="art-page" data-view={view} data-mode={mode} data-charcoal={appearance.charcoal}>
+  return <main className="art-page" data-view={atlas ? 'atlas' : world ? 'world' : view}
+    data-mode={sculpture ? mode : undefined} data-charcoal={sculpture && appearance.charcoal}>
+    {!atlas && <KindGlyphDefs view={world ? 'world' : view} colors={appearance.colors} />}
     <header className="art-top">
       <button className="art-me" aria-label="编辑头像和昵称" onClick={() => setPanel('edit')} title={name}>
         <Avatar /><span>{name}</span><Icon name="pencil" size={16} />
       </button>
       <div className="art-tabs">
-        <button aria-pressed={morph} onClick={() => switchView('morph')}>人生造物</button>
-        <button aria-pressed={!morph} onClick={() => switchView('strata')}>时间地质</button>
+        {style === 'pixel16' && <button aria-pressed={world} onClick={() => setShowThemed(true)}>像素世界</button>}
+        <button aria-pressed={sculpture && morph} onClick={() => switchView('morph')}>人生造物</button>
+        {style === 'nebula' && <button className="atlas-title" aria-label="成就星图" aria-pressed={atlas}
+          onClick={() => setShowThemed(true)}>成就星图</button>}
+        <button aria-pressed={sculpture && !morph} onClick={() => switchView('strata')}>时间地质</button>
       </div>
       <div className="art-tools">
         <label title="按完成时间筛选">
@@ -110,10 +128,10 @@ export default function ProfilePage() {
         <button onClick={() => setPanel('records')} aria-label="完成记录"><ModeIcon name="记录" /><span>完成记录</span></button>
       </div>
     </header>
-    <div className="art-heading">
+    {sculpture && <div className="art-heading">
       <h1>{morph ? 'MORPH' : 'STRATA'} <span>/ 0{morph ? 1 : 2}</span></h1>
       <p>{morph ? '自演化数字人格' : '时间地质学'}</p>
-    </div>
+    </div>}
     {demo && <button className="art-demo" onClick={() => { setPreview(false); resetFilters() }}>示例演示 · 退出</button>}
     <aside className="art-stats" aria-label="完成统计">
       <button className="art-total" onClick={() => setKind(undefined)} title="显示全部类别">
@@ -121,16 +139,24 @@ export default function ProfilePage() {
       </button>
       {kinds.map(k => <button key={k} className="art-count" data-muted={!!kind && kind !== k}
         aria-pressed={k === kind} onClick={() => setKind(kind === k ? undefined : k)}>
-        <i className="art-glyph" data-kind={k} /><span>{k}</span><b>{String(all.filter(r => r.kind === k).length).padStart(2, '0')}</b>
+        {atlas ? <StarIcon type={kindIcon[k]} kind={k} /> : <KindGlyph kind={k} />}
+        <span>{k}</span><b>{String(all.filter(r => r.kind === k).length).padStart(2, '0')}</b>
       </button>)}
     </aside>
-    <div className="art-modes">
+    {sculpture && <div className="art-modes">
       {modes[view].map(m => <button key={m} aria-pressed={mode === m} onClick={() => setMode(m)}>
         <ModeIcon name={m}/>{m}</button>)}
       <button onClick={() => setPanel('materials')}><ModeIcon name="材质"/>材质</button>
-    </div>
+    </div>}
     {failed ? <div className="art-empty">完成记录读取失败<button onClick={retry}>重试</button></div>
       : !collection ? <div className="art-empty" role="status">正在读取完成记录…</div>
+      : world ? <PixelWorld key={period + kind + demo} canvas={canvas} rows={rows} paused={!!panel}
+          inspect={detail} selectedId={selected?.id} filtered={filtered}
+          onEmpty={() => filtered ? resetFilters() : setPreview(true)} />
+      : atlas ? <StarAtlas key={period + kind + demo} canvas={canvas} rows={rows} paused={!!panel}
+          inspect={detail} selectedId={selected?.id} filtered={filtered}
+          pending={period || (kind && kind !== '目标') ? noPendingGoals : demo ? sampleGoals : collection.openGoals}
+          onEmpty={() => filtered ? resetFilters() : setPreview(true)} />
       : <Exhibit key={view + period + kind + demo} canvas={canvas} mode={mode} rows={rows} view={view}
           appearance={appearance} paused={!!panel} inspect={detail} selectedId={selected?.id}
           pending={!period && (!kind || kind === '目标') ? collection.openGoals : noPendingGoals}
@@ -140,10 +166,10 @@ export default function ProfilePage() {
           emptyButton={filtered ? '清除筛选' : '预览演化'} />}
     {panel === 'edit' && <EditIdentity close={close} capture={rows.length && !demo ? snapshot : undefined} />}
     {panel === 'records' && <Sheet title={demo ? '示例完成记录' : '完成记录'} close={close}>
-      <RecordList rows={rows} open={row => detail(row, true)} />
+      <RecordList rows={rows} world={world} atlas={atlas} open={row => detail(row, true)} />
     </Sheet>}
     {panel === 'detail' && selected && <Sheet title={demo ? '示例详情' : '完成详情'} close={close}>
-      <Detail row={selected} save={demo ? undefined : saveRating} back={fromList ? () => {
+      <Detail row={selected} world={world} atlas={atlas} save={demo ? undefined : saveRating} back={fromList ? () => {
         setSelected(undefined); setPanel('records')
       } : undefined} />
       {error && <p role="alert">{error}</p>}

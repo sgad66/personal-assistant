@@ -46,9 +46,10 @@ export class MemoryService {
       createdAt: now,
       updatedAt: now
     }
-    if (item.content.length === 0) {
+    if (item.content.length === 0 || (mobileId !== undefined && (!mobileId || this.deps.repository.find(mobileId)))) {
       return fail('E_VALIDATION_FAILED', messageKeyOf('E_VALIDATION_FAILED'))
     }
+    // A synced record must keep its own ID for subsequent edits and deletions.
     const existing = mobileId ? undefined : this.findSimilar(item.content)
     if (existing) {
       const merged = this.merge(existing, item)

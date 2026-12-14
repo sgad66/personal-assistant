@@ -21,11 +21,13 @@ import type {
   WeekQuery
 } from '@shared/ipc-contracts'
 import { CONTRACT_VERSION, IPC_CHANNELS } from '@shared/ipc-contracts'
+import { effectiveChannels } from '@shared/ai/access-config'
 import {
   LIMITS,
   aiAccessConfigInputSchema,
   aiConfigSchema,
   aiConnectionTestRequestSchema,
+  aiListModelsRequestSchema,
   careKindSchema,
   careSettingsPatchSchema,
   conversationIdSchema,
@@ -64,7 +66,7 @@ import type { ISpeechToTextProvider, ITextUnderstandingProvider } from '../provi
 import { getWeekStart } from '@shared/time-kit'
 import type { AppContext } from '../app-context'
 import { resetLocalRecords } from '../services/reset-local-records'
-import { readCompletions } from '../services/completions'
+import { readCompletions, readOpenGoals } from '../services/completions'
 import { generateDailyReview } from '../services/daily-review'
 
 const focusThoughtsSchema = z.array(z.object({
@@ -157,9 +159,7 @@ export function registerIpcHandlers(ctx: AppContext, mainContents?: () => Electr
 
   ipcMain.handle(IPC_CHANNELS.completions, () => {
     const db = ctx.store.snapshot()
-    const openGoals = db.goals.filter(g => g.status === 'active' || g.status === 'paused')
-      .map(g => ({ id: g.goalId, title: g.title }))
-    return { rows: readCompletions(db), openGoals }
+    return { rows: readCompletions(db), openGoals: readOpenGoals(db) }
   })
 
   ipcMain.handle(IPC_CHANNELS.bootstrap, async (_event, request: BootstrapRequest) => {
@@ -180,16 +180,7 @@ export function registerIpcHandlers(ctx: AppContext, mainContents?: () => Electr
       aiConfigured: ctx.aiStatus() !== 'local',
       aiStatus: ctx.aiStatus(),
       privacySandbox: view.privacySandbox !== false,
-      aiChannelStates: {
-        text: view.channels.text.availability,
-        vision: view.channels.vision.availability,
-        asr: view.channels.asr.availability
-      },
-      aiBindings: {
-        text: { presetId: view.channels.text.presetId, endpoint: view.channels.text.endpoint },
-        vision: { presetId: view.channels.vision.presetId, endpoint: view.channels.vision.endpoint },
-        asr: { presetId: view.channels.asr.presetId, endpoint: view.channels.asr.endpoint }
-      }
+      ...effectiveChannels(view)
     }
   })
 
@@ -222,6 +213,8 @@ export function registerIpcHandlers(ctx: AppContext, mainContents?: () => Electr
       throw error
     }
   })
+
+  ipcMain.handle(IPC_CHANNELS.agentTaskSources, () => ctx.concierge.taskSources())
 
   ipcMain.handle(IPC_CHANNELS.agentResolve, async (_event, command: unknown): Promise<ConversationTurn> => {
     const parsed = resolutionCommandSchema.safeParse(command)
@@ -510,6 +503,12 @@ export function registerIpcHandlers(ctx: AppContext, mainContents?: () => Electr
     return ctx.testAiConnection(parsed.data)
   })
 
+  ipcMain.handle(IPC_CHANNELS.aiListModels, (_event, request: unknown) => {
+    const parsed = aiListModelsRequestSchema.safeParse(request)
+    if (!parsed.success) throwWith('模型列表参数有误')
+    return ctx.aiConfig.listModels(parsed.data)
+  })
+
   ipcMain.handle(IPC_CHANNELS.extractDocument, (_event, format: unknown, bytes: unknown) => {
     if ((format !== 'docx' && format !== 'pdf') || !(bytes instanceof ArrayBuffer) || !bytes.byteLength || bytes.byteLength > 10 * 1024 * 1024) {
       throw new Error('请选择 10 MB 以内的 PDF 或 Word 文档。')
@@ -567,6 +566,38 @@ export function registerIpcHandlers(ctx: AppContext, mainContents?: () => Electr
     const deviceId = typeof request?.deviceId === 'string' ? request.deviceId.trim() : ''
     if (!deviceId) throwWith('设备编号无效')
     return ctx.sync.revoke(deviceId)
+  })
+
+  ipcMain.handle(IPC_CHANNELS.syncSetWanEnabled, async (_event, enabled: unknown) => {
+    if (!ctx.sync) throwWith('互通服务未初始化')
+    return ctx.sync.setWanEnabled(enabled === true)
+  })
+
+  ipcMain.handle(IPC_CHANNELS.syncRotateWanCode, async () => {
+    if (!ctx.sync) throwWith('互通服务未初始化')
+    return ctx.sync.rotateWanCode()
+  })
+
+  ipcMain.handle(IPC_CHANNELS.syncSetWanCode, async (_event, request: { code?: unknown } | null) => {
+    if (!ctx.sync) throwWith('互通服务未初始化')
+    const code = typeof request?.code === 'string' ? request.code.trim() : ''
+    if (!code) throwWith('配对码不能为空')
+    try {
+      return await ctx.sync.setWanCode(code)
+    } catch (error) {
+      throwWith(error instanceof Error ? error.message : '配对码格式有误')
+    }
+  })
+
+  ipcMain.handle(IPC_CHANNELS.syncSendWanMessage, async (_event, request: { text?: unknown } | null) => {
+    if (!ctx.sync) throwWith('互通服务未初始化')
+    const text = typeof request?.text === 'string' ? request.text.trim() : ''
+    if (!text || text.length > 2000) throwWith('消息内容需在 1 到 2000 字之间')
+    try {
+      return await ctx.sync.sendWanMessage(text)
+    } catch (error) {
+      throwWith(error instanceof Error ? error.message : '发送跨网消息失败')
+    }
   })
 
   ipcMain.handle(IPC_CHANNELS.monitorGetState, () => {
@@ -735,12 +766,14 @@ export function registerIpcHandlers(ctx: AppContext, mainContents?: () => Electr
   ipcMain.handle(IPC_CHANNELS.connectorsConnectEmail, (_event, input: unknown) =>
     ctx.connectors.connectEmail(input)
   )
+  ipcMain.handle(IPC_CHANNELS.connectorsSearchEmail, (_event, input: unknown) => ctx.connectors.searchEmail(input))
 
   ipcMain.handle(IPC_CHANNELS.connectorsConnectFeishu, (_event, input: unknown) =>
     ctx.connectors.connectFeishu(input)
   )
 
   ipcMain.handle(IPC_CHANNELS.connectorsAddFeed, (_event, input: unknown) => ctx.connectors.addFeed(input))
+  ipcMain.handle(IPC_CHANNELS.connectorsEditSource, (_event, input: unknown) => ctx.connectors.editSource(input))
 
   ipcMain.handle(IPC_CHANNELS.connectorsWebsite, (event, input: unknown) => {
     if (event.sender !== mainContents?.() || event.senderFrame !== event.sender.mainFrame) {

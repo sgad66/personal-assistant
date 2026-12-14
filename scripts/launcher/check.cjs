@@ -2,7 +2,7 @@
 'use strict'
 
 const path = require('node:path')
-const { LAUNCHER_VERSION, CONTRACT_VERSION } = require('./lib/messages.cjs')
+const { APP_NAME, LAUNCHER_VERSION, CONTRACT_VERSION } = require('./lib/messages.cjs')
 const { load } = require('./lib/config.cjs')
 const fs = require('node:fs')
 const { useSharedHome } = require('./lib/shared-home.cjs')
@@ -75,7 +75,7 @@ async function main() {
   if (json) {
     console.log(JSON.stringify(jsonPayload))
   } else {
-    section('AI 日程助手环境自检')
+    section(`${APP_NAME}环境自检`)
     line(`版本 ${LAUNCHER_VERSION} · 契约 ${CONTRACT_VERSION}`)
     for (const probe of report.items) {
       item(probe.order, probe.name, resultText(probe.result) + (probe.detail ? `（${probe.detail}）` : ''))

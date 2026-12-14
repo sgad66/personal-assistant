@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from 'react'
 import { useNavigationStore } from '../stores/navigation-store'
 import Icon from '../components/Icon'
+import MorePageTitle from '../components/MorePageTitle'
 import { SETTINGS_SECTIONS } from '../components/settings/sections'
 import GeneralSettings from '../components/settings/GeneralSettings'
 import NotifySettings from '../components/settings/NotifySettings'
@@ -28,7 +29,7 @@ export default function SettingsPage({ onOpenAiSettings }: SettingsPageProps): R
     <main className="page settings-page has-nav" ref={pageRef}>
       <header className="page-top">
         <div className="page-top-copy">
-          <h1>设置</h1>
+          <MorePageTitle title="设置" />
         </div>
         <select
           className="settings-section-select"

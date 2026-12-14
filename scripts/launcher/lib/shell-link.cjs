@@ -4,7 +4,7 @@
 const fs = require('node:fs')
 const path = require('node:path')
 const { execFileSync } = require('node:child_process')
-const { TMP_DIR } = require('./messages.cjs')
+const { APP_NAME, TMP_DIR } = require('./messages.cjs')
 
 const POWERSHELL_ARGS = ['-NoProfile', '-NonInteractive', '-Command']
 const UTF8_OUTPUT = '[Console]::OutputEncoding = [Text.Encoding]::UTF8; '
@@ -38,7 +38,7 @@ function projectShortcutSpec(root, name) {
     args: '//nologo "' + hiddenVbs + '" --mode auto',
     legacyTargets: [path.join(root, '启动个人助理.bat')],
     icon: path.join(root, 'node_modules', 'electron', 'dist', 'electron.exe'),
-    description: 'AI 日程助手'
+    description: APP_NAME
   }
 }
 
@@ -159,7 +159,7 @@ function create(spec) {
     updated = true
   }
   const icon = spec.icon && fs.existsSync(spec.icon) ? `${spec.icon},0` : ''
-  const description = spec.description || 'AI 日程助手'
+  const description = spec.description || APP_NAME
   const argsProp = spec.args ? `$link.Arguments = '${quoteForPowerShell(spec.args)}'; ` : ''
   const script =
     `$shell = New-Object -ComObject WScript.Shell; ` +
@@ -205,7 +205,7 @@ function encodeShortcutScript(spec, lnk, icon) {
     'link.TargetPath = ' + literal(spec.target),
     'link.Arguments = ' + literal(spec.args || ''),
     'link.WorkingDirectory = ' + literal(spec.root),
-    'link.Description = ' + literal(spec.description || 'AI 日程助手'),
+    'link.Description = ' + literal(spec.description || APP_NAME),
     ...(icon ? ['link.IconLocation = ' + literal(icon)] : []),
     'link.Save'
   ]

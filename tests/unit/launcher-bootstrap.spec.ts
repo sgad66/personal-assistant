@@ -43,7 +43,8 @@ describe('启动器自动配置与批处理脚本', () => {
   })
   it('快捷方式使用 WScript 并以带 BOM 的 Unicode 生成含中文路径的回退脚本', () => {
     const root = path.join(ROOT, "中文目录 O'Brien")
-    const spec = shellLinks.projectShortcutSpec(root, 'AI 日程助手')
+    expect(configMod.DEFAULTS.shortcutName).toBe('时屿')
+    const spec = shellLinks.projectShortcutSpec(root, configMod.DEFAULTS.shortcutName)
     const lnk = path.join(root, '我的桌面快捷方式.lnk')
     const script: Buffer = shellLinks.encodeShortcutScript(spec, lnk, spec.icon + ',0')
     expect(path.basename(spec.target)).toBe('wscript.exe')
@@ -51,7 +52,7 @@ describe('启动器自动配置与批处理脚本', () => {
     expect([...script.subarray(0, 2)]).toEqual([0xff, 0xfe])
     expect(script.toString('utf16le')).toContain('Set link = shell.CreateShortcut("' + lnk + '")')
     expect(script.toString('utf16le')).toContain('link.Arguments = "' + spec.args.replace(/"/g, '""') + '"')
-    expect(script.toString('utf16le')).toContain('link.Description = "AI 日程助手"')
+    expect(script.toString('utf16le')).toContain('link.Description = "时屿"')
   })
   it('autoSetupMedia 默认为 true，并支持配置文件覆盖与非法值兜底', () => {
     const emptyRoot = mkdtempSync(path.join(tmpdir(), 'launcher-cfg-default-'))

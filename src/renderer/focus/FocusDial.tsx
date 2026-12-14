@@ -1,23 +1,7 @@
 import React from 'react'
 import { usePreferencesStore, type UiStyle } from '../stores/preferences-store'
 import Icon, { type IconName } from '../components/Icon'
-
-// Seven strokes are not enough for the curved corners of a bitmap typeface.
-// Each path is a ten-by-fourteen glyph. The accessible time stays real text.
-const glyphs: Record<string, string> = {
-  '0': 'M2 0H8V1H9V2H10V12H9V13H8V14H2V13H1V12H0V2H1V1H2Z M3 2V12H7V2Z',
-  '1': 'M4 0H7V12H10V14H1V12H4V4H1V2H3V1H4Z',
-  '2': 'M2 0H8V1H9V2H10V7H9V8H7V9H5V10H3V12H10V14H0V9H1V8H3V7H5V6H7V2H3V4H0V2H1V1H2Z',
-  '3': 'M1 0H9V1H10V6H9V7H8V8H10V12H9V13H8V14H1V13H0V11H3V12H7V8H3V6H6V5H7V2H1Z',
-  '4': 'M5 0H9V8H10V10H9V14H6V10H0V6H1V5H2V4H3V3H4V2H5Z M6 4H5V5H4V6H3V8H6Z',
-  '5': 'M0 0H10V2H3V5H8V6H9V7H10V12H9V13H8V14H2V13H1V12H0V10H3V12H7V7H0Z',
-  '6': 'M3 0H9V2H4V3H3V5H8V6H9V7H10V12H9V13H8V14H2V13H1V12H0V3H1V2H2V1H3Z M3 7V12H7V7Z',
-  '7': 'M0 0H10V5H9V6H8V7H7V9H6V14H3V8H4V6H5V5H6V4H7V2H3V4H0Z',
-  '8': 'M2 0H8V1H9V2H10V6H9V8H10V12H9V13H8V14H2V13H1V12H0V8H1V6H0V2H1V1H2Z M3 2V6H7V2Z M3 8V12H7V8Z',
-  '9': 'M2 0H8V1H9V2H10V11H9V12H8V13H7V14H1V12H6V11H7V9H2V8H1V7H0V2H1V1H2Z M3 2V7H7V2Z',
-  ':': 'M0 3H3V6H0Z M0 9H3V12H0Z',
-  '–': 'M0 6H10V8H0Z'
-}
+import { pixelDigits as glyphs } from '@shared/ui/pixel-digits'
 
 function PixelTime({ value }: { value: string }): React.ReactElement {
   const width = value.length * 12 - 2 - (value.split(':').length - 1) * 7
@@ -95,12 +79,12 @@ const symbols = {
 
 export function FocusIcon({ name, style, size = 18 }: { name: IconName; style: UiStyle; size?: number }): React.ReactElement {
   if (style === 'pixel16' && name in symbols) {
-    return <svg viewBox="0 0 22 22" width={size} height={size} aria-hidden="true" fill="currentColor" shapeRendering="crispEdges">
+    return <svg data-icon={name} viewBox="0 0 22 22" width={size} height={size} aria-hidden="true" fill="currentColor" shapeRendering="crispEdges">
       <path d={symbols[name as keyof typeof symbols]} fillRule="evenodd" />
     </svg>
   }
   if (name === 'close') {
-    return <svg width={size} height={size} viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.7">
+    return <svg data-icon={name} width={size} height={size} viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.7">
       <rect x="3" y="3" width="14" height="14" rx="2" />
     </svg>
   }

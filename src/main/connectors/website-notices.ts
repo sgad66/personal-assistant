@@ -1,14 +1,21 @@
-import type { WebsiteNotice, WebsiteView } from '@shared/website'
+import type { WebsiteNotice, WebsiteTopic, WebsiteView } from '@shared/website'
+import type { WebsiteAnalysis } from './website-ai'
 import type { WebsiteBrowser } from './website-browser'
 import { WebsiteError, type WebsiteRow, websiteUrl } from './website-rules'
 
-export type SummarizeNotice = (text: string) => Promise<{ summary: string; important: boolean } | undefined>
+type Source = Pick<WebsiteView, 'id' | 'url' | 'details'>
+export type StoredTopic = WebsiteTopic & { screened?: Record<string, boolean> }
 
-type Source = Pick<WebsiteView, 'id' | 'url' | 'keywords' | 'details'>
+export function searchText(text: string): string {
+  return text.normalize('NFKC').toLowerCase().replace(/\s+/g, '')
+    .replace(/(20\d{2})年(?=\p{Script=Han})/gu, '$1')
+    .replace(/的(?=通知)/g, '')
+}
 
-function match(text: string, keywords: string[]): boolean {
-  const lower = text.toLowerCase()
-  return !keywords.length || keywords.some(word => lower.includes(word.toLowerCase()))
+export function match(text: string, keywords: string[]): boolean {
+  if (!keywords.length) return true
+  const normalized = searchText(text)
+  return keywords.some(word => normalized.includes(searchText(word)))
 }
 
 function deadlineOf(text: string): string | undefined {
@@ -27,12 +34,22 @@ function deadlineOf(text: string): string | undefined {
 
 export type StoredNotice = WebsiteNotice & { link: string }
 
+function topicMatches(topics: StoredTopic[], id: string, text: string) {
+  const matches: NonNullable<WebsiteNotice['matches']> = []
+  for (const topic of topics) {
+    if (match(text, topic.keywords)) matches.push({ topicId: topic.id })
+    else if (topic.screened?.[id]) matches.push({ topicId: topic.id, semantic: true })
+  }
+  return matches
+}
+
 export async function readNotice(
   browser: WebsiteBrowser, source: Source, row: WebsiteRow,
-  summarize: SummarizeNotice | undefined, active: () => boolean
+  analysis: WebsiteAnalysis, active: () => boolean, topics?: StoredTopic[]
 ): Promise<StoredNotice | undefined> {
-  const notice: StoredNotice = { ...row }
+  const notice: StoredNotice = { id: row.id, title: row.title, date: row.date, link: row.link }
   let body = ''
+  const attachments: string[] = []
   if (source.details) {
     try {
       const page = await browser.read(source, row.link)
@@ -53,36 +70,69 @@ export async function readNotice(
         try {
           const text = await browser.attachment(source, link, format)
           if (!text) throw new Error()
-          body += '\n' + text.slice(0, 6000)
+          attachments.push(text.slice(0, 6000))
           notice.attachments = [...(notice.attachments ?? []), title]
         } catch {
           notice.partial = true
         }
       }
-      if (!body.trim()) notice.partial = true
+      if (!body && !attachments.length) notice.partial = true
     } catch (error) {
       if (error instanceof WebsiteError && error.kind === 'login') throw error
       notice.partial = true
     }
   }
-  const text = row.title + '\n' + body
-  if (!active() || !match(text, source.keywords)) return
+  const contents = [body, ...attachments].join('\n').trim()
+  const text = row.title + '\n' + contents
+  if (!active()) return
+  if (topics) {
+    notice.matches = topicMatches(topics, row.id, text)
+    if (!notice.matches.length) return
+  }
   notice.deadline = deadlineOf(text)
   notice.important = /紧急|务必|逾期|重要通知|最后一天/.test(text)
-  if (body) {
-    const summary = await summarize?.(text.slice(0, 4500)).catch(() => undefined)
+  if (contents) {
+    const summary = await analysis.summarize(row.title + '\n' + body, attachments)
     if (summary?.summary) {
       notice.summary = summary.summary.slice(0, 240)
       notice.important ||= summary.important
       notice.analyzed = true
+      if (summary.assistantSummary) notice.assistantSummary = true
     } else {
-      const excerpt = body.replace(/\s+/g, ' ').trim()
+      const excerpt = contents.replace(/\s+/g, ' ').trim()
       notice.summary = excerpt.slice(0, 160) + (excerpt.length > 160 ? '…' : '')
     }
   }
   return notice
 }
 
-export function baseline(rows: WebsiteRow[], source: Source): StoredNotice[] {
-  return rows.filter(row => match(row.title, source.keywords)).slice(0, 3).map(row => ({ ...row, baseline: true }))
+// Keep one copy of each article, but give every topic its own history and preview budget.
+export function collectUpdates(published: StoredNotice[], existing: StoredNotice[], topics: StoredTopic[]) {
+  const notices = new Map(published.map(item => [item.id, item]))
+  const previews = new Map<string, number>()
+  for (const row of existing) {
+    const prior = notices.get(row.id)
+    const extra = topicMatches(topics, row.id, row.title).filter(({ topicId }) => {
+      if (prior?.matches?.some(m => m.topicId === topicId)) return false
+      const count = previews.get(topicId) ?? 0
+      if (count >= 3) return false
+      previews.set(topicId, count + 1)
+      return true
+    })
+    if (extra.length) notices.set(row.id, {
+      ...(prior ?? row),
+      matches: [...(prior?.matches ?? []), ...extra.map(m => ({ ...m, baseline: true }))]
+    })
+  }
+  const counts = new Map<string, number>()
+  const updates: StoredNotice[] = []
+  for (const item of notices.values()) {
+    const matches = item.matches?.filter(({ topicId }) => {
+      const count = counts.get(topicId) ?? 0
+      counts.set(topicId, count + 1)
+      return count < 20
+    })
+    if (matches?.length) updates.push({ ...item, matches })
+  }
+  return updates
 }

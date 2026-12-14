@@ -1,0 +1,87 @@
+/* 简约暖纸 · 敦煌流云。星云也复用部分经典组件，装饰仅用于经典主题。 */
+html[data-ui-theme="classic"][data-theme="light"] {
+  --paper: #f7f2e8;
+  --paper-2: #efe7d6;
+  --surface: #fffdf7;
+  --surface-2: #f5f1e7;
+  --muted: #596e65;
+  --line: rgb(107 82 42 / 14%);
+  --line-strong: rgb(107 82 42 / 24%);
+}
+
+html[data-ui-theme="classic"] .app-shell:not(.is-profile) {
+  --cloud: url('../assets/dunhuang-cloud.webp');
+  --gold-cloud: url('../assets/dunhuang-gold.webp');
+
+  & .dock-brand-name {
+    font: 700 20px/1.4 var(--interface-font, "Songti SC", SimSun, serif);
+    letter-spacing: .12em;
+  }
+  @media (min-width: 320px) {
+    & .app-topbar .dock-brand-name { display: block; }
+  }
+  @media (max-width: 1060px) and (min-height: 720px) {
+    & .side-dock .side-brand {
+      flex-direction: column;
+      gap: 1px;
+      padding: 0;
+      margin-bottom: 8px;
+    }
+    & .side-dock .dock-brand-name { display: block; font-size: 14px; }
+  }
+
+  /* Keep the two margins fixed while the page scrolls between them. */
+  &::before, &::after {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    pointer-events: none;
+    aspect-ratio: 3;
+    background-size: contain;
+    background-repeat: no-repeat;
+  }
+  &::before {
+    width: min(39vw, 660px);
+    right: -3%;
+    top: 6%;
+    background-image: var(--cloud);
+    opacity: .16;
+  }
+  &::after {
+    width: min(38vw, 640px);
+    left: -3%;
+    bottom: 9%;
+    background-image: var(--gold-cloud);
+    opacity: .18;
+  }
+  & .side-dock {
+    background-color: color-mix(in srgb, var(--paper) 45%, transparent);
+  }
+  @media (max-width: 780px) {
+    &::after { bottom: 18%; }
+    &::before { top: 13%; }
+  }
+
+  /* The illustration stays below the text, even on buttons with a focus ring. */
+  & .classic-home-tile {
+    position: relative;
+    isolation: isolate;
+  }
+  & .classic-home-tile::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    pointer-events: none;
+    inset: 0;
+    border-radius: inherit;
+    background: var(--gold-cloud) left -8px bottom -6px / 36% auto no-repeat;
+    opacity: .22;
+  }
+  & :is(.tile-assignments, .tile-thoughts)::before {
+    background: var(--cloud) right -10px bottom -8px / 41% auto no-repeat;
+    opacity: .46;
+  }
+  & .classic-home-tile:has(.classic-home-preview-row)::before { opacity: .1; }
+  & .tile-review::before { background-size: 30% auto; }
+  & :is(.tile-thoughts, .tile-review)::before { transform: scaleX(-1); }
+}

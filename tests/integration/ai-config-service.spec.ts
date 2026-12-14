@@ -1,9 +1,11 @@
 import { existsSync, mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AiAccessConfigInput, AiConfigChangedNotice, ChannelBindingInput } from '@shared/ipc-contracts'
 import { getPresetCatalog, findPreset } from '@shared/ai/preset-catalog'
+import { createDraft, keyFor, selectPreset, setAdvancedOverride, setChannelMode, stageKey, toConfigInput } from '@shared/ai/draft'
+import { aiAccessConfigInputSchema } from '@shared/schemas'
 import { VersionedConfigStore } from '@main/ai/config-store'
 import { MemoryVault } from '@main/ai/credential-vault'
 import { ProviderRegistry } from '@main/ai/provider-registry'
@@ -14,6 +16,7 @@ import { AiDiagnosticsStore } from '@main/observability/ai-diagnostics'
 
 const catalog = getPresetCatalog()
 const NOW = 1_700_000_000_000
+afterEach(() => { vi.unstubAllGlobals() })
 
 function groqBinding(channel: 'text' | 'vision' | 'asr'): ChannelBindingInput {
   const groq = findPreset('groq')
@@ -195,14 +198,20 @@ describe('AI 配置服务：保存与生效', () => {
   })
 
   it('测试连接不写盘、不改变当前快照', async () => {
-    const { service, store } = createService()
+    const { service, store, filePath, registry } = createService()
+    const send = vi.fn(async () => Response.json({ choices: [{ message: { content: '{"ok":true}' } }] }))
+    vi.stubGlobal('fetch', send)
     const before = store.current()
+    const active = registry.current()
     const result = await service.testConnection({
       channel: 'text',
       binding: groqBinding('text'),
       secret: 'gsk-test-1234'
     })
     expect(result.resultStatus).toBe('success')
+    expect(send).toHaveBeenCalledTimes(1)
+    expect(registry.current()).toBe(active)
+    expect(existsSync(filePath)).toBe(false)
     expect(store.current()).toEqual(before)
   })
 
@@ -214,6 +223,61 @@ describe('AI 配置服务：保存与生效', () => {
     })
     expect(result.resultStatus).toBe('failure')
     expect(result.error?.code).toBe('E_AI_PROVIDER_NOT_CONFIGURED')
+  })
+
+  it('同一厂商换域名或端口时不会转发已有密钥，修改路径仍可沿用，临时密钥不落盘', async () => {
+    const { service, filePath } = createService()
+    const saved = await service.save(groqInput())
+    const before = readFileSync(filePath, 'utf8')
+    const send = vi.fn(async (_url: string, _init: RequestInit) => Response.json({ data: [{ id: 'my-model' }] }))
+    vi.stubGlobal('fetch', send)
+    const binding = { ...groqBinding('text'), endpoint: 'https://api.groq.com:8443/v1' }
+    const request = { channel: 'text' as const, binding }
+    expect((await service.listModels(request)).ok).toBe(false)
+    expect((await service.testConnection(request)).error?.code).toBe('E_AI_PROVIDER_NOT_CONFIGURED')
+    const switched = { ...binding, endpoint: 'https://other.test/v1' }
+    const draft = setAdvancedOverride(createDraft(saved.view!), 'text', switched)
+    expect(keyFor(draft, switched)).toBeUndefined()
+    expect((await service.save(toConfigInput(draft))).ok).toBe(false)
+    expect(send).not.toHaveBeenCalled()
+    expect((await service.listModels({ ...request, secret: 'temporary' })).ok).toBe(true)
+    expect(send.mock.calls[0]?.[1].headers).toMatchObject({ Authorization: 'Bearer temporary' })
+    expect((await service.listModels({ ...request, binding: { ...binding, endpoint: 'https://api.groq.com/v2' } })).ok).toBe(true)
+    expect(send.mock.calls[1]?.[1].headers).toMatchObject({ Authorization: 'Bearer gsk-test-1234' })
+    expect(readFileSync(filePath, 'utf8')).toBe(before)
+  })
+
+  it('两家自定义服务各用独立密钥，保存、切回、重读与实际调用均匹配', async () => {
+    const { service, registry } = createService()
+    let draft = createDraft(service.currentView())
+    for (const channel of ['text', 'vision'] as const) {
+      const origin = 'https://' + channel + '.example'
+      draft = setChannelMode(selectPreset(draft, channel, 'custom', catalog), channel, 'ai')
+      draft = setAdvancedOverride(draft, channel, { endpoint: ' ' + origin + '/v1/chat/completions/ ', model: ' model-' + channel + ' ' })
+      draft = stageKey(draft, 'custom', 'synthetic-' + channel, origin)
+    }
+    const input = aiAccessConfigInputSchema.parse(toConfigInput({ ...draft, privacySandbox: false }))
+    expect(input.keyOps).toHaveLength(2)
+    const saved = await service.save(input)
+    expect(saved.ok).toBe(true)
+    expect(saved.view?.channels.vision.endpoint).toBe('https://vision.example/v1')
+    expect(saved.view?.channels.text.model).toBe('model-text')
+    expect(JSON.stringify(saved)).not.toContain('synthetic-')
+    expect(registry.current().vision).toMatchObject({ kind: 'ready', actualPresetId: 'custom', model: 'model-vision' })
+    const next = stageKey(selectPreset(createDraft(saved.view!), 'text', 'deepseek', catalog), 'deepseek', 'synthetic-new')
+    expect((await service.save(toConfigInput(next))).ok).toBe(true)
+    const back = selectPreset(createDraft(service.load().view!), 'text', 'custom', catalog)
+    expect(back.bindings.text.endpoint).toBe('https://text.example/v1')
+    expect(back.bindings.text.model).toBe('model-text')
+    expect((await service.save(toConfigInput(back))).ok).toBe(true)
+    const send = vi.fn(async (_url: string, _init: RequestInit) => Response.json({ data: [{ id: 'choice' }] }))
+    vi.stubGlobal('fetch', send)
+    for (const channel of ['text', 'vision'] as const) {
+      const binding = back.bindings[channel]
+      expect((await service.listModels({ channel, binding })).ok).toBe(true)
+      expect(send).toHaveBeenLastCalledWith(binding.endpoint + '/models',
+        expect.objectContaining({ headers: { Authorization: 'Bearer synthetic-' + channel } }))
+    }
   })
 
   it('不支持的语音预设返回明确错误码', async () => {

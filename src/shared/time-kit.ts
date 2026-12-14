@@ -200,11 +200,25 @@ interface DateHint {
   found: boolean
 }
 
+// Match spoken dates only in calendar positions. In particular 周三、教三 and
+// 一号楼 are not date numbers. Keep the original OCR/transcript for evidence.
+function normalizeSpokenDates(text: string): string {
+  return text
+    .replace(/[零〇一二三四五六七八九]{4}(?=年)/g, year => [...year].map(d => CN_DIGITS[d]).join(''))
+    .replace(/(?<![周拜期第])([一二两三四五六七八九十]{1,3})(?=月[零〇一二两三四五六七八九十\d])/g,
+      value => String(parseChineseNumber(value) ?? value))
+    .replace(/(?<![周拜期第])([零〇一二两三四五六七八九十]{1,3})(?=[号日](?![楼线座桌位窗口病房程常游]|三餐|之计|用品|活动))/g,
+      value => String(parseChineseNumber(value) ?? value))
+}
+
 /** Normalize only time-related typography. Leave labels, links and note text intact. */
 export function normalizeTimeText(text: string): string {
-  return text
+  return normalizeSpokenDates(text)
     .replace(/[０-９－／．]/g, char => String.fromCharCode(char.charCodeAt(0) - 0xfee0))
     .replace(/[\u200b\ufeff]/g, '')
+    .replace(/(?<=[零一二两三四五六七八九十\d])点钟/g, '点')
+    .replace(/(?<=[点时])[13](?=刻)|(?<!\d)[13](?=刻钟)/g, value => value === '1' ? '一' : '三')
+    .replace(/(?<=[点时][一三]刻)钟/g, '')
     .replace(/(\d)[ \t　]*(年|月)[ \t　]*(?=\d)/g, '$1$2')
     .replace(/(\d)[ \t　]+([日号])/g, '$1$2')
     .replace(/(?<!\d)(1[0-2]|0?[1-9])(?:[:：]([0-5]\d))?[ \t]*([ap])\.?m\.?(?![a-z])/gi,
@@ -226,6 +240,12 @@ function monthDayDate(month: number, day: number, referenceTime: number, year?: 
 
 /** Date#setHours and new Date(y,m,d) otherwise silently carry invalid values forward. */
 export function hasInvalidTime(text: string, referenceTime: number): boolean {
+  const bare = /(?<![\d月])(?:(下(?:个)?月)\s*)?(\d{1,2})[日号](?![\d楼线座桌位窗口病房])/.exec(text)
+  if (bare) {
+    const day = Number(bare[2])
+    const ref = new Date(referenceTime)
+    if (day < 1 || day > 31 || (bare[1] && day > new Date(ref.getFullYear(), ref.getMonth() + 2, 0).getDate())) return true
+  }
   for (const date of text.matchAll(/(?<!\d)(?:(\d{4})[-/.年](\d{1,2})[-/.月](\d{1,2})|(\d{1,2})月(\d{1,2}))(?!\d)/g)) {
     const month = Number(date[2] ?? date[4])
     const day = Number(date[3] ?? date[5])
@@ -243,9 +263,9 @@ export function hasInvalidTime(text: string, referenceTime: number): boolean {
   for (const match of text.matchAll(/(?<!\d)(\d{1,2})\s*[:：]\s*(\d{2})(?!\d)/g)) {
     if (Number(match[1]) > 24 || Number(match[2]) > 59 || (Number(match[1]) === 24 && Number(match[2]) !== 0)) return true
   }
-  for (const match of text.matchAll(/(?<![\d周拜期])([零一二两三四五六七八九十\d]{1,3})[点時时](?!间|钟)\s*([零一二两三四五六七八九十\d]{1,2}(?![\d一二两三四五六七八九十]|分钟|小时|元|块))?/g)) {
-    const hour = parseChineseNumber(match[1])
-    const minute = parseChineseNumber(match[2] ?? '0')
+  for (const match of text.matchAll(new RegExp(CN_CLOCK.source, 'g'))) {
+    const hour = parseChineseNumber(match[2])
+    const minute = clockMinutes(match[3])
     if (hour !== undefined && (hour > 24 || (hour === 24 && (minute ?? 0) > 0))) return true
     if (minute !== undefined && minute > 59) return true
   }
@@ -255,11 +275,11 @@ export function hasInvalidTime(text: string, referenceTime: number): boolean {
 const DEADLINE_CUE_RE =
   /(?:之前(?!的)|(?<!提)前(?:完成|提交|填写|交|报名|打卡|确认|回复)|截止|截稿|截至|(?<![a-z])ddl(?![a-z])|deadline)/i
 const DATE_BEFORE_RE =
-  /(?:\d{1,2}\s*月\s*\d{1,2}\s*[日号]?|\d{1,2}\s*[日号]|(?:本|这|下)?(?:个)?(?:周|星期|礼拜)[一二三四五六日天]|明天|明日|后天|大后天)\s*前(?!往|进|台|后|面|线|景|端)/
+  /(?:\d{1,2}\s*月\s*\d{1,2}\s*[日号]?|\d{1,2}\s*[日号]|(?:本|这|下)?(?:个)?(?:周|星期|礼拜)[一二三四五六日天]|明天|明日|后天|大后天)\s*以?前(?!往|进|台|后|面|线|景|端|的)/
 
 export function isDeadlineExpression(text: string): boolean {
   return DEADLINE_CUE_RE.test(text) || DATE_BEFORE_RE.test(text) ||
-    /(?:[:：][0-5]\d|[点时](?:半|一刻|三刻)?|分)\s*前(?!往|进|台|后|面|线|景|端)/.test(text)
+    /(?:[:：][0-5]\d|[点时](?:半|一刻|三刻)?|分)\s*以?前(?!往|进|台|后|面|线|景|端|的)/.test(text)
 }
 
 /** The calendar date itself, without scheduling a reminder or advancing past hours. */
@@ -327,19 +347,12 @@ function resolveDateHint(text: string, referenceTime: number): DateHint {
     return { dayStart: date.getTime(), found: true }
   }
 
-  const nextWeek = /下(?:个)?(?:周|星期|礼拜)([一二三四五六日天])/.exec(text)
-  if (nextWeek) {
-    const target = WEEKDAY_MAP[nextWeek[1]]
+  const week = /(上|下|本|这)个?(?:周|星期|礼拜)([一二三四五六日天])/.exec(text)
+  if (week) {
+    const target = WEEKDAY_MAP[week[2]]
     if (target !== undefined) {
-      return { dayStart: addDays(startOfWeek(referenceTime), 7 + target), found: true }
-    }
-  }
-
-  const thisWeek = /(?:本|这|这个)(?:周|星期|礼拜)([一二三四五六日天])/.exec(text)
-  if (thisWeek) {
-    const target = WEEKDAY_MAP[thisWeek[1]]
-    if (target !== undefined) {
-      return { dayStart: addDays(startOfWeek(referenceTime), target), found: true }
+      const offset = week[1] === '上' ? -7 : week[1] === '下' ? 7 : 0
+      return { dayStart: addDays(startOfWeek(referenceTime), offset + target), found: true }
     }
   }
 
@@ -381,7 +394,16 @@ const PERIOD_PATTERN = new RegExp(PERIOD_SOURCE)
 const DOT_NUMBER_SOURCE = String.raw`(?<![\d.¥￥$vV])\d{1,2}\s*[.．。]\s*[0-5]\d(?![\d.]|\s*(?:个)?(?:小时|钟头|分钟|年|月|日|号|元|块|版本?|kg|斤|米|km|[%％]))`
 const DOT_CLOCK_PATTERN = new RegExp(DOT_NUMBER_SOURCE, 'i')
 export const DOT_DATE_PATTERN = /(?<![\d.¥￥$vV])(?<![上下中]午\s*)(?<![早晚]上\s*)(?<![今明][早晚]\s*)(?<!凌晨\s*)(1[0-2]|0?[1-9])[.．](3[01]|[12]\d|0?[1-9])(?!\d)(?=\s*(?:前(?:提交|完成|交)|截止|截至)|\s+(?:(?:凌晨|早上|早晨|上午|中午|下午|傍晚|晚上|夜里|晚间)\s*)?(?:\d{1,2}[:：]|[一二两三四五六七八九十\d]{1,3}[点时時]))/i
-const CN_CLOCK_SOURCE = String.raw`(?<![周拜期])[零一二两三四五六七八九十\d]{1,3}\s*(?:点|時|时(?!间|钟))\s*(?:半|一刻|三刻|整|零?[零一二两三四五六七八九十\d]{1,2}(?![零一二两三四五六七八九十\d]|\s*(?:分钟|小时|钟头|元|块))\s*分?)?`
+const CN_HOUR = String.raw`(?<![周拜期])[零一二两三四五六七八九十\d]{1,3}`
+const CN_MINUTE = String.raw`半|一刻|三刻|整|[零一二两三四五六七八九十\d]{1,3}(?![零一二两三四五六七八九十\d]|\s*(?:分钟|小时|钟头|元|块|起|共|楼|层|号|人|个|场|对一|定|教室|会议室|室|房))\s*分?`
+const CN_SEPARATOR = String.raw`\s*(?:点|時|时(?!间|钟))\s*`
+const CN_CLOCK_SOURCE = CN_HOUR + CN_SEPARATOR + '(?:' + CN_MINUTE + ')?'
+const CN_CLOCK = new RegExp('(?:(' + PERIOD_SOURCE + ')\\s*)?(' + CN_HOUR + ')' + CN_SEPARATOR + '(' + CN_MINUTE + ')?')
+const MINUTE_ALIASES: Readonly<Record<string, number>> = { 半: 30, 一刻: 15, 三刻: 45, 整: 0 }
+function clockMinutes(raw = '0'): number | undefined {
+  const minutes = raw.replace(/分$/, '').trim()
+  return MINUTE_ALIASES[minutes] ?? parseChineseNumber(minutes)
+}
 export const CLOCK_SOURCE = String.raw`(?:(?:${PERIOD_SOURCE})\s*)?(?:(?<!\d)(?:[01]?\d|2[0-3])\s*[:：]\s*[0-5]\d(?!\d)|24\s*[:：]\s*00(?!\d)|${DOT_NUMBER_SOURCE}|${CN_CLOCK_SOURCE})`
 const RANGE_END_DATE = String.raw`(?:次日|第二天|明天|明日|后天|今天|今日|(?:本|这|下)?(?:个)?(?:周|星期|礼拜)[一二三四五六日天]|\d{4}[-/.年]\d{1,2}[-/.月]\d{1,2}[日号]?|\d{1,2}月\d{1,2}[日号]?|\d{1,2}[日号])`
 const RANGE_DATE_PATTERN = new RegExp(RANGE_END_DATE)
@@ -453,27 +475,12 @@ function resolveTimeHint(text: string): TimeHint {
     }
   }
 
-  const cnTime =
-    /(凌晨|早上|早晨|上午|中午|下午|傍晚|晚上|夜里|晚间|今早|明早|今晚|明晚)?\s*(?<![周拜期])([零一二两三四五六七八九十\d]{1,3})\s*[点時时]\s*(?:(半)|(一刻)|(三刻)|(整)|零?([零一二两三四五六七八九十\d]{1,2})(?![零一二两三四五六七八九十\d]|\s*(?:分钟|小时|钟头|元|块))\s*分?)?/.exec(
-      text
-    )
+  const cnTime = CN_CLOCK.exec(text)
   if (cnTime) {
     const period = normalizedPeriod(cnTime[1] ?? '') ?? normalizedPeriod(text.slice(0, cnTime.index))
     const rawHour = parseChineseNumber(cnTime[2])
     if (rawHour !== undefined && rawHour <= 24) {
-      const half = cnTime[3] !== undefined
-      const quarter = cnTime[4] !== undefined
-      const threeQuarter = cnTime[5] !== undefined
-      const exact = cnTime[6] !== undefined
-      const rawMinute = half
-        ? 30
-        : quarter
-          ? 15
-          : threeQuarter
-            ? 45
-            : exact
-              ? 0
-              : parseChineseNumber(cnTime[7] ?? '0')
+      const rawMinute = clockMinutes(cnTime[3])
       let hour = applyPeriod(rawHour, period)
       if (period === undefined && rawHour >= 1 && rawHour <= 6) hour = rawHour + 12
       return {
@@ -541,11 +548,11 @@ export function parseDurationMs(text: string): number | undefined {
     }
   }
 
-  const minuteMatch = /(\d+|[一二两三四五六七八九十]{1,3})\s*分钟/.exec(text)
+  const minuteMatch = /(\d+(?:\.\d+)?|半|[一二两三四五六七八九十]{1,3})\s*分钟/.exec(text)
   if (minuteMatch) {
-    const minutes = parseChineseNumber(minuteMatch[1])
+    const minutes = minuteMatch[1].includes('.') ? Number(minuteMatch[1]) : parseChineseNumber(minuteMatch[1])
     if (minutes !== undefined && minutes > 0) {
-      return minutes * MINUTE_MS
+      return Math.round(minutes * MINUTE_MS)
     }
   }
 
@@ -626,41 +633,21 @@ export function resolveDeadlineAt(text: string, referenceTime: number): number |
   return undefined
 }
 
-export const RELATIVE_TIME_PATTERN =
-  /(?:(?:\d+|[一二两三四五六七八九十]{1,2})\s*个?\s*(?:小时|钟头)\s*(?:\d+|[一二两三四五六七八九十]{1,2})\s*分钟?后|(?:\d+|[一二两三四五六七八九十]{1,2})\s*个?\s*(?:半\s*(?:小时|钟头)|(?:小时|钟头)半)后|(?:\d+(?:\.\d+)?|半|[一二两三四五六七八九十]{1,3})\s*个?\s*(?:小时|钟头|分钟)后|过\s*(?:\d+(?:\.\d+)?|半|[一二两三四五六七八九十]{1,3})\s*个?\s*(?:小时|钟头|分钟))/
+// Use the same duration parser for “过一个半小时” and “一个半小时之后”.
+// Match the entire offset so it is not reused as the length of the event.
+const OFFSET_AMOUNT = '(?:\\d{1,6}(?:\\.\\d{1,4})?|[一二两三四五六七八九十]{1,3})'
+export const OFFSET_DURATION_SOURCE = '(?:' + OFFSET_AMOUNT + '\\s*个?\\s*(?:小时|钟头)\\s*' + OFFSET_AMOUNT + '\\s*分钟?|' +
+  OFFSET_AMOUNT + '\\s*个?\\s*(?:半\\s*(?:小时|钟头)|(?:小时|钟头)半)|' +
+  '(?:' + OFFSET_AMOUNT + '|半)\\s*个?\\s*(?:小时|钟头|分钟)|[一三]刻钟)'
+export const RELATIVE_TIME_PATTERN = new RegExp(
+  '(?:(?<![超经通])(?:再)?过\\s*' + OFFSET_DURATION_SOURCE + '(?:\\s*[之以]?后)?|' + OFFSET_DURATION_SOURCE + '\\s*[之以]?后)'
+)
 
 export function resolveRelativeOffsetMs(text: string): number | undefined {
-  const afterCompound =
-    /(\d+|[一二两三四五六七八九十]{1,2})\s*个?\s*(?:小时|钟头)\s*(\d+|[一二两三四五六七八九十]{1,2})\s*分钟?后/.exec(
-      text
-    )
-  if (afterCompound) {
-    const hours = parseChineseNumber(afterCompound[1] ?? '')
-    const mins = parseChineseNumber(afterCompound[2] ?? '')
-    if (hours !== undefined && mins !== undefined) {
-      return hours * HOUR_MS + mins * MINUTE_MS
-    }
-  }
-
-  const afterHalfHour = /(\d+|[一二两三四五六七八九十]{1,2})\s*个?\s*(?:半\s*(?:小时|钟头)|(?:小时|钟头)半)后/.exec(text)
-  if (afterHalfHour) {
-    const hours = parseChineseNumber(afterHalfHour[1] ?? '')
-    if (hours !== undefined) return Math.round((hours + 0.5) * HOUR_MS)
-  }
-
-  const afterPattern =
-    /(?:(\d+(?:\.\d+)?|半|[一二两三四五六七八九十]{1,3})\s*(?:个)?\s*(小时|钟头|分钟)后|过\s*(\d+(?:\.\d+)?|半|[一二两三四五六七八九十]{1,3})\s*(?:个)?\s*(小时|钟头|分钟))/.exec(
-      text
-    )
-  if (afterPattern) {
-    const rawNum = afterPattern[1] ?? afterPattern[3] ?? ''
-    const unit = afterPattern[2] ?? afterPattern[4] ?? ''
-    const amount = rawNum === '半' ? 0.5 : /^\d+(?:\.\d+)?$/.test(rawNum) ? Number(rawNum) : parseChineseNumber(rawNum)
-    if (amount !== undefined && amount > 0) {
-      return Math.round(amount * (unit === '分钟' ? MINUTE_MS : HOUR_MS))
-    }
-  }
-  return undefined
+  const matched = RELATIVE_TIME_PATTERN.exec(text)
+  if (!matched) return undefined
+  const offset = parseDurationMs(matched[0])
+  return offset !== undefined && Number.isSafeInteger(offset) ? offset : undefined
 }
 
 export function normalizeExpression(text: string, referenceTime: number): ParsedTimeExpression {

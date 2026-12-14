@@ -8,7 +8,9 @@ import {
   resolveDeadlineAt
 } from '@shared/time-kit'
 import { localParse } from '@shared/parse/local-parser'
+import { scheduleNoticeText } from '@shared/parse/notification'
 import type { PendingIntent } from '@shared/domain/types'
+import { taskTopic } from '@shared/task-merge'
 
 const itemSchema = z.object({
   id: z.number(),
@@ -77,6 +79,7 @@ export interface Incoming {
   body: string
   group: boolean
   imageCandidate?: PendingIntent
+  sourceMediaId?: string
 }
 
 // Multiple numbered agenda items in a single notice retain their shared sender.
@@ -94,7 +97,7 @@ export function expandAgenda(message: Incoming): Incoming[] {
 }
 
 const platform =
-  /^(?:【|\[)?(微信|QQ|钉钉|飞书|邮件|电子邮件|群聊(?:记录)?|通知|截图文字|灵感|随手记|收集箱|待办|参考资料)(?:消息|记录)?(?:】|\]|[：:]\s*|\s+|$)/i
+  /^(?:【|\[)?(微信|QQ|钉钉|飞书|邮件|电子邮件|群聊(?:记录)?|通知|截图文字|灵感|随手记|手记|收集箱|待办|参考资料)(?:消息|记录)?(?:】|\]|[：:]\s*|\s+|$)/i
 const senderLine = /^(?:来自\s*)?([^：:\n]{1,24})[：:]\s*([\s\S]+)$/
 function hasSender(line: string): boolean {
   const masked = line.replace(/\d{1,2}\s*[:：]\s*[0-5]\d(?=\D|$)/g, '00h00')
@@ -117,7 +120,7 @@ export function incomingText(input: string, vip: string[]): Incoming[] | undefin
     .replace(/^(微信|QQ|钉钉|飞书)(群聊(?:记录)?)[：:\s]/i, '群聊：')
     .replace(/^(微信|QQ|钉钉|飞书|邮件)[（(]([^（）()\n]{1,40})[）)][:：]\s*/i, '$1 $2：')
   const head = platform.exec(text)
-  let source = head?.[1] ?? ''
+  let source = head?.[1] === '手记' ? '随手记' : head?.[1] ?? ''
   let payload = head ? text.slice(head[0].length).trim() : text
   if (!head) {
     if (/^(?:发件人|From)\s*[:：]/i.test(text)) source = '邮件'
@@ -199,10 +202,10 @@ export function summarize(body: string): string {
   )
 }
 export function classify(m: Incoming, state: ConciergeState, now: number) {
-  const body = m.body
+  const body = scheduleNoticeText(m.body)
   const vip =
     !!m.sender && state.vip.some((name) => m.sender === name || m.sender.split(/\s*</)[0].trim() === name)
-  const mention = state.aliases.some((name) => body.includes('@' + name))
+  const mention = state.aliases.some((name) => m.body.includes('@' + name))
   const parts = body
     .split(/[\n；;。，,]/)
     .map((s) => s.trim())
@@ -211,7 +214,7 @@ export function classify(m: Incoming, state: ConciergeState, now: number) {
   const scheduleClause = parts.find(
     (s) => !/截止|截至|DDL/i.test(s) && meeting.test(s) && normalizeExpression(s, now).timeFound
   )
-  const image = m.imageCandidate
+  const image = body ? m.imageCandidate : undefined
   const parsed = image ? undefined : localParse(body, now).candidates[0]
   const card = parsed?.startExpression && parsed.startExpression === parsed.sourceText ? parsed : undefined
   const norm = normalizeExpression(card?.startExpression ?? explicitTime ?? scheduleClause ?? body, now)
@@ -224,17 +227,18 @@ export function classify(m: Incoming, state: ConciergeState, now: number) {
     : undefined
   const urgent =
     /立刻|立即|马上.{0,10}(?:确认|回复|处理)|紧急|突发|临时(?:改|变|取消|调整)|来不及|紧迫/.test(
-      body.replace(/(?:不必|无需|不用|不需要|并不|非|不)(?:立刻|立即|紧急)/g, '')
+      m.body.replace(/(?:不必|无需|不用|不需要|并不|非|不)(?:立刻|立即|紧急)/g, '')
     ) ||
     (deadline !== undefined && deadline >= now && deadline - now < 2 * HOUR_MS)
   const p0 = vip || urgent
   const noise =
-    greeting.test(body.trim()) ||
+    greeting.test(m.body.trim()) ||
     (m.group &&
       !mention &&
       !dated &&
-      !state.keywords.some((k) => body.toLowerCase().includes(k.toLowerCase())))
-  const wanted = m.source === '待办' || action.test(body)
+      !(m.sourceMediaId && taskTopic(body)) &&
+      !state.keywords.some((k) => m.body.toLowerCase().includes(k.toLowerCase())))
+  const wanted = !!body && (m.source === '待办' || action.test(body))
   const isSchedule =
     (dated && (wanted || meeting.test(body) || !!dueClause || /邮件|通知|截图|收集箱/.test(m.source))) ||
     meeting.test(body)
@@ -242,13 +246,13 @@ export function classify(m: Incoming, state: ConciergeState, now: number) {
   const candidate = image ?? (isSchedule ? parsed : undefined)
   const title = image?.title ?? card?.title ?? /^(?:主题|标题|任务)[:：]\s*(.+)/m.exec(body)?.[1]?.trim() ?? candidate?.title ?? summarize(body)
   const location = /(?:地点|地址)\s*[:：]\s*([^\r\n，,。；;]+)/.exec(body)?.[1]?.trim() || candidate?.location
-  const reply = mention || /[?？]|请.{0,8}(?:回复|确认|反馈)|等你(?:回复|确认)/.test(body)
+  const reply = mention || /[?？]|请.{0,8}(?:回复|确认|反馈)|等你(?:回复|确认)/.test(m.body)
   const item: InboxItem = {
     id: state.nextId,
     source: m.source,
     sender: m.sender,
-    body,
-    title: title.slice(0, 80),
+    body: m.body,
+    title: (title || summarize(m.body)).slice(0, 80),
     at: now,
     kind,
     reply,
@@ -258,7 +262,7 @@ export function classify(m: Incoming, state: ConciergeState, now: number) {
     deadline,
     startAt: image ? image.startAt : isSchedule ? norm.startAt : undefined,
     endAt: image ? image.endAt : isSchedule ? norm.endAt : undefined,
-    ...(image?.sourceMediaId ? { sourceMediaId: image.sourceMediaId } : {}),
+    sourceMediaId: m.sourceMediaId ?? image?.sourceMediaId,
     ...(image?.evidence ? { evidence: image.evidence } : {})
   }
   return { item, p0, urgent, noise: !p0 && noise }

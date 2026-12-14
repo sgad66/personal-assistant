@@ -15,7 +15,8 @@ interface AppState {
   setAiStatus: (
     status: AccessStatus,
     channelStates?: Readonly<Record<AiChannelKind, ChannelAvailability>>,
-    privacySandbox?: boolean
+    privacySandbox?: boolean,
+    bindings?: HomeState['aiBindings']
   ) => void
 }
 
@@ -37,7 +38,7 @@ export const useAppStore = create<AppState>((set) => ({
     }
   },
 
-  setAiStatus: (status, channelStates, privacySandbox) =>
+  setAiStatus: (status, channelStates, privacySandbox, bindings) =>
     set((state) => {
       const home = state.home
       if (!home) return { home }
@@ -46,6 +47,7 @@ export const useAppStore = create<AppState>((set) => ({
           ...home,
           aiStatus: status,
           aiConfigured: status !== 'local',
+          ...(bindings ? { aiBindings: bindings } : {}),
           ...(privacySandbox !== undefined ? { privacySandbox } : {}),
           ...(channelStates ? { aiChannelStates: channelStates } : {})
         }

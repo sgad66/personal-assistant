@@ -35,6 +35,41 @@ export default function ActionPanel({
     }
   }, [candidates])
 
+  const plan = preview?.conflictPlan
+  const choosePlan = (choice: Extract<ResolutionCommand, { kind: 'plan_conflict' }>['choice']): void => {
+    if (plan) onResolve({ kind: 'plan_conflict', token: plan.token, choice })
+  }
+
+  if (conversationState === 'conflict' && plan?.suggestion) {
+    const { title, before, slot } = plan.suggestion
+    return (
+      <section className="decision-card" aria-label="改期建议">
+        <div className="decision-head">
+          <span className="decision-icon"><Icon name="clock" size={18} /></span>
+          <div><h3>这个时间合适吗？</h3><p>{title}</p></div>
+        </div>
+        <dl className="preview-block">
+          <div><dt>冲突时段</dt><dd>{formatScheduleTime(before)}</dd></div>
+          <div><dt>建议时段</dt><dd>{formatScheduleTime(slot)}</dd></div>
+        </dl>
+        <div className="decision-actions">
+          <button type="button" disabled={busy} className="btn btn-ghost" onClick={() => choosePlan('back')}>重选优先项</button>
+          <button type="button" disabled={busy} className="btn btn-quiet" onClick={() => choosePlan('another')}>换个空档</button>
+          <span className="decision-spacer" />
+          <button type="button" disabled={busy} className="btn btn-primary" onClick={() => choosePlan('apply')}>确认排期</button>
+        </div>
+      </section>
+    )
+  }
+
+  const priorityActions = plan && (
+    <div className="decision-actions" aria-label="选择优先时段">
+      {plan.keepExisting && <button type="button" disabled={busy} className="btn btn-primary" onClick={() => choosePlan('existing')}>优先保留已有安排</button>}
+      {plan.keepProposed && <button type="button" disabled={busy} className="btn btn-primary" onClick={() => choosePlan('proposed')}>优先保留本次时段</button>}
+      {!plan.keepExisting && !plan.keepProposed && <button type="button" disabled={busy} className="btn btn-primary" onClick={() => choosePlan('back')}>重新检查冲突</button>}
+    </div>
+  )
+
   if ((conversationState === 'confirming' || conversationState === 'conflict') && preview?.change) {
     const { action, token, before } = preview.change
     const cancel = action === 'cancel'
@@ -45,7 +80,7 @@ export default function ActionPanel({
         <div className="decision-head">
           <span className="decision-icon"><Icon name="alert" size={18} /></span>
           <div>
-            <h3>{cancel ? '确认取消日程？' : '确认修改日程？'}</h3>
+            <h3>{plan ? '哪个时段优先？' : cancel ? '确认取消日程？' : '确认修改日程？'}</h3>
             <p>{cancel ? '这条日程及关联提醒将被取消。' : `原安排 · ${before}`}</p>
           </div>
         </div>
@@ -59,6 +94,7 @@ export default function ActionPanel({
             </li>)}
           </ul>
         )}
+        {priorityActions}
         <div className="decision-actions">
           <button type="button" disabled={busy} className="btn btn-ghost" onClick={() => review('discard')}>保留原安排</button>
           {!cancel && <button type="button" disabled={busy} className="btn btn-quiet" onClick={() => review('reschedule')}>另选时间</button>}
@@ -252,7 +288,7 @@ export default function ActionPanel({
     )
   }
 
-  if (conversationState === 'conflict' && conflicts && conflicts.length > 0) {
+  if (conversationState === 'conflict' && (plan || conflicts?.length)) {
     return (
       <section className="decision-card is-conflict">
         <div className="decision-head">
@@ -260,14 +296,13 @@ export default function ActionPanel({
             <Icon name="alert" size={18} />
           </span>
           <div>
-            <h3>这个时间和已有安排重叠</h3>
-            <p>可以换个时间，也可以仍然创建。</p>
+            <h3>{plan ? '哪个时段优先？' : '这个时间和已有安排重叠'}</h3>
           </div>
         </div>
         {preview && <PreviewBlock preview={preview} />}
         <SourceProof evidence={preview?.evidence} mediaId={preview?.sourceMediaId} />
         <ul className="conflict-list">
-          {conflicts.map((conflict) => (
+          {conflicts?.map((conflict) => (
             <li key={conflict.eventId}>
               <strong>{conflict.title}</strong>
               <span>
@@ -276,6 +311,7 @@ export default function ActionPanel({
             </li>
           ))}
         </ul>
+        {priorityActions}
         <div className="decision-actions">
           <button
             type="button"
@@ -296,7 +332,7 @@ export default function ActionPanel({
           </button>
           <button
             type="button"
-            className="btn btn-primary"
+            className={plan ? 'btn btn-quiet' : 'btn btn-primary'}
             disabled={busy}
             onClick={() => onResolve({ kind: 'conflict_decision', choice: 'create_anyway' })}
           >

@@ -1,11 +1,9 @@
 import React from 'react'
 import { createRoot } from 'react-dom/client'
 import App from './App'
-import { mobileCommunity } from './services/mobile-community'
-import { createRecordSync } from './components/home/record-sync'
 import { FOCUS_TIMER_HASH } from '@shared/focus-timer'
 import { FloatingFocusTimer } from './pages/FocusPage'
-import { bindFontPreset } from './stores/preferences-store'
+import { bindFontPreset, usePreferencesStore } from './stores/preferences-store'
 import './styles/theme.css'
 import './styles/base.css'
 import './styles/app.css'
@@ -31,7 +29,9 @@ import './styles/workpages.css'
 import './styles/preferences.css'
 import './styles/classic-home-cover.css'
 import './styles/profile-nav.css'
+import './styles/classic-clouds.css'
 import './styles/page-help.css'
+import './components/ai-settings/connection.css'
 import '@shared/ui/font-presets.css'
 
 const savedTheme = localStorage.getItem('pa-theme-v2')
@@ -44,13 +44,22 @@ if (savedUiStyle === 'nebula') document.documentElement.dataset.theme = 'dark'
 const unbindFontPreset = bindFontPreset()
 if (import.meta.hot) import.meta.hot.dispose(unbindFontPreset)
 
+// An external stylesheet in <head> can block the entire offline app on a slow network.
+window.addEventListener('load', () => {
+  function loadPixelFonts(): void {
+    if (usePreferencesStore.getState().uiStyle !== 'pixel16') return
+    unsubscribe()
+    const link = document.createElement('link')
+    link.rel = 'stylesheet'
+    link.href = 'https://fonts.googleapis.com/css2?family=DotGothic16&family=Press+Start+2P&family=Silkscreen:wght@400;700&display=swap'
+    document.head.append(link)
+  }
+  const unsubscribe = usePreferencesStore.subscribe(loadPixelFonts)
+  loadPixelFonts()
+}, { once: true })
+
 const container = document.getElementById('root')
 if (container) {
-  if (window.location.hash !== FOCUS_TIMER_HASH) {
-    const records = createRecordSync()
-    const unsubscribe = window.pa.sync.onRecords(request => 'community' in request ? mobileCommunity(request.community) : records(request))
-    if (import.meta.hot) import.meta.hot.dispose(unsubscribe)
-  }
   createRoot(container).render(
     <React.StrictMode>
       {window.location.hash === FOCUS_TIMER_HASH ? <FloatingFocusTimer /> : <App />}

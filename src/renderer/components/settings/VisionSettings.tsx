@@ -8,6 +8,7 @@ import type {
 } from '@shared/ipc-contracts'
 import { formatDateLabel, formatTime } from '@shared/time-kit'
 import { invalidateMediaPreview, resolveMediaPreviewUrl } from '../../media-preview-cache'
+import { useScheduleStore } from '../../stores/schedule-store'
 import Toggle from './Toggle'
 
 const MONITOR_INTERVAL_OPTIONS: readonly number[] = [10, 15, 20, 30, 60]
@@ -17,6 +18,8 @@ interface VisionSettingsProps {
 }
 
 export default function VisionSettings({ onOpenAiSettings }: VisionSettingsProps): React.ReactElement {
+  const scheduleRevision = useScheduleStore(state => state.revision)
+  const openDetail = useScheduleStore(state => state.openDetail)
   const [monitorView, setMonitorView] = useState<MonitorViewDto | undefined>(undefined)
   const [monitorBusy, setMonitorBusy] = useState(false)
   const [monitorTip, setMonitorTip] = useState<string | undefined>(undefined)
@@ -47,13 +50,20 @@ export default function VisionSettings({ onOpenAiSettings }: VisionSettingsProps
 
   useEffect(() => {
     let active = true
-    void refreshShots()
-    void window.pa.monitor
+    const refresh = () => void window.pa.monitor
       .getState()
       .then((view) => {
         if (active) setMonitorView(view)
       })
       .catch(() => {})
+    refresh()
+    const unsubscribe = window.pa.app?.onAiConfigChanged?.(refresh)
+    return () => { active = false; unsubscribe?.() }
+  }, [scheduleRevision])
+
+  useEffect(() => {
+    let active = true
+    void refreshShots()
     void window.pa.proactive
       ?.getView?.()
       .then((view) => {
@@ -104,13 +114,15 @@ export default function VisionSettings({ onOpenAiSettings }: VisionSettingsProps
   }
 
   const watchOn = monitorView?.settings.screenWatchEnabled ?? true
+  const reviewOn = monitorView?.settings.assistantReview ?? true
+  const fileListEvents = monitorView?.fileListEvents ?? []
 
   return (
     <>
       <section className="settings-card">
         <header className="settings-head">
           <h2>桌面识别</h2>
-          <p>应用在后台时，定时截取桌面并识别待办事项。</p>
+          <p>应用在后台时，定时截取桌面并识别待办事项，忽略文件列表中的修改时间。</p>
         </header>
 
         <div className="settings-row">
@@ -167,6 +179,23 @@ export default function VisionSettings({ onOpenAiSettings }: VisionSettingsProps
           </div>
         </div>
 
+        <div className="settings-row">
+          <div className="settings-row-copy">
+            <strong>助手 AI 复核</strong>
+            <p>
+              {!reviewOn ? '已关闭复核，沿用桌面识别结果和本机筛选规则。'
+                : monitorView?.reviewModel
+                  ? `当前使用 ${monitorView.reviewModel}。复核只发送脱敏后的候选标题和时间，可能消耗模型额度。复核失败时不添加日程。`
+                  : '当前使用本机规则。接入文字模型后，将自动发送脱敏后的候选标题和时间进行复核。'}
+            </p>
+          </div>
+          <Toggle
+            on={reviewOn}
+            label="切换助手 AI 复核"
+            onClick={() => void patchMonitor({ assistantReview: !reviewOn })}
+          />
+        </div>
+
         {monitorView && !monitorView.visionReady && (
           <div className="monitor-vision-hint">
             <span>当前尚未就绪视觉识别通道，桌面截屏识别需要先配置视觉模型。</span>
@@ -189,6 +218,23 @@ export default function VisionSettings({ onOpenAiSettings }: VisionSettingsProps
 
         {(monitorTip ?? monitorView?.state.lastScanSummary) && (
           <p className="settings-note">{monitorTip ?? monitorView?.state.lastScanSummary}</p>
+        )}
+
+        {fileListEvents.length > 0 && (
+          <details className="monitor-file-review">
+            <summary>疑似文件误报（{fileListEvents.length} 项）</summary>
+            <p className="settings-note">这些日程可能来自文件列表。请在详情中核对，确认误报后再删除。</p>
+            <ul className="monitor-log-list" aria-label="疑似文件误报">
+              {fileListEvents.map(item => (
+                <li key={item.eventId} className="monitor-log-item">
+                  <span>{item.title}<br /><em>{formatDateLabel(item.startAt)} {formatTime(item.startAt)}</em></span>
+                  <button type="button" className="btn btn-quiet btn-sm" onClick={() => void openDetail(item.eventId, true)}>
+                    查看详情
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </details>
         )}
 
         {monitorView && monitorView.state.recentLogs.length > 0 && (

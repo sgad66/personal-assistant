@@ -2,7 +2,7 @@ import React from 'react'
 
 export type IconName =
   | 'book' | 'pixelCalendar' | 'orbit' | 'mini' | 'crt' | 'pencil' | 'checkCircle'
-  | 'community' | 'heart' | 'bookmark' | 'copy' | 'code' | 'download' | 'mail'
+  | 'community' | 'heart' | 'bookmark' | 'copy' | 'code' | 'download' | 'mail' | 'key' | 'unlink'
   | 'friends' | 'search' | 'smile' | 'panel' | 'muted' | 'attach' | 'reply' | 'thumbtack'
   | 'today'
   | 'spark'
@@ -39,6 +39,7 @@ export type IconName =
   | 'play'
   | 'pause'
   | 'history'
+  | 'eye' | 'eyeOff' | 'pulse'
 
 interface IconProps {
   readonly name: IconName
@@ -63,8 +64,18 @@ export default function Icon({ name, size = 20, strokeWidth = 1.7, className }: 
   }
 
   switch (name) {
+    case 'eye':
+    case 'eyeOff':
+      return <svg {...common}><path d="M2 12q4-7 10-7t10 7q-4 7-10 7T2 12Z"/><circle cx="12" cy="12" r="3"/>
+        {name === 'eyeOff' && <path d="M3 3l18 18"/>}</svg>
+    case 'pulse':
+      return <svg {...common}><path d="M2 12h5l3-9 4 18 3-9h5"/></svg>
     case 'mail':
       return <svg {...common}><rect x="2" y="4.5" width="20" height="15" rx="2.5"/><path d="m3 6 8 6a1.7 1.7 0 0 0 2 0l8-6"/></svg>
+    case 'key':
+      return <svg {...common}><path d="M10.5 9.5a5.7 5.7 0 1 1 4 4L12 16H9v3H6v2H3v-4z"/><circle cx="16.5" cy="7.5" r="1"/></svg>
+    case 'unlink':
+      return <svg {...common}><path d="M3 3l18 18M10 17H7a5 5 0 0 1 0-10M14 7h3a5 5 0 0 1 4 8M8 12h4"/></svg>
     case 'book':
       return <svg {...common}><path d="M12 7Q9 4 2 4v14q7 0 10 3 3-3 10-3V4q-7 0-10 3zm0 0v14"/></svg>
     case 'orbit':
@@ -90,9 +101,9 @@ export default function Icon({ name, size = 20, strokeWidth = 1.7, className }: 
     case 'copy':
       return <svg {...common}><rect x="8" y="8" width="13" height="13" rx="3"/><path d="M4 16a2 2 0 0 1-2-2V5a3 3 0 0 1 3-3h9a2 2 0 0 1 2 2"/></svg>
     case 'code':
-      return <svg {...common}><path d="m7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16"/></svg>
+      return <svg {...common}><path d="m7 7-5 5 5 5"/><path d="m17 7 5 5-5 5"/><path d="M14 4l-4 16"/></svg>
     case 'download':
-      return <svg {...common}><path d="M12 3v12m-5-5 5 5 5-5M3 15v4a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-4"/></svg>
+      return <svg {...common}><path d="M12 3v12m-5-5 5 5 5-5"/><path d="M3 15v4a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-4"/></svg>
     case 'thumbtack':
       return <svg {...common}><path d="M6 3h12M8 3v6l-3 4v2h14v-2l-3-4V3M12 15v6"/></svg>
     case 'friends':
@@ -127,6 +138,11 @@ export default function Icon({ name, size = 20, strokeWidth = 1.7, className }: 
       return (
         <svg {...common}>
           <path d="M9.5 18.5 4 22l1-5.5A7.5 7.5 0 0 1 10 3h4a7.75 7.75 0 0 1 0 15.5H9.5Z" />
+          <g fill="currentColor" stroke="none">
+            <circle cx="8" cy="11" r="1.3" opacity="0"/>
+            <circle cx="12" cy="11" r="1.3" opacity="0"/>
+            <circle cx="16" cy="11" r="1.3" opacity="0"/>
+          </g>
         </svg>
       )
     case 'globe':
@@ -155,7 +171,8 @@ export default function Icon({ name, size = 20, strokeWidth = 1.7, className }: 
     case 'settings':
       return (
         <svg {...common}>
-          <path d="M4 7h6M14 7h6M4 17h10M18 17h2" />
+          <path d="M4 7h16" strokeDasharray="10 4 16" strokeDashoffset="4" />
+          <path d="M4 17h16" strokeDasharray="10 4 16" />
           <circle cx="12" cy="7" r="2.2" />
           <circle cx="16" cy="17" r="2.2" />
         </svg>
@@ -351,7 +368,7 @@ export default function Icon({ name, size = 20, strokeWidth = 1.7, className }: 
     case 'pause':
       return (
         <svg {...common}>
-          <path d="M8.5 5.5v13M15.5 5.5v13" />
+          <path d="M8.5 5.5v13"/><path d="M15.5 5.5v13" />
         </svg>
       )
     case 'history':

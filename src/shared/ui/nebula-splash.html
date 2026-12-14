@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="zh-CN" data-ui-theme="nebula" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>PA_SPLASH_LOADER</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; overflow: hidden; user-select: none; -webkit-app-region: drag;
+    background: #070d18; color: #f5faff; font: 12px "Segoe UI", "Microsoft YaHei UI", sans-serif;
+  }
+  .nb-planet, canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  .nb-planet { background: url("{{planet}}") center / 100% 100% no-repeat; }
+  .sunrise {
+    position: absolute; left: 55.6%; top: 16%; width: 42%; height: 2px;
+    translate: -50% -50%; rotate: -6deg;
+    background: linear-gradient(90deg, transparent, #90ceff88, white, #90ceff88, transparent);
+    filter: drop-shadow(0 0 3px #89bcff); animation: dawn 3.2s ease-in-out infinite;
+  }
+  .sunrise::after {
+    content: ""; position: absolute; inset: -45px 15%;
+    background: radial-gradient(ellipse, white 2%, #addfff66 20%, #506eff16 46%, transparent 68%);
+  }
+  header { position: absolute; top: 21%; left: 6.4%; text-shadow: 0 0 12px #83c3ff70; }
+  .name {
+    font: 46px/1.12 "Songti SC", "SimSun", serif; letter-spacing: .12em;
+    animation: resolve .64s cubic-bezier(.2,.7,.2,1) both;
+  }
+  .quote { margin: 3px 0 0 2px; letter-spacing: 1.3px; color: #b8efff; font-size: 10.5px; }
+  main { position: absolute; inset: auto 24px 15px; }
+  .stage { display: flex; align-items: center; gap: 12px; line-height: 20px; letter-spacing: .08em; }
+  #stageText, #detailText { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #stageText { text-shadow: 0 1px 4px #000; }
+  #pctText { margin-left: auto; font: 600 13px "Segoe UI", sans-serif; font-variant-numeric: tabular-nums; }
+  #nebulaBar { position: relative; height: 2px; margin: 8px 0 10px; background: #244569; border-radius: 3px; }
+  #nebulaFill {
+    position: relative; height: 100%; width: 0; border-radius: inherit;
+    background: linear-gradient(90deg, #68bfff, #b5f6ff 92%, white);
+    box-shadow: 0 0 3px #4caeff, 0 0 9px 1px #006eff;
+  }
+  #nebulaFill::after {
+    content: ""; position: absolute; right: -3px; top: -1px; width: 9px; height: 4px;
+    background: white; border-radius: 50%;
+    box-shadow: 0 0 4px 2px #c4faff, 0 0 10px 3px #26aaff, 0 0 17px 5px #2974e2;
+  }
+  #detailText { color: #a8bfd7; font-size: 11px; letter-spacing: .04em; line-height: 16px; }
+  #stepsBar { display: flex; margin: 12px -8px 0; }
+  #stepsBar:empty { display: none; }
+  .step-pill { flex: 1; text-align: center; position: relative; color: #8499b1; line-height: 15px; }
+  .step-pill b { font-size: 10px; font-weight: 400; letter-spacing: .13em; }
+  .step-pill i {
+    position: relative; display: block; width: 6px; height: 6px; border: 1px solid currentColor;
+    border-radius: 50%; margin: 0 auto 4px; background: #040915;
+  }
+  .step-pill + .step-pill::before {
+    content: ""; position: absolute; top: 2.5px; left: calc(-50% + 3px);
+    width: calc(100% - 6px); height: 1px; background: currentColor; opacity: .5;
+  }
+  .is-active, .is-done { color: #bedfff; }
+  .is-active i, .is-done i { background: #e4fcff; box-shadow: 0 0 6px #368fff; }
+  .is-active { color: #fff; }
+  .is-active i::after {
+    content: ""; position: absolute; inset: -4px; border: 1px solid #80dfff; border-radius: 50%;
+    animation: pulse 1.6s ease-out infinite;
+  }
+  #errorPanel { display: none; }
+  .is-error #errorPanel {
+    display: block; position: absolute; inset: auto 16px 16px; padding: 16px 18px;
+    background: #080f20f7; border: 1px solid #586483; border-radius: 14px; -webkit-app-region: no-drag;
+  }
+  .is-error main, .is-error canvas, .is-error .sunrise { display: none; }
+  #errorTitle { color: #ffc6bb; font-size: 14px; overflow-wrap: anywhere; }
+  #errorMsg { max-height: 96px; overflow: auto; overflow-wrap: anywhere; line-height: 1.7; user-select: text; }
+  .actions { display: flex; justify-content: flex-end; gap: 14px; border-top: 1px solid #314159; }
+  button { cursor: pointer; color: #c5e8ff; background: none; border: 0; padding: 10px 6px 2px; font: inherit; }
+  button:is(:hover, :focus-visible) { color: white; text-decoration: underline; text-underline-offset: 4px; }
+  @keyframes dawn { 0%,100% { opacity: .4; scale: .75 1; } 26% { opacity: 1; scale: 1.15 1; } }
+  @keyframes resolve { from { opacity: .55; letter-spacing: .32em; filter: blur(2px); } }
+  @keyframes pulse { from { scale: .6; } to { scale: 1.4; opacity: 0; } }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::after { animation: none !important; }
+    canvas { display: none; }
+  }
+</style>
+</head>
+<body>
+  <div class="nb-planet" aria-hidden="true"><div class="sunrise"></div></div>
+  <canvas id="orbit" aria-hidden="true"></canvas>
+  <header>
+    <div class="name">{{name}}</div>
+    <div class="quote">把要记住的事，交给今天。</div>
+  </header>
+  <main>
+    <div class="stage"><span id="stageText">{{stage}}</span><span id="pctText">0%</span></div>
+    <div id="nebulaBar" role="progressbar" aria-label="启动进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+      <div id="nebulaFill"></div>
+    </div>
+    <div id="detailText">{{detail}}</div>
+    <div id="stepsBar">{{steps}}</div>
+  </main>
+  <section id="errorPanel" role="alert">
+    <strong id="errorTitle">启动遇到问题</strong>
+    <p id="errorMsg"></p>
+    <div class="actions">
+      <button type="button" id="openLogBtn">查看日志</button>
+      <button type="button" id="closeBtn">关闭</button>
+    </div>
+  </section>
+  <script>
+  (() => {
+    const el = id => document.getElementById(id)
+    const counter = el('pctText')
+    const bar = el('nebulaBar')
+    const fill = el('nebulaFill')
+    const steps = document.querySelectorAll('#stepsBar .step-pill')
+    const motion = window.matchMedia?.('(prefers-reduced-motion: reduce)')
+    let lastLog = ''
+    let target = 0
+    let shown = 0
+    let from = 0
+    let start = null
+    let frame = 0
+    function paint(value) {
+      shown = value
+      counter.textContent = Math.round(value) + '%'
+      if (fill) fill.style.width = value + '%'
+      if (bar) bar.setAttribute('aria-valuenow', String(Math.round(value)))
+    }
+    // Preserve the first zero frame even when the initial payload is almost complete.
+    function tick(now) {
+      if (start === null) start = now + (from === 0 ? 70 : 0)
+      const duration = Math.min(270, 80 + (target - from) * 2)
+      const t = Math.max(0, Math.min(1, (now - start) / duration))
+      paint(from + (target - from) * t * (2 - t))
+      frame = t < 1 ? requestAnimationFrame(tick) : 0
+    }
+    function setTargetPct(pct) {
+      if (pct <= target) return
+      target = pct
+      if (motion?.matches) {
+        if (frame) cancelAnimationFrame(frame)
+        frame = 0
+        paint(pct)
+        return
+      }
+      from = shown
+      if (from > 0) start = null
+      if (!frame) frame = requestAnimationFrame(tick)
+    }
+    paint(0)
+    setTargetPct({{percent}})
+
+    // Project a tilted circular orbit, with the far side hidden by the planet.
+    const canvas = el('orbit')
+    const ctx = canvas?.getContext('2d')
+    let drawing = 0
+    let failed = false
+    let syncMotion = () => {}
+    if (ctx) {
+      const ratio = Math.min(2, window.devicePixelRatio || 1)
+      canvas.width = 460 * ratio
+      canvas.height = 320 * ratio
+      ctx.scale(ratio, ratio)
+      const tilt = -.318
+      const barY = bar.getBoundingClientRect().top + 1
+      const dust = Array.from({ length: 112 }, () => [Math.random(), Math.random(), Math.random()])
+      function draw(now) {
+        const time = now / 1000
+        const sweep = 1 - Math.exp(-time * 3)
+        ctx.clearRect(0, 0, 460, 320)
+        ctx.globalCompositeOperation = 'lighter'
+        ctx.save()
+        ctx.translate(345, 83)
+        ctx.rotate(tilt)
+        for (let i = 0; i < dust.length; ++i) {
+          const [u, v, w] = dust[i]
+          const a = (i < 2 ? 3.26 - i * .72 : u * Math.PI * 2) - sweep * 1.3 - time * (.46 + .24 * v)
+          const r = i < 2 ? 268 - i * 17 : 233 + w * 55
+          const x = Math.cos(a) * r
+          const y = Math.sin(a) * r * .079
+          if (y < 0 && Math.abs(x) < 119) continue
+          const length = i < 2 ? .34 : .006 + v * .03
+          const tail = ctx.createLinearGradient(x, y, r * Math.cos(a + length), r * .079 * Math.sin(a + length))
+          tail.addColorStop(0, i < 2 ? '#f1feff' : '#a4e7ffbb')
+          tail.addColorStop(1, '#528dff00')
+          ctx.strokeStyle = tail
+          ctx.lineWidth = i < 2 ? 1.5 : .4 + w * .6
+          ctx.beginPath()
+          ctx.ellipse(0, 0, r, r * .079, 0, a, a + length)
+          ctx.stroke()
+          if (i < 2) {
+            const glow = ctx.createRadialGradient(x, y, 0, x, y, 10)
+            glow.addColorStop(0, 'white')
+            glow.addColorStop(.23, '#65caffaa')
+            glow.addColorStop(1, '#426dff00')
+            ctx.fillStyle = glow
+            ctx.fillRect(x - 10, y - 10, 20, 20)
+          }
+        }
+        ctx.restore()
+        // A short spray of particles trails the actual progress, even on a slow launch.
+        const head = 24 + shown * 4.12
+        for (const [u, v, w] of dust) {
+          const age = (u + time * (.7 + w)) % 1
+          const x = head - age * (28 + 88 * w)
+          if (x < 24) continue
+          ctx.globalAlpha = (1 - age) * .86
+          ctx.fillStyle = w < .5 ? '#8fbcff' : '#b7f5ff'
+          ctx.fillRect(x, barY + (v - .5) * (4 + age * 18), 1.7 - age, .9)
+        }
+        ctx.globalAlpha = 1
+        drawing = requestAnimationFrame(draw)
+      }
+      syncMotion = () => {
+        cancelAnimationFrame(drawing)
+        if (!motion.matches && !document.hidden && !failed) drawing = requestAnimationFrame(draw)
+      }
+      motion.addEventListener('change', syncMotion)
+      document.addEventListener('visibilitychange', syncMotion)
+      syncMotion()
+    }
+    if (el('openLogBtn')) {
+      el('openLogBtn').onclick = () => window.paSplash?.openLog(lastLog)
+      el('closeBtn').onclick = () => window.paSplash ? window.paSplash.close() : window.close()
+    }
+    window.__setSplashProgress = payload => {
+      if (!payload || typeof payload !== 'object') return
+      if (payload.status === 'error') {
+        failed = true
+        if (drawing) cancelAnimationFrame(drawing)
+        document.body.classList.add('is-error')
+        lastLog = String(payload.logFile || '')
+        el('errorTitle').textContent = '启动遇到问题' + (payload.errorCode ? '（' + payload.errorCode + '）' : '')
+        el('errorMsg').textContent = [payload.errorReason, payload.errorSuggestion && '建议：' + payload.errorSuggestion]
+          .filter(Boolean).join(' · ') || '请查看启动日志了解详细信息。'
+        el('openLogBtn').hidden = !lastLog
+        return
+      }
+      document.body.classList.remove('is-error')
+      if (failed) {
+        failed = false
+        syncMotion()
+      }
+      const done = payload.status === 'done'
+      if (done) setTargetPct(100)
+      else if (Number.isFinite(payload.percent)) setTargetPct(Math.max(0, Math.min(100, Math.round(payload.percent))))
+      if (payload.stage) el('stageText').textContent = payload.stage
+      if (typeof payload.detail === 'string') el('detailText').textContent = payload.detail
+      if (done || Number.isFinite(payload.stepIndex)) {
+        const active = done ? steps.length : Math.max(0, Math.min(steps.length - 1, Math.floor(payload.stepIndex)))
+        steps.forEach((step, i) => {
+          step.classList.toggle('is-done', i < active)
+          step.classList.toggle('is-active', i === active)
+        })
+      }
+    }
+  })()
+  </script>
+</body>
+</html>

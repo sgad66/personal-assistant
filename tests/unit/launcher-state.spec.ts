@@ -79,7 +79,7 @@ describe('启动状态与陈旧判定', () => {
     const root = mkdtempSync(path.join(tmpdir(), 'launcher-wake-'))
     const ackFile = path.join(root, 'wake.json')
     writeFileSync(ackFile, JSON.stringify({ ok: true, mainPid: 5678 }), 'utf-8')
-    const wake = await observe.waitForWake(root, 'AI 日程助手', 1000, ackFile)
+    const wake = await observe.waitForWake(root, '时屿', 1000, ackFile)
     expect(wake.ok).toBe(true)
     expect(wake.mainPid).toBe(5678)
     expect(existsSync(ackFile)).toBe(false)

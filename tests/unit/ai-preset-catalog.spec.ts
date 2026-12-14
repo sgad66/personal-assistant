@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   capabilityTagsOf,
+  PRESET_IDS,
   getPresetCatalog,
   findPreset,
   orderedPresets,
@@ -11,10 +12,10 @@ import {
 import { validatePresetCatalog, safeCatalog } from '@shared/ai/preset-catalog-validator'
 
 describe('预设服务商目录', () => {
-  it('内置 7 条预设且端点均为 HTTPS', () => {
+  it('全部预设与 IPC 共用 ID 且端点均为 HTTPS', () => {
     const catalog = getPresetCatalog()
-    expect(catalog.entries).toHaveLength(7)
-    expect(catalog.catalogVersion).toBe(2)
+    expect(catalog.entries.map(entry => entry.presetId)).toEqual(PRESET_IDS)
+    expect(catalog.catalogVersion).toBe(3)
     for (const entry of catalog.entries) {
       expect(entry.endpoint.startsWith('https://')).toBe(true)
     }
@@ -142,7 +143,7 @@ describe('预设服务商目录', () => {
     expect(custom !== undefined).toBe(true)
     if (!custom) return
     const summary = toPresetSummary(custom)
-    expect(summary.keyRequirement).toBe('optional')
+    expect(summary.keyRequirement).toBe('required')
     expect(summary.capabilities.text).toBe('supported')
   })
 

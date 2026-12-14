@@ -6,6 +6,7 @@ export const MESSAGES: Readonly<Record<string, string>> = {
   'error.entryLoadFail': '页面加载异常，请重试',
   'error.inputTooLarge': '输入超出限制（文字 ≤500 字，语音 ≤60 秒，图片 ≤10 MB）',
   'error.asrFail': '没听清，请再说一次或改用文字输入',
+  'ai.fail.localMediaMissing': '本地{channel}组件缺失或损坏。联网后通过启动器重新打开应用可补齐组件，无需 Qwen 或 API Key。也可以先输入文字。',
   'error.ocrNoText': '未从图片中识别到可读内容，可换一张清晰的图片或用文字描述',
   'error.missingStartTime': '请告诉我这件事安排在什么时间',
   'error.timeInPast': '这个时间已经过去了，是要补记还是改到其他时间？',
@@ -83,6 +84,8 @@ export const MESSAGES: Readonly<Record<string, string>> = {
   'ai.fail.overallTimeout.asr': '语音转写服务（{source}）响应超时，请稍后重试。',
   'ai.fail.serviceUnavailable': '{channel}服务（{source}）暂时不可用，请稍后重试。',
   'ai.fail.repeated': '已连续失败 {count} 次，建议检查网络或切换预设。',
+  'ai.fail.repeated.vision': '可以将图片裁剪到文字区域，尽量保留清晰的标题、日期和地点。',
+  'ai.fail.repeated.asr': '请检查麦克风是否有输入，靠近麦克风，在安静处用短句重录。',
   'ai.fail.compositeMediaFailed': '媒体识别失败，本次未创建日程；可改用文字描述仅按文字继续。',
   'ai.fail.mediaExpired': '原图片或录音已过期，请重新选择。',
   'ai.fail.sourceLine': '来源：{channel} {source}',
@@ -226,7 +229,7 @@ export function errorText(
 }
 
 export const UI_TEXT = {
-  appName: 'AI 日程助手',
+  appName: '时屿',
   homeAgent: '对话',
   homeWeek: '周日程表',
   homeAgentHint: '用一句话、一段语音或一张图片安排事情',

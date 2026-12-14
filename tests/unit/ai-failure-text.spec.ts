@@ -20,6 +20,22 @@ const CHANNEL_KEYS = [
 ]
 
 describe('失败文案装配', () => {
+  it.each([['vision', '裁剪'], ['asr', '麦克风']] as const)('本地 %s 多次失败给出重新采集建议', (channel, hint) => {
+    const input = {
+      channel, boundPresetId: 'custom', sourcePresetId: 'local', stage: 'result_parse',
+      failureClass: 'unparsable', consecutiveFailures: 3, mediaRetryable: false
+    } as const
+    const presentation = presentFailure(input)
+    expect(presentation.text).toContain(hint)
+    expect(presentation.text).not.toMatch(/检查网络|切换预设/)
+    expect(presentation.actions).toEqual(['use_text', 'reselect_media'])
+    expect(presentFailure({ ...input, failureClass: 'service_error' }).actions).not.toContain('switch_preset')
+    const missing = presentFailure({ ...input, failureClass: 'model_unavailable', stage: 'local_check' })
+    expect(missing.text).toContain('启动器')
+    expect(missing.text).not.toMatch(/检查网络|切换预设/)
+    expect(missing.actions).toEqual(['use_text'])
+  })
+
   it('九条通道文案键均存在且非空', () => {
     for (const key of CHANNEL_KEYS) {
       expect(typeof MESSAGES[key]).toBe('string')

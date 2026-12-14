@@ -110,14 +110,16 @@ export const locations: Record<Topic, Location[]> = {
     ['.fw-comment-form', '发表评论', '在这里输入回复，核对内容后再发表。']
   ],
   station: [
+    ['.station-toolbar', '分类和搜索', '切换分类，或按 Ctrl+F 在本机记录中查找来源和动态。'],
+    ['.station-websites .station-add', '网站监听', '点加号添加通知列表。在已有网站下点「添加主题」，共用登录和检查频率。'],
     ['.station-box[aria-label="仓库与订阅"] .station-add', '仓库与订阅', '点加号添加 GitHub 仓库或公开订阅地址。'],
     ['.station-wechat .station-add', '微信公众号', '点加号输入公众号全称，在账号旁查询最新推文。'],
-    ['.station-email .station-add', '邮件监测', '从这里添加邮箱，连接后可以检查新邮件。'],
+    ['.station-email > .station-foot', '邮件监测', '连接邮箱后可指定发件人、检索收件箱，并开启 AI 整理新邮件。'],
     ['[data-guide="market"]', '插件市场', '查找和管理监控插件，也可复制开发文档交给 AI。'],
-    ['.page-top .station-actions .btn-ghost', '导入监控插件', '选择 .monitor.js 文件，核对来源和权限后确认。'],
+    ['.station-plugin-actions > .btn-ghost', '导入监控插件', '选择 .monitor.js 文件，核对来源和权限后确认。'],
     ['.station-box[aria-label="我的插件"] h2', '我的插件', '第一次监测会建立对照结果。以后可在这里查看新动态。'],
     ['[data-guide="interval"]', '监控设置', '选择检查频率与提醒方式。手动模式只在点击时查询。'],
-    ['.page-top .station-actions .btn-primary', '立即监测', '手动检查已启用的来源，结果显示在各自板块。'],
+    ['.station-global > .btn-primary', '立即监测', '手动检查已启用的来源，结果显示在各自板块。'],
     ['[data-plugin="workflow"]', '自动化', '查看监控插件新动态带来的日程草稿，逐条确认或忽略。']
   ],
   more: [
@@ -257,11 +259,12 @@ export const locations: Record<Topic, Location[]> = {
     ...install
   ],
   connection: [
-    ['.settings-modes:first-of-type legend', '隐私沙盒', '确认哪些内容在本地处理，哪些可能发给所选服务。'],
-    ['.settings-modes:has([name="textMode"]) legend', '文字服务', '为日程提取和对话选择处理方式。'],
-    ['.settings-modes:has([name="visionMode"]) legend', '图片服务', '选择图片识别方式，再按需填写连接信息。'],
-    ['.settings-modes:has([name="asrMode"]) legend', '语音服务', '选择录音转文字的服务和协议。'],
-    ['.settings-footer .btn-primary', '保存设置', '已保存的密钥留空可以保留原值，保存后再回对话验证。']
+    ['.api-tabs', '选择通道', '文字、图片和语音可分别接入不同厂商。切换时保留正在编辑的内容。'],
+    ['.api-form select', '选择服务商', '按通道列出可选服务。选择本机处理无需密钥。'],
+    ['.api-model', '选择模型', '可获取模型列表，也可直接填写模型 ID。服务商列出的模型未必都支持当前通道。'],
+    ['.api-test-row', '测试连接', '仅使用内置样例，可能消耗服务商额度。不会保存修改。'],
+    ['.api-privacy', '隐私沙盒', '开启后日常截图、录音和敏感消息在本机处理。'],
+    ['.settings-footer .btn-primary', '保存并使用', '一次保存三项，下一次请求使用新配置。']
   ],
   imports: [
     ['.fw-empty', '已导入配置', '从社群导入配置后，会出现在这里。已安装插件请到插件市场查看。'],
@@ -325,8 +328,10 @@ export const locations: Record<Topic, Location[]> = {
   ],
   profile: [
     ['.art-me', '头像与昵称', '点这里修改头像、昵称和外观。'],
-    ['.art-tabs', '视图切换', '在人生造物和时间地质之间切换。'],
+    ['.art-tabs', '视图切换', '切换作品，保留当前筛选。像素主题可以打开「像素世界」，星云主题可以打开「成就星图」。'],
     ['.art-stats', '完成统计', '按类别查看数量。点类别只显示该类，点总数恢复全部。'],
+    ['.world-climate', '季节与天气', '预览四季和不同天气。选「自动」恢复按月份换季和天气轮换。'],
+    ['.atlas-key', '星图图鉴', '查看五种星体的含义，点选胚星查看对应目标的进度。'],
     ['.art-modes', '观察与回放', '切换实体、解剖和时间等观察方式。']
   ]
 }

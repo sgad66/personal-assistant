@@ -13,6 +13,7 @@ import {
   type AiConfigSaveOutcome,
   type AiConnectionTestRequest,
   type AiConnectionTestResult,
+  type AiModelListResult,
   type AgentStreamEvent,
   type BootstrapRequest,
   type CareNotice,
@@ -122,6 +123,8 @@ const api: PaBridge = {
       ipcRenderer.invoke(IPC_CHANNELS.aiConfigSet, input) as Promise<AiConfigSaveOutcome>,
     testConnection: (request: AiConnectionTestRequest) =>
       ipcRenderer.invoke(IPC_CHANNELS.aiTestConnection, request) as Promise<AiConnectionTestResult>,
+    listAiModels: (request: AiConnectionTestRequest) =>
+      ipcRenderer.invoke(IPC_CHANNELS.aiListModels, request) as Promise<AiModelListResult>,
     onAiConfigChanged: (callback: (notice: AiConfigChangedNotice) => void) =>
       subscribe<AiConfigChangedNotice>(IPC_CHANNELS.aiConfigChanged, callback)
   },
@@ -138,6 +141,7 @@ const api: PaBridge = {
     onChanged: (callback) => subscribe(IPC_CHANNELS.shieldChanged, callback)
   },
   agent: {
+    taskSources: () => ipcRenderer.invoke(IPC_CHANNELS.agentTaskSources),
     submit: (envelope: SubmitEnvelope) =>
       ipcRenderer.invoke(IPC_CHANNELS.agentSubmit, envelope) as Promise<ConversationTurn>,
     resolve: (command: ResolutionCommand) =>
@@ -344,7 +348,16 @@ const api: PaBridge = {
       ipcRenderer.invoke(IPC_CHANNELS.syncSetEnabled, enabled) as Promise<SyncStateView>,
     beginPairing: () => ipcRenderer.invoke(IPC_CHANNELS.syncBeginPairing) as Promise<SyncPairingChallengeView>,
     revokeDevice: (deviceId: string) =>
-      ipcRenderer.invoke(IPC_CHANNELS.syncRevokeDevice, { deviceId }) as Promise<SyncStateView>
+      ipcRenderer.invoke(IPC_CHANNELS.syncRevokeDevice, { deviceId }) as Promise<SyncStateView>,
+    setWanEnabled: (enabled: boolean) =>
+      ipcRenderer.invoke(IPC_CHANNELS.syncSetWanEnabled, enabled) as Promise<SyncStateView>,
+    rotateWanCode: () => ipcRenderer.invoke(IPC_CHANNELS.syncRotateWanCode) as Promise<SyncStateView>,
+    setWanCode: (code: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.syncSetWanCode, { code }) as Promise<SyncStateView>,
+    sendWanMessage: (text: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.syncSendWanMessage, { text }) as Promise<SyncStateView>,
+    onChanged: (callback: (state: SyncStateView) => void) =>
+      subscribe<SyncStateView>(IPC_CHANNELS.syncChanged, callback)
   },
   web: {
     currentWeather: () => ipcRenderer.invoke(IPC_CHANNELS.webCurrentWeather),
@@ -381,10 +394,12 @@ const api: PaBridge = {
     getView: () => ipcRenderer.invoke(IPC_CHANNELS.connectorsGetView) as Promise<ConnectorsView>,
     connectEmail: (input: EmailConnectInput) =>
       ipcRenderer.invoke(IPC_CHANNELS.connectorsConnectEmail, input) as Promise<ConnectorActionResult>,
+    searchEmail: input => ipcRenderer.invoke(IPC_CHANNELS.connectorsSearchEmail, input),
     connectFeishu: (input: FeishuConnectInput) =>
       ipcRenderer.invoke(IPC_CHANNELS.connectorsConnectFeishu, input) as Promise<ConnectorActionResult>,
     addFeed: (input: FeedAddInput) =>
       ipcRenderer.invoke(IPC_CHANNELS.connectorsAddFeed, input) as Promise<ConnectorActionResult>,
+    editSource: input => ipcRenderer.invoke(IPC_CHANNELS.connectorsEditSource, input),
     removeFeed: (feedId: string) =>
       ipcRenderer.invoke(IPC_CHANNELS.connectorsRemoveFeed, feedId) as Promise<ConnectorActionResult>,
     readPull: (id, link, time) => ipcRenderer.invoke(IPC_CHANNELS.connectorsReadPull, id, link, time),

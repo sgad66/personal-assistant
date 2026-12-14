@@ -5,8 +5,8 @@ in vec2 coord;
 flat in vec4 data;
 in float fresh;
 in float altitude;
-uniform float time, light, count, selected, bands, growth, reveal;
-uniform bool picking, cut, hasGoal;
+uniform float time, light, count, selected, bands, growth, reveal, cut, arranged, goalLight;
+uniform bool picking;
 uniform vec3 colors[6];
 out vec4 pixel;
 
@@ -42,14 +42,15 @@ vec3 artifact(vec3 normal, int material, float part, vec3 base) {
   if (part == 5.) return vec3(.20,.22,.26) * (.6 + .25*sin(140.*coord.x));
   if (part == 1.) return mix(base,vec3(1.),.35) * (.66 + .32*r.y + .45 * pow(1.-abs(n.z),.6));
   if (part == 2. && material == 5) base = colors[5];
-  if (part == 6.) base = mix(colors[3],vec3(.95),.3);
-  if ((part == 6. && length(P)<.19 && hasGoal) || part == 2.) {
+  if (part >= 6.) base = vec3(.88,.9,.97);
+  if (part == 7. || part == 2.) {
     vec3 metal = part == 2. ? mix(colors[5], base,.38) : colors[5];
     float key = lobe(length((n.xy - vec2(-.18,.55))*vec2(1.,1.55)), .42);
-    return metal*(.17 + .36*n.y*n.y + .32*rim + lobe(r.x+.85,.1)*.32)
+    vec3 gold = metal*(.17 + .36*n.y*n.y + .32*rim + lobe(r.x+.85,.1)*.32)
       + (vec3(.69) + .59*metal)*key + studio(r,metal)*(.16 + rim);
+    if (part == 2.) return gold;
+    return mix(studio(r, base) + rim * (base * .42 + .14), gold, smoothstep(0.,1.,goalLight));
   }
-  if (part == 6.) base = vec3(.88,.9,.97);
   vec3 col = studio(r, base);
   if ((material == 0 || material == 1 || material == 2) && part == 0.) {
     vec3 inner = studio(refract(vec3(0,0,-1),n,.66) * 1.3,base);
@@ -62,7 +63,7 @@ vec3 artifact(vec3 normal, int material, float part, vec3 base) {
     if (material == 2) col += base * line(coord.y*22.,.03) * .095;
   }
   if (material == 4 && part == 0.) col = col*.7 + base * (.17+.16*n.y);
-  if (material == 5 || (part == 6. && length(P)<.17 && hasGoal)) col *= vec3(1.28,.94,.69);
+  if (material == 5) col *= vec3(1.28,.94,.69);
   return col + rim * (base * .42 + .14);
 }
 
@@ -84,7 +85,7 @@ vec3 rock(vec3 n, vec3 base, bool side) {
     vec3 tint = mix(vec3(.33,.33,.37),base,.65);
     stone += tint * (band * .5 + .14*line(uv.y*88. + f*.34,.04)) * (.53+.37*cos(uv.x*24.+f*1.2));
     stone += (seam*.93 + line(z*.25,.012) * .6) * gold * (.45 + .3*sin(uv.x*12. - time));
-    return stone + (cut ? gold * .75 * step(bands-1.,z) : vec3(0));
+    return stone + gold * .75 * cut * step(bands-1.,z);
   }
   float contour = line(altitude*87.,.027);
   float grain = fract(sin(dot(floor(uv*550.),vec2(12.9898,78.233))) * 43758.);
@@ -100,7 +101,7 @@ vec3 rock(vec3 n, vec3 base, bool side) {
 void main() {
   float id = data.x;
   if (picking) {
-    int k = id >= growth ? 0 : max(0,int(id)+1);
+    int k = (data.z == 3. || data.z == 4.) && id >= growth ? 0 : max(0,int(id)+1);
     pixel = vec4(float(k&255),float((k>>8)&255),float((k>>16)&255),255.)/255.;
     return;
   }
@@ -110,6 +111,7 @@ void main() {
   vec3 n = normalize(N);
   vec3 col = part == 3. || part == 4. ? rock(n,base,part==4.) : artifact(n,material,part,base);
   col += fresh * (.08+.13*data.w) * base;
+  if (id >= 0. && id != selected) col *= 1. - .69 * arranged * (1. - smoothstep(0., .7, growth - id));
   if (selected >= 0. && id != selected) col *= 1. - .6 * reveal;
   if (selected >= 0. && id == selected) col += .27 * base * reveal;
   col *= light;

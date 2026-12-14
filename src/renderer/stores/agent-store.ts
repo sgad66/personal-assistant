@@ -14,6 +14,9 @@ import type {
 } from '@shared/ipc-contracts'
 import type { ConflictItem, ConversationState, ParsePreview } from '@shared/domain/types'
 import { translate } from '@shared/message-catalog'
+import { chooseQuickTask, quickTaskWindow } from '@shared/context/quick-task'
+import { readAssignments } from '../components/home/assignment-storage'
+import { readProgress } from '../focus-progress'
 import { buildEnvelope } from '../input-collector'
 import { invalidateMediaPreview } from '../media-preview-cache'
 
@@ -322,7 +325,13 @@ export const useAgentStore = create<AgentState>((set, get) => {
         markMessagesDisplayed(history)
         set((state) => {
           const nextConversations = list && listRequest === listSeq
-            ? { activeConversationId: list.activeConversationId, conversations: list.items }
+            ? {
+                activeConversationId: list.activeConversationId,
+                conversations: list.items,
+                ...(list.pendingConflict && state.conversationState === 'idle' && !state.busy
+                  ? { conversationState: 'conflict' as const, ...list.pendingConflict }
+                  : {})
+              }
             : {}
           if (state.messages.length === 0) return { messages: history, ...nextConversations }
           const known = new Set(state.messages.map((message) => message.messageId))
@@ -497,10 +506,22 @@ export const useAgentStore = create<AgentState>((set, get) => {
     sendParts: async (parts, options) => {
       if (parts.length === 0 || transitioning || (get().busy && submissions.size === 0)) return false
       const quoted = options?.quotes && options.quotes.length > 0 ? options.quotes : get().quoted
+      const part = parts.length === 1 ? parts[0] : undefined
+      const taskWindow = !options?.attachment && part?.kind === 'text' ? quickTaskWindow(part.text) : undefined
+      const nextSteps = new Map<string, string>()
+      if (taskWindow) {
+        for (const row of readProgress()) {
+          if (!row.actual && row.assignmentId && row.next && !nextSteps.has(row.assignmentId)) {
+            nextSteps.set(row.assignmentId, row.next.slice(0, 240))
+          }
+        }
+      }
+      const quickTask = taskWindow ? chooseQuickTask(taskWindow, readAssignments(), nextSteps) : undefined
       const envelope: SubmitEnvelope = {
         ...buildEnvelope(parts),
         ...(options?.attachment ? { attachment: options.attachment } : {}),
         ...(options?.retryOf ? { retryOf: options.retryOf } : {}),
+        ...(quickTask ? { quickTask } : {}),
         ...(quoted.length > 0 ? { quotes: quoted } : {})
       }
 

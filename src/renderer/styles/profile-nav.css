@@ -37,7 +37,11 @@
 @media (max-height: 495px) {
   .side-dock .side-brand.profile-brand { margin: 0 0 3px; padding: 0; }
   .side-dock .side-pages { gap: 1px; }
-  .side-dock .side-entry { min-height: clamp(23px, calc((100vh - 120px) / 9), 42px); }
+  .side-dock .side-entry { min-height: clamp(23px, calc((100vh - 126px) / 9), 42px); }
+}
+@media (max-height: 380px) and (max-width: 1060px) {
+  .side-dock .side-tools { padding-top: 3px; gap: 1px; --tool-size: 26px; }
+  .side-dock .profile-entry { width: 25px; }
 }
 html[data-ui-theme] .app-shell.is-profile :is(.side-dock, .app-topbar) {
   --paper: #000;

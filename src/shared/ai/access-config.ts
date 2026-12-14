@@ -4,6 +4,7 @@ import { messageKeyOf, type AppErrorCode } from '../error-catalog'
 import type { PresetSummary } from './preset-catalog'
 import type { SolutionId } from './solution'
 import { describeChannelSource } from './capability-gate'
+import { apiBaseUrl, apiOrigin, isOpenSpeech, keyId } from './endpoint-guard'
 import { effectiveTimeoutPreferences, type TimeoutPreferences } from './timeout-policy'
 import {
   AI_CHANNELS,
@@ -76,9 +77,14 @@ export interface ChannelBinding extends ChannelBindingInput {
   readonly lastFailure?: AiFailureClass
 }
 
-export interface PresetKeyRecord {
+export interface SavedConnection {
   readonly presetId: PresetId
+  readonly origin?: string
   readonly keyMask: string
+  readonly profiles?: Partial<Record<AiChannelKind, Pick<ChannelBindingInput, 'endpoint' | 'model' | 'source'>>>
+}
+
+export interface PresetKeyRecord extends SavedConnection {
   readonly sealed: string
   readonly vault: 'safe_storage' | 'plain'
   readonly updatedAt: number
@@ -140,6 +146,8 @@ export interface AiAccessConfigView {
   readonly timeouts: TimeoutPreferences
   readonly diagnostics?: AiDiagnosticsView
   readonly storedKeys?: Readonly<Record<string, string>>
+  readonly connections?: readonly SavedConnection[]
+  readonly keyStorage?: 'safe_storage' | 'plain'
 }
 
 export interface AiAccessConfigInput {
@@ -152,10 +160,24 @@ export interface AiAccessConfigInput {
   readonly timeouts?: TimeoutPreferences
 }
 
-export type KeyOp =
-  | { readonly op: 'set'; readonly presetId: PresetId; readonly secret: string }
-  | { readonly op: 'clear'; readonly presetId: PresetId }
-  | { readonly op: 'keep'; readonly presetId: PresetId }
+// Home and chat need the effective route. Never propagate key masks or model profiles.
+export function effectiveChannels(view: Pick<AiAccessConfigView, 'channels' | 'privacySandbox'>) {
+  const aiBindings = {} as Record<AiChannelKind, Pick<ChannelBindingInput, 'presetId' | 'endpoint'>>
+  const aiChannelStates = {} as Record<AiChannelKind, ChannelAvailability>
+  for (const channel of AI_CHANNELS) {
+    const binding = view.channels[channel]
+    const local = binding.mode === 'local' || (binding.enabled && channel !== 'text' && view.privacySandbox !== false)
+    aiBindings[channel] = { presetId: binding.presetId, endpoint: local ? 'local' : binding.endpoint }
+    aiChannelStates[channel] = local ? 'available' : binding.availability
+  }
+  return { aiBindings, aiChannelStates }
+}
+
+export type KeyOp = { readonly presetId: PresetId; readonly origin?: string } & (
+  | { readonly op: 'set'; readonly secret: string }
+  | { readonly op: 'clear' }
+  | { readonly op: 'keep' }
+)
 
 export interface ValidationIssue {
   readonly channel?: AiChannelKind
@@ -187,7 +209,7 @@ export const DEFAULT_MODELS = {
 export function maskSecret(secret: string): string {
   const trimmed = secret.trim()
   if (trimmed.length === 0) return ''
-  const tail = Array.from(trimmed).slice(-4).join('')
+  const tail = trimmed.length > 4 ? Array.from(trimmed).slice(-4).join('') : ''
   return `••••${tail}`
 }
 
@@ -231,7 +253,7 @@ function normalizeBinding(
   channel: AiChannelKind,
   raw: Partial<ChannelBindingInput> | undefined,
   fallback: ChannelBindingInput,
-  hasKey: boolean,
+  hasKey: (presetId: PresetId, endpoint: string) => boolean,
   entries: ReadonlyMap<PresetId, PresetCatalogEntry>
 ): ChannelBinding {
   const presetId = raw?.presetId ?? fallback.presetId
@@ -240,11 +262,11 @@ function normalizeBinding(
     enabled: raw?.enabled ?? fallback.enabled,
     mode: raw?.mode ?? fallback.mode,
     presetId,
-    endpoint: (raw?.endpoint ?? fallback.endpoint).trim(),
-    model: (raw?.model ?? fallback.model).trim(),
+    endpoint: typeof raw?.endpoint === 'string' ? raw.endpoint.trim() : fallback.endpoint,
+    model: typeof raw?.model === 'string' ? raw.model.trim() : fallback.model,
     source: raw?.source ?? fallback.source
   }
-  const availability = deriveAvailability({ ...binding, channel, availability: 'available' }, entry, hasKey, entries)
+  const availability = deriveAvailability({ ...binding, channel }, entry, hasKey(presetId, binding.endpoint), entries)
   return { ...binding, channel, availability }
 }
 
@@ -259,7 +281,7 @@ export function deriveAvailability(
   if (!resolvedEntry) return 'unsupported'
   if (!supportsChannel(resolvedEntry, binding.channel)) return 'unsupported'
   if (!binding.enabled) return 'disabled'
-  if (!binding.endpoint.startsWith('https://')) return 'invalid_endpoint'
+  if (!apiBaseUrl(binding.endpoint)) return 'invalid_endpoint'
   if (!binding.model.trim()) return 'missing_key'
   if (!hasKey) return 'missing_key'
   return 'available'
@@ -268,7 +290,7 @@ export function deriveAvailability(
 export function deriveStatus(
   channels: Readonly<Record<AiChannelKind, ChannelBindingInput>>,
   entries: ReadonlyMap<PresetId, PresetCatalogEntry>,
-  hasKey: (presetId: PresetId) => boolean
+  hasKey: (presetId: PresetId, endpoint: string) => boolean
 ): AccessStatus {
   const list = AI_CHANNELS.map((channel) => channels[channel])
   if (channels.text.mode === 'local' && channels.vision.mode === 'local' && channels.asr.mode === 'local') return 'local'
@@ -280,14 +302,15 @@ export function deriveStatus(
   ) {
     return 'local'
   }
-  const allGroq = list.every((binding) => binding.presetId === 'groq' && binding.source === 'preset_default')
-  if (allGroq && entries.has('groq') && hasKey('groq')) return 'free_recommended'
+  const allGroq = list.every((binding) => binding.presetId === 'groq' && binding.source === 'preset_default' &&
+    binding.enabled && binding.mode === 'ai' && hasKey('groq', binding.endpoint))
+  if (allGroq && entries.has('groq')) return 'free_recommended'
 
   const textOnDeepSeek =
     channels.text.enabled &&
     channels.text.mode === 'ai' &&
     channels.text.presetId === 'deepseek' &&
-    hasKey('deepseek')
+    hasKey('deepseek', channels.text.endpoint)
   if (textOnDeepSeek) {
     const textEntry = entries.get('deepseek')
     const visionEntry = entries.get(channels.vision.presetId)
@@ -298,7 +321,7 @@ export function deriveStatus(
       deriveAvailability(
         { ...channels.vision, channel: 'vision' },
         visionEntry,
-        hasKey(channels.vision.presetId),
+        hasKey(channels.vision.presetId, channels.vision.endpoint),
         entries
       ) === 'available'
     const asrAvailable =
@@ -307,7 +330,7 @@ export function deriveStatus(
       deriveAvailability(
         { ...channels.asr, channel: 'asr' },
         asrEntry,
-        hasKey(channels.asr.presetId),
+        hasKey(channels.asr.presetId, channels.asr.endpoint),
         entries
       ) === 'available'
     if (textEntry && !channels.vision.enabled && !channels.asr.enabled) return 'deepseek_text_only'
@@ -347,15 +370,53 @@ export function migrateLegacyConfig(raw: unknown, now = Date.now(), catalog?: Pr
   }
 
   if (version === CONFIG_VERSION && typeof record.channels === 'object' && record.channels !== null) {
-    const rawChannels = record.channels as Record<string, Partial<ChannelBindingInput>>
-    const keys = Array.isArray(record.keys) ? (record.keys as PresetKeyRecord[]) : []
-    const keySet = new Set(keys.map((key) => key.presetId))
-    const channels: Record<AiChannelKind, ChannelBinding> = {
-      text: normalizeBinding('text', rawChannels.text, customBinding('text', DEFAULT_ENDPOINT, DEFAULT_MODELS.text), keySet.has(rawChannels.text?.presetId ?? 'custom'), entries),
-      vision: normalizeBinding('vision', rawChannels.vision, customBinding('vision', DEFAULT_ENDPOINT, DEFAULT_MODELS.vision), keySet.has(rawChannels.vision?.presetId ?? 'custom'), entries),
-      asr: normalizeBinding('asr', rawChannels.asr, customBinding('asr', DEFAULT_ENDPOINT, DEFAULT_MODELS.asr), keySet.has(rawChannels.asr?.presetId ?? 'custom'), entries)
+    const rawChannels = { ...record.channels } as Record<string, Partial<ChannelBindingInput>>
+    // v2 stored one key per provider. Bind it to the previously saved host, never
+    // to an edited host. Ambiguous old custom keys need to be re-entered.
+    const records = Array.isArray(record.keys) ? record.keys as PresetKeyRecord[] : []
+    if (records.some(key => !key || typeof key.presetId !== 'string' || typeof key.sealed !== 'string' ||
+      (key.origin !== undefined && typeof key.origin !== 'string'))) {
+      return {
+        config: emptyShellConfig(now), migrated: false, warnings: [], pendingSecrets: [],
+        error: { code: 'E_CONFIG_READ_FAIL', messageKey: messageKeyOf('E_CONFIG_READ_FAIL'), retryable: true }
+      }
     }
-    const status = deriveStatus(channels, entries, (presetId) => keySet.has(presetId))
+    const oldSpeech = rawChannels.asr?.presetId === 'custom' && isOpenSpeech(rawChannels.asr.endpoint ?? '') &&
+      records.some(key => key.presetId === 'custom' && key.origin === undefined)
+    const keys = records.map((key) => {
+      if (key.origin !== undefined) return key
+      const origins = new Set(AI_CHANNELS.flatMap(channel => {
+        const binding = rawChannels[channel]
+        const origin = binding?.presetId === key.presetId && binding.mode !== 'local' && binding.enabled
+          ? apiOrigin(binding.endpoint ?? '') : ''
+        return origin ? [origin] : []
+      }))
+      const official = key.presetId !== 'custom' && origins.size === 0 ? apiOrigin(entries.get(key.presetId)?.endpoint ?? '') : ''
+      const origin = origins.size === 1 ? [...origins][0]! : official
+      const presetId = oldSpeech && key.presetId === 'custom' && isOpenSpeech(origin) ? 'openspeech' as const : key.presetId
+      return { ...key, presetId, origin }
+    })
+    if (oldSpeech) rawChannels.asr = { ...rawChannels.asr, presetId: 'openspeech' }
+    const keySet = new Set(keys.map((key) => keyId(key.presetId, key.origin)))
+    const hasKey = (id: PresetId, endpoint: string) => keySet.has(keyId(id, endpoint))
+    const channels: Record<AiChannelKind, ChannelBinding> = {
+      text: normalizeBinding('text', rawChannels.text, customBinding('text', DEFAULT_ENDPOINT, DEFAULT_MODELS.text), hasKey, entries),
+      vision: normalizeBinding('vision', rawChannels.vision, customBinding('vision', DEFAULT_ENDPOINT, DEFAULT_MODELS.vision), hasKey, entries),
+      asr: normalizeBinding('asr', rawChannels.asr, customBinding('asr', DEFAULT_ENDPOINT, DEFAULT_MODELS.asr), hasKey, entries)
+    }
+    // Preserve a pre-upgrade address/model even if the first edit switches to another provider.
+    for (const [index, key] of keys.entries()) {
+      if (!key.origin || key.profiles) continue
+      const profiles: NonNullable<SavedConnection['profiles']> = {}
+      for (const channel of AI_CHANNELS) {
+        const { presetId, enabled, mode, endpoint, model, source } = channels[channel]
+        if (enabled && mode === 'ai' && key.presetId === presetId && key.origin === apiOrigin(endpoint)) {
+          profiles[channel] = { endpoint, model, source }
+        }
+      }
+      keys[index] = { ...key, profiles }
+    }
+    const status = deriveStatus(channels, entries, hasKey)
     return {
       config: {
         version: CONFIG_VERSION,
@@ -447,7 +508,7 @@ export function migrateLegacyConfig(raw: unknown, now = Date.now(), catalog?: Pr
 export function validateChannels(
   input: AiAccessConfigInput,
   catalog: PresetCatalog,
-  hasKey: (presetId: PresetId) => boolean
+  hasKey: (presetId: PresetId, endpoint: string) => boolean
 ): readonly ValidationIssue[] {
   const entries: ReadonlyMap<PresetId, PresetCatalogEntry> = new Map(
     catalog.entries.map((entry) => [entry.presetId, entry])
@@ -465,7 +526,7 @@ export function validateChannels(
       continue
     }
     if (!binding.enabled || binding.mode === 'local') continue
-    if (!binding.endpoint.startsWith('https://')) {
+    if (!apiBaseUrl(binding.endpoint)) {
       issues.push({
         channel,
         field: 'endpoint',
@@ -484,13 +545,13 @@ export function validateChannels(
       continue
     }
     const entry = entries.get(binding.presetId)
-    if (entry && binding.presetId !== 'custom' && !supportsChannel(entry, channel)) {
+    if (!entry || !supportsChannel(entry, channel)) {
       const code: AppErrorCode = channel === 'asr' ? 'E_ASR_UNSUPPORTED' : channel === 'vision' ? 'E_OCR_UNSUPPORTED' : 'E_AI_MODEL_UNSUPPORTED'
       issues.push({ channel, field: 'preset', code, messageKey: messageKeyOf(code) })
       continue
     }
 
-    if (!hasKey(binding.presetId)) {
+    if (!hasKey(binding.presetId, binding.endpoint)) {
       issues.push({
         channel,
         field: 'apiKey',
@@ -514,7 +575,7 @@ export function projectView(config: AiAccessConfig, options: ProjectViewOptions)
   const entries: ReadonlyMap<PresetId, PresetCatalogEntry> = new Map(
     options.catalog.entries.map((entry) => [entry.presetId, entry])
   )
-  const keyMap = new Map(config.keys.map((key) => [key.presetId, key]))
+  const keyMap = new Map(config.keys.map((key) => [keyId(key.presetId, key.origin), key]))
   const sourceChannels: Record<AiChannelKind, { readonly presetId: PresetId }> = {
     text: { presetId: config.channels.text.presetId },
     vision: { presetId: config.channels.vision.presetId },
@@ -547,7 +608,8 @@ export function projectView(config: AiAccessConfig, options: ProjectViewOptions)
     timeouts: effectiveTimeoutPreferences(config.timeouts),
     privacySandbox: config.privacySandbox !== false,
     ...(options.diagnostics ? { diagnostics: options.diagnostics } : {}),
-    storedKeys
+    storedKeys,
+    connections: config.keys.map(({ presetId, origin, keyMask, profiles }) => ({ presetId, origin, keyMask, profiles }))
   }
 }
 
@@ -555,12 +617,12 @@ function viewOf(
   channel: AiChannelKind,
   binding: ChannelBinding,
   entries: ReadonlyMap<PresetId, PresetCatalogEntry>,
-  keys: ReadonlyMap<PresetId, PresetKeyRecord>,
+  keys: ReadonlyMap<string, PresetKeyRecord>,
   sourceChannels: Readonly<Record<AiChannelKind, { readonly presetId: PresetId }>>,
   catalog: PresetCatalog
 ): ChannelBindingView {
   const entry = entries.get(binding.presetId)
-  const key = keys.get(binding.presetId)
+  const key = keys.get(keyId(binding.presetId, binding.endpoint))
   const source = describeChannelSource({ channel, presetId: binding.presetId }, sourceChannels, catalog)
   return {
     channel,

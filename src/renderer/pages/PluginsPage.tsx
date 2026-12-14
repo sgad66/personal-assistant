@@ -3,6 +3,7 @@ import { parsePluginFile, pluginKinds, pluginTypes, type PluginManifest, type Pl
 import type { ConnectorActionResult } from '@shared/connectors'
 import Icon, { type IconName } from '../components/Icon'
 import PluginDialog from '../components/PluginDialog'
+import MorePageTitle from '../components/MorePageTitle'
 import { PluginTools } from '../components/PluginTools'
 import { useNavigationStore } from '../stores/navigation-store'
 import { syncPlugins, usePlugins } from '../stores/plugin-store'
@@ -146,7 +147,7 @@ export default function PluginsPage() {
 
   return <main className="page plugins-page">
     <header className="page-top">
-      <div className="page-top-copy"><h1>插件市场</h1></div>
+      <div className="page-top-copy"><MorePageTitle title="插件市场" /></div>
       <div className="plugin-actions">
         <button className="btn btn-ghost" onClick={() => setGuide(kind ?? 'monitor')}><Icon name="code" size={17}/>AI 开发文档</button>
         <MonitorPluginImport allTypes onInstalled={added}/>

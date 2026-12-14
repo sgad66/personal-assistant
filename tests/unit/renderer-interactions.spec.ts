@@ -205,10 +205,15 @@ it('leaves the OpenSpeech backend when the other ASR option is picked', () => {
     } } }
   })
   render(createElement(AiSettingsDialog, { onClose: vi.fn() }))
-  const options = container.querySelectorAll<HTMLInputElement>('input[name=asrMode]')
-  expect(options[1]?.checked).toBe(true)
-  act(() => options[2]?.click())
-  expect(options[2]?.checked).toBe(true)
+  act(() => container.querySelector<HTMLButtonElement>('#api-tab-asr')!.click())
+  const select = container.querySelector<HTMLSelectElement>('.api-form select')!
+  expect(container.querySelector('.api-model label')?.textContent).toBe('资源 ID')
+  act(() => {
+    select.value = 'groq'
+    select.dispatchEvent(new Event('change', { bubbles: true }))
+  })
+  expect(select.value).toBe('groq')
+  expect(container.querySelector('.api-model label')?.textContent).toBe('模型 ID')
   expect(useAiSettingsStore.getState().draft?.bindings.asr.presetId).toBe('groq')
 })
 

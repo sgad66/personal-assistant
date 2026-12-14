@@ -4,7 +4,7 @@ import type { InputModality, PendingIntent } from '@shared/domain/types'
 import type { ChannelSourceTrace, SubmitEnvelope } from '@shared/ipc-contracts'
 import { messageKeyOf } from '@shared/error-catalog'
 import { normalizeGoalDraft, type GoalDraft } from '@shared/goals/schedule'
-import { LIMITS } from '@shared/schemas'
+import { buildCandidates, summarize } from '@shared/parse/candidates'
 import type { ConversationContext, ParsedGoal } from '@shared/parse/types'
 import { DEFAULT_IMAGE_PROMPT, parseImageInput } from '@shared/parse/image'
 import { isLocalCalendarQuestion } from '@shared/parse/local-parser'
@@ -22,14 +22,8 @@ import { sourceDisplayNameOf } from '@shared/ai/failure-text'
 import type { AiFailureClass } from '@shared/ai/access-config'
 import type { AiChannelKind, PresetId } from '@shared/ai/preset-catalog'
 import {
-  isDeadlineExpression,
-  normalizeExpression,
-  resolveDateOnlyFallback,
-  resolveDeadlineAt,
-  truncateToMinute
+  normalizeExpression, normalizeTimeText
 } from '@shared/time-kit'
-import { detectEndTimeNeed, hasExplicitEndClue } from '@shared/conversation/end-time'
-import { CLOCK_ONLY_SOURCE, EXTRACT_TIME_SOURCE } from '@shared/import/time-clues'
 import { stripImportHeader, type ImportHeaderMeta } from '@shared/import/header'
 import type { ImportFailureKind } from '@shared/import/limits'
 import { translate } from '@shared/message-catalog'
@@ -55,6 +49,8 @@ export interface ParsedCandidateResolved {
 
 export interface ParseOutcome {
   readonly images?: readonly OcrResult[]
+  /** Text typed or spoken alongside images, without the OCR of those images. */
+  readonly imageQuestion?: string
   readonly imageIndices?: readonly (number | undefined)[]
   readonly extractedText?: string
   readonly usedLocalRules?: boolean
@@ -77,6 +73,8 @@ export interface ParseOutcome {
 }
 
 export interface ParseContext {
+  /** Mobile capture is independent of pending retries in the desktop composer. */
+  readonly isolatedCapture?: boolean
   /** Only evaluated for an explicit question on the local text channel. */
   readonly readLocalSchedule?: () => ConversationContext['schedule']
   readonly fromScreen?: boolean
@@ -98,7 +96,7 @@ export interface ParseLastFailure {
   readonly channel: AiChannelKind
   readonly boundPresetId: PresetId
   readonly boundPresetName: string
-  readonly sourcePresetId: PresetId
+  readonly sourcePresetId: ChannelSourceTrace['actualPresetId']
   readonly sourceName: string
   readonly failureClass: AiFailureClass
   readonly stage: FailureStage
@@ -176,7 +174,7 @@ export class ParseOrchestrator {
     const startedAt = this.monotonic()
     const mediaParts = envelope.parts.filter((part) => part.kind !== 'text')
     const mediaPaths = mediaParts.map((part) => part.tempFilePath)
-    this.tempFiles.purgeRetainedExcept(mediaPaths)
+    if (!context.isolatedCapture) this.tempFiles.purgeRetainedExcept(mediaPaths)
 
     for (const part of mediaParts) {
       if (existsSync(part.tempFilePath)) continue
@@ -224,6 +222,7 @@ export class ParseOrchestrator {
     const started = Date.now()
     const modalities: InputModality[] = []
     const descriptionParts: string[] = []
+    const imageQuestions: string[] = []
     const images: OcrResult[] = []
     const trace: ChannelSourceTrace[] = []
     let ocrText: string | undefined
@@ -467,6 +466,7 @@ export class ParseOrchestrator {
             this.lastImportMeta = stripped.header
           }
           descriptionParts.push(stripped.body.trim())
+          imageQuestions.push(stripped.body.trim())
           continue
         }
 
@@ -546,6 +546,7 @@ export class ParseOrchestrator {
             resolution: 'success'
           })
           descriptionParts.push(transcript.data.text.trim())
+          imageQuestions.push(transcript.data.text.trim())
           continue
         }
 
@@ -668,15 +669,15 @@ export class ParseOrchestrator {
       const textProvider = (access.text as Extract<ResolvedChannel, { kind: 'ready' }>)
         .provider as ITextUnderstandingProvider
       const localText = access.text.actualPresetId === 'local' || access.text.endpoint === 'local'
-      const localImages = localText && images.length && !voiceParts.length && !hasImportHeader
+      const localImages = localText && images.length && !hasImportHeader
       const imageInput = localImages ? {
         texts: images.map(image => image.text),
-        question: [...textParts.map(part => part.text), envelope.attachment?.question].filter(Boolean).join('\n').trim()
+        question: [...imageQuestions, envelope.attachment?.question].filter(Boolean).join('\n').trim()
       } : undefined
       // The six-event preview is suitable for general conversation, but not for
       // answering "am I free?" or "what's on next week?".
       const calendar = localText && !images.length && !hasImportHeader && !envelope.attachment &&
-        isLocalCalendarQuestion(description) ? context.readLocalSchedule?.() : undefined
+        isLocalCalendarQuestion(normalizeTimeText(description)) ? context.readLocalSchedule?.() : undefined
       const conversationContext = calendar
         ? { recent: [], goals: [], memories: [], ...context.conversationContext, schedule: calendar }
         : context.conversationContext
@@ -762,7 +763,11 @@ export class ParseOrchestrator {
         resolution: 'success'
       })
       this.logImportOutcome(importMeta, elapsed, 'success', outcome.candidates.length)
-      return ok({ ...outcome, usedLocalRules: parsed.data.usedLocalRules, ...(images.length ? { images } : {}) })
+      return ok({
+        ...outcome, usedLocalRules: parsed.data.usedLocalRules,
+        ...(images.length ? { images } : {}),
+        ...(imageInput?.question ? { imageQuestion: imageInput.question } : {})
+      })
     } catch (error) {
       const elapsed = Math.max(0, this.monotonic() - parseStartedAt)
       this.logger.failure('parse.failed', 'E_AI_UNAVAILABLE', elapsed, 'serviceError')
@@ -805,15 +810,17 @@ export class ParseOrchestrator {
   }
 
   private noteFailure(note: FailureNote): void {
-    const sourceName = sourceDisplayNameOf(note.presetId, note.presetName)
-    const boundPresetName = note.presetName ?? sourceName
+    const last = this.lastTrace.at(-1)
+    const local = last?.channel === note.channel && last.actualPresetId === 'local'
+    const boundPresetName = sourceDisplayNameOf(note.presetId, note.presetName)
+    const sourceName = local ? sourceDisplayNameOf('local', last.actualName) : boundPresetName
     const consecutiveFailures = this.options.failureTracker?.record(note.channel) ?? 0
     const failureClass = failureClassOfCategory(note.category)
     this.lastFailureInfo = {
       channel: note.channel,
       boundPresetId: note.presetId,
       boundPresetName,
-      sourcePresetId: note.presetId,
+      sourcePresetId: local ? 'local' : note.presetId,
       sourceName,
       failureClass,
       stage: note.stage,
@@ -988,182 +995,6 @@ function resolveModality(modalities: InputModality[], declared: InputModality): 
   return declared
 }
 
-function buildCandidates(
-  rawCandidates: readonly {
-    sourceText?: string
-    title?: string
-    startExpression?: string
-    endExpression?: string
-    location?: string
-    note?: string
-  }[],
-  description: string,
-  modality: InputModality,
-  ocrText: string | undefined,
-  context: ParseContext,
-  attachment: boolean,
-  intentKind: ParseOutcome['intentKind'] = 'schedule'
-): PendingIntent[] {
-  const source = rawCandidates.length > 0 ? rawCandidates : [{}]
-  const items: PendingIntent[] = []
-  for (const candidate of source) {
-    const single = source.length === 1
-    const localText = candidate.sourceText ?? (single ? description : '')
-    const hasEndClue = attachment || hasExplicitEndClue(localText)
-    const descNormalized = (!attachment || candidate.sourceText) && localText ? normalizeExpression(localText, context.referenceTime) : undefined
-    const startExpression = candidate.startExpression ??
-      (!attachment && single && !candidate.sourceText ? extractTimeFromDescription(description) : undefined)
-    const trustedEndExpression =
-      candidate.endExpression && (hasEndClue || !single) ? candidate.endExpression : undefined
-    const normalized = startExpression
-      ? normalizeExpression(
-          trustedEndExpression && !startExpression.includes(trustedEndExpression)
-            ? `${startExpression}到${trustedEndExpression}`
-            : startExpression,
-          context.referenceTime
-        )
-      : normalizeExpression(attachment ? '' : localText, context.referenceTime)
-
-    let startAt = normalized.startAt
-    let endAt = normalized.endAt
-    let explicitEnd = normalized.explicitEnd
-    let durationFound = normalized.durationFound
-
-    if (startAt !== undefined && !explicitEnd && !durationFound && descNormalized) {
-      if (descNormalized.explicitEnd && descNormalized.endAt !== undefined && descNormalized.endAt > startAt) {
-        endAt = descNormalized.endAt
-        explicitEnd = true
-      } else if (descNormalized.durationFound && descNormalized.startAt !== undefined && descNormalized.endAt !== undefined) {
-        const parsedDuration = descNormalized.endAt - descNormalized.startAt
-        if (parsedDuration > 0) {
-          endAt = startAt + parsedDuration
-          durationFound = true
-        }
-      }
-    }
-
-    if (startAt === undefined && isDeadlineExpression(localText)) {
-      if (startExpression && normalized.dateFound) {
-        const retried = normalizeExpression(`${startExpression}前`, context.referenceTime)
-        startAt = retried.startAt
-        endAt = retried.endAt
-      }
-      if (startAt === undefined && descNormalized?.startAt !== undefined) {
-        startAt = descNormalized.startAt
-        endAt = descNormalized.endAt
-      }
-      if (startAt === undefined) {
-        const fallback = resolveDateOnlyFallback(startExpression ?? localText, context.referenceTime, true)
-        if (fallback) {
-          startAt = fallback.startAt
-          endAt = fallback.endAt
-        }
-      }
-    }
-
-    const title =
-      (candidate.title ?? '').trim().length > 0
-        ? (candidate.title as string).trim()
-        : summarize(description)
-    if (startAt === undefined && isDeadlineExpression(title)) {
-      const fallback = resolveDateOnlyFallback(startExpression ?? title, context.referenceTime, true)
-      if (fallback) {
-        startAt = fallback.startAt
-        endAt = fallback.endAt
-      }
-    }
-    const isDeadlineOnly =
-      !explicitEnd &&
-      !durationFound &&
-      (normalized.isDeadline === true ||
-        (startExpression !== undefined && isDeadlineExpression(startExpression)) ||
-        isDeadlineExpression(localText) ||
-        isDeadlineExpression(title))
-    const deadlineAt = isDeadlineOnly
-      ? (normalized.deadlineAt ??
-        (startExpression ? resolveDeadlineAt(startExpression, context.referenceTime) : undefined) ??
-        resolveDeadlineAt(localText, context.referenceTime) ??
-        resolveDeadlineAt(title, context.referenceTime) ??
-        endAt ??
-        startAt)
-      : undefined
-    const missingFields: string[] = []
-    if (startAt === undefined) {
-      missingFields.push('startAt')
-      missingFields.push('duration')
-    } else if (
-      intentKind === 'schedule' &&
-      !attachment &&
-      source.length === 1 &&
-      !explicitEnd &&
-      !durationFound &&
-      !isDeadlineOnly &&
-      detectEndTimeNeed(title, description).needed
-    ) {
-      missingFields.push('endAt')
-      endAt = undefined
-    }
-    const resolvedNote =
-      candidate.note?.trim() ||
-      (source.length === 1 && !attachment && !(ocrText && candidate.sourceText)
-        ? deriveFallbackDetail(description, ocrText, title) : undefined)
-    if (intentKind === 'modify' && !explicitEnd && !durationFound) endAt = undefined
-    items.push({
-      title: title.slice(0, 50),
-      ...(startAt !== undefined ? { startAt: truncateToMinute(startAt) } : {}),
-      ...(endAt !== undefined ? { endAt: truncateToMinute(endAt) } : {}),
-      ...(candidate.location ? { location: candidate.location.slice(0, 100) } : {}),
-      ...(resolvedNote ? { note: resolvedNote.slice(0, LIMITS.noteChars) } : {}),
-      ...(isDeadlineOnly && startAt !== undefined ? { isDeadlineOnly: true } : {}),
-      ...(isDeadlineOnly && deadlineAt !== undefined ? { deadlineAt: truncateToMinute(deadlineAt) } : {}),
-      sourceModality: modality,
-      originalText: attachment ? [candidate.title, startExpression].filter(Boolean).join('，') : localText || [candidate.title, startExpression].filter(Boolean).join('，'),
-      missingFields,
-      confidence: startAt !== undefined ? 0.9 : 0.5
-    })
-  }
-
-  return items
-}
-
-function extractTimeFromDescription(description: string): string | undefined {
-  const match = new RegExp(EXTRACT_TIME_SOURCE).exec(description)
-  if (match) return match[0]
-  const clockOnly = new RegExp(CLOCK_ONLY_SOURCE).exec(description)
-  return clockOnly?.[0]
-}
-
-function summarize(text: string): string {
-  const compact = text.replace(/\s+/g, ' ').trim()
-  return compact.length > 20 ? compact.slice(0, 20) : compact
-}
-
-const DETAIL_CUE_REGEX = /(?:议题|议程|要求|详情|详细内容|备注|内容|会议号|密码|链接|步骤|材料|注意事项|https?:\/\/)/i
-
-function deriveFallbackDetail(description: string, ocrText: string | undefined, title: string): string | undefined {
-  const trimmedDesc = description.trim()
-  const descLines = trimmedDesc
-    .split(/\n+/)
-    .map((line) => line.trim())
-    .filter((line) => line.length > 0)
-  if (descLines.length >= 2) {
-    const rest = descLines.slice(1).join('\n')
-    return (rest.length >= 4 ? rest : trimmedDesc).slice(0, LIMITS.noteChars)
-  }
-  const compactDesc = trimmedDesc.replace(/\s+/g, ' ')
-  const cleanTitle = title.trim()
-  if (
-    DETAIL_CUE_REGEX.test(compactDesc) ||
-    (compactDesc.length >= cleanTitle.length + 24 && compactDesc.length >= 36)
-  ) {
-    return trimmedDesc.slice(0, LIMITS.noteChars)
-  }
-  const trimmedOcr = ocrText?.trim()
-  if (trimmedOcr && trimmedOcr.length > cleanTitle.length + 12) {
-    return trimmedOcr.slice(0, LIMITS.noteChars)
-  }
-  return undefined
-}
 function buildGoals(
   rawGoals: readonly ParsedGoal[] | undefined,
   description: string,

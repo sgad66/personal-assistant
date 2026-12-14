@@ -35,6 +35,7 @@ function textFromContentParts(parts: unknown): string {
 export function extractArkOutputText(body: unknown): string {
   if (!body || typeof body !== 'object') return ''
   const record = body as {
+    content?: unknown
     output_text?: unknown
     output?: unknown
     choices?: Array<{ message?: { content?: unknown } }>
@@ -61,5 +62,5 @@ export function extractArkOutputText(body: unknown): string {
     if (chunks.length > 0) return chunks.join('\n').trim()
   }
 
-  return textFromContentParts(record.choices?.[0]?.message?.content)
+  return textFromContentParts(record.choices?.[0]?.message?.content ?? record.content)
 }

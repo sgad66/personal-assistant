@@ -22,12 +22,13 @@ test('头像、个人造物与时间地质共用完成记录，跨主题重启�
         const button = (name: string) => page.getByRole('button', { name, exact: true })
         const canvas = page.locator('.art-canvas')
         const total = page.locator('.art-total strong')
+        const glyphs = page.locator('.art-count .art-glyph use')
         page.on('pageerror', error => errors.push(error.message))
         page.on('console', msg => {
           if (['error','warning'].includes(msg.type()) && !msg.location().url.includes('fonts.')) errors.push(msg.text().slice(0,200))
         })
         await page.setViewportSize({ width: 1360, height: 850 })
-        await expect(page).toHaveTitle('AI 日程助手')
+        await expect(page).toHaveTitle('时屿')
         if (restart) {
           await page.emulateMedia({ reducedMotion: 'reduce' })
           await button('个人主页').click()
@@ -59,6 +60,86 @@ test('头像、个人造物与时间地质共用完成记录，跨主题重启�
             await page.reload()
             await button('个人主页').click()
             await expect(total).toHaveText('4')
+            if (theme === 'nebula') {
+              await expect(button('成就星图')).toHaveAttribute('aria-pressed', 'true')
+              await expect(canvas).toHaveAttribute('aria-label', '成就星图')
+              for (const element of [canvas, button('星图图鉴'), button('放大星图'), button('回放')]) {
+                await expect(element).toBeInViewport({ ratio: .99 })
+              }
+              await button('星图图鉴').click()
+              await expect(page.locator('.atlas-catalog li')).toHaveCount(5)
+              await page.keyboard.press('Escape')
+              await timeline.press('Home')
+              await expect(page.locator('.art-label')).toHaveCount(0)
+              await timeline.press('ArrowRight')
+              await expect(page.locator('.art-label')).toContainText('写作')
+              await expect(page.locator('.art-label')).toHaveAttribute('data-star', '微光')
+              await timeline.press('End')
+              if (nav === 'left') {
+                const id = await page.evaluate(async () => {
+                  const { goal } = (globalThis as typeof globalThis & { pa: PaBridge }).pa
+                  const { goalId } = await goal.create({ title: '拍摄短片', instruction: '跟进进度',
+                    cadence: 'daily', steps: ['分镜', '录制', '剪辑', '放映'] })
+                  await goal.setStep({ goalId, stepIndex: 0, done: true })
+                  return goalId
+                })
+                await button('星图图鉴').click()
+                await expect(page.locator('.atlas-goal')).toContainText('25%')
+                await expect(total).toHaveText('4')
+                await page.locator('.atlas-goal').click()
+                await expect(page.locator('.atlas-progress progress')).toHaveAttribute('value', '25')
+                await page.keyboard.press('Escape')
+                await page.evaluate(async goalId => {
+                  const { goal } = (globalThis as typeof globalThis & { pa: PaBridge }).pa
+                  for (const stepIndex of [1, 2, 3]) await goal.setStep({ goalId, stepIndex, done: true })
+                }, id)
+                await expect(total).toHaveText('5')
+                await expect(page.locator('.atlas-key span[data-star="胚星"] b')).toHaveText('0')
+                await expect(page.locator('.atlas-key span[data-star="奇点"] b')).toHaveText('1')
+                await canvas.click()
+                await expect(page.locator('.atlas-detail')).toContainText('奇点')
+                await page.keyboard.press('Escape')
+                await page.evaluate(goalId => (globalThis as typeof globalThis & { pa: PaBridge }).pa.goal.remove({ goalId }), id)
+                await expect(total).toHaveText('4')
+              }
+              await button('人生造物').click()
+              await button('成就星图').click()
+              await expect(page.locator('.art-page')).toHaveAttribute('data-view', 'atlas')
+              await button('人生造物').click()
+            }
+            if (theme === 'pixel16') {
+              await expect(button('像素世界')).toHaveAttribute('aria-pressed', 'true')
+              await expect(canvas).toHaveAttribute('data-count', '4')
+              await button('完成记录').click()
+              await page.getByLabel('搜索完成记录').fill('月牙池')
+              await expect(page.locator('.art-entries')).toContainText('写作')
+              await page.locator('.art-sheet').getByRole('button', { name: '关闭' }).click()
+              await page.getByLabel('季节', { exact: true }).selectOption('冬季')
+              await page.getByLabel('天气', { exact: true }).selectOption('飘雪')
+              await expect(canvas).toHaveAttribute('data-season', '冬季')
+              await expect(canvas).toHaveAttribute('data-weather', '飘雪')
+              await timeline.press('Home')
+              await expect(canvas).toHaveAttribute('data-count', '0')
+              await expect(page.locator('.art-label')).toHaveCount(0)
+              await timeline.press('ArrowRight')
+              await expect(page.locator('.art-label')).toContainText('写作')
+              await expect(page.locator('.art-label b')).toHaveText(/^(形成|迎来)/)
+              // The first meadow feature sits just below the centre, even with extra sky on tall canvases.
+              const pond = await canvas.evaluate(c => ({
+                x: c.clientWidth / 2, y: c.clientHeight * (.5 + 45 / Number(c.getAttribute('height')))
+              }))
+              await canvas.click({ position: pond })
+              await expect(page.locator('.art-detail h3')).toHaveText('写作')
+              await page.keyboard.press('Escape')
+              await timeline.press('End')
+              await page.locator('.art-label').click()
+              await expect(page.locator('.world-feature')).toHaveText(/^(形成|迎来)/)
+              await page.keyboard.press('Escape')
+              await button('人生造物').click()
+            }
+            for (const glyph of await page.locator('.art-count .art-glyph').all()) {
+              await expect(glyph).toBeInViewport({ ratio: .99 })
+            }
             for (const element of [canvas, button('时间地质'), button('完成记录'), button('回放'), button('材质')]) {
               await expect(element).toBeInViewport({ ratio: .99 })
             }
@@ -70,14 +151,32 @@ test('头像、个人造物与时间地质共用完成记录，跨主题重启�
           continue
         }
         await button('跳过教程').click()
+        // Check persisted three-dimensional views in the classic theme first.
+        await page.evaluate(() => localStorage.setItem('pa-ui-style-v1', 'classic'))
+        await page.reload()
         await button('个人主页').click()
         await expect(total).toHaveText('0')
         await expect(button('预览演化')).toBeVisible()
         await button('预览演化').click()
         await expect(total).toHaveText('36')
+        await expect(glyphs).toHaveCount(3)
+        const silhouettes = () => glyphs.evaluateAll(nodes => nodes.map(node => {
+          const { width, height } = node.getBoundingClientRect()
+          return [width, height]
+        }))
+        const morph = await silhouettes()
+        await button('时间地质').click()
+        const strata = await silhouettes()
+        for (const [i, bounds] of strata.entries()) {
+          expect(Math.min(...bounds, ...morph[i])).toBeGreaterThan(0)
+          expect(bounds).not.toEqual(morph[i])
+        }
+        await button('人生造物').click()
+        expect(await silhouettes()).toEqual(morph)
         await page.locator('.art-count').filter({hasText: '目标'}).click()
         await button('完成记录').click()
         await expect(page.locator('.art-entries button')).toHaveCount(3)
+        await expect(page.locator('.art-entries .art-glyph[data-kind="目标"] use').first()).toBeVisible()
         await page.keyboard.press('Escape')
         await page.getByLabel('完成时间范围').selectOption('2026-01')
         await expect(total).toHaveText('4')

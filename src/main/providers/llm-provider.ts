@@ -1,6 +1,10 @@
 import { z } from 'zod'
 import { REVIEW_TEXT_LIMIT } from '@shared/daily-review'
 import { deliveryMessages, deliverySchema } from './delivery-model'
+import { desktopReviewMessages, desktopReviewSchema, type DesktopReviewItem } from './monitor-model'
+import { WEBSITE_SUMMARY_PROMPT, websiteMatchesSchema, websiteSummarySchema, websiteTitleMessages } from './website-model'
+import { EMAIL_SUMMARY_PROMPT } from './email-model'
+import { emailDigest } from '@shared/connectors'
 import { FOCUS_GRAPH_PROMPT, focusGraphSchema, type FocusGraph } from '@shared/focus-graph'
 import { ok, type Result } from '@shared/result'
 import { parseResultSchema } from '@shared/schemas'
@@ -8,9 +12,9 @@ import type { CareKind } from '@shared/domain/types'
 import type { DeliveryReview, GoalPlanInput } from '@shared/ipc-contracts'
 import { formatDateLabel, formatTime } from '@shared/time-kit'
 import { budgetFor, type ChannelBudget } from '@shared/ai/timeout-policy'
-import { extractStreamingReplyText } from '@shared/ai/stream-json'
+import { requestChat } from './model-chat'
 import { shouldTriggerWebSearch } from '@shared/web/rules'
-import { httpsJson, httpsStreamChat, joinUrl, type HttpResult } from './http-client'
+import { httpsJson, joinUrl, type HttpResult } from './http-client'
 import { extractArkOutputText, isVolcArkEndpoint, shouldRetryArkResponsesFallback } from './ark-helpers'
 import { GOAL_ADVICE_PROMPT, GOAL_PLAN_PROMPT, goalAdviceInput, goalAdviceSchema, goalPlanSchema } from './goal-model'
 import type {
@@ -240,6 +244,30 @@ export class LlmProvider implements ITextUnderstandingProvider {
     return this.requestJson(...deliveryMessages(input), deliverySchema, { maxTokens: 2400, disableThinking: true })
   }
 
+  async reviewDesktop(items: readonly DesktopReviewItem[]) {
+    const result = await this.requestJson(...desktopReviewMessages(items), desktopReviewSchema,
+      { maxTokens: 300, disableThinking: true })
+    return result.ok ? result.data.keep : undefined
+  }
+
+  async matchWebsite(keywords: string[], titles: string[]) {
+    const result = await this.requestJson(...websiteTitleMessages(keywords, titles), websiteMatchesSchema,
+      { maxTokens: 600, disableThinking: true })
+    return result.ok ? result.data.matches : undefined
+  }
+
+  async summarizeWebsite(text: string) {
+    const result = await this.requestJson(WEBSITE_SUMMARY_PROMPT, text, websiteSummarySchema,
+      { maxTokens: 650, disableThinking: true })
+    return result.ok ? result.data : undefined
+  }
+
+  async summarizeEmail(text: string) {
+    const result = await this.requestJson(EMAIL_SUMMARY_PROMPT, text, emailDigest,
+      { maxTokens: 650, disableThinking: true })
+    return result.ok ? result.data : undefined
+  }
+
   async generateReview(system: string, input: string): Promise<Result<string>> {
     const result = await this.requestJson(
       system + '\n只输出 JSON，格式为 {"content":"给用户的回答"}。',
@@ -342,6 +370,11 @@ export class LlmProvider implements ITextUnderstandingProvider {
     return this.requestJson(KICKOFF_PROMPT, prompt, kickoffSchema)
   }
 
+  checkConnection(): Promise<Result<{ ok: true }>> {
+    return this.requestJson('只返回指定的 JSON 对象。', '返回 {"ok":true}', z.object({ ok: z.literal(true) }),
+      { maxTokens: 512, disableThinking: true })
+  }
+
   private async requestJson<T>(
     system: string,
     input: string,
@@ -383,41 +416,10 @@ export class LlmProvider implements ITextUnderstandingProvider {
       }
     }
 
-    const isArk = isVolcArkEndpoint(this.config.baseUrl, this.config.presetId)
-    const isDeepSeek = originOf(this.config.baseUrl) === 'https://api.deepseek.com'
-    const wantsStream = Boolean(options?.onReplyDelta)
-    const bodyJson = JSON.stringify({
-      model: this.config.model,
-      temperature: 0.1,
-      ...(options?.maxTokens ? { max_tokens: options.maxTokens } : {}),
-      ...(isDeepSeek ? { response_format: { type: 'json_object' } } : {}),
-      ...(isArk || (isDeepSeek && options?.disableThinking) ? { thinking: { type: 'disabled' } } : {}),
-      ...(wantsStream ? { stream: true } : {}),
-      messages: [
-        { role: 'system', content: system },
-        { role: 'user', content: input }
-      ]
+    response = await requestChat(this.config, budget, {
+      model: this.config.model, system, input, maxTokens: options?.maxTokens,
+      disableThinking: options?.disableThinking, onReplyDelta: options?.onReplyDelta
     })
-    const init: RequestInit = { method: 'POST', headers, body: bodyJson }
-
-    if (wantsStream && options?.onReplyDelta) {
-      let lastEmitted = ''
-      const onDelta = options.onReplyDelta
-      response = await httpsStreamChat(
-        joinUrl(this.config.baseUrl, '/chat/completions'),
-        init,
-        budget,
-        (accumulated) => {
-          const partial = extractStreamingReplyText(accumulated)
-          if (partial && partial !== lastEmitted) {
-            lastEmitted = partial
-            onDelta(partial)
-          }
-        }
-      )
-    } else {
-      response = await httpsJson(joinUrl(this.config.baseUrl, '/chat/completions'), init, budget)
-    }
     return this.handleJsonResponse(response, schema, started)
   }
 

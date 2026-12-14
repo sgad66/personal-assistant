@@ -101,7 +101,8 @@ export interface AppContext {
 }
 
 export interface AppContextOptions {
-  readonly website?: Omit<WebsiteRuntime, 'summarize'>
+  readonly githubFetch?: (url: string, init: RequestInit) => Promise<Response>
+  readonly website?: Omit<WebsiteRuntime, 'summarize' | 'assistant'>
   readonly userDataDir: string
   readonly modelsDir?: string
   readonly clock?: () => number
@@ -278,10 +279,21 @@ export function createAppContext(options: AppContextOptions): AppContext {
   })
 
   const concierge = new ConciergeService(store, scheduleService, notice => events.emit('concierge-notice', notice))
-  // Website text must never enter the cloud-capable provider resolver or conversation history.
+  // Only opted-in sources use the current text channel, without chat history.
+  const stationAssistant = () => {
+    const text = registry.current().text
+    if (text.kind !== 'ready' || (text.actualPresetId === 'local' && text.model === 'local')) return
+    return 'parse' in text.provider ? text.provider : undefined
+  }
   const websiteText = new LocalTextProvider(localAi)
   const connectors = new ConnectorService({
-    website: options.website && { ...options.website, summarize: text => websiteText.summarizeWebsite(text) },
+    githubFetch: options.githubFetch,
+    emailAssistant: stationAssistant,
+    website: options.website && {
+      ...options.website,
+      summarize: text => websiteText.summarizeWebsite(text),
+      assistant: stationAssistant
+    },
     userDataDir: options.userDataDir,
     ingest: (message, receiptId) => concierge.ingest(message, receiptId),
     onStationUpdate: (channel, message) => events.emit('station-update', channel, message),

@@ -2,6 +2,10 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import Icon from '../components/Icon'
 import { initialName, saveIdentity, useIdentity } from './Avatar'
 import { categories, kinds, levels, materials, ratingFor, completionDate, type Achievement, type Rating } from './achievements'
+import { KindGlyph } from './KindGlyph'
+import { StarIcon } from './atlas/StarIcon'
+import { guide, starType } from './atlas/atlas'
+import { describe } from './world/world'
 import { defaults, type Appearance } from './appearance'
 
 export function Sheet({ title, close, children }: { title: string; close: () => void; children: ReactNode }) {
@@ -81,20 +85,24 @@ export function EditIdentity({ close, capture }: { close: () => void; capture?: 
   </Sheet>
 }
 
-export function RecordList({ rows, open }: { rows: Achievement[]; open: (row: Achievement) => void }) {
+export function RecordList({ rows, open, world, atlas }: {
+  rows: Achievement[]; open: (row: Achievement) => void; world?: boolean; atlas?: boolean
+}) {
   const [query, setQuery] = useState('')
   const [limit, setLimit] = useState(80)
-  const matches = rows.filter(row => [row.title, row.source, row.category, row.level, row.kind, completionDate(row)]
+  const matches = rows.filter(row => [row.title, row.source, row.category, row.level, row.kind, completionDate(row),
+    world ? describe(row) : atlas ? starType(row) : '']
     .join(' ').toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())).reverse()
   return <>
-    <input className="art-search" type="search" placeholder="搜索标题、分类或日期" aria-label="搜索完成记录"
+    <input className="art-search" type="search" placeholder={world ? '搜索标题、动物、地形或日期' : atlas ? '搜索标题、星体类型、分类或日期' : '搜索标题、分类或日期'} aria-label="搜索完成记录"
       value={query} onChange={e => { setQuery(e.target.value); setLimit(80) }} />
     <p className="art-tally">{matches.length} 条完成记录</p>
     <ol className="art-entries">
       {matches.slice(0, limit).map(row => <li key={row.id}>
         <button onClick={() => open(row)}>
-          <i className="art-glyph" data-kind={row.kind} />
-          <span><strong>{row.title}</strong><small>{row.kind} · {row.category} · {row.level}</small></span>
+          {atlas ? <StarIcon kind={row.kind} type={starType(row)} /> : <KindGlyph kind={row.kind} />}
+          <span><strong>{row.title}</strong><small>{row.kind} · {row.category} · {row.level}
+            {world && ' · ' + describe(row)}{atlas && ' · ' + starType(row)}</small></span>
           <time>{completionDate(row, true)}</time>
         </button>
       </li>)}
@@ -103,13 +111,18 @@ export function RecordList({ rows, open }: { rows: Achievement[]; open: (row: Ac
   </>
 }
 
-export function Detail({ row, save, back }: {
-  row: Achievement; save?: (rating: Rating) => void; back?: () => void
+export function Detail({ row, save, back, world, atlas }: {
+  row: Achievement; save?: (rating: Rating) => void; back?: () => void; world?: boolean; atlas?: boolean
 }) {
   const [draft, setDraft] = useState<Rating>({ kind: row.kind, level: row.level, category: row.category })
+  const type = starType(draft)
   return <div className="art-detail">
     {back && <button onClick={back}><Icon name="chevronLeft" size={14} />返回记录</button>}
     <h3>{row.title}</h3>
+    {world && <div className="world-feature"><KindGlyph kind={draft.kind} />{describe({ ...row, ...draft })}</div>}
+    {atlas && <div className="atlas-detail" style={{ color: guide[type][2] }}>
+      <StarIcon type={type} />{type} · {guide[type][0]}
+    </div>}
     <small>{completionDate(row, true)} · {row.source}{row.steps ? ' · ' + row.steps + ' 项任务' : ''}
       {row.minutes ? ' · ' + row.minutes + ' 分钟' : ''}</small>
     {row.source !== '目标' && <fieldset disabled={!save}><legend>规模</legend>
@@ -120,9 +133,9 @@ export function Detail({ row, save, back }: {
       {levels.map(level => <button key={level} aria-pressed={draft.level === level}
         onClick={() => setDraft({ ...draft, level })}>{level}</button>)}
     </fieldset>
-    <fieldset disabled={!save}><legend>分类与材质</legend>
+    <fieldset disabled={!save}><legend>{atlas || world ? '分类' : '分类与材质'}</legend>
       {categories.map((category, i) => <button key={category} aria-pressed={draft.category === category}
-        onClick={() => setDraft({ ...draft, category })}>{category} · {materials[i]}</button>)}
+        onClick={() => setDraft({ ...draft, category })}>{category}{!atlas && !world && ' · ' + materials[i]}</button>)}
     </fieldset>
     {save && <footer><button onClick={() => setDraft(ratingFor(row))}>自动估计</button>
       <button className="art-save" onClick={() => save(draft)}>保存调整</button></footer>}

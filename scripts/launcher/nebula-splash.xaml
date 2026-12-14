@@ -1,0 +1,61 @@
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="PA_SPLASH_LOADER" Width="460" Height="320" Background="#070D18"
+        WindowStyle="None" WindowStartupLocation="CenterScreen" ResizeMode="NoResize"
+        Foreground="#F6FAFF" FontFamily="Microsoft YaHei UI">
+  <Grid>
+    <Image Name="Planet" Stretch="Fill"/>
+    <Ellipse Name="Sunrise" HorizontalAlignment="Left" VerticalAlignment="Top"
+             Margin="187,37,0,0" Width="138" Height="28">
+      <Ellipse.Fill>
+        <RadialGradientBrush>
+          <GradientStop Color="#FFFFFFFF" Offset="0"/>
+          <GradientStop Color="#66A4DDFF" Offset=".35"/>
+          <GradientStop Color="#007FC3FF" Offset="1"/>
+        </RadialGradientBrush>
+      </Ellipse.Fill>
+    </Ellipse>
+    <StackPanel Margin="30,68,0,0" VerticalAlignment="Top">
+      <TextBlock Text="时屿" FontSize="46" FontFamily="SimSun"/>
+      <TextBlock Text="把要记住的事，交给今天。" Foreground="#B8EFFF" FontSize="11" Margin="1,5,0,0"/>
+    </StackPanel>
+    <StackPanel Name="ProgressArea" Margin="24,0,24,17" VerticalAlignment="Bottom">
+      <DockPanel>
+        <TextBlock Name="PctText" DockPanel.Dock="Right" Text="0%" FontFamily="Segoe UI" FontWeight="SemiBold" FontSize="13" Margin="12,0,0,0"/>
+        <TextBlock Name="StageText" Text="正在准备启动环境" TextTrimming="CharacterEllipsis"/>
+      </DockPanel>
+      <StackPanel Name="BootInfo">
+        <ProgressBar Name="Bar" Minimum="0" Maximum="100" Height="2" Margin="0,10,0,10">
+          <ProgressBar.Template>
+            <ControlTemplate TargetType="ProgressBar">
+              <Grid Name="PART_Track" Background="#244569">
+                <Border Name="PART_Indicator" Background="#9EE6FF" HorizontalAlignment="Left">
+                  <Border.Effect><DropShadowEffect ShadowDepth="0" Color="#239BFF" BlurRadius="8"/></Border.Effect>
+                  <Ellipse Width="6" Height="4" Fill="White" HorizontalAlignment="Right" Margin="0,-1,-2,-1"/>
+                </Border>
+              </Grid>
+            </ControlTemplate>
+          </ProgressBar.Template>
+        </ProgressBar>
+        <TextBlock Name="DetailText" Foreground="#B0C7DF" FontSize="11" TextTrimming="CharacterEllipsis"/>
+        <TextBlock Text="首次启动或更新依赖时会自动配置，请勿强制中断" FontSize="10.5" Foreground="#A2B5D2" Margin="0,13,0,0"/>
+      </StackPanel>
+      <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="92">
+        <TextBlock Name="ErrorText" Visibility="Collapsed" TextWrapping="Wrap" Foreground="#FFC6BB" Margin="0,8,0,0"/>
+      </ScrollViewer>
+      <StackPanel Name="ErrBtns" HorizontalAlignment="Right" Orientation="Horizontal" Visibility="Collapsed" Margin="0,10,0,0">
+        <StackPanel.Resources>
+          <Style TargetType="Button">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Foreground" Value="#C5E8FF"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Padding" Value="10,6"/>
+          </Style>
+        </StackPanel.Resources>
+        <Button Name="LogBtn" Content="查看日志" Margin="0,0,8,0"/>
+        <Button Name="CloseBtn" Content="关闭"/>
+      </StackPanel>
+    </StackPanel>
+  </Grid>
+</Window>
