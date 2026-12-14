@@ -1,0 +1,237 @@
+package com.personalassistant.mobile.ui
+
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CalendarToday
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Flag
+import androidx.compose.material.icons.rounded.LaptopMac
+import androidx.compose.material3.Icon
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.personalassistant.mobile.model.MainTab
+import com.personalassistant.mobile.ui.theme.AppColors
+import com.personalassistant.mobile.viewmodel.MainViewModel
+
+@Composable
+fun MainApp(viewModel: MainViewModel) {
+    val state by viewModel.uiState.collectAsState()
+
+    Scaffold(
+        containerColor = AppColors.BgCanvas,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        bottomBar = {
+            NavigationBar(
+                containerColor = AppColors.CardSurface,
+                tonalElevation = 0.dp,
+                modifier = Modifier.navigationBarsPadding()
+            ) {
+                NavigationBarItem(
+                    selected = state.activeTab == MainTab.TODAY,
+                    onClick = { viewModel.selectTab(MainTab.TODAY) },
+                    icon = {
+                        Icon(
+                            imageVector = Icons.Rounded.CalendarToday,
+                            contentDescription = "日程/待办",
+                            modifier = Modifier.size(20.dp)
+                        )
+                    },
+                    label = {
+                        Text(
+                            text = "日程/待办",
+                            fontSize = 11.5.sp,
+                            fontWeight = if (state.activeTab == MainTab.TODAY) FontWeight.SemiBold else FontWeight.Normal
+                        )
+                    },
+                    colors = NavigationBarItemDefaults.colors(
+                        selectedIconColor = AppColors.Primary,
+                        selectedTextColor = AppColors.Primary,
+                        indicatorColor = AppColors.PrimarySoft,
+                        unselectedIconColor = AppColors.TextSecondary,
+                        unselectedTextColor = AppColors.TextSecondary
+                    )
+                )
+                NavigationBarItem(
+                    selected = state.activeTab == MainTab.GOALS,
+                    onClick = { viewModel.selectTab(MainTab.GOALS) },
+                    icon = {
+                        Icon(
+                            imageVector = Icons.Rounded.Flag,
+                            contentDescription = "目标",
+                            modifier = Modifier.size(20.dp)
+                        )
+                    },
+                    label = {
+                        Text(
+                            text = "目标",
+                            fontSize = 11.5.sp,
+                            fontWeight = if (state.activeTab == MainTab.GOALS) FontWeight.SemiBold else FontWeight.Normal
+                        )
+                    },
+                    colors = NavigationBarItemDefaults.colors(
+                        selectedIconColor = AppColors.Primary,
+                        selectedTextColor = AppColors.Primary,
+                        indicatorColor = AppColors.PrimarySoft,
+                        unselectedIconColor = AppColors.TextSecondary,
+                        unselectedTextColor = AppColors.TextSecondary
+                    )
+                )
+            }
+        }
+    ) { innerPadding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .statusBarsPadding()
+        ) {
+            AnimatedContent(
+                targetState = state.activeTab,
+                transitionSpec = {
+                    val forward = targetState == MainTab.GOALS
+                    (slideInHorizontally(tween(220)) { if (forward) it / 8 else -it / 8 } + fadeIn(tween(200))) togetherWith
+                        (slideOutHorizontally(tween(180)) { if (forward) -it / 8 else it / 8 } + fadeOut(tween(150)))
+                },
+                label = "main-tab-transition"
+            ) { tab ->
+                when (tab) {
+                    MainTab.TODAY -> TodayScreen(
+                        state = state,
+                        onOpenPcBridge = viewModel::openPcSheet,
+                        onToggleTomorrow = viewModel::toggleTomorrowExpanded,
+                        onToggleTodo = viewModel::toggleTodo,
+                        onToggleEventDone = viewModel::markEventCompleted,
+                        onPrefillAi = viewModel::openComposer
+                    )
+                    MainTab.GOALS -> GoalsScreen(
+                        state = state,
+                        onToggleMilestone = viewModel::toggleGoalMilestone
+                    )
+                }
+            }
+
+            // 收到跨网电脑消息时的轻提示浮条
+            AnimatedVisibility(
+                visible = state.incomingBanner != null,
+                enter = slideInVertically(tween(220)) { -it } + fadeIn(tween(180)),
+                exit = slideOutVertically(tween(180)) { -it } + fadeOut(tween(140)),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+            ) {
+                val msg = state.incomingBanner
+                if (msg != null) {
+                    Surface(
+                        color = AppColors.CardSurface,
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, AppColors.Primary.copy(alpha = 0.25f)),
+                        shadowElevation = 6.dp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { viewModel.openPcSheet() }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.LaptopMac,
+                                contentDescription = null,
+                                tint = AppColors.Primary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = "${msg.fromName}：${msg.text}",
+                                fontSize = 12.5.sp,
+                                color = AppColors.TextPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "关闭",
+                                tint = AppColors.TextMuted,
+                                modifier = Modifier
+                                    .size(15.dp)
+                                    .clickable { viewModel.dismissIncomingBanner() }
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 悬浮 AI 反馈与「点击即输入」对话栏
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                AiFeedbackBanner(
+                    feedback = state.feedback,
+                    onUndo = viewModel::undoLastAiAction,
+                    onDismiss = viewModel::dismissFeedback
+                )
+                AiQuickInputBar(
+                    expanded = state.composerExpanded,
+                    inputText = state.aiInputText,
+                    onOpen = { viewModel.openComposer() },
+                    onClose = viewModel::closeComposer,
+                    onTextChange = viewModel::updateAiInput,
+                    onSubmit = { viewModel.submitAiCommand(it) }
+                )
+            }
+        }
+    }
+
+    if (state.pcSheetOpen) {
+        PcBridgeSheet(
+            state = state,
+            onDismiss = viewModel::closePcSheet,
+            onConnect = viewModel::connectWan,
+            onDisconnect = viewModel::disconnectWan,
+            onSyncFromDesktop = { viewModel.syncFromDesktop(silent = false) },
+            onSendChat = viewModel::sendMessageToPc
+        )
+    }
+}

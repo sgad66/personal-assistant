@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import Icon from '../components/Icon'
 import { initialName, saveIdentity, useIdentity } from './Avatar'
 import { categories, kinds, levels, materials, ratingFor, completionDate, type Achievement, type Rating } from './achievements'
+import { KindGlyph } from './KindGlyph'
 import { defaults, type Appearance } from './appearance'
 
 export function Sheet({ title, close, children }: { title: string; close: () => void; children: ReactNode }) {
@@ -93,7 +94,7 @@ export function RecordList({ rows, open }: { rows: Achievement[]; open: (row: Ac
     <ol className="art-entries">
       {matches.slice(0, limit).map(row => <li key={row.id}>
         <button onClick={() => open(row)}>
-          <i className="art-glyph" data-kind={row.kind} />
+          <KindGlyph kind={row.kind} />
           <span><strong>{row.title}</strong><small>{row.kind} · {row.category} · {row.level}</small></span>
           <time>{completionDate(row, true)}</time>
         </button>

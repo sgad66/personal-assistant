@@ -6,6 +6,7 @@ import { achievementsFor, readRatings, RATINGS_KEY, kinds, type Achievement, typ
 import { previewCollection, useCollection } from '../profile/collection'
 import { appearanceKey, modes, readAppearance, type Appearance, type View } from '../profile/appearance'
 import ModeIcon from '../profile/ModeIcon'
+import { KindGlyph, KindGlyphDefs } from '../profile/KindGlyph'
 import Exhibit from '../profile/Exhibit'
 import { EditIdentity, RecordList, Sheet, Detail, Materials } from '../profile/ProfileDialog'
 import '../styles/profile.css'
@@ -87,6 +88,7 @@ export default function ProfilePage() {
   const morph = view === 'morph'
   const filtered = !!(period || kind)
   return <main className="art-page" data-view={view} data-mode={mode} data-charcoal={appearance.charcoal}>
+    <KindGlyphDefs view={view} colors={appearance.colors} />
     <header className="art-top">
       <button className="art-me" aria-label="编辑头像和昵称" onClick={() => setPanel('edit')} title={name}>
         <Avatar /><span>{name}</span><Icon name="pencil" size={16} />
@@ -121,7 +123,7 @@ export default function ProfilePage() {
       </button>
       {kinds.map(k => <button key={k} className="art-count" data-muted={!!kind && kind !== k}
         aria-pressed={k === kind} onClick={() => setKind(kind === k ? undefined : k)}>
-        <i className="art-glyph" data-kind={k} /><span>{k}</span><b>{String(all.filter(r => r.kind === k).length).padStart(2, '0')}</b>
+        <KindGlyph kind={k} /><span>{k}</span><b>{String(all.filter(r => r.kind === k).length).padStart(2, '0')}</b>
       </button>)}
     </aside>
     <div className="art-modes">

@@ -19,7 +19,7 @@
 
 ## 按任务定位
 
-`renderer/components/Sidebar.tsx` 的头像进入 `pages/ProfilePage.tsx`，资料编辑和完成记录在 `profile/ProfileDialog.tsx`。`profile/collection.ts` 通过 preload 的 `app.completions()` 从 `main/services/completions.ts` 读取已完成日程、管家待办和目标，`profile/achievements.ts` 合并本地待办、星云小事、独立专注步骤和习惯历史。`profile/Exhibit.tsx` 管理时间轴和交互，`mesh.ts` 定义网格和曲面法线，`morph.ts` 通过 `formationAt`、`streamAge` 控制银核与液滴，通过 `blendPose` 在实体、解剖、时间布局间插值，`strata.ts` 管理地层、动态剖面和视角过渡。`renderer.ts`、`shape.vert`、`material.frag` 负责渲染与点选。样式见 `styles/profile*.css`。测试见 `tests/integration/achievements.spec.ts`、`tests/unit/profile-art.spec.ts` 和 `tests/e2e/profile.spec.ts`。
+`renderer/components/Sidebar.tsx` 的头像进入 `pages/ProfilePage.tsx`，资料编辑和完成记录在 `profile/ProfileDialog.tsx`。统计和记录列表共用 `profile/KindGlyph.tsx`，由页面按作品主题和材质配色定义图案。`profile/collection.ts` 通过 preload 的 `app.completions()` 从 `main/services/completions.ts` 读取已完成日程、管家待办和目标，`profile/achievements.ts` 合并本地待办、星云小事、独立专注步骤和习惯历史。`profile/Exhibit.tsx` 管理时间轴和交互，`mesh.ts` 定义网格和曲面法线，`morph.ts` 通过 `formationAt`、`streamAge` 控制银核与液滴，通过 `blendPose` 在实体、解剖、时间布局间插值，`strata.ts` 管理地层、动态剖面和视角过渡。`renderer.ts`、`shape.vert`、`material.frag` 负责渲染与点选。样式见 `styles/profile*.css`。测试见 `tests/integration/achievements.spec.ts`、`tests/unit/profile-art.spec.ts` 和 `tests/e2e/profile.spec.ts`。
 
 | 模块 | 首选入口 | 测试关键词 |
 | --- | --- | --- |
@@ -42,7 +42,7 @@
 | 好友、社群 | `main/social/runtime.ts`、`shared/social.ts`、`renderer/pages/FriendsPage.tsx`、`CommunityPage.tsx`、`renderer/stores/forum-store.ts`。好友协议见 [说明](docs/social.md) | social、renderer-community-config、renderer-forum-service |
 | 社群插件分享 | `shared/forum.ts` 校验帖子，`renderer/components/forum/PostEditor.tsx` 选择文件或已安装插件，`PluginAttachment.tsx` 预览、保存及复用 `MonitorPluginImport.tsx`。导出与语法校验见 D20。 | renderer-forum-service、monitor-plugin、community |
 | 社群正文 | `renderer/components/forum/PostBodyEditor.tsx` 工具栏与快捷键，`PostEditor.tsx` 和 `PostCard.tsx` 复用随想的 `cleanThoughtHtml`。保留纯文本供搜索和旧帖显示。 | community、renderer-home-features |
-| 设备互通 | `main/sync/mobile-api.ts`、`main/sync/`、`shared/sync/`（桌面端同步服务与协议；原 `mobile/` 与 `.github/workflows/build-konbini-ipa.yml` 已移出至桌面 `personal-assistant-mobile/`） | mobile-api、sync-pairing、sync-storage |
+| 设备互通 | `main/sync/mobile-api.ts`、`main/sync/`（含跨网端到端加密 `wan-crypto.ts`、`wan-mqtt.ts`、`wan-relay.ts`）、`shared/sync/`（含 `wan-protocol.ts`）、`renderer/components/settings/DeviceSyncSettings.tsx` 与原生安卓工程 `mobile/android-assistant/` | mobile-api、sync-pairing、sync-storage、wan-crypto-mqtt、wan-relay |
 
 ## 容易混淆的入口
 

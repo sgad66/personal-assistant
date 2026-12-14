@@ -105,14 +105,17 @@
 .art-count[data-muted=true] { opacity: .48; }
 .art-count[data-muted=true]:hover { opacity: .9; }
 .art-glyph {
-  display: inline-block;
+  display: block;
+  flex: none;
   width: clamp(26px, min(3.55cqw, 5cqh), 56px);
+  height: auto;
   aspect-ratio: 1;
-  background: url('../assets/profile/materials.png') 100% 0/200% 200%;
-  mix-blend-mode: screen;
+  transition: transform .25s, filter .25s;
 }
-.art-glyph[data-kind="大事"] { background-position: 0 100%; }
-.art-glyph[data-kind="目标"] { background-position: 100% 100%; }
+.art-count[aria-pressed=true] .art-glyph {
+  transform: scale(1.08);
+  filter: drop-shadow(0 0 4px #ffffff59);
+}
 .art-modes { right: 3%; top: 27%; display: grid; gap: 4.4cqh; }
 .art-modes button { color: var(--gray); }
 .art-modes svg { width: clamp(22px, 2.6cqw, 43px); aspect-ratio: 1; }
@@ -320,7 +323,9 @@ html[data-ui-theme] .art-ruler input {
   .art-ruler::before { background-size: 300% 100%; }
 }
 @container (max-width: 360px) {
-  .art-count .art-glyph { display: none; }
+  .art-stats .art-count { grid-template-columns: auto auto; gap: 0 3px; }
+  .art-count .art-glyph { grid-row: span 2; }
+  .art-count b { text-align: center; font-size: 1em; }
   .art-top .art-tools button { padding-left: 5px; margin-left: 5px; }
   .art-modes svg { width: 17px; }
 }

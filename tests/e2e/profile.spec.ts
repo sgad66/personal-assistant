@@ -22,6 +22,7 @@ test('头像、个人造物与时间地质共用完成记录，跨主题重启�
         const button = (name: string) => page.getByRole('button', { name, exact: true })
         const canvas = page.locator('.art-canvas')
         const total = page.locator('.art-total strong')
+        const glyphs = page.locator('.art-count .art-glyph use')
         page.on('pageerror', error => errors.push(error.message))
         page.on('console', msg => {
           if (['error','warning'].includes(msg.type()) && !msg.location().url.includes('fonts.')) errors.push(msg.text().slice(0,200))
@@ -59,6 +60,7 @@ test('头像、个人造物与时间地质共用完成记录，跨主题重启�
             await page.reload()
             await button('个人主页').click()
             await expect(total).toHaveText('4')
+            for (const glyph of await glyphs.all()) await expect(glyph).toBeInViewport({ ratio: .99 })
             for (const element of [canvas, button('时间地质'), button('完成记录'), button('回放'), button('材质')]) {
               await expect(element).toBeInViewport({ ratio: .99 })
             }
@@ -75,9 +77,24 @@ test('头像、个人造物与时间地质共用完成记录，跨主题重启�
         await expect(button('预览演化')).toBeVisible()
         await button('预览演化').click()
         await expect(total).toHaveText('36')
+        await expect(glyphs).toHaveCount(3)
+        const silhouettes = () => glyphs.evaluateAll(nodes => nodes.map(node => {
+          const { width, height } = node.getBoundingClientRect()
+          return [width, height]
+        }))
+        const morph = await silhouettes()
+        await button('时间地质').click()
+        const strata = await silhouettes()
+        for (const [i, bounds] of strata.entries()) {
+          expect(Math.min(...bounds, ...morph[i])).toBeGreaterThan(0)
+          expect(bounds).not.toEqual(morph[i])
+        }
+        await button('人生造物').click()
+        expect(await silhouettes()).toEqual(morph)
         await page.locator('.art-count').filter({hasText: '目标'}).click()
         await button('完成记录').click()
         await expect(page.locator('.art-entries button')).toHaveCount(3)
+        await expect(page.locator('.art-entries .art-glyph[data-kind="目标"] use').first()).toBeVisible()
         await page.keyboard.press('Escape')
         await page.getByLabel('完成时间范围').selectOption('2026-01')
         await expect(total).toHaveText('4')
