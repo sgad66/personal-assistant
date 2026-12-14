@@ -36,6 +36,20 @@ async function withDesktop(run: (page: Page, app: ElectronApplication) => Promis
   }
 }
 
+test('更多的工具、设置、模型连接和教程都能一键返回更多', async () => {
+  await withDesktop(async page => {
+    await page.locator('nav [data-page="more"]').click()
+    const entries = page.locator('.more-service, .more-row')
+    const count = await entries.count()
+    expect(count).toBeGreaterThan(0)
+    for (let i = 0; i < count; i++) {
+      await entries.nth(i).click()
+      await page.getByRole('button', { name: '返回更多', exact: true }).click()
+      await expect(page.locator('.more-page')).toBeVisible()
+    }
+  })
+})
+
 test('桌面识别只列出监听产生的疑似文件误报，经详情确认才删除', async () => {
   const now = Date.now()
   const row: ScheduleEvent = {
@@ -183,7 +197,7 @@ test('位置引导对齐实际控件，支持前后翻页、还原滚动和重�
     await aligned('.quick-capture-field')
     await button('下一步').click()
     await aligned('.agent-page .composer')
-    await button('跳过教程').click()
+    await button('返回更多').click()
     await expect(more).toBeVisible()
   })
 })

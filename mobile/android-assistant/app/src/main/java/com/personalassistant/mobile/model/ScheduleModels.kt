@@ -124,7 +124,11 @@ data class PersistedScheduleState(
     val wanMessages: List<WanChatMsg> = emptyList(),
     val pairCode: String = "",
     val deviceName: String = "我的安卓手机",
-    val wanAutoConnect: Boolean = false
+    val wanAutoConnect: Boolean = false,
+    val satellites: List<SatelliteItem> = emptyList(),
+    val asteroids: List<AsteroidItem> = emptyList(),
+    val categoryOverrides: Map<String, PlanetCategory> = emptyMap(),
+    val nebulaSeeded: Boolean = false
 )
 
 object SampleScheduleData {

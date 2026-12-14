@@ -255,9 +255,16 @@ html[data-ui-theme="nebula"] .settings-nav {
 }
 
 /* =========================================================
-   Dock · 二级页面返回与状态点
+   二级页面标题与返回
    ========================================================= */
-.dock-back {
+.more-page-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.more-back {
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -272,10 +279,17 @@ html[data-ui-theme="nebula"] .settings-nav {
   transition: color 160ms ease, background 160ms ease, border-color 160ms ease;
 }
 
-.dock-back:hover {
+.more-back:hover {
   color: var(--ink);
   background: var(--surface);
   border-color: var(--line-strong);
+}
+
+html[data-ui-theme="pixel16"] .more-back {
+  border: 2px solid var(--px-border);
+  border-radius: 0;
+  box-shadow: 2px 2px var(--px-border);
+  color: var(--px-text);
 }
 
 .dock-tab .dock-status-dot {

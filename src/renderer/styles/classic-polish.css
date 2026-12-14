@@ -43,7 +43,7 @@ html:is([data-ui-theme="classic"], [data-ui-theme="nebula"]) .dock-tab {
 }
 
 html:is([data-ui-theme="classic"], [data-ui-theme="nebula"]) .dock-tool:active,
-html:is([data-ui-theme="classic"], [data-ui-theme="nebula"]) .dock-back:active {
+html:is([data-ui-theme="classic"], [data-ui-theme="nebula"]) .more-back:active {
   transform: scale(0.92);
 }
 

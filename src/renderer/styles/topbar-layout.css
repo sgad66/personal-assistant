@@ -197,7 +197,6 @@ html[data-nav-pos] .sidebar.app-topbar {
 .app-topbar .app-topbar-actions { justify-self: end; }
 .app-topbar .dock-tab { padding-inline: clamp(9px, 1vw, 16px); }
 .app-topbar .dock-tab:not(.is-active, :hover) { color: var(--ink-2); }
-.app-topbar .dock-back { width: 32px; padding: 0; justify-content: center; }
 /* Keep text readable as the selection slides under the intervening tabs. */
 html[data-ui-theme="classic"] .app-topbar .dock-indicator {
   background: var(--accent-soft);

@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.personalassistant.mobile.model.NebulaSampleFactory
 import com.personalassistant.mobile.model.PersistedScheduleState
 import com.personalassistant.mobile.model.SampleScheduleData
 import kotlinx.coroutines.flow.first
@@ -17,6 +18,7 @@ class LocalStore(private val context: Context) {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
     suspend fun load(): PersistedScheduleState {
+        val now = System.currentTimeMillis()
         val prefs = context.scheduleDataStore.data.first()
         val raw = prefs[stateKey]
         if (raw != null) {
@@ -28,14 +30,23 @@ class LocalStore(private val context: Context) {
                 } else {
                     decoded.events
                 }
-                return decoded.copy(events = hydratedEvents)
+                val needsNebulaSeed = !decoded.nebulaSeeded && decoded.satellites.isEmpty() && decoded.asteroids.isEmpty()
+                return decoded.copy(
+                    events = hydratedEvents,
+                    satellites = if (needsNebulaSeed) NebulaSampleFactory.initialRealSatellites(now) else decoded.satellites,
+                    asteroids = if (needsNebulaSeed) NebulaSampleFactory.initialRealAsteroids(now) else decoded.asteroids,
+                    nebulaSeeded = true
+                )
             } catch (_: Exception) {
             }
         }
         return PersistedScheduleState(
             events = SampleScheduleData.initialEvents(),
             todos = SampleScheduleData.initialTodos(),
-            goals = SampleScheduleData.initialGoals()
+            goals = SampleScheduleData.initialGoals(),
+            satellites = NebulaSampleFactory.initialRealSatellites(now),
+            asteroids = NebulaSampleFactory.initialRealAsteroids(now),
+            nebulaSeeded = true
         )
     }
 

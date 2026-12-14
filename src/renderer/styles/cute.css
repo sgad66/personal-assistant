@@ -1640,12 +1640,8 @@ dialog.drawer-layer .drawer-actions .btn:disabled { opacity: .55; }
     display: none;
   }
 
-  .dock-back {
+  .more-back {
     padding: 0 8px;
-  }
-
-  .dock-back span {
-    display: none;
   }
 
   .page {

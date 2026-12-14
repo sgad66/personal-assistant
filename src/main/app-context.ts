@@ -101,6 +101,7 @@ export interface AppContext {
 }
 
 export interface AppContextOptions {
+  readonly githubFetch?: (url: string, init: RequestInit) => Promise<Response>
   readonly website?: Omit<WebsiteRuntime, 'summarize' | 'assistant'>
   readonly userDataDir: string
   readonly modelsDir?: string
@@ -286,6 +287,7 @@ export function createAppContext(options: AppContextOptions): AppContext {
   }
   const websiteText = new LocalTextProvider(localAi)
   const connectors = new ConnectorService({
+    githubFetch: options.githubFetch,
     emailAssistant: stationAssistant,
     website: options.website && {
       ...options.website,

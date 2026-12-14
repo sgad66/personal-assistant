@@ -2150,6 +2150,7 @@ function bootstrapApp(): void {
   const websiteVault = new WebsiteVault(websiteDirectory(userDataDir, projectRoot), safeStorage)
   websiteBrowser = new LocalWebsiteBrowser(websiteVault)
   const baseContext = createAppContext({
+    githubFetch: (url, init) => net.fetch(url, init as Parameters<typeof net.fetch>[1]),
     website: { browser: websiteBrowser, vault: websiteVault },
     userDataDir,
     modelsDir,

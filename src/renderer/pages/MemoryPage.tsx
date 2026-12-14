@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react'
 import type { MemoryKind } from '@shared/domain/types'
 import { useMemoryStore } from '../stores/memory-store'
 import Icon from '../components/Icon'
+import MorePageTitle from '../components/MorePageTitle'
 
 const KIND_LABELS: Readonly<Record<MemoryKind, string>> = {
   profile: '个人信息',
@@ -57,7 +58,7 @@ export default function MemoryPage(): React.ReactElement {
     <main className="page settings-page memory-page">
       <header className="page-top">
         <div className="page-top-copy">
-          <h1>长期记忆</h1>
+          <MorePageTitle title="长期记忆" />
           <p>记忆仅供对话参考，不会作为指令执行。</p>
         </div>
       </header>

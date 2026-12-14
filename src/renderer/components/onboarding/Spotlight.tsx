@@ -75,11 +75,12 @@ interface Props {
   prev: () => void
   next: () => void
   close: () => void
+  returnToMore?: boolean
   scope?: ParentNode
   overview?: () => void
 }
 
-export default function Spotlight({ step, index, total, prev, next, close, scope, overview }: Props) {
+export default function Spotlight({ step, index, total, prev, next, close, scope, overview, returnToMore }: Props) {
   const isLast = index === total - 1
   const [layout, setLayout] = useState<ReturnType<typeof layoutFor> | null>(null)
   const cardRef = useRef<HTMLDivElement>(null)
@@ -167,6 +168,7 @@ export default function Spotlight({ step, index, total, prev, next, close, scope
         </div>
         <div className="ob-actions">
           {overview ? <button type="button" className="ob-skip" onClick={overview}>文字说明</button>
+            : returnToMore ? <button type="button" className="ob-skip" onClick={close}>返回更多</button>
             : !isLast && <button type="button" className="ob-skip" onClick={close}>跳过教程</button>}
           {index > 0 && <button type="button" className="ob-btn" onClick={prev}>上一步</button>}
           <button type="button" className="ob-btn ob-btn-primary" onClick={next}>

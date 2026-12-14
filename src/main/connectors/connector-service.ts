@@ -154,6 +154,7 @@ interface FeishuEvent {
 }
 
 export interface ConnectorServiceOptions {
+  readonly githubFetch?: (url: string, init: RequestInit) => Promise<Response>
   readonly emailAssistant?: EmailAssistant
   readonly website?: WebsiteRuntime
   readonly userDataDir: string
@@ -1117,18 +1118,32 @@ export class ConnectorService {
   }
 
   private async fetchFeedPage(url: string, event?: RepoEvent): Promise<string> {
-    const { response } = await fetchPublicUrl(url, {
-      headers: {
-        'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) PersonalAssistant/1.0',
-        accept: event ? 'application/vnd.github+json' : 'application/rss+xml, application/atom+xml, application/feed+json, application/json, text/xml;q=0.9, */*;q=0.8'
-      },
-      signal: AbortSignal.timeout(20_000)
-    })
+    const headers = {
+      'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) PersonalAssistant/1.0',
+      accept: event ? 'application/vnd.github+json' : 'application/rss+xml, application/atom+xml, application/feed+json, application/json, text/xml;q=0.9, */*;q=0.8'
+    }
+    // Only repoEvent's fixed HTTPS API endpoints may use the desktop network stack.
+    const retry = event && this.options.githubFetch
+    const deadline = AbortSignal.timeout(20_000)
+    let response: Response
+    try {
+      const signal = retry ? AbortSignal.timeout(7_000) : deadline
+      response = (await fetchPublicUrl(url, { headers, signal })).response
+    } catch (error) {
+      if (!event || !isNetworkError(error)) throw error
+      if (!retry) throw githubNetworkError(error)
+      response = await retry(url, {
+        headers, signal: deadline, credentials: 'omit', redirect: 'error', cache: 'no-store'
+      }).catch(reason => { throw githubNetworkError(reason) })
+    }
     if (!response.ok) {
       await response.body?.cancel()
-      throw new Error(`HTTP ${response.status}`)
+      throw new Error(event ? githubStatusError(response) : `HTTP ${response.status}`)
     }
-    return readLimitedText(response, FEED_MAX_BYTES)
+    return readLimitedText(response, FEED_MAX_BYTES).catch(error => {
+      if (event && isNetworkError(error)) throw githubNetworkError(error)
+      throw error
+    })
   }
 
   private async syncFeed(feed: FeedConfig, changes: string[]): Promise<void> {
@@ -1326,8 +1341,34 @@ function isEmptyJsonFeed(text: string): boolean {
   }
 }
 
+function githubStatusError({ status, headers }: Response): string {
+  if (status === 429 || (status === 403 && (headers.get('x-ratelimit-remaining') === '0' || headers.has('retry-after')))) {
+    return `GitHub 请求次数已达上限（HTTP ${status}），请稍后再试`
+  }
+  if (status === 404) return 'GitHub 找不到公开仓库（HTTP 404），请核对仓库全称和可见性'
+  if (status === 401 || status === 403) return `GitHub 拒绝访问（HTTP ${status}），请确认仓库可公开访问`
+  return `GitHub 请求失败（HTTP ${status}），请稍后再试`
+}
+
+function isNetworkError(error: unknown): boolean {
+  return error instanceof Error && (error instanceof TypeError || error.message === 'fetch failed' ||
+    error.name === 'TimeoutError' || error.name === 'AbortError')
+}
+
+function githubNetworkError(error: unknown): Error {
+  const detail = error instanceof Error ? error.name + ' ' + error.message : ''
+  if (/NAME_NOT_RESOLVED|ENOTFOUND|EAI_AGAIN/i.test(detail)) return new Error('无法解析 api.github.com，请检查 DNS 或系统代理')
+  if (/timeout|timed_out|AbortError/i.test(detail)) return new Error('连接 GitHub 超时，请检查网络或系统代理')
+  return new Error('无法连接 api.github.com，请检查网络或系统代理后重试')
+}
+
 export function parseRepository(text: string, event: RepoEvent): FeedEntry[] {
-  const rows = JSON.parse(text)
+  let rows: unknown
+  try {
+    rows = JSON.parse(text)
+  } catch {
+    throw new Error('GitHub 返回内容异常，请检查网络或系统代理')
+  }
   if (!Array.isArray(rows)) throw new Error('GitHub 返回内容异常')
   return rows.filter(row => row?.html_url && !(event === 'issues' && row.pull_request) && !(event === 'pulls' && row.state === 'closed')).map(row => {
     const message = String(row.commit?.message ?? '').split('\n')

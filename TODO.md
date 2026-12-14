@@ -4,6 +4,7 @@
 
 | 编号 | 状态与依据 | 下次处理入口及验收条件 |
 | --- | --- | --- |
+| MORE-E | 等待 Electron 可启动 | 运行 `npm run e2e -- tests/e2e/desktop.spec.ts -g "更多的工具" --trace=off`，核对原生窗口中各入口返回。 |
 | ST-E / PW-E | 星图及像素成就 · 待可启动 Electron 的环境 | 用隔离资料运行 `npm run e2e -- tests/e2e/profile.spec.ts --trace=off`，核对原生窗口中的星图、像素世界的气候与点选、窄窗记录检索、主题往返和重启恢复。当前 Electron 在开窗前报 Process failed to launch。 |
 | SCAN-5 | 待可启动 Electron 的环境 | 用隔离资料运行 `npm run e2e -- tests/e2e/desktop.spec.ts -g 桌面识别 --trace=off`，复核窄窗和旧误报删除。当前 Electron 启动即退出 0x80000003。 |
 | WS-T3 | 同站多主题 · 待可启动 Electron 的环境 | 独立资料下运行 `npm run e2e -- tests/e2e/website-monitor.spec.ts tests/e2e/monitor-station.spec.ts --trace=off` 核对登录、重启和窄窗。当前 Electron 加载前即退出，单跑版本命令同为 0x80000003。 |

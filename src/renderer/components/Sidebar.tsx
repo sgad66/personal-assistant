@@ -154,11 +154,6 @@ export default function Sidebar({
             if (error) useNavigationStore.getState().showPanel('shield')
           }} />
         </div>}
-        {!vertical && SECONDARY_PAGES.includes(page) && (
-          <button type="button" className={toolClass + ' dock-back'} onClick={() => go('more')} aria-label="返回更多" title="返回更多">
-            <Icon name="chevronLeft" size={16} />
-          </button>
-        )}
         {pixel && (
           <button type="button" className={toolClass} onClick={toggleCrt}
             aria-pressed={crtEnabled} aria-label="开关 CRT 扫描线滤镜" title="开关 CRT 扫描线滤镜">
