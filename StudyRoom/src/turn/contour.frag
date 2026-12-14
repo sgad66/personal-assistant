@@ -29,7 +29,7 @@ void main(){
         float lit=smoothstep(.29,.98,q.w);
         if(q.y==1.)line*=1.-.64*lit;
         if(q.y==2.)ink=mix(ink,vec3(.72,.362,.254),lit*.55);
-        c.rgb=mix(c.rgb,ink,line);
+        c.rgb=mix(c.rgb,ink*c.a,line*c.a);
         c.rgb*=1.-min(.27,.052*r);
     }
     result=c;

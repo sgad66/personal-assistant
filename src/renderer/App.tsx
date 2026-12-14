@@ -45,6 +45,7 @@ import { DAY_MS, MINUTE_MS } from '@shared/time-kit'
 import { careKindLabel } from '@shared/care/schedule'
 
 const ToolDialog = React.lazy(() => import('./context/ToolDialog'))
+const ProfilePage = React.lazy(() => import('./pages/ProfilePage'))
 
 interface ProactiveToast {
   readonly className: string
@@ -416,8 +417,8 @@ export default function App(): React.ReactElement {
 
   return (
     <ErrorBoundary>
-      <div className={`app-shell ${page === 'home' ? 'is-home-locked' : ''}`} onClickCapture={animateButtonIcon}>
-        {uiStyle === 'pixel16' && <PixelWorldCanvas currentPage={page} />}
+      <div className={`app-shell ${page === 'home' ? 'is-home-locked' : page === 'profile' ? 'is-profile' : ''}`} onClickCapture={animateButtonIcon}>
+        {uiStyle === 'pixel16' && page !== 'profile' && <PixelWorldCanvas currentPage={page} />}
         <div className="app-body" ref={bodyRef}>
           <Sidebar
             page={page}
@@ -441,6 +442,7 @@ export default function App(): React.ReactElement {
               {page === 'agent' && <AgentPage onOpenSettings={() => setSettingsOpen(true)} />}
               {page === 'week' && <WeekPage />}
               {page === 'goals' && <GoalsPage />}
+              {page === 'profile' && <React.Suspense fallback={null}><ProfilePage /></React.Suspense>}
               {page === 'friends' && <FriendsPage />}
               {page === 'station' && <MonitorPage />}
               {page === 'community' && <CommunityPage />}

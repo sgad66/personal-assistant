@@ -15,7 +15,7 @@ def grid(n,m):
     return np.vstack([np.stack((i,i+1,i+1+m),1),np.stack((i,i+1+m,i+m),1)]).astype('i4')
 
 # Shorter steps under the top corner and along the seam.
-us=np.r_[np.linspace(0,PICK_U,49),np.linspace(PICK_U,1,17)[1:]]
+us=np.r_[np.linspace(0,PICK_U,61),np.linspace(PICK_U,1,5)[1:]]
 vs=np.r_[np.linspace(0,.09,11),np.linspace(.09,1,59)[1:]]
 U,V=np.meshgrid(us,vs)
 PI,PJ=np.argmin(abs(vs-PICK_V)),np.argmin(abs(us-PICK_U))
@@ -106,7 +106,7 @@ def curled(phi,radius,skew,lag):
 def bind(k,velocity):
     phi,r,z=basis(k.grip)
     # Relative displacement and torque, not shot time, drive the bend.
-    amp=ease(radians(15),radians(46),phi)
+    amp=ease(radians(11.1),radians(41),phi)
     lag=.106*(1-amp)+velocity*(3.7+2.35*sin(phi))
     p=curled(phi,r,z,lag)
     g=np.sin(.5*pi*U)/np.sin(.5*pi*PICK_U)

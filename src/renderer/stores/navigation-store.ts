@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 
-export type Page = 'home' | 'agent' | 'week' | 'goals' | 'friends' | 'community' | 'station' | 'more' | 'board' | 'memory' | 'settings'
+export type Page = 'home' | 'profile' | 'agent' | 'week' | 'goals' | 'friends' | 'community' | 'station' | 'more' | 'board' | 'memory' | 'settings'
 export type Panel = 'trip' | 'gather' | 'shield' | 'buffer' | 'weather'
 
 export type SettingsSection = 'general' | 'notify' | 'vision' | 'ai' | 'devices' | 'social' | 'data'

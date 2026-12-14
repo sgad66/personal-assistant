@@ -5,6 +5,7 @@ in vec3 tex;
 in vec4 paint;
 in float depth;
 uniform int material;
+uniform vec3 yoke;
 uniform sampler2D lightmap;
 uniform sampler2D frontPage;
 uniform sampler2D backPage;
@@ -49,18 +50,18 @@ vec3 knit(vec3 n,float l,float occ){
     float seam=paint.w;
     float ss=soft(3.,-5.,seam);
     vec2 xy=vec2(40.*a,q);
-    float grain=texture(yarn,xy/vec2(251.3274,112.)).r-.5;
+    float grain=texture(yarn,xy/vec2(251.3274,173.)).r-.5;
     float thread=.5+.5*cos(a*60.+.052*q+.45*sin(4.*a+q*.03)+grain*.44);
     float ribbing=.33*soft(.33,-.09,rib)+.67*(.5-.5*rib);
     float warp=mix(thread*.7+.2,ribbing,cap);
-    warm+=grain*.56-(warp-.5)*(.06+.14*cap);
+    warm+=grain*.68-(warp-.5)*(.094+.10*cap);
     warm-=.06*bell((seam+3.)/4.2)*(.4+.6*sin(a*66.));
-    vec3 rgb=mix(vec3(144.,92.,69.),vec3(220.,167.,130.),soft(-.12,.39,warm));
-    rgb=mix(rgb,vec3(248.,207.,172.),soft(.26,.88,warm));
-    rgb+=vec3(11.,17.,17.)*lightEdge;
-    rgb+=vec3(26.,30.,32.)*(grain*1.72+.05);
-    rgb-=vec3(25.,29.,31.)*paint.x;
-    rgb=mix(rgb,vec3(125.,75.,53.),.56*paint.y);
+    vec3 rgb=mix(vec3(161.,110.,84.),vec3(223.,170.,140.),soft(-.15,.39,warm));
+    rgb=mix(rgb,vec3(246.,201.,168.),soft(.26,.79,warm));
+    rgb+=vec3(5.,7.,6.)*lightEdge;
+    rgb+=vec3(40.,43.,39.)*(grain*1.28+.03);
+    rgb-=vec3(17.,18.,18.)*paint.x;
+    rgb=mix(rgb,vec3(132.,84.,64.),.47*paint.y);
     rgb=mix(rgb,vec3(112.,61.,47.),.65*soft(149.,152.,q));
     rgb=mix(rgb,vec3(255.,244.,215.),.64*rim);
     return rgb;
@@ -117,12 +118,21 @@ void main(){
     float occ=shade(pos,n);
     vec3 rgb=vec3(0.);
     float a=1.;
-    if(material==1)rgb=knit(n,l,occ);
+    if(material==1) {
+        rgb=knit(n,l,occ);
+        float x=pos.x-yoke.x;
+        float y=607.+.185*pos.z-.98273852*pos.y-yoke.y;
+        // Yoke joins inside the hand-painted bodice and runs under the front hair.
+        float blend=soft(-5.,21.,x+(.5-.32*yoke.z)*y-8.);
+        a=max(soft(24.,64.,y),blend)*soft(-18.,4.,y+.16*x);
+        if(tex.z> -70.)a=1.;
+    }
     if(material==2)rgb=flesh(n,l,occ);
     if(material==3)rgb=page(n,l,occ);
     if(material==4) {
         rgb=vec3(79.,36.,30.);
-        a=.29*occ;
+        a=.235*occ*soft(1268.,1244.,pos.x);
+        if(pos.y<.5)a*=soft(0.,48.,pos.z);
     }
     layer=vec4(clamp(rgb/255.,vec3(0.),vec3(1.))*a,a);
     guide=vec4(depth,float(material),dot(n,eye),l);

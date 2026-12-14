@@ -154,7 +154,12 @@ export function registerIpcHandlers(ctx: AppContext, mainContents?: () => Electr
     return result.data
   })
 
-  ipcMain.handle(IPC_CHANNELS.completions, () => readCompletions(ctx.store.snapshot()))
+  ipcMain.handle(IPC_CHANNELS.completions, () => {
+    const db = ctx.store.snapshot()
+    const openGoals = db.goals.filter(g => g.status === 'active' || g.status === 'paused')
+      .map(g => ({ id: g.goalId, title: g.title }))
+    return { rows: readCompletions(db), openGoals }
+  })
 
   ipcMain.handle(IPC_CHANNELS.bootstrap, async (_event, request: BootstrapRequest) => {
     if (ctx.store.loadFailed) {

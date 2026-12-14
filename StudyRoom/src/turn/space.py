@@ -28,7 +28,7 @@ EDGE=EDGE/np.linalg.norm(EDGE)
 LONG=np.cross(EDGE,Y)
 DEPTH=153.
 # Coordinates of the gripped near edge in the unfolded pattern.
-PICK_U=.748
+PICK_U=.938
 PICK_V=.018
 BIND=SPINE+PICK_V*DEPTH*LONG
 UPPER=165.

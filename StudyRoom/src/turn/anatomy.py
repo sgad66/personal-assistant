@@ -44,8 +44,8 @@ def digits(f):
     # MCP flex, PIP flex, DIP flex, lateral spread. Independent timing per fingertip.
     relax=np.array([[10,15,5,-5],[12,13,5,0],[14,17,6,4],[16,21,6,9]],float)
     reaching=np.array([[9,19,6,-4],[16,26,11,1],[22,35,17,5],[25,42,22,10]],float)
-    grasp=np.array([[31,56,17,1],[10,53,28,2],[6,60,32,6],[11,62,33,11]],float)
-    letting_go=np.array([[18,30,10,-4],[20,34,16,2],[22,40,19,7],[25,46,21,13]],float)
+    grasp=np.array([[31,56,17,1],[9,74,42,1],[17,79,43,3],[24,84,46,6]],float)
+    letting_go=np.array([[18,30,10,-4],[13,50,28,1],[17,57,31,4],[23,64,32,8]],float)
     values=[]
     for i in range(4):
         t=f-.84*i
@@ -82,20 +82,20 @@ def hand_motion(f):
     # The sheet has no animation clock while fingers are closed.
     t=channel(f,(0,0),(6,0),(17,.40),(28,.95),(34,1))
     rest=np.array([1152.,27.,147.])
-    grab=BIND+95.62*rxn(radians(15.))
+    grab=BIND+124.4*rxn(radians(11.1))
     rise=channel(f,(0,0),(6,0),(17,19),(21,20),(28,5.1),(34,0))
     center=mix(rest,grab,t)+Y*rise-LONG*channel(f,(14,0),(23,8),(27,6),(33,0))
     # Sweep a slightly flattened arc, leading with a soft pull into the curve.
-    phase=channel(f,(34,15.),(39,19.),(48,39.),(57,71.),(65,99.),(68,111.))
+    phase=channel(f,(34,11.1),(39,16.),(48,39.),(57,71.),(65,99.),(68,111.))
     theta=radians(phase)
     if f>=LOCK:
-        radius=channel(f,(34,95.62),(44,92),(55,92.5),(62,95.5),(68,97.6))
+        radius=channel(f,(34,124.4),(44,118.5),(55,114.),(62,115.),(68,116.))
         center=BIND+radius*rxn(theta)+LONG*channel(f,(34,0),(45,-4),(58,-6.),(65,-4.2),(68,-7.5))
     if f>RELEASE:
         # Continue with the departing leaf, then slip behind the open edge.
-        coast=channel(f,(68,0),(70,16.),(73,30),(76,33),(81,23),(85,14))
-        withdraw=channel(f,(68,0),(70,6.8),(72,16),(75,27),(78,29),(85,16))
-        fall=channel(f,(68,0),(72,8.3),(76,15),(82,19),(85,22))
+        coast=channel(f,(68,0),(70,18.8),(73,32),(76,33),(81,23),(85,9))
+        withdraw=channel(f,(68,0),(70,6.),(72,14.),(75,21.),(78,22),(85,12))
+        fall=channel(f,(68,0),(72,9.3),(76,19),(82,32),(85,39))
         center=center+EDGE*coast-LONG*withdraw-Y*fall
         ret=channel(f,(85,0),(91,.23),(105,.97),(114,1))
         center=mix(center,rest,ret)+Y*6.7*sin(pi*ret)
@@ -159,8 +159,8 @@ def ik(shoulder,wrist,base,f):
     radius=np.sqrt(UPPER**2-a*a)
     down=unit(-Y+axis[1]*axis)
     out=np.cross(axis,down)
-    desired=channel(f,(0,-11),(6,-11),(20,26),(35,52),(45,53),
-                    (56,49),(67,47),(77,41),(82,33),(90,19),(106,-9),(112,-11))
+    desired=channel(f,(0,-8),(6,-8),(20,24),(35,44),(45,49),
+                    (56,49),(67,47),(77,41),(82,33),(90,19),(106,-7),(112,-8))
     # Resolve a requested orientation first, including signed deviation and
     # forearm roll. Project infeasible requests to the closest legal arc.
     u=np.radians(np.r_[desired,np.linspace(-23,82,1681)])

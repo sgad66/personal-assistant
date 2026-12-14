@@ -919,7 +919,7 @@ export interface PaBridge {
   gather(action: import('./gather').GatherAction): Promise<import('./gather').GatherView>
   app: {
     bootstrap(request: BootstrapRequest): Promise<HomeState>
-    completions(): Promise<Completion[]>
+    completions(): Promise<{ rows: Completion[]; openGoals: { id: string; title: string }[] }>
     resetLocalRecords(): Promise<ResetLocalRecordsResult>
     onExpiredSummary(callback: (payload: ExpiredSummary) => void): () => void
     getAiConfig(): Promise<AiConfigLoadOutcome>

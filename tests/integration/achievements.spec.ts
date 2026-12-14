@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { readCompletions } from '@main/services/completions'
 import { DataStore } from '@main/storage/data-store'
-import { collectCompletions, starsFor } from '@renderer/profile/achievements'
+import { collectCompletions, achievementsFor } from '@renderer/profile/achievements'
 import { habitHistory, toggleHabitState } from '@renderer/home-layout'
 import { at, createHarness } from '../helpers/harness'
 
@@ -34,7 +34,7 @@ describe('个人造物与时间地质', () => {
     const created = h.goals.create({ title: '研究', instruction: '检查进度', cadence: 'daily', steps: ['选题', '实验', '整理', '投稿'] })
     if (!created.ok) throw new Error(created.error.code)
     const goalId = created.data.goalId
-    const read = () => starsFor(readCompletions(h.store.snapshot()), {}, '')
+    const read = () => achievementsFor(readCompletions(h.store.snapshot()), {}, '')
     for (let index = 0; index < 4; index++) {
       expect(read()).toEqual([])
       h.advance(300)
@@ -54,9 +54,9 @@ describe('个人造物与时间地质', () => {
       [{ id: 'x', title: '一', createdAt: now, sample: true, doneAt: now },
         { id: 'y', title: '二', createdAt: now, doneAt: now - 10, estimatedMinutes: 75 }], [], null)
     expect(rows.map(row => row.id)).toEqual(['task:c', 'asteroid:y', 'task:a', 'satellite:s'])
-    expect(starsFor(rows, {}, '2026').map(row => row.kind)).toEqual(['大事', '小事', '小事'])
-    expect(starsFor(rows, { 'task:a': { kind: '大事', level: '挑战' } }, '2026-03')[1].level).toBe('挑战')
-    expect(starsFor(rows, {}, '2025')).toEqual([])
+    expect(achievementsFor(rows, {}, '2026').map(row => row.kind)).toEqual(['大事', '小事', '小事'])
+    expect(achievementsFor(rows, { 'task:a': { kind: '大事', level: '挑战', category: '工作' } }, '2026-03')[1].level).toBe('挑战')
+    expect(achievementsFor(rows, {}, '2025')).toEqual([])
   })
 
   it('习惯打卡跨日保留，兼容旧版，撤销只影响当天', () => {

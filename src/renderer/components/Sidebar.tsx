@@ -8,6 +8,7 @@ import { usePreferencesStore } from '../stores/preferences-store'
 import { usePixelStore } from '../pixel/pixel-store'
 import { skyModeOfHour } from '../pixel/sky-math'
 import Icon, { type IconName } from './Icon'
+import { Avatar } from '../profile/Avatar'
 
 interface SidebarProps {
   readonly page: Page
@@ -109,11 +110,14 @@ export default function Sidebar({
   const toggleLabel = pixel ? '切换白昼或星夜' : '切换深浅模式'
   return (
     <header className={layout}>
-      <button type="button" className={vertical ? 'side-brand' : 'dock-brand app-topbar-brand'}
-        title="回到今天" aria-label="回到今天" onClick={() => go('home')}>
-        <Icon name={pixel ? 'pixelCalendar' : nebula ? 'orbit' : 'book'} size={vertical ? 29 : 24} />
-        <span className="dock-brand-name">AI 日程</span>
-      </button>
+      <div className={vertical ? 'side-brand profile-brand' : 'dock-brand app-topbar-brand profile-brand'}>
+        <button type="button" className="profile-entry" title="个人主页 · 成就与回放" aria-label="个人主页"
+          data-page="profile" aria-current={page === 'profile' ? 'page' : undefined} onClick={() => go('profile')}>
+          <Avatar />
+        </button>
+        <button type="button" className="dock-brand-name" title="回到今天" aria-label="回到今天"
+          onClick={() => go('home')}>AI 日程</button>
+      </div>
       <nav id="top-nav-bar" ref={navRef} aria-label="主导航"
         className={vertical ? 'side-pages' : 'dock-nav app-topbar-nav' + (pixel ? ' pixel-panel' : indicator ? ' has-indicator' : '')}>
         {indicator && <span className="dock-indicator" aria-hidden="true"

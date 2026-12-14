@@ -15,8 +15,8 @@ def underarm():
     src=get('pose_read')
     yy,xx=np.mgrid[:CH,:CW].astype('f')
     def stroke(points):return PchipInterpolator(*zip(*points))(yy.clip(points[0][0],points[-1][0]))
-    armpit=stroke([(500,1051),(566,1043),(670,1023),(750,1014),(827,1008),
-                    (890,1006),(968,999),(1024,1009)])
+    armpit=stroke([(500,1051),(548,1080),(567,1086),(634,1075),(716,1028),(776,1018),
+                    (827,1008),(890,1006),(967,1002),(1024,1010)])
     pic=stroke([(500,1068),(555,1088),(619,1107),(711,1122),(810,1119),(910,1120),(988,1106)])
     t=clip((xx-armpit)/(1252-armpit))
     sx=pic+(1252-pic)*t
@@ -25,9 +25,10 @@ def underarm():
     hair=unpm(cv2.remap(pm(src),sx.astype('f'),sy.astype('f'),cv2.INTER_LINEAR,borderMode=cv2.BORDER_REPLICATE))
     hair[:,:,:3]=u8(hair[:,:,:3]*(1.-.21*ease(1162,1025,xx))[...,None])
     hair[:,:,3]=u8(hair[:,:,3]*ease(984,887,yy))
-    amt=ease(-.8,1.2,xx-armpit)*ease(514.,577.,yy)
+    amt=ease(-.8,1.2,xx-armpit)*ease(538.,574.,yy)
     img=unpm(u8(mix(pm(src).astype('f'),pm(hair),amt[...,None])))
-    shadow=gauss1((xx-armpit+3.)/14.)*ease(528,628,yy)
+    shadow=gauss1((xx-armpit+3.)/14.)*ease(588,715,yy)
+    img[948:,970:1025]=img[947:948,970:1025]
     img[:,:,:3]=u8(img[:,:,:3]*(1.-.28*shadow[...,None]))
     return img
 def gauss1(v):return np.exp(-v*v)
@@ -65,7 +66,12 @@ class Plates:
         p=Score(152)
         p.nib=(574.,1018.,0.,0.)
         p.tau=0.;p.lean=0.;p.dx=s.dx*.59;p.dy=s.dy*.64;p.breath=s.breath
-        return [*self.base,self.portrait.sample(s),*self.desk,self.pen.marks(p),
+        shirt=self.portrait.sample(s)
+        x,y,z=self.portrait.rest.T
+        reach=screen(k['elbow.L'])[0]-screen(k['shoulder.L'])[0]
+        spread=ease(940,1068,x)*ease(520,632,y)*ease(818,690,y)*ease(1210,1080,x)
+        shirt.pos[:,0]+=spread*reach*.22
+        return [*self.base,shirt,*self.desk,self.pen.marks(p),
                 *self.pen.shadows(p),self.pen.sample(p),self.pen.barrel(p)]
 
 POS="""#version 330

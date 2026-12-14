@@ -28,13 +28,13 @@ def desk():
 def make_yarn():
     # Original painted stitches from the uninterrupted panel on Sumi's torso.
     im=get('pose_read')[:,:,:3].copy()
-    v=im[663:943,759:838,1].astype('f')
+    v=im[633:844,789:886,1].astype('f')
     v=(v-cv2.GaussianBlur(v,(0,0),6.9))*.97
     v=np.hstack([v,v[:,::-1]]);v=np.vstack([v,v[::-1]])
-    weave=cv2.resize(np.tile(v,(1,4)),(1256,560),interpolation=cv2.INTER_CUBIC)
+    weave=cv2.resize(np.tile(v,(1,3)),(1256,844),interpolation=cv2.INTER_CUBIC)
     rng=np.random.default_rng(4983)
     weave+=rng.normal(0.,4.,weave.shape)
-    return u8(127+weave*2.1)
+    return u8(127+weave*3.05)
 
 class Shot:
     def __init__(self):
@@ -87,6 +87,11 @@ class Cel:
             self.parts[m.name]=(v,t,d,l)
         self.parts[m.name][0].write(payload)
     def render(self,shapes,background=()):
+        if shapes[0].name=='Knit':
+            arm=shapes[0].p.reshape(*shapes[0].layout,3)
+            cap=screen(arm[19].mean(0))
+            lateral=screen(arm[len(arm)//2].mean(0))[0]-cap[0]
+            self.program['yoke'].value=(float(cap[0]-11),float(cap[1]-1),float(clip(lateral/110.)))
         for m in [*shapes,*background]:self.update(m)
         ctx=self.ctx
         ctx.disable(gl.BLEND)
