@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { REVIEW_TEXT_LIMIT } from '@shared/daily-review'
 import { deliveryMessages, deliverySchema } from './delivery-model'
+import { WEBSITE_SUMMARY_PROMPT, websiteMatchesSchema, websiteSummarySchema, websiteTitleMessages } from './website-model'
 import { FOCUS_GRAPH_PROMPT, focusGraphSchema, type FocusGraph } from '@shared/focus-graph'
 import { ok, type Result } from '@shared/result'
 import { parseResultSchema } from '@shared/schemas'
@@ -238,6 +239,18 @@ export class LlmProvider implements ITextUnderstandingProvider {
   extractDeliveries(input: string | DeliveryReview) {
     // DeepSeek counts reasoning against max_tokens, which can leave no room for the JSON.
     return this.requestJson(...deliveryMessages(input), deliverySchema, { maxTokens: 2400, disableThinking: true })
+  }
+
+  async matchWebsite(keywords: string[], titles: string[]) {
+    const result = await this.requestJson(...websiteTitleMessages(keywords, titles), websiteMatchesSchema,
+      { maxTokens: 600, disableThinking: true })
+    return result.ok ? result.data.matches : undefined
+  }
+
+  async summarizeWebsite(text: string) {
+    const result = await this.requestJson(WEBSITE_SUMMARY_PROMPT, text, websiteSummarySchema,
+      { maxTokens: 650, disableThinking: true })
+    return result.ok ? result.data : undefined
   }
 
   async generateReview(system: string, input: string): Promise<Result<string>> {

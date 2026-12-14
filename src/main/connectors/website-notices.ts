@@ -1,8 +1,7 @@
 import type { WebsiteNotice, WebsiteView } from '@shared/website'
+import type { WebsiteAnalysis } from './website-ai'
 import type { WebsiteBrowser } from './website-browser'
 import { WebsiteError, type WebsiteRow, websiteUrl } from './website-rules'
-
-export type SummarizeNotice = (text: string) => Promise<{ summary: string; important: boolean } | undefined>
 
 type Source = Pick<WebsiteView, 'id' | 'url' | 'keywords' | 'details'>
 
@@ -12,7 +11,7 @@ function searchText(text: string): string {
     .replace(/的(?=通知)/g, '')
 }
 
-function match(text: string, keywords: string[]): boolean {
+export function match(text: string, keywords: string[]): boolean {
   if (!keywords.length) return true
   const normalized = searchText(text)
   return keywords.some(word => normalized.includes(searchText(word)))
@@ -36,9 +35,9 @@ export type StoredNotice = WebsiteNotice & { link: string }
 
 export async function readNotice(
   browser: WebsiteBrowser, source: Source, row: WebsiteRow,
-  summarize: SummarizeNotice | undefined, active: () => boolean
+  analysis: WebsiteAnalysis, active: () => boolean, semantic = false
 ): Promise<StoredNotice | undefined> {
-  const notice: StoredNotice = { ...row }
+  const notice: StoredNotice = { id: row.id, title: row.title, date: row.date, link: row.link }
   let body = ''
   if (source.details) {
     try {
@@ -73,15 +72,20 @@ export async function readNotice(
     }
   }
   const text = row.title + '\n' + body
-  if (!active() || !match(text, source.keywords)) return
+  if (!active()) return
+  if (!match(text, source.keywords)) {
+    if (!semantic) return
+    notice.semantic = true
+  }
   notice.deadline = deadlineOf(text)
   notice.important = /紧急|务必|逾期|重要通知|最后一天/.test(text)
   if (body) {
-    const summary = await summarize?.(text.slice(0, 4500)).catch(() => undefined)
+    const summary = await analysis.summarize(text)
     if (summary?.summary) {
       notice.summary = summary.summary.slice(0, 240)
       notice.important ||= summary.important
       notice.analyzed = true
+      if (summary.assistantSummary) notice.assistantSummary = true
     } else {
       const excerpt = body.replace(/\s+/g, ' ').trim()
       notice.summary = excerpt.slice(0, 160) + (excerpt.length > 160 ? '…' : '')
@@ -90,6 +94,7 @@ export async function readNotice(
   return notice
 }
 
-export function baseline(rows: WebsiteRow[], source: Source): StoredNotice[] {
-  return rows.filter(row => match(row.title, source.keywords)).slice(0, 3).map(row => ({ ...row, baseline: true }))
+export function baseline(rows: StoredNotice[], source: Source, screened: Record<string, boolean>): StoredNotice[] {
+  return rows.filter(row => screened[row.id] || match(row.title, source.keywords)).slice(0, 3)
+    .map(row => ({ ...row, baseline: true, semantic: screened[row.id] || undefined }))
 }

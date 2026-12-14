@@ -26,6 +26,9 @@ function setup() {
     open: vi.fn(async () => undefined), clear: vi.fn(), stop: vi.fn()
   }
   const summarize = vi.fn(async (_text: string) => ({ summary: '本机摘要', important: true }))
+  const matchWebsite = vi.fn(async (_keywords: string[], _titles: string[]) => [1])
+  const summarizeWebsite = vi.fn(async (_text: string) => ({ summary: '准备参赛材料。', important: false }))
+  const assistant = vi.fn(() => ({ matchWebsite, summarizeWebsite }))
   let saved: unknown
   const vault = {
     read: vi.fn(() => structuredClone(saved)),
@@ -34,7 +37,7 @@ function setup() {
   const ingest = vi.fn()
   const notify = vi.fn()
   function start() {
-    const service = new ConnectorService({ userDataDir: dir, website: { browser, vault, summarize }, ingest, onStationUpdate: notify })
+    const service = new ConnectorService({ userDataDir: dir, website: { browser, vault, summarize, assistant }, ingest, onStationUpdate: notify })
     cleanup.push(() => service.stop())
     service.start()
     return service
@@ -47,8 +50,100 @@ function setup() {
     await vi.waitFor(() => expect(site().checking).toBe(false))
     return site().id
   }
-  return { add, service, site, browser, list, details, notify, ingest, summarize, vault, restart: start, dir }
+  return { add, service, site, browser, list, details, notify, ingest, summarize, assistant, matchWebsite, summarizeWebsite, vault, restart: start, dir }
 }
+
+it('仅在主动开启后补充匹配，重启复用判断，新增才发提醒，关闭后停用助手', async () => {
+  const { service, site, add, list, notify, restart, assistant, matchWebsite, summarizeWebsite, browser } = setup()
+  list.links.unshift({ ...fresh, title: '挑战杯校内选拔赛' })
+  const id = await add('竞赛')
+  expect(assistant).not.toHaveBeenCalled()
+  const edit = { ...fixture, action: 'edit', id, keywords: '竞赛', useAssistant: true, details: false }
+  service.setStation({ intervalMinutes: 0, notification: 'app' })
+  expect(service.website(edit).ok).toBe(true)
+  await vi.waitFor(() => expect(site().checking).toBe(false))
+  expect(matchWebsite).toHaveBeenCalledWith(['竞赛'], ['挑战杯校内选拔赛', old.title])
+  expect(site().updates).toEqual([expect.objectContaining({ title: '挑战杯校内选拔赛', semantic: true, baseline: true })])
+  expect(service.website({ action: 'summarize', id, itemId: site().updates[0].id }).ok).toBe(false)
+  expect(notify).not.toHaveBeenCalled()
+  service.stop()
+  const again = restart()
+  await again.checkFeeds(id)
+  expect(matchWebsite).toHaveBeenCalledTimes(1)
+  list.links.unshift({ ...fresh, href: '/info/51.html', title: '创新大赛校内选拔' }, { ...fresh, href: '/info/52.html', title: '竞赛报名' })
+  await again.checkFeeds(id)
+  expect(matchWebsite).toHaveBeenLastCalledWith(['竞赛'], ['创新大赛校内选拔'])
+  expect(notify).toHaveBeenCalledWith('app', '网站有 2 条新通知')
+  expect(again.view().websites![0].updates.map(item => item.title)).toEqual(['创新大赛校内选拔', '竞赛报名', '挑战杯校内选拔赛'])
+  expect(browser.read.mock.calls.every(([, link]) => !link)).toBe(true)
+  expect(summarizeWebsite).not.toHaveBeenCalled()
+  expect(again.website({ ...edit, useAssistant: false }).ok).toBe(true)
+  await vi.waitFor(() => expect(again.view().websites![0].checking).toBe(false))
+  expect(again.view().websites![0].updates.some(item => item.baseline)).toBe(false)
+  expect(assistant).toHaveBeenCalledTimes(2)
+  expect(notify).toHaveBeenCalledTimes(1)
+})
+
+it('已有未匹配通知可按需摘要，发送纯文本节选，保留同站附件与原文截止日期', async () => {
+  const { service, site, details, matchWebsite, summarizeWebsite, summarize, notify, ingest, dir } = setup()
+  matchWebsite.mockResolvedValue([])
+  details.body += ' 联系邮箱 sample@example.org 详情 https://campus.example/path?ticket=fixture-only。'
+  details.links.push({ title: '细则.pdf', href: '/files/full.pdf' })
+  service.setStation({ intervalMinutes: 0, notification: 'app' })
+  service.website({ ...fixture, keywords: '竞赛', useAssistant: true })
+  await vi.waitFor(() => expect(site().checking).toBe(false))
+  expect(site().updates).toEqual([])
+  expect(summarizeWebsite).not.toHaveBeenCalled()
+  const id = site().id
+  const action = { action: 'summarize', id, itemId: site().recent!.notices[0].id }
+  expect(service.website({ ...action, itemId: 'e'.repeat(64) }).ok).toBe(false)
+  expect(service.website({ ...action, text: '插入文字' }).ok).toBe(false)
+  expect(service.website(action).ok).toBe(true)
+  await vi.waitFor(() => expect(site().checking).toBe(false))
+  expect(summarizeWebsite).toHaveBeenCalledTimes(1)
+  const text = summarizeWebsite.mock.calls[0]![0]
+  expect(text).toContain('附件内容')
+  expect(text).not.toMatch(/校园门户|sample|https?:|example|bupt|fixture-only|ticket|full\.pdf|\/info\//)
+  expect(summarize).not.toHaveBeenCalled()
+  await service.checkFeeds(id)
+  expect(site().recent!.notices[0]).toMatchObject({
+    assistantSummary: true, summary: '准备参赛材料。', deadline: '2026年12月20日 16:30', attachments: ['细则.pdf']
+  })
+  expect(notify).not.toHaveBeenCalled()
+  expect(ingest).not.toHaveBeenCalled()
+  expect(readFileSync(join(dir, 'connectors.json'), 'utf8')).not.toMatch(/参赛材料|校园门户|竞赛/)
+})
+
+it('新通知按语义命中后自动摘要，模型异常不影响本机关键词命中，敏感材料不传给助手', async () => {
+  const { service, site, list, details, summarizeWebsite, matchWebsite, summarize, notify } = setup()
+  service.website({ ...fixture, useAssistant: true })
+  await vi.waitFor(() => expect(site().checking).toBe(false))
+  const id = site().id
+  service.setStation({ intervalMinutes: 0, notification: 'app' })
+  details.body = '课程开放申请，请先提交资料。'
+  list.links.unshift(fresh)
+  await service.checkFeeds(id)
+  expect(site().updates[0]).toMatchObject({ semantic: true, assistantSummary: true, summary: '准备参赛材料。' })
+  expect(summarizeWebsite).toHaveBeenCalledTimes(1)
+  list.links.unshift({ ...fresh, title: '选课细则' }, { ...old, title: '其他公告' })
+  matchWebsite.mockResolvedValueOnce([9])
+  summarizeWebsite.mockRejectedValueOnce(new Error('never-display'))
+  await service.checkFeeds(id)
+  expect(site().updates[0]).toMatchObject({ title: '选课细则', summary: '本机摘要' })
+  expect(site().updates.some(n => n.title === '其他公告')).toBe(false)
+  expect(site().lastError).toBeUndefined()
+  expect(site().aiWarning).toContain('本机处理')
+  expect(JSON.stringify(site())).not.toContain('never-display')
+  details.body = '调整说明 Cookie: secret-fixture。验证码 ABCDE。'
+  list.links.unshift({ ...fresh, title: '选课调整' }, { ...old, title: '提醒 token=secret-fixture' })
+  matchWebsite.mockResolvedValue([])
+  await service.checkFeeds(id)
+  expect(site().aiWarning).toContain('登录信息')
+  expect(JSON.stringify(matchWebsite.mock.calls)).not.toContain('secret-fixture')
+  expect(summarizeWebsite).toHaveBeenCalledTimes(2)
+  expect(summarize).toHaveBeenCalledTimes(2)
+  expect(notify).toHaveBeenCalledTimes(3)
+})
 
 it('仅经用户确认修复旧版北邮地址，保留关键词、频率与编号，重启不自动打开登录窗', async () => {
   const { service, browser, add, site, restart } = setup()

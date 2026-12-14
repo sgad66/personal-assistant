@@ -18,7 +18,8 @@ function SiteForm({ site, initialUrl, disabled, submit, cancel }: {
   return <form className="station-account website-form" onSubmit={e => {
     e.preventDefault()
     const data = new FormData(e.currentTarget)
-    const fields = { name, url, confirmCampusHttp: data.has('campus'), keywords: String(data.get('keywords') ?? ''), details: data.has('details'),
+    const fields = { name, url, confirmCampusHttp: data.has('campus'), keywords: String(data.get('keywords') ?? ''),
+      details: data.has('details'), useAssistant: data.has('useAssistant'),
       intervalMinutes: Number(data.get('interval')) as WebsiteView['intervalMinutes'] }
     void submit(site ? { ...fields, action: 'edit', id: site.id } : { ...fields, action: 'add' })
       .then(ok => { if (ok) cancel() })
@@ -42,9 +43,13 @@ function SiteForm({ site, initialUrl, disabled, submit, cancel }: {
         {Object.entries(WEBSITE_INTERVALS).map(([value, text]) => <option key={value} value={value}>{text}</option>)}
       </select></label>
     </div>
+    <p>关键词用逗号分隔，匹配任一词，留空接收全部。只提醒新增的匹配通知。</p>
     <label className="website-details"><input type="checkbox" name="details" disabled={disabled} defaultChecked={site?.details ?? true}/>
-      读取新通知正文和同站 PDF、DOCX 附件，使用本机模型摘要</label>
-    <p>关键词用逗号分隔，匹配任一词，留空接收全部。已有通知可直接查看，新增匹配项会发出提醒。</p>
+      读取正文和同站 PDF、DOCX 附件，为匹配的新通知生成摘要</label>
+    <label className="website-details"><input type="checkbox" name="useAssistant" disabled={disabled} defaultChecked={site?.useAssistant ?? false}/>
+      使用助手当前的文字 AI 筛选标题和生成摘要</label>
+    <p>开启后会重筛当前列表。例如关注“竞赛”也能找出“挑战杯校内选拔赛”。</p>
+    <p>如使用云端模型，关注词、候选标题和生成摘要所需的正文及附件节选会经脱敏后发给该服务。登录凭据和原文件留在本机。关闭后仅在本机处理。</p>
     {campus ? <>
       <p>北邮门户使用 HTTP，网页和会话信息可能以明文传输。仅在 {BUPT_AUTH} 输入账号、密码或验证码。</p>
       {campusLogin && <label className="website-details"><input name="campus" required type="checkbox" disabled={disabled}/>
@@ -67,22 +72,29 @@ function deadlineInput(value?: string): string {
   return year + '-' + month + '-' + day + 'T' + hour + ':' + minute
 }
 
-function Notice({ item, open, disabled }: { item: WebsiteNotice; open: () => void; disabled: boolean }) {
+function Notice({ item, open, summarize, disabled }: {
+  item: WebsiteNotice; open: () => void; summarize?: () => void; disabled: boolean
+}) {
   const taskId = 'website-' + item.id
   const [added, setAdded] = useState(() => readAssignments().some(task => task.id === taskId))
   const [editing, setEditing] = useState(false)
   const [failed, setFailed] = useState(false)
   return <article className="website-notice">
     <button className="station-link" onClick={open} disabled={disabled}>{item.title} ↗</button>
-    {item.summary && <p>{item.analyzed ? '本机摘要' : '原文摘录'} · {item.summary}</p>}
+    {item.summary && <p>{item.assistantSummary ? '助手 AI 摘要' : item.analyzed ? '本机摘要' : '原文摘录'} · {item.summary}</p>}
     {item.deadline && <p className="website-deadline">截止时间参考 · {item.deadline}</p>}
     {!!item.attachments?.length && <p>已读附件 · {item.attachments.join('、')}</p>}
     {item.partial && <p>部分正文或附件未能读取，请打开原文核对。</p>}
     <div className="station-foot">
-      <p>{[item.date, item.important && '重要', item.baseline && '已有通知'].filter(Boolean).join(' · ')}</p>
-      {!editing && <button className="btn btn-quiet btn-sm" disabled={added} onClick={() => setEditing(true)}>
-        <Icon name={added ? 'check' : 'plus'} size={15}/>{added ? '已加入待办' : '加入待办'}
-      </button>}
+      <p>{[item.date, item.important && '重要', item.semantic && 'AI 匹配', item.baseline && '已有通知'].filter(Boolean).join(' · ')}</p>
+      {!editing && <div className="station-actions">
+        {summarize && !item.assistantSummary && <button className="btn btn-quiet btn-sm" disabled={disabled} onClick={summarize}>
+          <Icon name="spark" size={15}/>AI 摘要
+        </button>}
+        <button className="btn btn-quiet btn-sm" disabled={added} onClick={() => setEditing(true)}>
+          <Icon name={added ? 'check' : 'plus'} size={15}/>{added ? '已加入待办' : '加入待办'}
+        </button>
+      </div>}
     </div>
     {editing && <form className="station-fields" onSubmit={event => {
       event.preventDefault()
@@ -116,6 +128,11 @@ function Site({ site, disabled, submit, check }: {
     !site.lastSyncAt && !site.requiresLogin && session === 'none'
   const [expanded, setExpanded] = useState(false)
   const busy = disabled || checking || browsing
+  const toggleForm = () => setPanel(panel === 'edit' || panel === 'campus' ? undefined : 'edit')
+  const renderNotice = (item: WebsiteNotice) => <Notice key={item.id} item={item} disabled={busy}
+    open={() => submit({ action: 'open', id, itemId: item.id })}
+    summarize={site.useAssistant && site.details && !site.requiresLogin
+      ? () => submit({ action: 'summarize', id, itemId: item.id }) : undefined}/>
   const status = browsing ? '窗口已打开' : checking ? '正在检查…' : site.requiresLogin ? '待登录' :
     site.lastError ? '检查失败' : site.intervalMinutes ? '监听中' : ''
   return <section className="station-account website-source" aria-label={site.name}>
@@ -128,7 +145,7 @@ function Site({ site, disabled, submit, check }: {
         </button>
         <button className="btn btn-quiet btn-sm" disabled={busy} onClick={check}><Icon name="refresh" size={16}/>检查网站</button>
         <button className="icon-button" title="编辑网站" aria-label={'编辑网站 ' + site.name} disabled={busy}
-          onClick={() => setPanel(panel === 'edit' || panel === 'campus' ? undefined : 'edit')}><Icon name="pencil" size={16}/></button>
+          onClick={toggleForm}><Icon name="pencil" size={16}/></button>
         <button className="icon-button" title="移除网站" aria-label={'移除网站 ' + site.name} disabled={disabled}
           onClick={() => setPanel('remove')}><Icon name="trash" size={16}/></button>
       </div>
@@ -141,7 +158,11 @@ function Site({ site, disabled, submit, check }: {
       {session !== 'none' && <p>{session === 'saved' ? '登录状态已在本机加密保存' : '登录仅在此次运行期间保留，重启后可能需要重新登录'}</p>}
       {(session !== 'none' || site.requiresLogin || browsing) && <button className="btn btn-sm btn-quiet" disabled={disabled}
         onClick={() => setPanel('clear')}>清除本机登录</button>}
+      <button className="btn btn-sm btn-quiet" disabled={busy} onClick={toggleForm} aria-expanded={panel === 'edit' || panel === 'campus'}>
+        <Icon name="spark" size={15}/>{site.useAssistant ? '助手 AI 已开启' : '设置助手 AI'}
+      </button>
     </div>
+    {site.useAssistant && site.aiWarning && !checking && !browsing && <p role="status">{site.aiWarning}</p>}
     {browsing ? <p role="status">{session !== 'none' && !site.requiresLogin ? '网站窗口打开期间暂停监听，请关闭网站窗口以继续。' :
       '请核对窗口顶部的域名。登录完成后关闭网站窗口，助手会重新检查列表。'}</p>
       : site.lastError && !checking && <p role="alert">{site.lastError}</p>}
@@ -160,11 +181,9 @@ function Site({ site, disabled, submit, check }: {
     {!updates.length && site.lastSyncAt && <p>暂无匹配的通知。</p>}
     {!updates.length && !!recent?.notices.length && <>
       <p>最近读取的通知</p>
-      {recent.notices.map(item => <Notice key={item.id} item={item} disabled={busy}
-        open={() => submit({ action: 'open', id, itemId: item.id })}/>)}
+      {recent.notices.map(renderNotice)}
     </>}
-    {(expanded ? updates : updates.slice(0, 3)).map(item => <Notice key={item.id} item={item} disabled={busy}
-      open={() => submit({ action: 'open', id, itemId: item.id })}/>)}
+    {(expanded ? updates : updates.slice(0, 3)).map(renderNotice)}
     {updates.length > 3 && <button className="btn btn-sm btn-quiet" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
       {expanded ? '收起通知' : '查看最近 ' + updates.length + ' 条通知'}</button>}
   </section>

@@ -21,13 +21,14 @@ export interface WebsiteSettings {
   keywords: string
   intervalMinutes: keyof typeof WEBSITE_INTERVALS
   details: boolean
+  useAssistant?: boolean
 }
 
 export type WebsiteAction =
   | ({ action: 'add'; url: string; confirmCampusHttp?: boolean } & WebsiteSettings)
   | ({ action: 'edit'; id: string; url?: string; confirmCampusHttp?: boolean } & WebsiteSettings)
   | { action: 'login' | 'clear' | 'remove'; id: string }
-  | { action: 'open'; id: string; itemId: string }
+  | { action: 'open' | 'summarize'; id: string; itemId: string }
 
 export interface WebsiteNotice {
   id: string
@@ -38,6 +39,8 @@ export interface WebsiteNotice {
   deadline?: string
   attachments?: string[]
   analyzed?: boolean
+  assistantSummary?: boolean
+  semantic?: boolean
   partial?: boolean
   baseline?: boolean
 }
@@ -50,6 +53,7 @@ export interface WebsiteView extends Omit<WebsiteSettings, 'keywords'> {
   recent?: { count: number; notices: WebsiteNotice[] }
   lastSyncAt?: number
   lastError?: string
+  aiWarning?: string
   requiresLogin?: boolean
   session: 'none' | 'memory' | 'saved'
   checking: boolean

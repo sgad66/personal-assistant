@@ -52,6 +52,8 @@ export interface ParseCallOptions {
 }
 
 export interface ITextUnderstandingProvider {
+  matchWebsite?(keywords: string[], titles: string[]): Promise<number[] | undefined>
+  summarizeWebsite?(text: string): Promise<{ summary: string; important: boolean } | undefined>
   generateFocusGraph?(input: string): Promise<Result<FocusGraph>>
   generateReview?(system: string, input: string): Promise<Result<string>>
   extractDeliveries?(input: string | DeliveryReview): Promise<Result<DeliveryOutput>>

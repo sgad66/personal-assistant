@@ -2,6 +2,8 @@
 
 ## 最新检查点
 
+- 2026-12-14 15:35 北京时间 · 网站 AI，personal-assistant-main / main / f68e27e（起点 f68e27e，含并行关键词筛选）。WS-AI1–2 已落盘，路径见架构及决定 WS-AI。首轮类型、构建及原有定向 33 项通过。WS-AI3 新增用例首轮出现模拟数据同时命中正文及模拟网络拦截错用全局 fetch，已修正样本与 Electron net.fetch，准备重跑 npm run typecheck、npm test -- website、npm run e2e -- tests/e2e/website-monitor.spec.ts，%TEMP%/pa-web-ai-2e0fbb4 查 type2、unit3、desktop2.txt 及 .exit。未用真实账号。本轮未手动提交或推送。
+
 - 2026-12-14 15:19 北京时间 · 北邮通知筛选，personal-assistant-main / main / 2e0fbb4，基准 189f035。保留并行合并及其记录。网站监听代码、对应单元及桌面用例、README 与 WS 筛选决定已落盘。验收为现有订阅可重新匹配整句，未命中也可核对读取量和近期标题，已有通知不触发新提醒。`npm run typecheck`、`npm run build`、`npm test -- --no-cache website monitor-station`（21 项）、独立 jsdom 界面核验和 `git diff --check` 通过。桌面用例在共享及本地 Electron 中均在启动阶段退出，未验证桌面认证或真实校园会话。全量禁缓存 1169 项通过，19 项失败含回环 HTTP 被拒。无在途操作，本轮未手动提交或推送。下次真实验收从退出并重启助手、关闭门户窗口后点击原订阅「检查网站」开始。
 
 - 2026-12-14 15:17 北京时间 · 双功能合并，personal-assistant-main / main / 2e0fbb4（起点 230a368）。INT-1–3 已完成，189f035 合入 18b3ef8，2e0fbb4 合入 dd14409，两分支均已通过 git merge-base --is-ancestor 核验。入口见架构「日程与待办辅助功能」，新增跨功能旧确认卡保护测试。类型、构建、全量 1187 项和 diff --check 通过，桌面 7/8 含两个功能均通过，UI-N2 与原版对照相同。见 %TEMP%/pa-integrate-230a368/{type2,build2,all2,desktop2,baseline}.txt。无本任务在途或阻塞。保留并行网站筛选和原工作区，两个合并已在本地提交，未手动推送。

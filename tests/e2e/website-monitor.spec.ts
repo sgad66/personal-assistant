@@ -217,6 +217,51 @@ test('网站监听 · 手动认证、加密恢复、列表变化、待办和清�
           const dir = join(path, readdirSync(path)[0]!)
           expect(readdirSync(dir)).toHaveLength(2)
           for (const file of readdirSync(dir)) expect(readFileSync(join(dir, file)).includes('fixture-on-device')).toBe(false)
+
+          // Connect a synthetic text provider through the same settings path as the assistant.
+          await app.evaluate(({ net }) => {
+            const requests: string[] = []
+            Object.assign(globalThis, { websiteRequests: requests })
+            const original = net.fetch.bind(net)
+            net.fetch = async (input, init) => {
+              if (!String(input).startsWith('https://model.example/')) return original(input, init)
+              const body = String(init?.body)
+              requests.push(body)
+              const result = body.includes('matches') ? { matches: [1] } : { summary: '请准备参赛材料并按时报名。', important: true }
+              return Response.json({ choices: [{ message: { content: JSON.stringify(result) } }] })
+            }
+          })
+          const setModel = (model: string) => page.evaluate(async model => {
+            const { pa } = globalThis as typeof globalThis & { pa: PaBridge }
+            const saved = await pa.app.setAiConfig({
+              baseUrl: 'https://model.example/v1', model, apiKey: 'test-only', visionModel: 'vision', asrModel: 'asr'
+            })
+            return saved.ok
+          }, model)
+          expect(await setModel('title-test')).toBe(true)
+          await button('设置助手 AI').click()
+          const useAI = sites.getByRole('checkbox', { name: /助手当前的文字 AI/ })
+          await expect(useAI).not.toBeChecked()
+          await sites.getByLabel('关注关键词').fill('赛事')
+          await useAI.check()
+          await button('保存设置').click()
+          await expect(sites.getByText(/AI 匹配.*已有通知/)).toBeVisible()
+          expect(await setModel('summary-test')).toBe(true)
+          await button('AI 摘要').click()
+          await expect(sites.getByText('助手 AI 摘要 · 请准备参赛材料并按时报名。')).toBeVisible()
+          await button('检查网站').click()
+          await expect(button('检查网站')).toBeEnabled()
+          await expect(sites.getByText(/助手 AI 摘要/)).toBeVisible()
+          const requests = await app.evaluate(() => (globalThis as typeof globalThis & { websiteRequests: string[] }).websiteRequests)
+          expect(requests.map(body => JSON.parse(body).model)).toEqual(['title-test', 'summary-test'])
+          expect(requests.join('')).not.toMatch(/fixture-on-device|campus\.example|示例校园门户|test-only|list\.jsp|https?:|cookie/i)
+          await shot('website-ai')
+          await button('助手 AI 已开启').click()
+          await useAI.uncheck()
+          await sites.getByLabel('关注关键词').fill('竞赛，选课')
+          await button('保存设置').click()
+          await expect(button('设置助手 AI')).toBeEnabled()
+          await expect(button('AI 摘要')).toHaveCount(0)
         } else {
           await expect(sites.getByText('上期竞赛通知', { exact: false })).toBeVisible()
           await app.evaluate(() => { (globalThis as typeof globalThis & { campusFixture: { updated: boolean } }).campusFixture.updated = true })

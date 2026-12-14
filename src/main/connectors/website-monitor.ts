@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import { BUPT_PORTAL, type WebsiteView } from '@shared/website'
+import { WebsiteAnalysis, type SummarizeNotice, type WebsiteAssistant } from './website-ai'
 import type { WebsiteBrowser } from './website-browser'
-import { baseline, readNotice, type StoredNotice, type SummarizeNotice } from './website-notices'
+import { baseline, match, readNotice, type StoredNotice } from './website-notices'
 import { WebsiteError, websiteRows, websiteUrl } from './website-rules'
 import type { WebsiteVault } from './website-vault'
 
@@ -11,13 +12,13 @@ const settings = {
   confirmCampusHttp: z.boolean().optional(),
   name: z.string().trim().max(80), keywords: z.string().trim().max(300),
   intervalMinutes: z.union([z.literal(0), z.literal(5), z.literal(15), z.literal(60), z.literal(1440)]),
-  details: z.boolean()
+  details: z.boolean(), useAssistant: z.boolean().optional()
 }
 const actionSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('add'), url: z.string().trim().max(2048), ...settings }).strict(),
   z.object({ action: z.literal('edit'), id, url: z.string().trim().max(2048).optional(), ...settings }).strict(),
   z.object({ action: z.literal('login'), id }).strict(),
-  z.object({ action: z.literal('open'), id, itemId: z.string().regex(/^[0-9a-f]{64}$/) }).strict(),
+  z.object({ action: z.enum(['open', 'summarize']), id, itemId: z.string().regex(/^[0-9a-f]{64}$/) }).strict(),
   z.object({ action: z.literal('clear'), id }).strict(),
   z.object({ action: z.literal('remove'), id }).strict()
 ])
@@ -26,6 +27,7 @@ interface Site extends Omit<WebsiteView, 'updates' | 'recent' | 'checking' | 'br
   updates: StoredNotice[]
   recent?: { count: number; notices: StoredNotice[] }
   seen: string[]
+  screened?: Record<string, boolean>
   lastAttempt?: number
 }
 
@@ -33,6 +35,7 @@ export interface WebsiteRuntime {
   browser: WebsiteBrowser
   vault: Pick<WebsiteVault, 'read' | 'write'>
   summarize?: SummarizeNotice
+  assistant?: WebsiteAssistant
 }
 
 interface Events {
@@ -78,8 +81,8 @@ export class WebsiteMonitor {
 
   view(): WebsiteView[] {
     const publicNotices = (notices: StoredNotice[]) => notices.map(({ link: _link, ...notice }) => notice)
-    return this.sites.map(({ id, url, name, intervalMinutes, keywords, details, lastError, lastSyncAt, session, requiresLogin, updates, recent }) => ({
-      id, url, name, intervalMinutes, keywords, details, lastError, lastSyncAt, session, requiresLogin,
+    return this.sites.map(({ id, url, name, intervalMinutes, keywords, details, useAssistant, aiWarning, lastError, lastSyncAt, session, requiresLogin, updates, recent }) => ({
+      id, url, name, intervalMinutes, keywords, details, useAssistant, aiWarning, lastError, lastSyncAt, session, requiresLogin,
       checking: this.checks.has(id), browsing: this.windows.has(id),
       updates: publicNotices(updates),
       recent: recent && { count: recent.count, notices: publicNotices(recent.notices) }
@@ -110,14 +113,19 @@ export class WebsiteMonitor {
       if (this.sites.some(site => site !== existing && site.url === url)) return fail('已添加该网址，请直接编辑现有网站。')
       const keywords = [...new Set(data.keywords.split(/[,，、;；\n]/).map(word => word.trim()).filter(Boolean))]
       if (keywords.length > 20) return fail('最多设置 20 个关键词。')
-      const fields = { url, keywords, name: data.name || new URL(url).hostname, intervalMinutes: data.intervalMinutes, details: data.details }
+      const useAssistant = data.useAssistant === true
+      const fields = { url, keywords, name: data.name || new URL(url).hostname, intervalMinutes: data.intervalMinutes, details: data.details, useAssistant }
       if (existing && url === existing.url) {
-        const changedKeywords = existing.keywords.join('\n') !== keywords.join('\n')
+        const rescreen = existing.keywords.join('\n') !== keywords.join('\n') || !!existing.useAssistant !== useAssistant
+        if (rescreen) {
+          delete existing.screened
+          delete existing.aiWarning
+        }
         Object.assign(existing, fields)
         this.save()
-        if (changedKeywords && !existing.requiresLogin) {
+        if (rescreen && !existing.requiresLogin) {
           void this.run([existing])
-          return ok('已更新关键词，正在重新检查通知列表。')
+          return ok('已更新筛选设置，正在重新检查通知列表。')
         }
         return ok('已更新网站设置。')
       }
@@ -161,11 +169,19 @@ export class WebsiteMonitor {
       return ok(data.action === 'remove' ? '已移除网站和本机登录。' : '已清除该网站的本机登录。')
     }
     if (this.busy(site)) return fail(new WebsiteError('busy').message)
-    const link = data.action === 'open' ?
-      (site.updates.find(item => item.id === data.itemId) ?? site.recent?.notices.find(item => item.id === data.itemId))?.link : undefined
-    if (data.action === 'open' && !link) return fail('没有找到这条通知。')
-    void this.browse(site, link)
-    return ok(link ? '已请求打开原文。' : '请核对窗口顶部的域名，完成登录后关闭窗口，助手会自动检查。')
+    if (data.action === 'login') {
+      void this.browse(site)
+      return ok('请核对窗口顶部的域名，完成登录后关闭窗口，助手会自动检查。')
+    }
+    const notice = site.updates.find(item => item.id === data.itemId) ?? site.recent?.notices.find(item => item.id === data.itemId)
+    if (!notice) return fail('没有找到这条通知。')
+    if (data.action === 'summarize') {
+      if (!site.useAssistant || !site.details || site.requiresLogin) return fail('请先完成登录并开启助手 AI 和正文读取。')
+      void this.run([site], { summarize: notice })
+      return ok('正在生成通知摘要。')
+    }
+    void this.browse(site, notice.link)
+    return ok('已请求打开原文。')
   }
 
   private busy(site: Site) {
@@ -182,7 +198,7 @@ export class WebsiteMonitor {
     try {
       await this.runtime.browser.open(site, link)
       this.windows.delete(site.id)
-      if (!link && this.active(site)) await this.run([site], true)
+      if (!link && this.active(site)) await this.run([site], { login: true })
     } catch (error) {
       if (this.active(site)) {
         const failure = this.error(error)
@@ -202,10 +218,12 @@ export class WebsiteMonitor {
   }
 
   check(sourceId: unknown, changes: string[]): Promise<number> {
-    return this.run(this.sites.filter(site => sourceId === undefined || site.id === sourceId), false, changes)
+    return this.run(this.sites.filter(site => sourceId === undefined || site.id === sourceId), { batch: changes })
   }
 
-  private async run(sites: Site[], login = false, batch?: string[]): Promise<number> {
+  private async run(sites: Site[], { login = false, batch, summarize }: {
+    login?: boolean; batch?: string[]; summarize?: StoredNotice
+  } = {}): Promise<number> {
     let failed = 0
     const changes = batch ?? []
     for (const site of sites) {
@@ -214,7 +232,17 @@ export class WebsiteMonitor {
       this.checks.add(site.id)
       this.events.changed()
       try {
-        const count = await this.sync(site, login)
+        const analysis = new WebsiteAnalysis(this.runtime.summarize,
+          site.useAssistant === true ? this.runtime.assistant : undefined, () => this.active(site))
+        if (summarize) {
+          const result = await readNotice(this.runtime.browser, { ...site, keywords: [] }, summarize, analysis, () => this.active(site))
+          if (this.active(site) && result) {
+            Object.assign(summarize, result)
+            site.aiWarning = analysis.warning
+          }
+          continue
+        }
+        const count = await this.sync(site, login, analysis)
         if (count && this.active(site)) changes.push('网站有 ' + count + ' 条新通知')
       } catch (error) {
         if (!this.active(site)) continue
@@ -228,7 +256,7 @@ export class WebsiteMonitor {
       } finally {
         this.checks.delete(site.id)
         if (this.active(site)) {
-          site.lastAttempt = this.events.clock()
+          if (!summarize) site.lastAttempt = this.events.clock()
           this.save()
         } else if (!this.stopped) {
           this.events.changed()
@@ -243,8 +271,8 @@ export class WebsiteMonitor {
     return err instanceof WebsiteError ? err : new WebsiteError('network')
   }
 
-  private async sync(site: Site, login: boolean): Promise<number> {
-    const { browser, summarize } = this.runtime
+  private async sync(site: Site, login: boolean, analysis: WebsiteAnalysis): Promise<number> {
+    const { browser } = this.runtime
     const rows = websiteRows(await browser.read(site), site.url)
     const active = () => this.active(site)
     if (!active()) return 0
@@ -252,11 +280,12 @@ export class WebsiteMonitor {
     const seen = new Set(site.seen)
     const fresh = rows.filter(row => !seen.has(row.id))
     const batch = first ? rows : fresh.slice(0, site.details ? 5 : 100)
+    const screened = await analysis.screen(site.keywords, rows.filter(row => !match(row.title, site.keywords)), site.screened)
     const next: StoredNotice[] = []
     if (!first) {
       for (const row of batch) {
         if (!active()) return 0
-        const notice = await readNotice(browser, site, row, summarize, active)
+        const notice = await readNotice(browser, site, row, analysis, active, screened[row.id])
         if (notice) next.push(notice)
       }
     }
@@ -265,9 +294,13 @@ export class WebsiteMonitor {
     if (!active()) return 0
     const updates = [...next, ...site.updates.filter(notice => !notice.baseline)]
     const published = new Set(updates.map(notice => notice.id))
-    const existingRows = rows.filter(row => (first || seen.has(row.id)) && !published.has(row.id))
-    site.updates = [...updates, ...baseline(existingRows, site)].slice(0, 20)
-    site.recent = { count: rows.length, notices: rows.slice(0, 3) }
+    const previous = [...site.updates, ...site.recent?.notices ?? []]
+    const current = rows.map(row => previous.find(item => item.id === row.id && item.summary) ?? row)
+    const existingRows = current.filter(row => (first || seen.has(row.id)) && !published.has(row.id))
+    site.updates = [...updates, ...baseline(existingRows, site, screened)].slice(0, 20)
+    site.recent = { count: rows.length, notices: current.slice(0, 3) }
+    site.screened = site.useAssistant ? screened : undefined
+    site.aiWarning = analysis.warning
     site.seen = [...batch.map(row => row.id), ...site.seen].slice(0, 500)
     site.lastSyncAt = this.events.clock()
     delete site.requiresLogin
