@@ -6,6 +6,7 @@ import {
   goalCreateInputSchema,
   goalIdSchema,
   goalStatusActionSchema,
+  goalStepRequestSchema,
   memoryCreateInputSchema,
   memoryIdSchema,
   memoryUpdateInputSchema,
@@ -127,6 +128,8 @@ export class MobileApi {
         return this.goalCreate(body)
       case '/api/v1/goals/status':
         return this.goalStatus(body)
+      case '/api/v1/goals/step':
+        return this.goalStep(body)
       case '/api/v1/goals/delete':
         return this.goalDelete(body)
       case '/api/v1/goals/run':
@@ -372,6 +375,18 @@ export class MobileApi {
     const result = this.ctx.goals.setStatus(parsed.data)
     if (!result.ok) {
       return apiError(404, errorText(result.error.code))
+    }
+    return { status: 200, body: result.data }
+  }
+
+  private goalStep(body: Record<string, unknown>): SyncHttpResponse {
+    const parsed = goalStepRequestSchema.safeParse(body)
+    if (!parsed.success) {
+      return apiError(400, '目标步骤参数有误')
+    }
+    const result = this.ctx.goals.setStep(parsed.data)
+    if (!result.ok) {
+      return apiError(400, errorText(result.error.code))
     }
     return { status: 200, body: result.data }
   }

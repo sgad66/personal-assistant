@@ -2427,6 +2427,13 @@ function bootstrapApp(): void {
     }
   })
 
+  const unbindSyncChanged = syncRuntime.onStateChanged((state) => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send(IPC_CHANNELS.syncChanged, state)
+    }
+  })
+  app.once('before-quit', unbindSyncChanged)
+
   ctx.events.on('local-records-reset', () => {
     if (miniWindow && !miniWindow.isDestroyed()) {
       void miniWindow.webContents

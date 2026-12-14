@@ -330,7 +330,16 @@ const api: PaBridge = {
       ipcRenderer.invoke(IPC_CHANNELS.syncSetEnabled, enabled) as Promise<SyncStateView>,
     beginPairing: () => ipcRenderer.invoke(IPC_CHANNELS.syncBeginPairing) as Promise<SyncPairingChallengeView>,
     revokeDevice: (deviceId: string) =>
-      ipcRenderer.invoke(IPC_CHANNELS.syncRevokeDevice, { deviceId }) as Promise<SyncStateView>
+      ipcRenderer.invoke(IPC_CHANNELS.syncRevokeDevice, { deviceId }) as Promise<SyncStateView>,
+    setWanEnabled: (enabled: boolean) =>
+      ipcRenderer.invoke(IPC_CHANNELS.syncSetWanEnabled, enabled) as Promise<SyncStateView>,
+    rotateWanCode: () => ipcRenderer.invoke(IPC_CHANNELS.syncRotateWanCode) as Promise<SyncStateView>,
+    setWanCode: (code: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.syncSetWanCode, { code }) as Promise<SyncStateView>,
+    sendWanMessage: (text: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.syncSendWanMessage, { text }) as Promise<SyncStateView>,
+    onChanged: (callback: (state: SyncStateView) => void) =>
+      subscribe<SyncStateView>(IPC_CHANNELS.syncChanged, callback)
   },
   web: {
     currentWeather: () => ipcRenderer.invoke(IPC_CHANNELS.webCurrentWeather),

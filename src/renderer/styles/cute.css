@@ -1130,6 +1130,106 @@ dialog.drawer-layer .drawer-actions .btn:disabled { opacity: .55; }
   color: var(--muted);
 }
 
+.wan-code-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.wan-code-input {
+  width: 150px;
+  padding: 5px 10px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 12.5px;
+}
+
+.wan-online-pill {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  background: rgba(5, 150, 105, 0.12);
+  color: #059669;
+}
+
+.wan-chat-box {
+  margin-top: 14px;
+  padding: 12px;
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.wan-chat-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13px;
+}
+
+.wan-chat-head span {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.wan-chat-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.wan-chat-item {
+  padding: 8px 10px;
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  font-size: 13px;
+}
+
+.wan-chat-item.is-self {
+  border-color: rgba(37, 99, 235, 0.28);
+}
+
+.wan-chat-meta {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  color: var(--muted);
+  margin-bottom: 4px;
+}
+
+.wan-chat-item p {
+  margin: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.wan-chat-compose {
+  display: flex;
+  gap: 8px;
+}
+
+.wan-chat-compose input {
+  flex: 1;
+  min-width: 0;
+  padding: 7px 10px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 13px;
+}
+
 /* Desktop Monitor & Scheduled Check-in */
 .monitor-controls {
   display: inline-flex;

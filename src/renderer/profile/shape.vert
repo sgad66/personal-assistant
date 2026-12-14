@@ -5,7 +5,7 @@ layout(location=1) in vec3 normal;
 layout(location=2) in vec4 record;
 layout(location=3) in vec2 uv;
 uniform mat3 rotation;
-uniform vec2 scale, formation;
+uniform vec2 scale;
 uniform float time, growth, count, folds, selected, burst, reveal;
 uniform vec2 pointer;
 out vec3 P, N;
@@ -32,13 +32,7 @@ void main() {
     p.z += p.x * (folds - 1.) * .43;
     p.z += .022 * motion + burst * .045 * sin(12.*p.x + 6.*p.z + 3.*time);
     p *= 1. + .017 * sin(time * 1.2 + p.x * 2.) + burst * .055;
-    if (index >= 0.) {
-      float emerge = smoothstep(0., .67, age - .33 * uv.x);
-      p *= emerge;
-      if (part == 0.) p += normal * (.006 * record.w * fresh);
-      if (selected == index) p *= 1. + .09 * reveal;
-    }
-    p *= part == 7. ? formation.x : formation.y;
+    if (index >= 0. && selected == index) p *= 1. + .09 * reveal;
   }
   P = rotation * p;
   N = rotation * normal;

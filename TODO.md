@@ -4,9 +4,7 @@
 
 | 编号 | 状态与依据 | 下次处理入口及验收条件 |
 | --- | --- | --- |
-| AT-L1 | 金属生命会话 · 进行中 | `renderer/profile/{mesh,morph,renderer,shape.vert}`。球面出液、颈部拉细、液滴绕行成带，球体缩小，点选和回放跟随。 |
-| AT-L2 | 金属生命会话 · 待 L1 | `renderer/profile/Exhibit.tsx` 和 `styles/profile.css`。三视图共用网格，平滑分组与按时间排列，连点改向不跳变。 |
-| AT-L3 | 金属生命会话 · 待 L1、L2 | `tests/unit/profile-art.spec.ts`、`tests/e2e/profile.spec.ts` 和隔离预览。检查流体中间帧、视图往返、点选、减弱动态及窄窗。 |
+| AT-L3 | 金属生命会话 · 已接入 L1、L2，验证中 | `tests/unit/profile-art.spec.ts`、`tests/e2e/profile.spec.ts` 和隔离预览。检查流体中间帧、视图往返、点选、减弱动态及窄窗。 |
 | SCAN-5 | 待可启动 Electron 的环境 | 用隔离资料运行 `npm run e2e -- tests/e2e/desktop.spec.ts -g 桌面识别 --trace=off`，复核窄窗和旧误报删除。当前 Electron 启动即退出 0x80000003。 |
 | WS-T3 | 同站多主题 · 待可启动 Electron 的环境 | 独立资料下运行 `npm run e2e -- tests/e2e/website-monitor.spec.ts tests/e2e/monitor-station.spec.ts --trace=off` 核对登录、重启和窄窗。当前 Electron 加载前即退出，单跑版本命令同为 0x80000003。 |
 | UI-N2 | 在合并前 230a368 和合并版复现 | `tests/e2e/desktop.spec.ts` 的「从选中周」用例在 374×349 下小窗入口只显示约 29%。核查 `profile-nav.css`、`topbar-layout.css`，确保工具区完整可见。 |

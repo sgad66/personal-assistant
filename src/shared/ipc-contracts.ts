@@ -25,6 +25,7 @@ import type {
   WeekView
 } from './domain/types'
 import type { TrustedDeviceDto } from './sync/protocol'
+import type { WanSyncStateView } from './sync/wan-protocol'
 import type { FocusGraph } from './focus-graph'
 import type {
   DesktopMonitorSettings,
@@ -279,6 +280,11 @@ export const IPC_CHANNELS = {
   syncSetEnabled: 'sync:set-enabled',
   syncBeginPairing: 'sync:begin-pairing',
   syncRevokeDevice: 'sync:revoke-device',
+  syncSetWanEnabled: 'sync:set-wan-enabled',
+  syncRotateWanCode: 'sync:rotate-wan-code',
+  syncSetWanCode: 'sync:set-wan-code',
+  syncSendWanMessage: 'sync:send-wan-message',
+  syncChanged: 'event:sync-changed',
   conversationChanged: 'event:conversation-changed',
   monitorGetState: 'monitor:get-state',
   monitorUpdateSettings: 'monitor:update-settings',
@@ -742,6 +748,7 @@ export interface SyncStateView {
   readonly addresses: readonly string[]
   readonly devices: readonly TrustedDeviceDto[]
   readonly lastError?: string
+  readonly wan?: WanSyncStateView
 }
 
 export interface SyncPairingChallengeView {
@@ -1110,6 +1117,11 @@ export interface PaBridge {
     setEnabled(enabled: boolean): Promise<SyncStateView>
     beginPairing(): Promise<SyncPairingChallengeView>
     revokeDevice(deviceId: string): Promise<SyncStateView>
+    setWanEnabled(enabled: boolean): Promise<SyncStateView>
+    rotateWanCode(): Promise<SyncStateView>
+    setWanCode(code: string): Promise<SyncStateView>
+    sendWanMessage(text: string): Promise<SyncStateView>
+    onChanged(callback: (state: SyncStateView) => void): () => void
   }
   localAi: {
     getStatus(): Promise<LocalAiStatusView>

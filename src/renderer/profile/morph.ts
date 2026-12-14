@@ -14,6 +14,13 @@ function ease(a: number, b: number, t: number) {
 export const seedPhase = .19
 const silverLead = .15
 export const firstRecord = mix(seedPhase, 1, silverLead)
+
+// Overlap successive drops so even a long history has time to stretch into bands.
+export function streamAge(index: number, count: number, flow: number) {
+  const spacing = .61 / count
+  return clamp((flow - silverLead - spacing * index) / (1 - silverLead - .61 + spacing))
+}
+
 export function formationAt(t: number) {
   const flow = clamp((t - seedPhase) / (1 - seedPhase))
   return {
@@ -25,13 +32,17 @@ export function formationAt(t: number) {
 
 export function poseAt(mode: Mode, t: number): MorphPose {
   const { flow, nucleus } = formationAt(mode === '实体' ? t : 1)
-  return { flow, nucleus, anatomy: Number(mode === '解剖'), timeline: Number(mode === '时间') }
+  return {
+    flow, nucleus, anatomy: Number(mode === '解剖'), timeline: Number(mode === '时间'),
+    trace: Number(mode === '时间' || (mode === '解剖' && t < 1))
+  }
 }
 
 export function blendPose(from: MorphPose, to: MorphPose, t: number): MorphPose {
   return {
     flow: mix(from.flow, to.flow, t), nucleus: mix(from.nucleus, to.nucleus, t),
-    anatomy: mix(from.anatomy, to.anatomy, t), timeline: mix(from.timeline, to.timeline, t)
+    anatomy: mix(from.anatomy, to.anatomy, t), timeline: mix(from.timeline, to.timeline, t),
+    trace: mix(from.trace, to.trace, t)
   }
 }
 
@@ -78,7 +89,7 @@ export function morphMesh(rows: readonly Achievement[], pending: readonly { id: 
       (goal ? .032 : .073 + .032 * level) * min(1, sqrt(11 / max(broad, 1)))
     const tilt = (twist - .5) * (fine ? 1.7 : 1.25)
     const ct = cos(tilt), st = sin(tilt)
-    const drop = shell ? .091 : fine ? .015 * size : max(.028, width * .58)
+    const drop = shell ? .096 : fine ? .016 * size : max(.028, width * .6)
     let age = 1, reach = 1, release = 1, orbit = 1, flatten = 1, source = 0
     const path = (u: number): Point => {
       // A short radial jet curves tangentially, then sweeps out its own orbit.
@@ -109,11 +120,13 @@ export function morphMesh(rows: readonly Achievement[], pending: readonly { id: 
         w = width * envelope * (fine ? 1 : 1 + .21 * sin(4 * PI * u + start))
         depth = fine ? w : w * (.19 + .095 * sin(tau * u + random))
         if (flatten < 1) {
-          const head = Math.exp(-(((u - .78) / .22) ** 2))
-          const neck = Math.exp(-(((u - .21) / .14) ** 2))
-          const pinch = ease(.09, .24, age) * (1 - release)
-          const fluid = drop * ease(0, .14, age) * sqrt(sin(PI * u)) *
-            (.58 + .99 * head) * (1 - .94 * neck * pinch) * (1 - .47 * orbit)
+          // Keep a rounded cap on the advancing tip. Surface tension draws
+          // the tapered tail back into the drop as its neck breaks away.
+          const neck = mix(.46, .055, ease(.08, .24, age))
+          const attached = u >= 2/3 ? sqrt(max(0, 1 - (3 * u - 2) ** 2))
+            : ease(0, .11, u) * mix(neck, 1, ease(.22, 2/3, u))
+          const detached = 2 * sqrt(u * (1 - u))
+          const fluid = drop * reach * mix(attached, detached, release) * (1 - .59 * ease(.28, .74, age))
           w = mix(fluid, w, flatten)
           depth = mix(fluid, depth, flatten)
         }
@@ -121,6 +134,8 @@ export function morphMesh(rows: readonly Achievement[], pending: readonly { id: 
       }
       const s = cos(tau * v) * w, q = sin(tau * v) * depth
       const a = s * cos(turn) - q * sin(turn), b = s * sin(turn) + q * cos(turn)
+      return [center[0] + a * sideways[0] + b * up[0], center[1] + a * sideways[1] + b * up[1],
+        center[2] + a * sideways[2] + b * up[2]]
     }
     mesh.grid(n, m, !row ? shell ? 'core' : 'ghost' : fine ? 'thread' : 'ribbon', i, sample, true)
     const bead = mesh.vertices.length
@@ -133,10 +148,8 @@ export function morphMesh(rows: readonly Achievement[], pending: readonly { id: 
     }
     const end = mesh.vertices.length
     const date = (i + .5) / max(count, 1)
-    const launch = shell ? 0 : row ? silverLead + .61 * i / count : .25 + .38 * random
-    const duration = shell ? .76 : row ? 1 - silverLead - .61 + .61 / count : .36
     streams.push(({ flow, nucleus, anatomy, timeline }, vertices) => {
-      age = flow === 1 ? 1 : clamp((flow - launch) / duration)
+      age = shell ? clamp(flow / .76) : row ? streamAge(i, count, flow) : clamp((flow - .25 - .38 * random) / .36)
       const solid = max(0, 1 - anatomy - timeline)
       const sx = solid + (row ? .29 * anatomy + .18 * timeline : 0)
       const sy = solid + (row ? .33 * anatomy + .47 * timeline : 0)

@@ -197,6 +197,11 @@ html[data-ui-theme] .art-ruler input {
   color: white;
 }
 .art-analysis, .art-slice { inset: auto 18% 13%; flex-wrap: wrap; background: #000b; padding: 8px; }
+.art-analysis { animation: art-analysis-in .4s .32s both; }
+@keyframes art-analysis-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
 .art-slice select, .art-slice input { background: #18181b; border: 1px solid var(--edge); padding: 5px; }
 .art-sheet {
   font: 15px/1.55 var(--interface-font, "Segoe UI"), "Microsoft YaHei UI", sans-serif;
@@ -305,7 +310,6 @@ html[data-ui-theme] .art-ruler input {
   .art-player { bottom: 3%; }
   .art-player button { font-size: 12px; gap: 5px; }
   .art-analysis, .art-slice { inset: auto 2% 23%; gap: 6px 12px; padding: 4px; }
-  .art-page[data-mode=解剖] .art-canvas { height: 41%; }
   .art-empty { bottom: 20%; inset-inline: 5%; gap: 6px; }
 }
 @container (max-width: 480px) {
@@ -342,7 +346,6 @@ html[data-ui-theme] .art-ruler input {
   .art-total span { display: none; }
   .art-modes { bottom: 11%; }
   .art-canvas { top: 105px; height: calc(100% - 105px - 24%); }
-  .art-page[data-mode=解剖] .art-canvas { height: calc(100% - 105px - 27%); }
   .art-page .art-canvas[data-empty=true] { transform: translateY(-14%) scale(.75); }
   .art-empty { bottom: 21%; }
   .art-page .art-label, .art-page[data-view=strata] .art-label { bottom: 21%; }

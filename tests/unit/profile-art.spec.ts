@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { ratingFor, type Achievement } from '@renderer/profile/achievements'
-import { formationAt, morphMesh, seedPhase } from '@renderer/profile/morph'
-import { stride } from '@renderer/profile/mesh'
+import { blendPose, firstRecord, formationAt, morphMesh, poseAt, seedPhase } from '@renderer/profile/morph'
+import { stride, surfaces } from '@renderer/profile/mesh'
 import { cameraMove, layersOf, strataMesh, viewpoint } from '@renderer/profile/strata'
 
 function data(n: number): Achievement[] {
@@ -19,24 +19,76 @@ describe('按记录生成三维造物和地层', () => {
     expect(start.nucleus).toBeLessThan(middle.nucleus)
     expect(middle.nucleus).toBeLessThan(full.nucleus)
     expect(full.progress).toBe(0)
-    expect(full.expansion).toBeLessThan(.25)
-    const half = formationAt(seedPhase + (1 - seedPhase) / 2)
+    expect(full.flow).toBe(0)
+    const half = formationAt(firstRecord + (1 - firstRecord) / 2)
     expect(half.progress).toBeCloseTo(.5)
-    expect(half.expansion).toBeGreaterThan(full.expansion)
-    expect(half.expansion).toBeLessThan(1)
-    expect(formationAt(1)).toEqual({ nucleus: 1.1, expansion: 1, progress: 1 })
+    expect(half.nucleus).toBeLessThan(full.nucleus)
+    expect(half.nucleus).toBeGreaterThan(formationAt(1).nucleus)
+    expect(formationAt(1).nucleus).toBeCloseTo(1.1)
+  })
+
+  it('银液先从球面伸出，脱离后扫成环带，倒放可复现同一滴液体', () => {
+    const mesh = morphMesh(data(5), [])
+    const vertices = new Float32Array(mesh.vertices)
+    function shell(flow: number) {
+      const pose = poseAt('实体', seedPhase + flow * (1 - seedPhase))
+      mesh.morph!(pose, vertices)
+      const radii = []
+      let x = 0, y = 0
+      for (let k = 0; k < vertices.length; k += stride) {
+        if (surfaces[vertices[k+8]] !== 'core') continue
+        const r = Math.hypot(vertices[k], vertices[k+1], vertices[k+2])
+        radii.push(r)
+        x += vertices[k] / (r || 1)
+        y += vertices[k+1] / (r || 1)
+      }
+      return { inner: Math.min(...radii), outer: Math.max(...radii), radius: pose.nucleus * .13,
+        concentration: Math.hypot(x, y) / radii.length }
+    }
+    expect(shell(0).outer).toBe(0)
+    const jet = shell(.14)
+    expect(jet.inner).toBeLessThan(jet.radius)
+    expect(jet.outer).toBeGreaterThan(jet.radius + .1)
+    const drop = shell(.29)
+    expect(drop.inner).toBeGreaterThan(drop.radius)
+    expect(drop.concentration).toBeGreaterThan(.85)
+    expect(shell(1).concentration).toBeLessThan(.3)
+    expect(shell(.29)).toEqual(drop)
+    expect(vertices.every(Number.isFinite)).toBe(true)
   })
 
   it('开场、重启与切换模式后所有记录都有对应结构，个人输入决定形态', () => {
     const rows = data(9)
-    const solid = morphMesh(rows, '实体', [])
-    const expanded = morphMesh(rows, '解剖', [])
+    const solid = morphMesh(rows, [])
+    const expanded = morphMesh(rows, [])
+    expanded.morph!(poseAt('解剖', 1), new Float32Array(expanded.vertices))
     expect(solid.anchors).toHaveLength(rows.length)
     expect(expanded.anchors).not.toEqual(solid.anchors)
-    expect(solid.anchors).toEqual(morphMesh(rows, '实体', []).anchors)
-    expect(morphMesh([{ ...rows[0], id:'other' }, ...rows.slice(1)], '实体', []).anchors).not.toEqual(solid.anchors)
-    expect(morphMesh(rows, '实体', [{ id:'pending' }]).anchors).toEqual(solid.anchors)
+    expect(solid.anchors).toEqual(morphMesh(rows, []).anchors)
+    expect(morphMesh([{ ...rows[0], id:'other' }, ...rows.slice(1)], []).anchors).not.toEqual(solid.anchors)
+    expect(morphMesh(rows, [{ id:'pending' }]).anchors).toEqual(solid.anchors)
     expect(solid.vertices.every(Number.isFinite)).toBe(true)
+  })
+
+  it('解剖与时间视图沿用实体的顶点和记录，中途改向时锚点连续', () => {
+    const mesh = morphMesh(data(12), [{ id: 'open' }])
+    const vertices = new Float32Array(mesh.vertices)
+    const solid = poseAt('实体', 1), anatomy = poseAt('解剖', 1), timeline = poseAt('时间', 0)
+    const at = (pose: typeof solid) => {
+      mesh.morph!(pose, vertices)
+      return mesh.anchors[3]
+    }
+    const a = at(solid), b = at(anatomy), c = at(timeline)
+    expect(a).not.toEqual(b)
+    expect(b).not.toEqual(c)
+    const halfway = blendPose(solid, anatomy, .5)
+    const start = at(halfway)
+    expect(start[0]).toBeCloseTo((a[0] + b[0]) / 2)
+    expect(at(blendPose(halfway, timeline, 0))).toEqual(start)
+    expect(at(blendPose(halfway, timeline, .5))[1]).toBeCloseTo((start[1] + c[1]) / 2)
+    expect(at(blendPose(halfway, timeline, 1))).toEqual(c)
+    expect(at(blendPose(timeline, solid, 1))).toEqual(a)
+    expect(vertices.every((v, k) => k % stride !== 6 || v === mesh.vertices[k])).toBe(true)
   })
 
   it('长历史不会被截断，剖切按天归组，缺时间的记录单独归组', () => {
@@ -49,7 +101,7 @@ describe('按记录生成三维造物和地层', () => {
     const land = strataMesh(rows)
     expect(land.anchors).toHaveLength(450)
     expect(land.vertices.every(Number.isFinite)).toBe(true)
-    expect(morphMesh(rows, '时间', []).anchors).toHaveLength(450)
+    expect(morphMesh(rows, []).anchors).toHaveLength(450)
   })
 
   it('难度影响同一条记录的地形高度', () => {

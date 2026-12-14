@@ -8,6 +8,7 @@ export interface MorphPose {
   flow: number
   anatomy: number
   timeline: number
+  trace: number
 }
 export const stride = 12
 export const tau = Math.PI * 2
@@ -54,21 +55,21 @@ export class Mesh {
 
 // Symmetric tangents keep the seam smooth, including while the liquid changes shape.
 export function surfaceNormals(a: number[] | Float32Array, start: number, n: number, m: number, wrap = true) {
-    const step = m + 1
-    for (let i = 0; i <= n; i++) {
-      for (let j = 0; j <= m; j++) {
-        const k = start + (i * step + j) * stride
-        const l = i ? k - step * stride : k
-        const r = i === n ? k : k + step * stride
-        const b = j ? k - stride : wrap ? k + (m - 1) * stride : k
-        const t = j === m ? wrap ? k - (m - 1) * stride : k : k + stride
-        const x = a[r] - a[l], y = a[r + 1] - a[l + 1], z = a[r + 2] - a[l + 2]
-        const s = a[t] - a[b], q = a[t + 1] - a[b + 1], d = a[t + 2] - a[b + 2]
-        const nx = y * d - z * q, ny = z * s - x * d, nz = x * q - y * s
-        const length = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1
-        a[k + 3] = nx / length
-        a[k + 4] = ny / length
-        a[k + 5] = nz / length
-      }
+  const step = m + 1
+  for (let i = 0; i <= n; i++) {
+    for (let j = 0; j <= m; j++) {
+      const k = start + (i * step + j) * stride
+      const l = i ? k - step * stride : k
+      const r = i === n ? k : k + step * stride
+      const b = j ? k - stride : wrap ? k + (m - 1) * stride : k
+      const t = j === m ? wrap ? k - (m - 1) * stride : k : k + stride
+      const x = a[r] - a[l], y = a[r + 1] - a[l + 1], z = a[r + 2] - a[l + 2]
+      const s = a[t] - a[b], q = a[t + 1] - a[b + 1], d = a[t + 2] - a[b + 2]
+      const nx = y * d - z * q, ny = z * s - x * d, nz = x * q - y * s
+      const length = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1
+      a[k + 3] = nx / length
+      a[k + 4] = ny / length
+      a[k + 5] = nz / length
     }
+  }
 }

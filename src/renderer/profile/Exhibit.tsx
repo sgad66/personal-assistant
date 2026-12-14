@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject }
 import Icon from '../components/Icon'
 import { categories, completionDate, levels, type Achievement } from './achievements'
 import type { Appearance, View, Mode } from './appearance'
-import { formationAt, morphMesh, seedPhase } from './morph'
+import { blendPose, firstRecord, formationAt, morphMesh, poseAt } from './morph'
 import { cameraMove, strataMesh, layersOf, viewpoint } from './strata'
 import { createRenderer, project, rotate, type Renderer, type Frame } from './renderer'
 import { RecordList, Sheet } from './ProfileDialog'
@@ -54,9 +54,8 @@ export default function Exhibit({ rows, view, mode, appearance, canvas, paused, 
   const layer = layers.find(d => d.date === day) ?? layers.at(-1)
   const items = useMemo(() => cut && layer && layer.end < rows.length ? rows.slice(0, layer.end) : rows, [cut, layer, rows])
   const terrain = view === 'strata'
-  const shape = terrain ? undefined : mode
-  const mesh = useMemo(() => shape ? morphMesh(items, shape, pending) : strataMesh(items),
-    [items, shape, pending])
+  const mesh = useMemo(() => terrain ? strataMesh(items) : morphMesh(items, pending),
+    [items, terrain, pending])
   const total = items.length
   const forming = mode === '实体' && total > 0
   const current = items.find(r => r.id === (selectedId ?? pin)) ?? items[Math.min(cursor, total-1)]
@@ -67,6 +66,9 @@ export default function Exhibit({ rows, view, mode, appearance, canvas, paused, 
   const pointer = useRef<[number, number]>([9,9])
   const camera = useRef(viewpoint(mode))
   const move = useRef<ReturnType<typeof cameraMove>>()
+  const previousMode = useRef(mode)
+  const sculpture = useRef(poseAt(mode, progress.current))
+  const startPose = useRef(sculpture.current)
   const visible = useRef(progress.current)
   const drag = useRef<{ x: number; y: number; moved: boolean }>()
   const renderNow = useRef<(pick?: [number, number]) => number>()
@@ -98,13 +100,20 @@ export default function Exhibit({ rows, view, mode, appearance, canvas, paused, 
   useLayoutEffect(() => {
     const target = viewpoint(mode)
     const from = camera.current
-    if (terrain && !reduced && (from.yaw !== target.yaw || from.pitch !== target.pitch || from.cut !== target.cut)) {
+    const changed = previousMode.current !== mode
+    previousMode.current = mode
+    if (changed && !reduced) {
+      startPose.current = sculpture.current
       move.current = cameraMove({ ...from }, target, visible.current)
     } else {
       move.current = undefined
       camera.current = target
     }
-  }, [mode, reduced, terrain])
+    if (changed && mode === '实体') {
+      progress.current = 1
+      setRunning(false)
+    }
+  }, [mode, reduced])
 
   useLayoutEffect(() => {
     setPin(undefined)
@@ -122,7 +131,7 @@ export default function Exhibit({ rows, view, mode, appearance, canvas, paused, 
   useLayoutEffect(() => {
     const target = canvas.current!, painter = renderer.current
     if (!painter || unavailable) return
-    const duration = Math.min(7200, 2000 + total * 105)
+    const duration = Math.min(7200, (forming ? 3200 : 2000) + total * 105)
     const guideLine = guide.current
     let id = 0
     let last = performance.now()
@@ -131,25 +140,28 @@ export default function Exhibit({ rows, view, mode, appearance, canvas, paused, 
       const ratio = target.width / target.height
       const sx = Math.min(terrain ? .84 : .85, (terrain ? 1.07 : 1.03) / ratio) * (terrain && !total ? .59 : 1)
       const flight = move.current
-      visible.current = progress.current
+      visible.current = forming ? formationAt(progress.current).progress : progress.current
+      const targetPose = poseAt(mode, progress.current)
+      sculpture.current = targetPose
       if (flight) {
         const { yaw, pitch, cut, t } = flight.sample()
         if (!flight.manual) Object.assign(camera.current, { yaw, pitch })
         camera.current.cut = cut
+        if (!terrain) sculpture.current = blendPose(startPose.current, targetPose, t)
         if (progress.current === 1) visible.current = flight.start + (1 - flight.start) * t
         if (t === 1) move.current = undefined
       }
       const { yaw, pitch } = camera.current
-      const { progress: fraction, nucleus, expansion } = forming ? formationAt(visible.current)
-        : { progress: visible.current, nucleus: 1, expansion: 1 }
-      const wobble = reduced || mode !== '实体' ? 0 : .18 * Math.sin(clock.current * .32) - .62 * (1 - expansion)
+      const pose = terrain ? undefined : sculpture.current
+      const fraction = visible.current
+      const wobble = reduced || !pose ? 0 : .18 * Math.sin(clock.current * .32) * (1 - pose.anatomy - pose.timeline)
       const rotation = rotate(yaw + wobble, pitch)
       const growth = fraction * total
       const step = Math.min(total - 1, Math.floor(growth))
       if (advancing && step !== displayed.current) setCursor(step)
       const active = items[step]
       const frame: Frame = {
-        rotation, scale: [sx, sx * ratio], appearance, time: reduced ? 0 : clock.current, selected, nucleus, expansion,
+        rotation, scale: [sx, sx * ratio], appearance, time: reduced ? 0 : clock.current, selected, pose,
         reveal: reduced ? 1 : 1 - Math.pow(1 - Math.min(1, (performance.now()-start)/470), 3),
         pointer: reduced ? [9,9] : [(pointer.current[0]*2 - 1)/sx, (1-pointer.current[1]*2)/(sx*ratio)],
         bands: cut ? layers.findIndex(d => d === layer) + 1 : layers.length, cut: camera.current.cut, growth,
@@ -219,7 +231,7 @@ export default function Exhibit({ rows, view, mode, appearance, canvas, paused, 
   function scrub(n: number) {
     setRunning(false)
     setPin(undefined)
-    progress.current = forming && n > 0 ? seedPhase + (1 - seedPhase) * (n / total) : n / total
+    progress.current = forming && n > 0 ? firstRecord + (1 - firstRecord) * (n / total) : n / total
     if (move.current) move.current.start = progress.current
     setCursor(n - 1)
     displayed.current = n - 1

@@ -1,13 +1,13 @@
 import type { Appearance } from './appearance'
-import { Mesh, stride, surfaces, type Point } from './mesh'
+import { Mesh, stride, type MorphPose, type Point } from './mesh'
+import { streamAge } from './morph'
 import vertex from './shape.vert?raw'
 import fragment from './material.frag?raw'
 
 export interface Frame {
   time: number
   growth: number
-  nucleus: number
-  expansion: number
+  pose?: MorphPose
   selected: number
   reveal: number
   burst: number
@@ -28,9 +28,18 @@ export interface Renderer {
 function geometry(mesh: Mesh) {
   const vertices = new Float32Array(mesh.vertices)
   let growth = mesh.rows.length, cut = 0
+  let previous: MorphPose | undefined
   return {
     vertices,
     update(frame: Frame) {
+      const pose = frame.pose
+      if (mesh.morph && pose) {
+        if (previous && previous.flow === pose.flow && previous.nucleus === pose.nucleus &&
+          previous.anatomy === pose.anatomy && previous.timeline === pose.timeline) return false
+        mesh.morph(pose, vertices)
+        previous = pose
+        return true
+      }
       if (!mesh.terrain || (growth === frame.growth && cut === frame.cut)) return false
       mesh.terrain.update(frame.growth, vertices, frame.cut)
       growth = frame.growth
@@ -44,10 +53,10 @@ export function rotate(yaw: number, pitch: number) {
   const c = Math.cos(yaw), s = Math.sin(yaw), a = Math.cos(pitch), b = Math.sin(pitch)
   return [c, b*s, -a*s, 0, a, b, s, -b*c, a*c]
 }
-export function project([x,y,z]: Point, frame: Frame, factor = frame.expansion) {
+export function project([x,y,z]: Point, frame: Frame) {
   const m = frame.rotation
-  return [(1 + frame.scale[0] * factor * (x*m[0] + z*m[6])) / 2,
-    (1 - frame.scale[1] * factor * (x*m[1] + y*m[4] + z*m[7])) / 2]
+  return [(1 + frame.scale[0] * (x*m[0] + z*m[6])) / 2,
+    (1 - frame.scale[1] * (x*m[1] + y*m[4] + z*m[7])) / 2]
 }
 
 function link(gl: WebGL2RenderingContext) {
@@ -86,15 +95,16 @@ export function createRenderer(canvas: HTMLCanvasElement): Renderer {
     if (!uniforms.has(key)) uniforms.set(key, gl!.getUniformLocation(program, key)!)
     return uniforms.get(key)!
   }
-  let length = 0, firstGoal = -1
+  let length = 0, count = 0, firstGoal = -1
   let surface: ReturnType<typeof geometry>
   return {
     upload(mesh) {
       surface = geometry(mesh)
-      gl.bufferData(gl.ARRAY_BUFFER, surface.vertices, mesh.terrain ? gl.DYNAMIC_DRAW : gl.STATIC_DRAW)
+      gl.bufferData(gl.ARRAY_BUFFER, surface.vertices, gl.DYNAMIC_DRAW)
       gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(mesh.indices), gl.STATIC_DRAW)
       length = mesh.indices.length
-      gl.uniform1f(at('count'), mesh.rows.length)
+      count = mesh.rows.length
+      gl.uniform1f(at('count'), count)
       firstGoal = mesh.rows.findIndex(row => row.kind === '目标')
     },
     draw(frame, pick) {
@@ -103,11 +113,11 @@ export function createRenderer(canvas: HTMLCanvasElement): Renderer {
       gl.viewport(0, 0, canvas.width, canvas.height)
       gl.uniformMatrix3fv(at('rotation'), false, frame.rotation)
       gl.uniform2fv(at('scale'), frame.scale)
-      gl.uniform2f(at('formation'), frame.nucleus, frame.expansion)
+      gl.uniform1f(at('arranged'), frame.pose?.trace ?? 0)
       gl.uniform2fv(at('pointer'), frame.pointer)
       gl.uniform1f(at('time'), frame.time)
       gl.uniform1f(at('growth'), frame.growth)
-      gl.uniform1i(at('hasGoal'), Number(firstGoal >= 0 && frame.growth > firstGoal))
+      gl.uniform1f(at('goalLight'), firstGoal < 0 || !frame.pose ? 0 : streamAge(firstGoal, count, frame.pose.flow))
       gl.uniform1f(at('selected'), frame.selected)
       gl.uniform1f(at('reveal'), frame.reveal)
       gl.uniform1f(at('burst'), frame.burst)
@@ -166,10 +176,11 @@ function wireframe(canvas: HTMLCanvasElement): Renderer {
       for (let i = 0; i < mesh.indices.length; i += 6) {
         const k = mesh.indices[i] * stride, t = mesh.indices[i + 2] * stride
         const id = a[k+6]
-        if (id >= frame.growth) continue
-        const factor = surfaces[a[k+8]] === 'nucleus' ? frame.nucleus : frame.expansion
-        const [x,y] = project([a[k], a[k+1], a[k+2]], frame, factor)
-        const [tx,ty] = project([a[t], a[t+1], a[t+2]], frame, factor)
+        if (mesh.terrain && id >= frame.growth) continue
+        if (a[k] === a[t] && a[k+1] === a[t+1] && a[k+2] === a[t+2]) continue
+        const [x,y] = project([a[k], a[k+1], a[k+2]], frame)
+        const [tx,ty] = project([a[t], a[t+1], a[t+2]], frame)
+        ctx.globalAlpha = frame.pose && id >= frame.growth ? .48 - .4 * frame.pose.trace : .48
         ctx.strokeStyle = frame.appearance.colors[a[k+7]]
         ctx.beginPath()
         ctx.moveTo(x*width,y*height)

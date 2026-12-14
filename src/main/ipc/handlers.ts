@@ -571,6 +571,38 @@ export function registerIpcHandlers(ctx: AppContext, mainContents?: () => Electr
     return ctx.sync.revoke(deviceId)
   })
 
+  ipcMain.handle(IPC_CHANNELS.syncSetWanEnabled, async (_event, enabled: unknown) => {
+    if (!ctx.sync) throwWith('互通服务未初始化')
+    return ctx.sync.setWanEnabled(enabled === true)
+  })
+
+  ipcMain.handle(IPC_CHANNELS.syncRotateWanCode, async () => {
+    if (!ctx.sync) throwWith('互通服务未初始化')
+    return ctx.sync.rotateWanCode()
+  })
+
+  ipcMain.handle(IPC_CHANNELS.syncSetWanCode, async (_event, request: { code?: unknown } | null) => {
+    if (!ctx.sync) throwWith('互通服务未初始化')
+    const code = typeof request?.code === 'string' ? request.code.trim() : ''
+    if (!code) throwWith('配对码不能为空')
+    try {
+      return await ctx.sync.setWanCode(code)
+    } catch (error) {
+      throwWith(error instanceof Error ? error.message : '配对码格式有误')
+    }
+  })
+
+  ipcMain.handle(IPC_CHANNELS.syncSendWanMessage, async (_event, request: { text?: unknown } | null) => {
+    if (!ctx.sync) throwWith('互通服务未初始化')
+    const text = typeof request?.text === 'string' ? request.text.trim() : ''
+    if (!text || text.length > 2000) throwWith('消息内容需在 1 到 2000 字之间')
+    try {
+      return await ctx.sync.sendWanMessage(text)
+    } catch (error) {
+      throwWith(error instanceof Error ? error.message : '发送跨网消息失败')
+    }
+  })
+
   ipcMain.handle(IPC_CHANNELS.monitorGetState, () => {
     if (!ctx.monitor) throwWith('监听服务未初始化')
     return ctx.monitor.view()
