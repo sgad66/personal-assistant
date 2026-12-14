@@ -15,7 +15,9 @@ import com.personalassistant.mobile.context.ContextTriggerStore
 import com.personalassistant.mobile.context.PlaceAnchor
 import com.personalassistant.mobile.data.AppUiState
 import com.personalassistant.mobile.data.ConnectionStatus
+import com.personalassistant.mobile.data.EventChange
 import com.personalassistant.mobile.data.MobileAttachmentPayload
+import com.personalassistant.mobile.data.PocketNote
 import com.personalassistant.mobile.data.Repository
 import com.personalassistant.mobile.focus.FlipFocusEngine
 import com.personalassistant.mobile.focus.FocusReward
@@ -33,6 +35,18 @@ import kotlinx.coroutines.withContext
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val repository = Repository(application.applicationContext)
+    fun shareRow(row: com.personalassistant.mobile.data.LibraryRow) = repository.share(row)
+    fun resolveLibrary(id: String, keep: Boolean) = repository.resolveLibrary(id, keep)
+    fun editMemory(id: String, content: String) = repository.editMemory(id, content)
+    suspend fun tool(command: kotlinx.serialization.json.JsonObject) = repository.tool(command)
+    val phoneAi = repository.phoneAi
+    fun proposal(accept: Boolean) {
+        val draft = repository.state.value.proposal ?: return
+        repository.dismissProposal()
+        if (accept) createEvent(draft.title, draft.startAt, draft.endAt, draft.location, null) { ok, error ->
+            showToast(if (ok) "已添加日程" else error ?: "添加失败")
+        }
+    }
     val uiState: StateFlow<AppUiState> = repository.state
 
     private val voiceDumpStore = VoiceDumpStore(application.applicationContext)
@@ -281,6 +295,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun editNote(previous: PocketNote, updated: PocketNote?) = repository.editNote(previous, updated)
+
+    fun resolveNote(key: String, keepCopy: Boolean) = repository.resolveNote(key, keepCopy)
+
+    fun setRecordSync(enabled: Boolean) = repository.setRecordSync(enabled)
+
+    fun sharePhoneEvents() = repository.sharePhoneEvents()
+
+    fun resolveEvent(item: EventChange, keepCopy: Boolean) = repository.resolveChange(item, keepCopy)
+
     fun syncNow() {
         viewModelScope.launch {
             repository.syncOnce(forceSnapshot = true)
@@ -306,7 +330,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun sendImageUri(uri: Uri) {
         _selectedTab.value = 1
-        if (repository.state.value.conn == ConnectionStatus.Standalone) {
+        if (!phoneAi.settings.value.enabled && repository.state.value.conn == ConnectionStatus.Standalone) {
             val app = getApplication<Application>()
             app.startActivity(Intent(app, ShareIngestActivity::class.java).apply {
                 data = uri

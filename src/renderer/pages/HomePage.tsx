@@ -13,7 +13,7 @@ import ClassicHomeCover from '../components/home/ClassicHomeCover'
 import DayArc from '../components/home/DayArc'
 import HomeCapture from '../components/home/HomeCapture'
 import FocusCloud from '../components/home/FocusCloud'
-import { readThoughts } from '../components/home/thoughts'
+import { useHomeThoughts } from '../components/home/thoughts'
 import { readHomeLayout } from '../components/home/home-layout'
 import KickoffCard from '../components/mind/KickoffCard'
 import Icon from '../components/Icon'
@@ -42,7 +42,7 @@ export default function HomePage(): React.ReactElement {
   const minutesOfDay = usePixelStore((state) => state.minutesOfDay)
 
   const [now, setNow] = useState(() => Date.now())
-  const [thoughts, setThoughts] = useState(readThoughts)
+  const [thoughts, setThoughts] = useHomeThoughts()
   const [layout, setLayout] = useState(readHomeLayout)
   const [speech, setSpeech] = useState<string | null>(null)
   const [heartId, setHeartId] = useState(0)

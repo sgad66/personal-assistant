@@ -1,5 +1,6 @@
 package com.personalassistant.mobile.ui.theme
 
+import com.personalassistant.mobile.ui.Appearance
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -23,16 +24,16 @@ import androidx.compose.ui.unit.sp
  * existing call sites keep compiling.
  */
 object MacaronPalette {
-    val Paper = Color(0xFFFAF9F6)
+    val Paper get() = Appearance.style.paper
     val Paper2 = Color(0xFFF4F2ED)
     val Surface = Color(0xFFFFFFFF)
-    val Surface2 = Color(0xFFF6F5F1)
+    val Surface2 get() = Appearance.style.tint
     val Ink = Color(0xFF191816)
     val Ink2 = Color(0xFF4A4742)
     val Muted = Color(0xFF847F77)
     val Line = Color(0x12191816)
     val LineStrong = Color(0x24191816)
-    val Accent = Color(0xFFE06D53)
+    val Accent get() = Appearance.style.accent
     val Accent2 = Color(0xFFEC8871)
     val Sage = Color(0xFF3D8B74)
     val Warn = Color(0xFFC98A2E)
@@ -110,7 +111,10 @@ fun PaMobileTheme(
     content: @Composable () -> Unit
 ) {
     MaterialTheme(
-        colorScheme = if (darkTheme) DarkColors else LightColors,
+        colorScheme = if (darkTheme) DarkColors else LightColors.copy(
+            primary = MacaronPalette.Accent, primaryContainer = MacaronPalette.Surface2,
+            background = MacaronPalette.Paper, surfaceVariant = MacaronPalette.Surface2
+        ),
         shapes = AppShapes,
         typography = AppTypography,
         content = content

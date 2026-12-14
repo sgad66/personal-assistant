@@ -78,7 +78,7 @@ export default function ThoughtsPanel({ thoughts, onChange }: ThoughtsPanelProps
   return (
     <section className="assignment-panel" aria-labelledby={headingId}>
       <h3 id={headingId}>随想</h3>
-      <form className="assignment-form thought-form" onSubmit={submit}>
+      <form className="assignment-form thought-form" data-record-edit={editing && 'thought:' + editing} onSubmit={submit}>
         <div className="thought-compose">
           <span id={headingId + '-input'}>想法</span>
           <div className="thought-toolbar" role="group" aria-label="随想格式">

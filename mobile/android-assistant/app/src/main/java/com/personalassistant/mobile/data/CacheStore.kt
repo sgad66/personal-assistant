@@ -13,6 +13,8 @@ val AppJson: Json = Json {
 }
 
 class CacheStore(context: Context) {
+    // Receivers and the foreground application use separate CacheStore instances.
+    private companion object { val lock = Any() }
     private val snapshotFile = File(context.filesDir, "snapshot.json")
     private val outboxFile = File(context.filesDir, "outbox.json")
 
@@ -25,7 +27,12 @@ class CacheStore(context: Context) {
         }
     }
 
-    fun saveSnapshot(snapshot: Snapshot) {
+    fun updateSnapshot(change: (Snapshot) -> Snapshot): Snapshot = synchronized(lock) {
+        val current = loadSnapshot()
+        change(current).also { if (it != current) saveSnapshot(it) }
+    }
+
+    fun saveSnapshot(snapshot: Snapshot) = synchronized(lock) {
         writeAtomically(snapshotFile, AppJson.encodeToString(snapshot))
     }
 

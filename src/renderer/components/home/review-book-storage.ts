@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import { dailyReviewRequestSchema, REVIEW_NOTE_LIMIT, REVIEW_TEXT_LIMIT, reviewDateSchema, type DailyReviewRequest } from '@shared/daily-review'
 
 const STORAGE_KEY = 'pa-home-review-book-v1'
+export { STORAGE_KEY as REVIEW_STORAGE_KEY }
 
 interface ReviewPage {
   readonly note?: string

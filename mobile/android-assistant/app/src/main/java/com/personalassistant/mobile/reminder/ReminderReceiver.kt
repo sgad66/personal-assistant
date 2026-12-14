@@ -26,6 +26,13 @@ import java.util.Locale
 class ReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val eventId = intent.getStringExtra("eventId") ?: return
+        val focus = intent.action == "pa.focus.end"
+        if (focus) {
+            val deadline = intent.getLongExtra("focusUntil", 0)
+            val storage = com.personalassistant.mobile.focus.FocusStorage
+            if (deadline == 0L || deadline != storage.read(context).deadline || deadline > System.currentTimeMillis()) return
+            storage.change(context) { it.finish(System.currentTimeMillis()) }
+        }
         val title = intent.getStringExtra("title") ?: "日程提醒"
         val startAt = intent.getLongExtra("startAt", 0L)
         val location = intent.getStringExtra("location").orEmpty()
@@ -49,7 +56,7 @@ class ReminderReceiver : BroadcastReceiver() {
         }
 
         val notifTitle = if (isDeadlineOnly) "⏰ 截止提醒 · $title" else title
-        val body = if (isDeadlineOnly && deadlineAt > 0L) {
+        val body = if (focus) "打开专注面板查看计时与复盘" else if (isDeadlineOnly && deadlineAt > 0L) {
             val remaining = DeadlineReminderCalculator.formatDeadlineRemaining(deadlineAt)
             val cadence = DeadlineReminderCalculator.formatIntervalLabel(intervalHours)
             val dlTime = SimpleDateFormat("M月d日 HH:mm", Locale.getDefault()).format(Date(deadlineAt))

@@ -62,7 +62,8 @@ data class GoalView(
     val lastSummary: String? = null,
     val nextStep: String? = null,
     val runCount: Int = 0,
-    val checkpoints: List<GoalCheckpointDto> = emptyList()
+    val checkpoints: List<GoalCheckpointDto> = emptyList(),
+    val updatedAt: Long = 0
 )
 
 @Serializable
@@ -109,6 +110,10 @@ data class ConversationTurn(
 
 @Serializable
 data class Snapshot(
+    val changes: List<LibraryChange> = emptyList(),
+    val phoneOnly: Set<String> = emptySet(),
+    val pendingEvents: List<EventChange> = emptyList(),
+    val paired: Boolean = false,
     val revision: Long = 0L,
     val serverTime: Long = 0L,
     val timeZone: String = "Asia/Shanghai",
@@ -123,6 +128,10 @@ data class Snapshot(
 
 @Serializable
 data class RevisionResponse(
+    val eventSync: Boolean = false,
+    val recordDetails: Boolean = false,
+    val recordSync: Boolean = false,
+    val librarySync: Boolean = false,
     val revision: Long = 0L,
     val serverTime: Long = 0L
 )
@@ -154,4 +163,21 @@ data class OutboxItem(
 data class EventMutationOutcome(
     val eventId: String = "",
     val conflicts: List<ConflictItemDto> = emptyList()
+)
+
+@Serializable
+data class EventChange(
+    val eventId: String,
+    val before: ScheduleEvent? = null,
+    val after: ScheduleEvent? = null,
+    val attempted: Boolean = false,
+    val issue: String? = null,
+    val desktop: ScheduleEvent? = null
+)
+
+@Serializable
+data class EventReply(
+    val eventId: String,
+    val conflict: Boolean = false,
+    val current: ScheduleEvent? = null
 )

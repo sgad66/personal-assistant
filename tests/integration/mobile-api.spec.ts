@@ -185,6 +185,34 @@ describe('MobileApi 与局域网鉴权集成测试', () => {
       expect(snap2.proactiveSettings?.deadlineReminderTime).toBe('10:15')
       expect(snap2.revision).toBeGreaterThan(initialRev)
 
+      // 失联重试不重复创建，修改和删除前核对原内容，窗口外日程仍能找回。
+      const eventId = 'evt_m_' + 'a'.repeat(32)
+      const postChange = (change: object) => fetch(`${baseUrl}/api/v1/events/sync`, {
+        method: 'POST', headers: authHeaders, body: JSON.stringify({ eventId, ...change })
+      })
+      const far = startAt + 120 * 86400000
+      const before = { title: '安卓离线新建', startAt: far, endAt: far + 3600000, location: 'A' }
+      const after = { ...before, title: '安卓离线编辑', location: '' }
+      expect((await postChange({ eventId: 'invalid', after: before })).status).toBe(400)
+      expect((await postChange({})).status).toBe(400)
+      for (let retry = 0; retry < 2; retry++) {
+        expect(await (await postChange({ after: before })).json()).toMatchObject({ eventId })
+      }
+      const all = await fetch(`${baseUrl}/api/v1/snapshot/all-events`, { headers: authHeaders })
+      const allData = await all.json() as { events: { eventId: string }[] }
+      expect(allData.events.filter(event => event.eventId === eventId)).toHaveLength(1)
+      expect(await (await postChange({ before, after })).json()).toMatchObject({ eventId })
+      expect(await (await postChange({ before, after })).json()).toEqual({ eventId })
+      for (const stale of [{ before }, { before, after: { ...after, title: '过期修改' } }]) {
+        expect(await (await postChange(stale)).json()).toMatchObject({
+          conflict: true, current: { title: after.title, location: '' }
+        })
+      }
+      for (let retry = 0; retry < 2; retry++) {
+        expect(await (await postChange({ before: after })).json()).toEqual({ eventId })
+      }
+      expect(await (await postChange({ after: before })).json()).toMatchObject({ conflict: true })
+
       // 8. 提交对话文本并检查 revision 继续增加
       const submitResp = await fetch(`${baseUrl}/api/v1/agent/submit`, {
         method: 'POST',
@@ -207,6 +235,37 @@ describe('MobileApi 与局域网鉴权集成测试', () => {
       expect(revResp.status).toBe(200)
       const revData = (await revResp.json()) as { revision: number }
       expect(revData.revision).toBeGreaterThan(snap2.revision)
+
+      const sync = async (body: unknown) => {
+        const response = await fetch(baseUrl + '/api/v1/library/sync', {
+          method: 'POST', headers: authHeaders, body: JSON.stringify(body)
+        })
+        expect(response.status).toBe(200)
+        return await response.json() as { received: boolean; issue?: string }
+      }
+      const tool = async (data: unknown) => fetch(baseUrl + '/api/v1/tools', {
+        method: 'POST', headers: authHeaders, body: JSON.stringify(data)
+      })
+      expect((await tool({ op: 'manage', option: 'remove', id: 'x' })).status).toBe(400)
+      const view = await (await tool({ op: 'station' })).json() as Record<string, unknown>
+      expect(view.accounts).toBeInstanceOf(Array)
+      expect(view.emailUpdates).toBeUndefined()
+      const file = '/* @monitor\n{"apiVersion":1,"id":"test.mobile","version":"1.0.0","name":"测试","url":"https://example.com/"}\n*/\nfunction parse(input){ return [] }'
+      expect(await (await tool({ op: 'preview', text: file })).json()).toMatchObject({ manifest: { id: 'test.mobile', installed: false } })
+      const memory = { id: 'mem_mobile', type: 'memory', text: '离线偏好' }
+      const message = { id: 'mobile123', type: 'message', role: 'user', text: '明天上午开会', created: Date.now() }
+      const goal = { id: 'goal_mobile', type: 'goal', text: '背单词', details: '每天检查', status: 'paused' }
+      const count = ctx.store.snapshot().events.length
+      for (const after of [memory, message, goal]) {
+        expect(await sync({ after })).toEqual({ received: true })
+        expect(await sync({ after })).toEqual({ received: true })
+      }
+      expect(ctx.store.snapshot().events).toHaveLength(count)
+      expect(ctx.goals.list().filter(g => g.goalId === goal.id)).toHaveLength(1)
+      expect(ctx.conversation.history().filter(m => m.messageId === message.id)).toHaveLength(1)
+      expect((await sync({ before: memory })).issue).toBeTruthy()
+      const updated = ctx.memories.list().find(m => m.memoryId === memory.id)!.updatedAt
+      expect((await sync({ before: { ...memory, updated } })).issue).toBeUndefined()
     } finally {
       await server.stop()
       ctx.scheduler.stop()

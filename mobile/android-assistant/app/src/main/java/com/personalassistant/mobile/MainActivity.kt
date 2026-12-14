@@ -38,6 +38,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        com.personalassistant.mobile.ui.Appearance.load(this)
         ReminderReceiver.ensureChannel(this)
 
         if (Build.VERSION.SDK_INT >= 33) {

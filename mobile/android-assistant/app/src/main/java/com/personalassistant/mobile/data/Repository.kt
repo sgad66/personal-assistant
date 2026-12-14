@@ -28,6 +28,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -38,6 +39,12 @@ import java.util.UUID
 enum class ConnectionStatus { Unpaired, Standalone, Online, Offline }
 
 data class AppUiState(
+    val proposal: ScheduleEvent? = null,
+    val book: PocketBook = PocketBook(),
+    val bookError: String? = null,
+    val unreadableBook: Boolean = false,
+    val libraryUpgrade: Boolean = false,
+    val needsDesktopUpdate: Boolean = false,
     val conn: ConnectionStatus = ConnectionStatus.Unpaired,
     val pairing: PairingConfig = PairingConfig(),
     val snapshot: Snapshot = Snapshot(),
@@ -54,10 +61,15 @@ class Repository(private val context: Context) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val pairingStore = PairingStore(context)
     private val cacheStore = CacheStore(context)
+    val phoneAi = PhoneAi(context)
     private val apiClient = ApiClient()
     private val syncMutex = Mutex()
 
-    private val _state = MutableStateFlow(AppUiState())
+    private val notes = context.getSharedPreferences("pocket_notes", Context.MODE_PRIVATE)
+    private val _state = MutableStateFlow(
+        runCatching { AppUiState(book = PocketBook.load(notes.all)) }
+            .getOrElse { AppUiState(unreadableBook = true) }
+    )
     val state: StateFlow<AppUiState> = _state.asStateFlow()
 
     private val _pendingOpenUrl = MutableStateFlow<String?>(null)
@@ -71,6 +83,8 @@ class Repository(private val context: Context) {
     val flipFocusEnabled: Flow<Boolean> = pairingStore.flipFocusEnabledFlow
     val deadlineIntervalHours: Flow<Int> = pairingStore.deadlineIntervalHoursFlow
     val deadlineReminderTime: Flow<String> = pairingStore.deadlineReminderTimeFlow
+
+    suspend fun tool(command: kotlinx.serialization.json.JsonObject) = apiClient.tool(_state.value.pairing, command)
 
     fun consumeOpenUrl() {
         _pendingOpenUrl.value = null
@@ -100,7 +114,7 @@ class Repository(private val context: Context) {
         val clamped = intervalHours.coerceIn(1, 168)
         pairingStore.setDeadlineDefaults(clamped, dailyTime)
         ReminderScheduler.saveDeadlineDefaults(context, clamped, dailyTime)
-        val snap = _state.value.snapshot
+        val snap = cacheStore.loadSnapshot()
         val updatedSnap = snap.copy(
             proactiveSettings = ProactiveSettingsDto(
                 deadlineReminderIntervalHours = clamped,
@@ -144,10 +158,20 @@ class Repository(private val context: Context) {
 
     init {
         scope.launch {
-            val cachedSnapshot = cacheStore.loadSnapshot()
             val cachedOutbox = cacheStore.loadOutbox()
             val pairing = pairingStore.current()
+            if (!pairing.isPaired || _state.value.book.owner != pairing.deviceId) saveBook(_state.value.book.detach())
             val standalone = pairingStore.standaloneModeFlow.first()
+            val cachedSnapshot = cacheStore.updateSnapshot { saved ->
+                when {
+                    pairing.isPaired && !saved.paired -> saved.copy(
+                        paired = true,
+                        phoneOnly = saved.phoneOnly + saved.events.filter { it.eventId.startsWith("loc_") }.map { it.eventId }
+                    )
+                    !pairing.isPaired && saved.paired -> saved.disconnectPhone(cachedOutbox)
+                    else -> saved
+                }
+            }
             _state.update {
                 it.copy(
                     conn = when {
@@ -200,6 +224,7 @@ class Repository(private val context: Context) {
             }
             val deviceName = Build.MODEL.orEmpty().ifBlank { "Android 手机" }
             val resp = apiClient.pairComplete(hosts, port, code, deviceId, deviceName)
+            val local = cacheStore.updateSnapshot { it.connectPhone() }
             pairingStore.savePaired(
                 deviceId = resp.deviceId,
                 deviceSecret = resp.deviceSecret,
@@ -208,10 +233,12 @@ class Repository(private val context: Context) {
                 desktopName = desktopNameHint.ifBlank { "电脑" }
             )
             val updated = pairingStore.current()
+            saveBook(_state.value.book.detach())
             _state.update {
                 it.copy(
                     conn = ConnectionStatus.Online,
                     pairing = updated,
+                    snapshot = local,
                     lastError = null,
                     statusNotice = null
                 )
@@ -223,61 +250,61 @@ class Repository(private val context: Context) {
         }
     }
 
-    suspend fun unpair() {
-        pairingStore.clearPairing()
-        val nextCfg = pairingStore.current()
-        cacheStore.saveSnapshot(Snapshot())
+    suspend fun unpair() = syncMutex.withLock { detach() }
+
+    private suspend fun detach(error: String? = null) {
+        val local = cacheStore.updateSnapshot { it.disconnectPhone(cacheStore.loadOutbox()) }
         cacheStore.saveOutbox(emptyList())
-        ReminderScheduler.rescheduleAll(context, emptyList())
-        _state.update {
-            AppUiState(
-                conn = ConnectionStatus.Unpaired,
-                pairing = nextCfg
-            )
-        }
+        pairingStore.clearPairing()
+        ReminderScheduler.rescheduleAll(context, local.events)
+        TimeWaterlineWidget.updateAll(context)
+        val unpaired = pairingStore.current()
+        saveBook(_state.value.book.detach())
+        _state.value = AppUiState(
+            pairing = unpaired,
+            book = _state.value.book, unreadableBook = _state.value.unreadableBook,
+            snapshot = local,
+            lastError = error
+        )
     }
 
     suspend fun syncOnce(forceSnapshot: Boolean = false) {
-        val cfg = _state.value.pairing
-        if (!cfg.isPaired) return
         syncMutex.withLock {
+            val cfg = _state.value.pairing
+            if (!cfg.isPaired) return
             try {
                 val rev = apiClient.fetchRevision(cfg)
                 val cur = _state.value
-                val shouldFetchSnapshot = forceSnapshot || cur.conn != ConnectionStatus.Online || rev.revision != cur.snapshot.revision
-                if (cur.outbox.isNotEmpty()) {
-                    flushOutbox(cfg)
+                val pending = cacheStore.loadSnapshot().pendingEvents.distinctBy { it.eventId }.any { it.issue == null }
+                if (pending && rev.eventSync) flushEvents(cfg)
+                if (cur.outbox.isNotEmpty()) flushOutbox(cfg)
+                val libraryPending = cur.snapshot.changes.any { it.issue == null }
+                if (libraryPending && rev.librarySync) flushLibrary(cfg)
+                val refresh = (libraryPending && rev.librarySync) || forceSnapshot || cur.conn != ConnectionStatus.Online || rev.revision != cur.snapshot.revision ||
+                    cur.outbox.isNotEmpty() || (pending && rev.eventSync)
+                if (refresh) {
+                    val remote = apiClient.fetchSnapshot(cfg, rev.eventSync, rev.librarySync)
+                    pairingStore.setDeadlineDefaults(
+                        remote.proactiveSettings.deadlineReminderIntervalHours, remote.proactiveSettings.deadlineReminderTime
+                    )
+                    // Re-read after the network request so edits made while waiting survive.
+                    val merged = cacheStore.updateSnapshot { it.mergeDesktop(remote) }
+                    publishEvents(merged)
                 }
-                val snap = if (shouldFetchSnapshot || cur.outbox.isNotEmpty()) {
-                    apiClient.fetchSnapshot(cfg).also {
-                        cacheStore.saveSnapshot(it)
-                        pairingStore.setDeadlineDefaults(
-                            it.proactiveSettings.deadlineReminderIntervalHours,
-                            it.proactiveSettings.deadlineReminderTime
-                        )
-                        ReminderScheduler.rescheduleAll(
-                            context,
-                            it.events,
-                            it.proactiveSettings.deadlineReminderIntervalHours,
-                            it.proactiveSettings.deadlineReminderTime
-                        )
-                        TimeWaterlineWidget.updateAll(context)
-                    }
-                } else {
-                    cur.snapshot
-                }
+                syncRecords(cfg, rev.recordSync && rev.recordDetails)
                 val now = System.currentTimeMillis()
                 pairingStore.updateLastSync(now)
                 _state.update {
                     it.copy(
                         conn = ConnectionStatus.Online,
-                        snapshot = snap,
                         lastSyncAt = now,
+                        needsDesktopUpdate = !rev.eventSync,
+                        libraryUpgrade = !rev.librarySync,
                         lastError = null
                     )
                 }
             } catch (_: ApiUnauthorizedException) {
-                handleUnauthorized()
+                detach("此设备已被电脑端解绑，请重新扫码配对")
             } catch (_: IOException) {
                 _state.update {
                     if (it.pairing.isPaired) it.copy(conn = ConnectionStatus.Offline) else it
@@ -288,12 +315,102 @@ class Repository(private val context: Context) {
         }
     }
 
+    private fun saveBook(book: PocketBook) {
+        if (_state.value.unreadableBook || book == _state.value.book) return
+        // Replace the legacy keys and the saved cursor together. Never clear them on a read error.
+        notes.edit().clear().putString("book", AppJson.encodeToString(book)).apply()
+        _state.update { it.copy(book = book) }
+    }
+
+    fun editNote(previous: PocketNote, updated: PocketNote?) = saveBook(_state.value.book.edit(previous, updated))
+
+    fun resolveNote(key: String, keepCopy: Boolean) = saveBook(_state.value.book.resolve(key, keepCopy))
+
+    fun setRecordSync(enabled: Boolean) {
+        val current = _state.value
+        if (!current.pairing.isPaired || current.unreadableBook) return
+        saveBook(current.book.copy(owner = current.pairing.deviceId, paused = !enabled))
+        _state.update { it.copy(bookError = null) }
+        if (enabled) scope.launch { syncOnce() }
+    }
+
+    private suspend fun syncRecords(cfg: PairingConfig, supported: Boolean) {
+        val book = _state.value.book
+        if (!book.enabled || book.owner != cfg.deviceId) return
+        if (!supported) {
+            _state.update { it.copy(bookError = "请更新电脑端以同步记录") }
+            return
+        }
+        try {
+            val request = book.request().copy(details = true)
+            if (request.changes.isNotEmpty()) saveBook(book.copy(inFlight = request))
+            val reply = apiClient.syncRecords(cfg, request)
+            val latest = _state.value.book
+            if (latest.owner == cfg.deviceId) {
+                saveBook(latest.accept(request, reply))
+                _state.update { it.copy(bookError = null) }
+            }
+        } catch (e: ApiUnauthorizedException) {
+            throw e
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            _state.update { it.copy(bookError = "记录同步失败，已保留本机修改") }
+        }
+    }
+
+    private fun updateLibrary(edit: (Snapshot) -> Snapshot) {
+        val snapshot = cacheStore.updateSnapshot(edit)
+        _state.update { it.copy(snapshot = snapshot) }
+    }
+
+    fun share(row: LibraryRow) = updateLibrary { current ->
+        if (row.id !in current.phoneOnly) current else current.changeLibrary(row.id,
+            if (row.type == "goal" && row.status == "active") row.copy(status = "paused") else row, true)
+    }
+
+    fun resolveLibrary(id: String, keep: Boolean) = updateLibrary { it.resolveLibrary(id, keep) }
+
+    private suspend fun flushLibrary(cfg: PairingConfig) {
+        for (row in _state.value.snapshot.changes.distinctBy { it.id }.take(20)) {
+            if (row.issue != null) continue
+            val marked = row.copy(attempted = true)
+            updateLibrary { snap -> snap.copy(changes = snap.changes.map { if (it == row) marked else it }) }
+            if (marked !in _state.value.snapshot.changes) continue
+            val issue = try { apiClient.library(cfg, marked).issue } catch (_: ApiErrorException) { "电脑未接受记录" }
+            updateLibrary { snap -> snap.copy(revision = -1, changes = snap.changes.mapNotNull {
+                if (it != marked) it else issue?.let { message -> marked.copy(issue = message) }
+            }) }
+        }
+    }
+
+    private suspend fun flushEvents(cfg: PairingConfig) {
+        // Mark before sending, including across a process restart. Do not block other events on a conflict.
+        val blocked = mutableSetOf<String>()
+        for (item in cacheStore.loadSnapshot().pendingEvents) {
+            if (item.issue != null) blocked.add(item.eventId)
+            if (item.eventId in blocked) continue
+            val claimed = item.copy(attempted = true)
+            val marked = cacheStore.updateSnapshot { it.replaceChange(item, claimed) }
+            if (claimed !in marked.pendingEvents) continue
+            val failed = try {
+                val reply = apiClient.syncEvent(cfg, claimed)
+                if (reply.conflict) claimed.copy(issue = "电脑上的日程也改过", desktop = reply.current) else null
+            } catch (e: ApiErrorException) {
+                claimed.copy(issue = e.message ?: "请检查日程内容")
+            }
+            if (failed != null) blocked.add(item.eventId)
+            val saved = cacheStore.updateSnapshot { it.replaceChange(claimed, failed) }
+            _state.update { it.copy(snapshot = saved) }
+        }
+    }
+
     private suspend fun flushOutbox(cfg: PairingConfig) {
         var remaining = _state.value.outbox
         while (remaining.isNotEmpty()) {
             val head = remaining.first()
             val turn = apiClient.submitAgent(cfg, head.clientMessageId, head.text)
-            remaining = remaining.drop(1)
+            remaining = _state.value.outbox.filterNot { it.clientMessageId == head.clientMessageId }
             cacheStore.saveOutbox(remaining)
             _state.update {
                 it.copy(
@@ -306,16 +423,8 @@ class Repository(private val context: Context) {
         }
     }
 
-    private suspend fun handleUnauthorized() {
-        pairingStore.clearPairing()
-        val fresh = pairingStore.current()
-        _state.update {
-            it.copy(
-                conn = ConnectionStatus.Unpaired,
-                pairing = fresh,
-                lastError = "此设备已被电脑端解绑，请重新扫码配对"
-            )
-        }
+    private suspend fun handleUnauthorized() = syncMutex.withLock {
+        if (_state.value.pairing.isPaired) detach("此设备已被电脑端解绑，请重新扫码配对")
     }
 
     suspend fun sendChat(text: String?, attachments: List<MobileAttachmentPayload> = emptyList()): Result<String?> {
@@ -329,6 +438,7 @@ class Repository(private val context: Context) {
         if (openIntent != null) {
             return handleLocalOpenWeb(trimmed, openIntent)
         }
+        if (phoneAi.settings.value.enabled) return phoneChat(trimmed, attachments.firstOrNull())
         if (!cfg.isPaired) {
             if (cur.conn != ConnectionStatus.Standalone) {
                 return Result.failure(ApiErrorException("请先配对电脑或切换到独立模式"))
@@ -348,6 +458,7 @@ class Repository(private val context: Context) {
         }
 
         _state.update { it.copy(sending = true, lastError = null) }
+        val clientId = "mob_${UUID.randomUUID()}"
         return try {
             val turn = if (cur.conversationState == "clarifying" && attachments.isEmpty() && trimmed.isNotEmpty()) {
                 val cmd = buildJsonObject {
@@ -356,21 +467,14 @@ class Repository(private val context: Context) {
                 }
                 apiClient.resolveAgent(cfg, cmd)
             } else {
-                val clientId = "mob_${UUID.randomUUID()}"
                 apiClient.submitAgent(cfg, clientId, trimmed.ifEmpty { null }, attachments)
             }
-            val snap = apiClient.fetchSnapshot(cfg)
-            cacheStore.saveSnapshot(snap)
-            ReminderScheduler.rescheduleAll(context, snap.events)
-            TimeWaterlineWidget.updateAll(context)
+            syncOnce(forceSnapshot = true)
             _state.update {
                 it.copy(
-                    conn = ConnectionStatus.Online,
                     sending = false,
-                    snapshot = snap,
                     lastTurn = turn,
-                    conversationState = turn.state,
-                    lastSyncAt = System.currentTimeMillis()
+                    conversationState = turn.state
                 )
             }
             Result.success(null)
@@ -381,7 +485,7 @@ class Repository(private val context: Context) {
         } catch (_: IOException) {
             _state.update { it.copy(sending = false, conn = ConnectionStatus.Offline) }
             if (attachments.isEmpty() && trimmed.isNotEmpty()) {
-                enqueueOutbox(trimmed)
+                enqueueOutbox(trimmed, clientId)
                 Result.success("已存起来，连上电脑后自动发送")
             } else {
                 Result.failure(ApiErrorException("连不上电脑，请稍后再试"))
@@ -392,9 +496,36 @@ class Repository(private val context: Context) {
         }
     }
 
-    private fun enqueueOutbox(text: String) {
+    fun dismissProposal() = _state.update { it.copy(proposal = null) }
+
+    private suspend fun phoneChat(text: String, file: MobileAttachmentPayload?): Result<String?> {
+        if (_state.value.sending) return Result.failure(ApiErrorException("正在等待回复"))
+        _state.update { it.copy(sending = true) }
+        try {
+            val history = _state.value.snapshot.messages.filter { it.messageId.startsWith("phone-ai-") }
+            val prompt = """你是手机日程助手。当前本地时间 ${java.time.LocalDateTime.now()}。用中文回答。
+                如用户明确要求新建日程或附件明确给出时间，仅在回答末尾追加一行
+                【日程】{"title":"标题","start":"yyyy-MM-ddTHH:mm","end":"yyyy-MM-ddTHH:mm","location":"地点"}
+                只给出建议，不能声称已写入。时间不明时先询问。""".trimIndent()
+            val (reply, event) = parseAiReply(phoneAi.ask(text, prompt, file, history))
+            val now = System.currentTimeMillis()
+            val user = ConversationMessageDto("phone-ai-${UUID.randomUUID()}", "user",
+                text.ifEmpty { if (file?.kind == "voice") "[语音]" else "[图片]" }, createdAt = now)
+            val bot = ConversationMessageDto("phone-ai-${UUID.randomUUID()}", "assistant", reply, createdAt = now + 1)
+            val next = cacheStore.updateSnapshot { it.copy(messages = it.messages + user + bot,
+                phoneOnly = it.phoneOnly + user.messageId + bot.messageId) }
+            _state.update { it.copy(snapshot = next, proposal = event) }
+            return Result.success(null)
+        } catch (e: Exception) {
+            return Result.failure(ApiErrorException(if (e is IllegalStateException) e.message ?: "请求失败" else "手机 AI 请求失败，请检查网络和模型配置"))
+        } finally {
+            _state.update { it.copy(sending = false) }
+        }
+    }
+
+    private fun enqueueOutbox(text: String, clientId: String = "mob_${UUID.randomUUID()}") {
         val item = OutboxItem(
-            clientMessageId = "mob_${UUID.randomUUID()}",
+            clientMessageId = clientId,
             text = text,
             createdAt = System.currentTimeMillis()
         )
@@ -423,14 +554,10 @@ class Repository(private val context: Context) {
         _state.update { it.copy(sending = true, lastError = null) }
         try {
             val turn = apiClient.resolveAgent(cfg, cmd)
-            val snap = apiClient.fetchSnapshot(cfg)
-            cacheStore.saveSnapshot(snap)
-            ReminderScheduler.rescheduleAll(context, snap.events)
-            TimeWaterlineWidget.updateAll(context)
+            syncOnce(forceSnapshot = true)
             _state.update {
                 it.copy(
                     sending = false,
-                    snapshot = snap,
                     lastTurn = turn,
                     conversationState = turn.state,
                     lastSyncAt = System.currentTimeMillis()
@@ -445,172 +572,84 @@ class Repository(private val context: Context) {
     }
 
     suspend fun deleteMessage(messageId: String) {
-        val cfg = _state.value.pairing
-        if (!cfg.isPaired) {
-            val snap = _state.value.snapshot
-            val nextMsgs = snap.messages.filterNot { it.messageId == messageId }
-            val nextSnap = snap.copy(messages = nextMsgs)
-            cacheStore.saveSnapshot(nextSnap)
-            _state.update { it.copy(snapshot = nextSnap) }
-            return
+        updateLibrary { it.changeLibrary(messageId, null) }
+        _state.update { it.copy(lastTurn = null, conversationState = "idle") }
+    }
+
+    private fun publishEvents(snap: Snapshot) {
+        _state.update { it.copy(snapshot = snap) }
+        ReminderScheduler.rescheduleAll(
+            context, snap.events, snap.proactiveSettings.deadlineReminderIntervalHours, snap.proactiveSettings.deadlineReminderTime
+        )
+        TimeWaterlineWidget.updateAll(context)
+    }
+
+    private fun saveEvents(edit: (Snapshot) -> Snapshot): Snapshot {
+        val saved = cacheStore.updateSnapshot(edit)
+        publishEvents(saved)
+        if (saved.paired && _state.value.conn == ConnectionStatus.Online && saved.pendingEvents.isNotEmpty()) {
+            scope.launch { syncOnce() }
         }
-        try {
-            apiClient.deleteMessage(cfg, messageId)
-            val snap = apiClient.fetchSnapshot(cfg)
-            cacheStore.saveSnapshot(snap)
-            _state.update {
-                it.copy(
-                    snapshot = snap,
-                    lastTurn = null,
-                    conversationState = "idle"
-                )
-            }
-        } catch (e: Exception) {
-            _state.update { it.copy(lastError = e.message ?: "删除失败") }
+        return saved
+    }
+
+    fun sharePhoneEvents() {
+        saveEvents { it.sharePhoneEvents() }
+    }
+
+    fun resolveChange(item: EventChange, keepCopy: Boolean) {
+        saveEvents { it.resolveChange(item, keepCopy) }
+    }
+
+    private fun saveEvent(id: String, build: (ScheduleEvent?) -> ScheduleEvent): Result<EventMutationOutcome> = runCatching {
+        var conflicts = emptyList<ConflictItemDto>()
+        saveEvents { snap ->
+            val next = build(snap.events.find { it.eventId == id })
+            conflicts = snap.events.filter {
+                it.eventId != id && !it.isDeadlineOnly && !next.isDeadlineOnly &&
+                    next.startAt < it.endAt && next.endAt > it.startAt
+            }.map { ConflictItemDto(it.eventId, it.title, it.startAt, it.endAt) }
+            snap.changeEvent(id, next.copy(hasConflict = conflicts.isNotEmpty()))
         }
+        EventMutationOutcome(id, conflicts)
     }
 
     suspend fun createEvent(
-        title: String,
-        startAt: Long,
-        endAt: Long,
-        location: String?,
-        note: String?,
-        isDeadlineOnly: Boolean = false,
-        deadlineAt: Long? = null,
-        deadlineReminderIntervalHours: Int? = null
+        title: String, startAt: Long, endAt: Long, location: String?, note: String?,
+        isDeadlineOnly: Boolean = false, deadlineAt: Long? = null, deadlineReminderIntervalHours: Int? = null
     ): Result<EventMutationOutcome> {
-        val cfg = _state.value.pairing
-        if (!cfg.isPaired) {
-            val snap = _state.value.snapshot
-            val conflicts = snap.events
-                .filter { startAt < it.endAt && endAt > it.startAt }
-                .map { ConflictItemDto(it.eventId, it.title, it.startAt, it.endAt) }
-            val eventId = "loc_${UUID.randomUUID().toString().take(8)}"
-            val created = ScheduleEvent(
-                eventId = eventId,
-                title = title,
-                startAt = startAt,
-                endAt = endAt,
-                location = location,
-                note = note,
-                hasConflict = conflicts.isNotEmpty(),
-                isDeadlineOnly = isDeadlineOnly,
-                deadlineAt = if (isDeadlineOnly) (deadlineAt ?: endAt) else null,
+        val id = newMobileEventId()
+        return saveEvent(id) {
+            ScheduleEvent(
+                eventId = id, title = title.trim(), startAt = startAt, endAt = endAt, location = location, note = note,
+                isDeadlineOnly = isDeadlineOnly, deadlineAt = if (isDeadlineOnly) deadlineAt ?: endAt else null,
                 deadlineReminderIntervalHours = if (isDeadlineOnly) deadlineReminderIntervalHours else null
             )
-            val nextEvents = (snap.events + created).sortedBy { it.startAt }
-            val nextSnap = snap.copy(events = nextEvents)
-            cacheStore.saveSnapshot(nextSnap)
-            ReminderScheduler.rescheduleAll(context, nextEvents)
-            TimeWaterlineWidget.updateAll(context)
-            _state.update { it.copy(snapshot = nextSnap) }
-            return Result.success(EventMutationOutcome(eventId = eventId, conflicts = conflicts))
-        }
-        return try {
-            val outcome = apiClient.createEvent(
-                config = cfg,
-                title = title,
-                startAt = startAt,
-                endAt = endAt,
-                location = location,
-                note = note,
-                isDeadlineOnly = isDeadlineOnly,
-                deadlineAt = deadlineAt,
-                deadlineReminderIntervalHours = deadlineReminderIntervalHours
-            )
-            syncOnce(forceSnapshot = true)
-            Result.success(outcome)
-        } catch (e: Exception) {
-            Result.failure(e)
         }
     }
 
     suspend fun updateEvent(
-        eventId: String,
-        title: String,
-        startAt: Long,
-        endAt: Long,
-        location: String,
-        note: String,
-        isDeadlineOnly: Boolean? = null,
-        deadlineAt: Long? = null,
-        deadlineReminderIntervalHours: Int? = null,
+        eventId: String, title: String, startAt: Long, endAt: Long, location: String, note: String,
+        isDeadlineOnly: Boolean? = null, deadlineAt: Long? = null, deadlineReminderIntervalHours: Int? = null,
         includeDeadlineInterval: Boolean = false
-    ): Result<EventMutationOutcome> {
-        val cfg = _state.value.pairing
-        if (!cfg.isPaired) {
-            val snap = _state.value.snapshot
-            val conflicts = snap.events
-                .filter { it.eventId != eventId && startAt < it.endAt && endAt > it.startAt }
-                .map { ConflictItemDto(it.eventId, it.title, it.startAt, it.endAt) }
-            val nextEvents = snap.events.map {
-                if (it.eventId == eventId) {
-                    val nextDl = isDeadlineOnly ?: it.isDeadlineOnly
-                    it.copy(
-                        title = title,
-                        startAt = startAt,
-                        endAt = endAt,
-                        location = location.ifBlank { null },
-                        note = note.ifBlank { null },
-                        hasConflict = conflicts.isNotEmpty(),
-                        isDeadlineOnly = nextDl,
-                        deadlineAt = if (nextDl) (deadlineAt ?: it.deadlineAt ?: endAt) else null,
-                        deadlineReminderIntervalHours = when {
-                            !nextDl -> null
-                            includeDeadlineInterval -> deadlineReminderIntervalHours
-                            else -> it.deadlineReminderIntervalHours
-                        }
-                    )
-                } else it
-            }.sortedBy { it.startAt }
-            val nextSnap = snap.copy(events = nextEvents)
-            cacheStore.saveSnapshot(nextSnap)
-            ReminderScheduler.rescheduleAll(context, nextEvents)
-            TimeWaterlineWidget.updateAll(context)
-            _state.update { it.copy(snapshot = nextSnap) }
-            return Result.success(EventMutationOutcome(eventId = eventId, conflicts = conflicts))
-        }
-        return try {
-            val outcome = apiClient.updateEvent(
-                config = cfg,
-                eventId = eventId,
-                title = title,
-                startAt = startAt,
-                endAt = endAt,
-                location = location,
-                note = note,
-                isDeadlineOnly = isDeadlineOnly,
-                deadlineAt = deadlineAt,
-                deadlineReminderIntervalHours = deadlineReminderIntervalHours,
-                includeDeadlineInterval = includeDeadlineInterval
-            )
-            syncOnce(forceSnapshot = true)
-            Result.success(outcome)
-        } catch (e: Exception) {
-            Result.failure(e)
-        }
+    ): Result<EventMutationOutcome> = saveEvent(eventId) { previous ->
+        val old = requireNotNull(previous) { "日程已被移除" }
+        val deadline = isDeadlineOnly ?: old.isDeadlineOnly
+        old.copy(
+            title = title.trim(), startAt = startAt, endAt = endAt,
+            location = location.ifBlank { null }, note = note.ifBlank { null },
+            isDeadlineOnly = deadline, deadlineAt = if (deadline) deadlineAt ?: old.deadlineAt ?: endAt else null,
+            deadlineReminderIntervalHours = when {
+                !deadline -> null
+                includeDeadlineInterval -> deadlineReminderIntervalHours
+                else -> old.deadlineReminderIntervalHours
+            }
+        )
     }
 
-    suspend fun cancelEvent(eventId: String): Result<Unit> {
-        val cfg = _state.value.pairing
-        if (!cfg.isPaired) {
-            val snap = _state.value.snapshot
-            val nextEvents = snap.events.filterNot { it.eventId == eventId }
-            val nextSnap = snap.copy(events = nextEvents)
-            cacheStore.saveSnapshot(nextSnap)
-            ReminderScheduler.rescheduleAll(context, nextEvents)
-            TimeWaterlineWidget.updateAll(context)
-            _state.update { it.copy(snapshot = nextSnap) }
-            return Result.success(Unit)
-        }
-        return try {
-            apiClient.cancelEvent(cfg, eventId)
-            syncOnce(forceSnapshot = true)
-            Result.success(Unit)
-        } catch (e: Exception) {
-            Result.failure(e)
-        }
+    suspend fun cancelEvent(eventId: String): Result<Unit> = runCatching {
+        saveEvents { it.changeEvent(eventId, null) }
+        Unit
     }
 
     suspend fun createGoal(
@@ -621,88 +660,25 @@ class Repository(private val context: Context) {
         minute: Int,
         weekday: Int,
         intervalMinutes: Int
-    ): Result<Unit> {
-        val cfg = _state.value.pairing
-        if (!cfg.isPaired) {
-            val snap = _state.value.snapshot
-            val created = GoalView(
-                goalId = "g_${UUID.randomUUID().toString().take(8)}",
-                title = title,
-                instruction = instruction,
-                cadence = cadence,
-                hour = hour,
-                minute = minute,
-                weekday = weekday,
-                intervalMinutes = intervalMinutes,
-                status = "active"
-            )
-            val nextSnap = snap.copy(goals = listOf(created) + snap.goals)
-            cacheStore.saveSnapshot(nextSnap)
-            _state.update { it.copy(snapshot = nextSnap) }
-            return Result.success(Unit)
-        }
-        return try {
-            apiClient.createGoal(cfg, title, instruction, cadence, hour, minute, weekday, intervalMinutes)
-            syncOnce(forceSnapshot = true)
-            Result.success(Unit)
-        } catch (e: Exception) {
-            Result.failure(e)
-        }
+    ): Result<Unit> = runCatching {
+        require(title.trim().length in 1..50 && instruction.trim().length in 1..300) { "请填写目标（最多50字）和说明（最多300字）" }
+        val row = LibraryRow("goal_m_${UUID.randomUUID()}", "goal", title.trim(), details = instruction.trim(),
+            cadence = cadence, hour = hour, minute = minute, weekday = weekday, intervalMinutes = intervalMinutes)
+        updateLibrary { it.changeLibrary(row.id, row) }
     }
 
     suspend fun setGoalStatus(goalId: String, action: String) {
-        val cfg = _state.value.pairing
-        if (!cfg.isPaired) {
-            val snap = _state.value.snapshot
-            val nextStatus = when (action) {
-                "pause" -> "paused"
-                "resume" -> "active"
-                "complete" -> "completed"
-                else -> "active"
-            }
-            val nextSnap = snap.copy(
-                goals = snap.goals.map {
-                    if (it.goalId == goalId) {
-                        it.copy(
-                            status = nextStatus,
-                            progress = if (nextStatus == "completed") 100 else it.progress
-                        )
-                    } else it
-                }
-            )
-            cacheStore.saveSnapshot(nextSnap)
-            _state.update { it.copy(snapshot = nextSnap) }
-            return
-        }
-        try {
-            apiClient.setGoalStatus(cfg, goalId, action)
-            syncOnce(forceSnapshot = true)
-        } catch (e: Exception) {
-            _state.update { it.copy(lastError = e.message) }
-        }
+        val row = _state.value.snapshot.library().find { it.id == goalId } ?: return
+        val status = when (action) { "pause" -> "paused"; "complete" -> "completed"; else -> "active" }
+        updateLibrary { it.changeLibrary(goalId, row.copy(status = status, progress = if (status == "completed") 100 else row.progress)) }
     }
 
-    suspend fun deleteGoal(goalId: String) {
-        val cfg = _state.value.pairing
-        if (!cfg.isPaired) {
-            val snap = _state.value.snapshot
-            val nextSnap = snap.copy(goals = snap.goals.filterNot { it.goalId == goalId })
-            cacheStore.saveSnapshot(nextSnap)
-            _state.update { it.copy(snapshot = nextSnap) }
-            return
-        }
-        try {
-            apiClient.deleteGoal(cfg, goalId)
-            syncOnce(forceSnapshot = true)
-        } catch (e: Exception) {
-            _state.update { it.copy(lastError = e.message) }
-        }
-    }
+    suspend fun deleteGoal(goalId: String) = updateLibrary { it.changeLibrary(goalId, null) }
 
     suspend fun runGoal(goalId: String) {
         val cfg = _state.value.pairing
-        if (!cfg.isPaired) {
-            val snap = _state.value.snapshot
+        if (!cfg.isPaired || goalId in _state.value.snapshot.phoneOnly) {
+            val snap = cacheStore.loadSnapshot()
             val nextSnap = snap.copy(
                 goals = snap.goals.map {
                     if (it.goalId == goalId) {
@@ -720,6 +696,10 @@ class Repository(private val context: Context) {
             _state.update { it.copy(snapshot = nextSnap) }
             return
         }
+        if (_state.value.conn != ConnectionStatus.Online || _state.value.snapshot.changes.any { it.id == goalId }) {
+            _state.update { it.copy(lastError = "请等待目标同步完成后再运行") }
+            return
+        }
         _state.update { it.copy(sending = true) }
         try {
             apiClient.runGoal(cfg, goalId)
@@ -731,74 +711,25 @@ class Repository(private val context: Context) {
     }
 
     suspend fun createMemory(content: String, kind: String) {
-        val cfg = _state.value.pairing
-        if (!cfg.isPaired) {
-            val now = System.currentTimeMillis()
-            val snap = _state.value.snapshot
-            val created = MemoryView(
-                memoryId = "mem_${UUID.randomUUID().toString().take(8)}",
-                content = content,
-                kind = kind,
-                source = "user",
-                confidence = 1.0,
-                pinned = false,
-                createdAt = now,
-                updatedAt = now
-            )
-            val nextSnap = snap.copy(memories = listOf(created) + snap.memories)
-            cacheStore.saveSnapshot(nextSnap)
-            _state.update { it.copy(snapshot = nextSnap) }
-            return
-        }
-        try {
-            apiClient.createMemory(cfg, content, kind)
-            syncOnce(forceSnapshot = true)
-        } catch (e: Exception) {
-            _state.update { it.copy(lastError = e.message) }
-        }
+        val now = System.currentTimeMillis()
+        val row = LibraryRow("mem_m_${UUID.randomUUID()}", "memory", content.trim(), now, kind = kind, created = now)
+        updateLibrary { it.changeLibrary(row.id, row) }
+    }
+
+    fun editMemory(id: String, content: String) {
+        val row = _state.value.snapshot.library().find { it.type == "memory" && it.id == id } ?: return
+        updateLibrary { it.changeLibrary(id, row.copy(text = content.trim())) }
     }
 
     suspend fun toggleMemoryPin(memoryId: String, pinned: Boolean) {
-        val cfg = _state.value.pairing
-        if (!cfg.isPaired) {
-            val snap = _state.value.snapshot
-            val nextSnap = snap.copy(
-                memories = snap.memories.map {
-                    if (it.memoryId == memoryId) it.copy(pinned = pinned, updatedAt = System.currentTimeMillis()) else it
-                }
-            )
-            cacheStore.saveSnapshot(nextSnap)
-            _state.update { it.copy(snapshot = nextSnap) }
-            return
-        }
-        try {
-            apiClient.updateMemory(cfg, memoryId, pinned)
-            syncOnce(forceSnapshot = true)
-        } catch (e: Exception) {
-            _state.update { it.copy(lastError = e.message) }
-        }
+        val row = _state.value.snapshot.library().find { it.id == memoryId } ?: return
+        updateLibrary { it.changeLibrary(memoryId, row.copy(pinned = pinned)) }
     }
 
-    suspend fun deleteMemory(memoryId: String) {
-        val cfg = _state.value.pairing
-        if (!cfg.isPaired) {
-            val snap = _state.value.snapshot
-            val nextSnap = snap.copy(memories = snap.memories.filterNot { it.memoryId == memoryId })
-            cacheStore.saveSnapshot(nextSnap)
-            _state.update { it.copy(snapshot = nextSnap) }
-            return
-        }
-        try {
-            apiClient.deleteMemory(cfg, memoryId)
-            syncOnce(forceSnapshot = true)
-        } catch (e: Exception) {
-            _state.update { it.copy(lastError = e.message) }
-        }
-    }
+    suspend fun deleteMemory(memoryId: String) = updateLibrary { it.changeLibrary(memoryId, null) }
 
     private fun handleLocalOpenWeb(text: String, intent: OpenWebIntent): Result<String?> {
         val now = System.currentTimeMillis()
-        val cur = _state.value
         val userMsg = ConversationMessageDto(
             messageId = "u_${UUID.randomUUID().toString().take(8)}",
             role = "user",
@@ -813,10 +744,9 @@ class Repository(private val context: Context) {
             modality = "text",
             createdAt = now + 10L
         )
-        val nextSnap = cur.snapshot.copy(
-            messages = cur.snapshot.messages + userMsg + botMsg
-        )
-        cacheStore.saveSnapshot(nextSnap)
+        val nextSnap = cacheStore.updateSnapshot {
+            it.copy(messages = it.messages + userMsg + botMsg, phoneOnly = it.phoneOnly + userMsg.messageId + botMsg.messageId)
+        }
         _pendingOpenUrl.value = intent.url
         _state.update { it.copy(snapshot = nextSnap, lastError = null) }
         return Result.success(null)
@@ -838,7 +768,7 @@ class Repository(private val context: Context) {
             LocalScheduleParser.parse(text, cur.snapshot.events, now)
         } else null
 
-        var nextEvents = cur.snapshot.events
+        var captured: ScheduleEvent? = null
         val webEnabled = pairingStore.webSearchEnabledFlow.first()
         val urls = WebRules.extractHttpUrls(text)
         val searchTrigger = if (ctxTrigger == null && parsedSchedule == null && urls.isEmpty() && webEnabled) {
@@ -863,8 +793,7 @@ class Repository(private val context: Context) {
                     isDeadlineOnly = parsedSchedule.isDeadlineOnly,
                     deadlineAt = parsedSchedule.deadlineAt
                 )
-                nextEvents = (cur.snapshot.events + created).sortedBy { it.startAt }
-                ReminderScheduler.rescheduleAll(context, nextEvents)
+                captured = created
                 if (parsedSchedule.isDeadlineOnly) {
                     "已为你记好截止事项「${created.title}」，将按设定频率每天定时提醒直到截止。"
                 } else {
@@ -909,11 +838,11 @@ class Repository(private val context: Context) {
             modality = "text",
             createdAt = now + 10L
         )
-        val nextSnap = cur.snapshot.copy(
-            events = nextEvents,
-            messages = cur.snapshot.messages + userMsg + botMsg
-        )
-        cacheStore.saveSnapshot(nextSnap)
+        val nextSnap = cacheStore.updateSnapshot { latest ->
+            val withEvent = captured?.let { latest.changeEvent(it.eventId, it) } ?: latest
+            withEvent.copy(messages = latest.messages + userMsg + botMsg, phoneOnly = latest.phoneOnly + userMsg.messageId + botMsg.messageId)
+        }
+        if (captured != null) ReminderScheduler.rescheduleAll(context, nextSnap.events)
         TimeWaterlineWidget.updateAll(context)
         _state.update { it.copy(snapshot = nextSnap, statusNotice = null) }
         return Result.success(null)

@@ -6,16 +6,12 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import androidx.core.app.NotificationManagerCompat
-import com.personalassistant.mobile.data.ApiClient
+import com.personalassistant.mobile.data.changeEvent
 import com.personalassistant.mobile.data.CacheStore
-import com.personalassistant.mobile.data.PairingStore
 import com.personalassistant.mobile.reminder.ReminderReceiver
 import com.personalassistant.mobile.reminder.ReminderScheduler
 import com.personalassistant.mobile.ui.haptics.AndroidHapticEngine
 import com.personalassistant.mobile.ui.haptics.HapticPattern
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 
 class ContextTriggerActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -54,34 +50,11 @@ class ContextTriggerActionReceiver : BroadcastReceiver() {
                 haptics.play(HapticPattern.TICK)
                 val eventId = intent.getStringExtra(EXTRA_EVENT_ID) ?: return
                 val cache = CacheStore(appCtx)
-                val cur = cache.loadSnapshot()
-                val target = cur.events.firstOrNull { it.eventId == eventId } ?: return
-                val nextEvents = cur.events.map {
-                    if (it.eventId == eventId) it.copy(deadlineReminderIntervalHours = 0) else it
+                val saved = cache.updateSnapshot { cur ->
+                    val event = cur.events.find { it.eventId == eventId } ?: return@updateSnapshot cur
+                    cur.changeEvent(eventId, event.copy(deadlineReminderIntervalHours = 0))
                 }
-                cache.saveSnapshot(cur.copy(events = nextEvents))
-                ReminderScheduler.rescheduleAll(appCtx, nextEvents)
-
-                CoroutineScope(Dispatchers.IO).launch {
-                    runCatching {
-                        val cfg = PairingStore(appCtx).current()
-                        if (cfg.isPaired) {
-                            ApiClient().updateEvent(
-                                config = cfg,
-                                eventId = target.eventId,
-                                title = target.title,
-                                startAt = target.startAt,
-                                endAt = target.endAt,
-                                location = target.location.orEmpty(),
-                                note = target.note.orEmpty(),
-                                isDeadlineOnly = true,
-                                deadlineAt = target.deadlineAt ?: target.endAt,
-                                deadlineReminderIntervalHours = 0,
-                                includeDeadlineInterval = true
-                            )
-                        }
-                    }
-                }
+                ReminderScheduler.rescheduleAll(appCtx, saved.events)
             }
         }
     }

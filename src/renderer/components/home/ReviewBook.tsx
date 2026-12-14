@@ -165,7 +165,7 @@ export default function ReviewBook({ now, thoughts }: Props): React.ReactElement
         </section>}
         <section className="review-book-note">
           <label htmlFor="review-book-note">我的手记</label>
-          <textarea id="review-book-note" maxLength={REVIEW_NOTE_LIMIT} value={page?.note ?? ''}
+          <textarea id="review-book-note" data-record-edit={'review:review-' + date} maxLength={REVIEW_NOTE_LIMIT} value={page?.note ?? ''}
             onChange={(event) => useReviewBookStore.getState().saveNote(date, event.target.value)} />
         </section>
         {error && <p className="review-book-error" role="alert">{error}</p>}

@@ -50,6 +50,12 @@ class ApiClient {
         .writeTimeout(30, TimeUnit.SECONDS)
         .build()
 
+    // An idle desktop connection may have closed while the user was reviewing permissions.
+    // Use a fresh connection, and never replay a post or installation after a timeout.
+    private val toolClient = agentClient.newBuilder()
+        .connectionPool(okhttp3.ConnectionPool(0, 1, TimeUnit.SECONDS))
+        .retryOnConnectionFailure(false).followRedirects(false).build()
+
     @Volatile
     private var preferredHost: String? = null
 
@@ -106,13 +112,33 @@ class ApiClient {
         return AppJson.decodeFromString(raw)
     }
 
+    suspend fun tool(config: PairingConfig, command: kotlinx.serialization.json.JsonObject): kotlinx.serialization.json.JsonObject {
+        require(config.isPaired) { "此功能需要配对电脑" }
+        val host = orderedHosts(config.hosts).first()
+        val raw = executeRaw(toolClient, "http://$host:${config.port}/api/v1/tools", "POST",
+            command.toString(), config.deviceId, config.deviceSecret)
+        return AppJson.decodeFromString(raw)
+    }
+
+    suspend fun syncRecords(config: PairingConfig, request: RecordRequest): RecordReply {
+        val body = AppJson.encodeToString(request)
+        val raw = authedRequest(config, "POST", "/api/v1/records/sync", body, shortClient)
+        return AppJson.decodeFromString(raw)
+    }
+
     suspend fun fetchRevision(config: PairingConfig): RevisionResponse {
         val raw = authedRequest(config, "GET", "/api/v1/revision", null, shortClient)
         return AppJson.decodeFromString(raw)
     }
 
-    suspend fun fetchSnapshot(config: PairingConfig): Snapshot {
-        val raw = authedRequest(config, "GET", "/api/v1/snapshot", null, shortClient)
+    suspend fun library(config: PairingConfig, change: LibraryChange): LibraryReply {
+        val raw = authedRequest(config, "POST", "/api/v1/library/sync", AppJson.encodeToString(change), shortClient)
+        return AppJson.decodeFromString<LibraryReply>(raw).also { check(it.received) }
+    }
+
+    suspend fun fetchSnapshot(config: PairingConfig, allEvents: Boolean, library: Boolean): Snapshot {
+        val path = if (library) "/api/v1/snapshot/library" else if (allEvents) "/api/v1/snapshot/all-events" else "/api/v1/snapshot"
+        val raw = authedRequest(config, "GET", path, null, shortClient)
         return AppJson.decodeFromString(raw)
     }
 
@@ -146,63 +172,12 @@ class ApiClient {
         authedRequest(config, "POST", "/api/v1/agent/delete", body, shortClient)
     }
 
-    suspend fun createEvent(
-        config: PairingConfig,
-        title: String,
-        startAt: Long,
-        endAt: Long,
-        location: String?,
-        note: String?,
-        isDeadlineOnly: Boolean = false,
-        deadlineAt: Long? = null,
-        deadlineReminderIntervalHours: Int? = null
-    ): EventMutationOutcome {
-        val body = buildJsonObject {
-            put("title", title)
-            put("startAt", startAt)
-            put("endAt", endAt)
-            if (!location.isNullOrBlank()) put("location", location)
-            if (!note.isNullOrBlank()) put("note", note)
-            if (isDeadlineOnly) {
-                put("isDeadlineOnly", true)
-                put("deadlineAt", deadlineAt ?: endAt)
-            }
-            if (deadlineReminderIntervalHours != null) {
-                put("deadlineReminderIntervalHours", deadlineReminderIntervalHours)
-            }
-        }.toString()
-        val raw = authedRequest(config, "POST", "/api/v1/events/create", body, shortClient)
-        return AppJson.decodeFromString(raw)
-    }
-
-    suspend fun updateEvent(
-        config: PairingConfig,
-        eventId: String,
-        title: String,
-        startAt: Long,
-        endAt: Long,
-        location: String,
-        note: String,
-        isDeadlineOnly: Boolean? = null,
-        deadlineAt: Long? = null,
-        deadlineReminderIntervalHours: Int? = null,
-        includeDeadlineInterval: Boolean = false
-    ): EventMutationOutcome {
-        val body = buildJsonObject {
-            put("eventId", eventId)
-            put("title", title)
-            put("startAt", startAt)
-            put("endAt", endAt)
-            put("location", location)
-            put("note", note)
-            if (isDeadlineOnly != null) put("isDeadlineOnly", isDeadlineOnly)
-            if (deadlineAt != null) put("deadlineAt", deadlineAt)
-            if (includeDeadlineInterval) {
-                put("deadlineReminderIntervalHours", deadlineReminderIntervalHours)
-            }
-        }.toString()
-        val raw = authedRequest(config, "POST", "/api/v1/events/update", body, shortClient)
-        return AppJson.decodeFromString(raw)
+    suspend fun syncEvent(config: PairingConfig, change: EventChange): EventReply {
+        val body = AppJson.encodeToString(EventChange(change.eventId, change.before, change.after))
+        val raw = authedRequest(config, "POST", "/api/v1/events/sync", body, shortClient)
+        return AppJson.decodeFromString<EventReply>(raw).also {
+            if (it.eventId != change.eventId) throw ApiErrorException("电脑返回的日程编号不匹配")
+        }
     }
 
     suspend fun updateProactiveSettings(
@@ -215,11 +190,6 @@ class ApiClient {
             put("deadlineReminderTime", dailyTime)
         }.toString()
         authedRequest(config, "POST", "/api/v1/proactive/update", body, shortClient)
-    }
-
-    suspend fun cancelEvent(config: PairingConfig, eventId: String) {
-        val body = buildJsonObject { put("eventId", eventId) }.toString()
-        authedRequest(config, "POST", "/api/v1/events/cancel", body, shortClient)
     }
 
     suspend fun createGoal(
@@ -359,6 +329,9 @@ class ApiClient {
             val raw = resp.body?.string().orEmpty()
             if (resp.code == 401) {
                 throw ApiUnauthorizedException()
+            }
+            if (url.endsWith("/api/v1/events/sync") && (resp.code == 429 || resp.code >= 500)) {
+                throw IOException("电脑暂时无法同步日程")
             }
             if (!resp.isSuccessful) {
                 val parsed = try {

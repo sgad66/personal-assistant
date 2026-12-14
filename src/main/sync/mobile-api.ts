@@ -1,4 +1,7 @@
+import { mobileTools } from './mobile-tools'
+import { syncLibrary } from './library'
 import { hostname } from 'node:os'
+import { recordRequest, type RecordExchange } from '@shared/record-sync'
 import type { InputPart, MessageQuote, SubmitEnvelope } from '@shared/ipc-contracts'
 import { errorText } from '@shared/message-catalog'
 import {
@@ -17,7 +20,7 @@ import {
   scheduleUpdateInputSchema,
   submitEnvelopeSchema
 } from '@shared/schemas'
-import { DAY_MS } from '@shared/time-kit'
+import { DAY_MS, truncateToMinute } from '@shared/time-kit'
 import { z } from 'zod'
 import type { AppContext } from '../app-context'
 import type { SyncHttpRequest, SyncHttpResponse } from './server'
@@ -49,6 +52,21 @@ const mobileDeleteMessageSchema = z.object({
   messageId: z.string().trim().min(1).max(80)
 })
 
+const mobileEventChange = z.object({
+  eventId: z.string().min(1).max(128),
+  before: scheduleCreateInputSchema.optional(),
+  after: scheduleCreateInputSchema.optional()
+})
+
+// Compare only the editable fields. Reminder delivery and conflict flags can change independently.
+function sameEvent(a: z.infer<typeof scheduleCreateInputSchema>, b: z.infer<typeof scheduleCreateInputSchema>): boolean {
+  return a.title === b.title && a.startAt === truncateToMinute(b.startAt) && a.endAt === truncateToMinute(b.endAt) &&
+    (a.location ?? '') === (b.location ?? '') && (a.note ?? '') === (b.note ?? '') &&
+    !!a.isDeadlineOnly === !!b.isDeadlineOnly && (!a.isDeadlineOnly ||
+      (a.deadlineAt === truncateToMinute(b.deadlineAt ?? b.endAt) &&
+       a.deadlineReminderIntervalHours === b.deadlineReminderIntervalHours))
+}
+
 function parseJsonBody(body: Buffer): Record<string, unknown> | undefined {
   if (body.length === 0) return {}
   try {
@@ -74,7 +92,7 @@ function normalizeImageMime(mimeType: string): 'image/png' | 'image/jpeg' | 'ima
 }
 
 export class MobileApi {
-  constructor(private readonly ctx: AppContext) {}
+  constructor(private readonly ctx: AppContext, private readonly records?: RecordExchange) {}
 
   async dispatch(req: SyncHttpRequest, deviceId: string): Promise<SyncHttpResponse> {
     const path = req.path
@@ -85,14 +103,20 @@ export class MobileApi {
         status: 200,
         body: {
           revision: this.ctx.store.revision,
+          eventSync: true,
+          recordSync: !!this.records,
+          recordDetails: !!this.records,
+          librarySync: true,
           serverTime: this.ctx.clock()
         }
       }
     }
 
-    if (method === 'GET' && path === '/api/v1/snapshot') {
-      return this.snapshot()
+    if (method === 'GET' && (path === '/api/v1/snapshot' || path === '/api/v1/snapshot/all-events')) {
+      return this.snapshot(path.endsWith('/all-events'))
     }
+
+    if (method === 'GET' && path === '/api/v1/snapshot/library') return this.snapshot(true, true)
 
     if (method !== 'POST') {
       return apiError(404, '接口不存在')
@@ -104,6 +128,24 @@ export class MobileApi {
     }
 
     switch (path) {
+      case '/api/v1/tools':
+        try {
+          return { status: 200, body: await mobileTools(this.ctx, body, this.records) }
+        } catch (error) {
+          return apiError(400, error instanceof Error ? error.message : '操作失败')
+        }
+      case '/api/v1/library/sync':
+        return { status: 200, body: { issue: syncLibrary(this.ctx, body), received: true } }
+      case '/api/v1/records/sync': {
+        if (!this.records) return apiError(503, '请打开桌面主窗口')
+        const request = recordRequest.safeParse(body)
+        if (!request.success) return apiError(400, '记录同步参数无效')
+        try {
+          return { status: 200, body: await this.records(request.data) }
+        } catch {
+          return apiError(503, '无法同步桌面记录，请检查主窗口和本机存储')
+        }
+      }
       case '/api/v1/inbox/receive': {
         const parsed = inboxMessageSchema.safeParse(body)
         if (!parsed.success) return apiError(400, '消息格式有误')
@@ -117,6 +159,8 @@ export class MobileApi {
         return this.agentResolve(body)
       case '/api/v1/agent/delete':
         return this.agentDelete(body)
+      case '/api/v1/events/sync':
+        return this.syncEvent(body)
       case '/api/v1/events/create':
         return this.eventCreate(body)
       case '/api/v1/events/update':
@@ -144,13 +188,13 @@ export class MobileApi {
     }
   }
 
-  private snapshot(): SyncHttpResponse {
+  private snapshot(allEvents: boolean, library = false): SyncHttpResponse {
     const now = this.ctx.clock()
     const minEnd = now - 14 * DAY_MS
     const maxStart = now + 90 * DAY_MS
     const events = this.ctx.store
       .snapshot()
-      .events.filter((event) => event.status === 'active' && event.endAt >= minEnd && event.startAt <= maxStart)
+      .events.filter((event) => event.status === 'active' && (allEvents || (event.endAt >= minEnd && event.startAt <= maxStart)))
       .sort((a, b) => a.startAt - b.startAt)
 
     return {
@@ -162,7 +206,7 @@ export class MobileApi {
         aiStatus: this.ctx.aiStatus(),
         desktopName: hostname(),
         events,
-        messages: this.ctx.conversation.history(200),
+        messages: this.ctx.conversation.history(library ? 500 : 200),
         goals: this.ctx.goals.list(),
         memories: this.ctx.memories.list(),
         proactiveSettings: this.ctx.proactive.settings()
@@ -286,7 +330,31 @@ export class MobileApi {
     return { status: 200, body: result.data }
   }
 
-  private eventCreate(body: Record<string, unknown>): SyncHttpResponse {
+  private syncEvent(body: Record<string, unknown>): SyncHttpResponse {
+    const parsed = mobileEventChange.safeParse(body)
+    if (!parsed.success) return apiError(400, '请检查日程标题、时间和备注')
+    const { eventId, before, after } = parsed.data
+    if (!before && (!after || !/^evt_m_[0-9a-f]{32}$/.test(eventId))) return apiError(400, '新日程编号无效')
+    const found = this.ctx.store.snapshot().events.find(event => event.eventId === eventId)
+    const current = found?.status === 'active' ? found : undefined
+    // Lost acknowledgements are safe to replay, including deletes. Never revive a cancelled ID.
+    if (after ? current && sameEvent(current, after) : !current) {
+      return { status: 200, body: { eventId } }
+    }
+    if (before ? !current || !sameEvent(current, before) : found) {
+      return { status: 200, body: { eventId, conflict: true, current } }
+    }
+    if (!after) return this.eventCancel({ eventId })
+    if (!before) return this.eventCreate(after, eventId)
+    return this.eventUpdate({
+      ...after, eventId,
+      location: after.location ?? '', note: after.note ?? '',
+      isDeadlineOnly: after.isDeadlineOnly ?? false,
+      deadlineReminderIntervalHours: after.deadlineReminderIntervalHours ?? null
+    })
+  }
+
+  private eventCreate(body: Record<string, unknown>, mobileEventId?: string): SyncHttpResponse {
     const parsed = scheduleCreateInputSchema.safeParse(body)
     if (!parsed.success) {
       return apiError(400, parsed.error.issues[0]?.message ?? '日程信息填写有误')
@@ -305,7 +373,7 @@ export class MobileApi {
           : {}),
         sourceModality: 'text'
       },
-      { allowConflict: true, allowPast: true }
+      { allowConflict: true, allowPast: true, ...(mobileEventId ? { mobileEventId } : {}) }
     )
     if (!result.ok) {
       return apiError(400, errorText(result.error.code))
