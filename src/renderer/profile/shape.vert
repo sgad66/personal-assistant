@@ -25,14 +25,10 @@ void main() {
   altitude = p.y;
   if (part == 3. || part == 4.) {
     float stack = smoothstep(0., 1., duration);
-    float raised = index < 0. ? stack : born;
-    if (part == 3.) {
-      altitude *= raised;
-      p.y = altitude * folds;
-    }
+    if (part == 3.) p.y *= folds;
     else {
       float thickness = p.y > 0. ? p.y * folds : p.y;
-      p.y = thickness * min(stack, raised + .03);
+      p.y = thickness * stack;
     }
     p.x += .013 * sin(67. * duration) * (1. - stack);
   } else {

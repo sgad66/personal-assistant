@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { ratingFor, type Achievement } from '@renderer/profile/achievements'
 import { morphMesh } from '@renderer/profile/morph'
+import { stride } from '@renderer/profile/mesh'
 import { layersOf, strataMesh } from '@renderer/profile/strata'
 
 function data(n: number): Achievement[] {
@@ -41,5 +42,32 @@ describe('按记录生成三维造物和地层', () => {
     const [one] = data(1)
     const height = (item: Achievement) => strataMesh([item],false).anchors[0][1]
     expect(height({ ...one, level:'挑战' })).toBeGreaterThan(height({ ...one, level:'轻松' }))
+  })
+
+  it('沿时间轴来回移动时，后起的山峰保留先前的沉积并且可以点回原记录', () => {
+    // Same seed positions both deposits on precisely the same cells.
+    const [, item] = data(2)
+    const mesh = strataMesh([{ ...item, level: '轻松' }, { ...item, level: '挑战' }], false)
+    const vertices = new Float32Array(mesh.vertices)
+    const surface = mesh.terrain!
+    let peak = -1
+    for (let p = 0; p < surface.vertexCount * stride; p += stride) {
+      if (vertices[p + 6] === 1 && (peak < 0 || vertices[p + 1] > vertices[peak + 1])) peak = p
+    }
+    expect(peak).toBeGreaterThan(0)
+    const end = vertices[peak + 1]
+    surface.update(1, vertices)
+    expect(vertices[peak + 6]).toBe(0)
+    const first = vertices[peak + 1]
+    expect(first).toBeGreaterThan(0)
+    surface.update(0, vertices)
+    expect(vertices[peak + 1]).toBeCloseTo(0)
+    expect(vertices[peak + 6]).toBe(-1)
+    surface.update(1.5, vertices)
+    expect(vertices[peak + 1]).toBeGreaterThan(first)
+    expect(vertices[peak + 1]).toBeLessThan(end)
+    surface.update(2, vertices)
+    expect(vertices[peak + 6]).toBe(1)
+    expect(vertices[peak + 1]).toBeCloseTo(end)
   })
 })

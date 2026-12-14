@@ -99,7 +99,6 @@ vec3 rock(vec3 n, vec3 base, bool side) {
 }
 void main() {
   float id = data.x;
-  if (data.z == 4. && id >= growth) discard;
   if (picking) {
     int k = id >= growth ? 0 : max(0,int(id)+1);
     pixel = vec4(float(k&255),float((k>>8)&255),float((k>>16)&255),255.)/255.;

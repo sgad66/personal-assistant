@@ -69,9 +69,13 @@ export function createRenderer(canvas: HTMLCanvasElement): Renderer {
     return uniforms.get(key)!
   }
   let length = 0, firstGoal = -1
+  let surface: { terrain: NonNullable<Mesh['terrain']>; data: Float32Array; growth: number } | undefined
   return {
     upload(mesh) {
-      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(mesh.vertices), gl.STATIC_DRAW)
+      const vertices = new Float32Array(mesh.vertices)
+      surface = mesh.terrain ? { terrain: mesh.terrain, growth: mesh.rows.length,
+        data: vertices.subarray(0, mesh.terrain.vertexCount * stride) } : undefined
+      gl.bufferData(gl.ARRAY_BUFFER, vertices, surface ? gl.DYNAMIC_DRAW : gl.STATIC_DRAW)
       gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(mesh.indices), gl.STATIC_DRAW)
       length = mesh.indices.length
       gl.uniform1f(at('count'), mesh.rows.length)
@@ -79,6 +83,11 @@ export function createRenderer(canvas: HTMLCanvasElement): Renderer {
     },
     draw(frame, pick) {
       const { appearance } = frame
+      if (surface && surface.growth !== frame.growth) {
+        surface.terrain.update(frame.growth, surface.data)
+        gl.bufferSubData(gl.ARRAY_BUFFER, 0, surface.data)
+        surface.growth = frame.growth
+      }
       gl.viewport(0, 0, canvas.width, canvas.height)
       gl.uniformMatrix3fv(at('rotation'), false, frame.rotation)
       gl.uniform2fv(at('scale'), frame.scale)
@@ -131,13 +140,19 @@ export function createRenderer(canvas: HTMLCanvasElement): Renderer {
 function wireframe(canvas: HTMLCanvasElement): Renderer {
   const ctx = canvas.getContext('2d')!
   let mesh: Mesh
+  let vertices: Float32Array
+  let growth: number
   return {
-    upload(data) { mesh = data },
+    upload(data) { mesh = data; vertices = new Float32Array(data.vertices); growth = data.rows.length },
     draw(frame, pick) {
       const { width, height } = canvas
       ctx.clearRect(0, 0, width, height)
-      let best = -1, distance = 225
-      const a = mesh.vertices
+      let best = -2, distance = 225
+      const a = vertices
+      if (mesh.terrain && growth !== frame.growth) {
+        mesh.terrain.update(frame.growth, a)
+        growth = frame.growth
+      }
       ctx.globalAlpha = .48
       for (let i = 0; i < mesh.indices.length; i += 6) {
         const k = mesh.indices[i] * stride, t = mesh.indices[i + 2] * stride
@@ -150,7 +165,7 @@ function wireframe(canvas: HTMLCanvasElement): Renderer {
         ctx.moveTo(x*width,y*height)
         ctx.lineTo(tx*width,ty*height)
         ctx.stroke()
-        if (pick && id >= 0) {
+        if (pick && id >= -1) {
           const d = ((x-pick[0])*width)**2 + ((y-pick[1])*height)**2
           if (d < distance) { best = id; distance = d }
         }

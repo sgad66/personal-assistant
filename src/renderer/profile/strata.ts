@@ -1,5 +1,5 @@
-import { completionDate, levels, type Achievement } from './achievements'
-import { Mesh, seed, type Point } from './mesh'
+import { categories, completionDate, levels, type Achievement } from './achievements'
+import { Mesh, seed, stride, type Point } from './mesh'
 
 export function layersOf(rows: readonly Achievement[]) {
   const layers: { date: string; start: number; end: number }[] = []
@@ -30,6 +30,10 @@ export function strataMesh(rows: readonly Achievement[], cut: boolean) {
   const heights = new Float32Array(total)
   const owners = new Int32Array(total).fill(-1)
   const weights = new Float32Array(total)
+  // Per cell: record, cumulative uplift, strongest record so far. A later peak
+  // must not punch a hole in the earlier landscape when scrubbing backwards.
+  const tracks: number[][] = Array.from({ length: total }, () => [])
+  const bed = new Float32Array(total)
   const layers = layersOf(rows)
   const peaks: number[] = []
   const count = rows.length
@@ -55,6 +59,7 @@ export function strataMesh(rows: readonly Achievement[], cut: boolean) {
         const h = elevation * (1 - d) ** 1.45
         if (h > weights[index]) { weights[index] = h; owners[index] = i }
         heights[index] += h
+        tracks[index].push(i, .46 * heights[index] + .73 * weights[index], owners[index])
       }
     }
   })
@@ -74,13 +79,41 @@ export function strataMesh(rows: readonly Achievement[], cut: boolean) {
     }
     const taper = Math.min(1, 6 * Math.min(u, v, 1 - u, 1 - v))
     const base = count ? (ridge - .2) * (.075 + .13 * taper) : 0
-    const deposit = .66 * Math.tanh((.46 * heights[index] + .73 * weights[index]) * (1.03 + ridge * 1.32))
-    heights[index] = base + taper * deposit
+    const history = tracks[index]
+    for (let k = 1; k < history.length; k += 3) {
+      history[k] = taper * .66 * Math.tanh(history[k] * (1.03 + ridge * 1.32))
+    }
+    bed[index] = base
+    heights[index] = bed[index] + (history.at(-2) ?? 0)
   }
   mesh.anchors = peaks.map(k => point(k % width, Math.floor(k / width)))
   const length = cut ? Math.round(n * .61) : n
   mesh.grid(n, length, 'rock', (u, v) => owners[Math.round(v * length) * width + Math.round(u * n)],
     (u, v) => point(Math.round(u * n), Math.round(v * length)))
+  const palette = rows.map(r => categories.indexOf(r.category))
+  const strength = rows.map(r => levels.indexOf(r.level) + (r.kind === '目标' ? 1 : 0))
+  if (count) mesh.terrain = {
+    vertexCount: width * (length + 1),
+    update(growth, vertices) {
+      const stack = fade(growth / count)
+      const current = Math.ceil(growth) - 1
+      const t = fade(growth - current)
+      let p = 0
+      for (let x = 0; x < width; x++) for (let z = 0; z <= length; z++, p += stride) {
+        const index = z * width + x
+        const track = tracks[index]
+        let k = track.length - 3
+        while (k >= 0 && track[k] > current) k -= 3
+        const id = track[k + 2] ?? -1
+        const height = track[k + 1] ?? 0
+        const deposit = track[k] === current ? mix(track[k - 2] ?? 0, height, t) : height
+        vertices[p + 1] = bed[index] * stack + deposit
+        vertices[p + 6] = id
+        vertices[p + 7] = palette[id] ?? 3
+        vertices[p + 9] = strength[id] ?? 0
+      }
+    }
+  }
 
   // The cross section exposes one band per completion date. Very deep stacks
   // share triangles at screen resolution, the day selector still reaches every layer.

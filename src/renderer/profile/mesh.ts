@@ -18,6 +18,7 @@ export class Mesh {
   vertices: number[] = []
   indices: number[] = []
   anchors: Point[] = []
+  terrain?: { vertexCount: number; update(growth: number, vertices: Float32Array): void }
   constructor(readonly rows: readonly Achievement[]) {}
 
   // Each vertex carries its source index for animation, material and picking.
