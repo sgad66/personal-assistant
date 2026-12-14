@@ -4,8 +4,9 @@
 
 | 编号 | 状态与依据 | 下次处理入口及验收条件 |
 | --- | --- | --- |
-| PW-1 | 像素成就会话 · 进行中 | `profile/world/` 与单测。完成记录稳定对应一处地形或一只生物，规模和难度分级，空数据无产物，季节天气可复现。 |
-| PW-2 | 像素成就会话 · 依赖 PW-1 | `profile/world/`、`ProfilePage`、`profile*.css`。绘制平地、地形和动物，接入昼夜、季节天气、回放、筛选、图标和记录点选。 |
+| ST-2 | 星图会话 · 进行中 | `profile/atlas/`、`ProfilePage`、`profile-atlas.css`。星云主题直接进入交互星图，支持点选、筛选、回放和减弱动态。 |
+| ST-3 | 星图会话 · 依赖 ST-2 | `tests/e2e/profile.spec.ts` 和说明。验证目标进度、宽窄窗口、主题切换、类型、测试和构建。 |
+| PW-2 | 像素成就会话 · 进行中，依赖 PW-1 | `profile/world/`、`ProfilePage`、`profile*.css`。绘制平地、地形和动物，接入昼夜、季节天气、回放、筛选、图标和记录点选。 |
 | PW-3 | 像素成就会话 · 依赖 PW-2 | `tests/e2e/profile.spec.ts`、开发及使用说明。验证主题往返、宽窄界面与回拖、减弱动态、构建和相关测试。 |
 | SCAN-5 | 待可启动 Electron 的环境 | 用隔离资料运行 `npm run e2e -- tests/e2e/desktop.spec.ts -g 桌面识别 --trace=off`，复核窄窗和旧误报删除。当前 Electron 启动即退出 0x80000003。 |
 | WS-T3 | 同站多主题 · 待可启动 Electron 的环境 | 独立资料下运行 `npm run e2e -- tests/e2e/website-monitor.spec.ts tests/e2e/monitor-station.spec.ts --trace=off` 核对登录、重启和窄窗。当前 Electron 加载前即退出，单跑版本命令同为 0x80000003。 |

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { readCompletions } from '@main/services/completions'
+import { readCompletions, readOpenGoals } from '@main/services/completions'
 import { DataStore } from '@main/storage/data-store'
 import { collectCompletions, achievementsFor } from '@renderer/profile/achievements'
 import { habitHistory, toggleHabitState } from '@renderer/home-layout'
@@ -35,14 +35,18 @@ describe('个人造物与时间地质', () => {
     if (!created.ok) throw new Error(created.error.code)
     const goalId = created.data.goalId
     const read = () => achievementsFor(readCompletions(h.store.snapshot()), {}, '')
+    const open = () => readOpenGoals(h.store.snapshot())
     for (let index = 0; index < 4; index++) {
       expect(read()).toEqual([])
+      expect(open()).toEqual([{ id: goalId, title: '研究', progress: index * 25 }])
       h.advance(300)
       h.goals.setStep({ goalId, stepIndex: index, done: true })
     }
     expect(read()).toMatchObject([{ title: '研究', kind: '目标', level: '挑战', at: h.now() }])
+    expect(open()).toEqual([])
     h.goals.setStep({ goalId, stepIndex: 0, done: false })
     expect(read()).toEqual([])
+    expect(open()).toEqual([{ id: goalId, title: '研究', progress: 75 }])
   })
 
   it('同名但不同 ID 的任务独立，去除关联日程和示例，缺日期不伪造，支持按年筛选与自评', () => {

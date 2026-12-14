@@ -1,8 +1,13 @@
-import type { Completion } from '@shared/ipc-contracts'
+import type { Completion, OpenGoal } from '@shared/ipc-contracts'
 import { MINUTE_MS } from '@shared/time-kit'
 import type { DbShape } from '../storage/data-store'
 
 // Send only display fields. Notes, source messages and goal instructions stay in the main process.
+export function readOpenGoals({ goals }: Pick<DbShape, 'goals'>): OpenGoal[] {
+  return goals.filter(g => g.status === 'active' || g.status === 'paused')
+    .map(g => ({ id: g.goalId, title: g.title, progress: g.progress }))
+}
+
 export function readCompletions({ events, goals, concierge }: DbShape): Completion[] {
   const rows: Completion[] = []
   const done = new Set(concierge?.completedEvents)

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import type { Completion } from '@shared/ipc-contracts'
+import type { Completion, OpenGoal } from '@shared/ipc-contracts'
 import { readAssignments } from '../components/home/AssignmentTodos'
 import { readProgress } from '../focus-progress'
 import { useNebulaStore } from '../nebula/nebula-store'
@@ -7,7 +7,7 @@ import { collectCompletions } from './achievements'
 
 export interface Collection {
   rows: Completion[]
-  openGoals: { id: string; title: string }[]
+  openGoals: OpenGoal[]
 }
 
 export function useCollection() {

@@ -496,6 +496,12 @@ export interface GoalCheckpointDto {
   readonly nextStep?: string
 }
 
+export interface OpenGoal {
+  readonly id: string
+  readonly title: string
+  readonly progress: number
+}
+
 export interface Completion {
   readonly id: string
   readonly title: string
@@ -940,7 +946,7 @@ export interface PaBridge {
   gather(action: import('./gather').GatherAction): Promise<import('./gather').GatherView>
   app: {
     bootstrap(request: BootstrapRequest): Promise<HomeState>
-    completions(): Promise<{ rows: Completion[]; openGoals: { id: string; title: string }[] }>
+    completions(): Promise<{ rows: Completion[]; openGoals: OpenGoal[] }>
     resetLocalRecords(): Promise<ResetLocalRecordsResult>
     onExpiredSummary(callback: (payload: ExpiredSummary) => void): () => void
     getAiConfig(): Promise<AiConfigLoadOutcome>

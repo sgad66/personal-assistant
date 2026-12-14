@@ -64,7 +64,7 @@ import type { ISpeechToTextProvider, ITextUnderstandingProvider } from '../provi
 import { getWeekStart } from '@shared/time-kit'
 import type { AppContext } from '../app-context'
 import { resetLocalRecords } from '../services/reset-local-records'
-import { readCompletions } from '../services/completions'
+import { readCompletions, readOpenGoals } from '../services/completions'
 import { generateDailyReview } from '../services/daily-review'
 
 const focusThoughtsSchema = z.array(z.object({
@@ -157,9 +157,7 @@ export function registerIpcHandlers(ctx: AppContext, mainContents?: () => Electr
 
   ipcMain.handle(IPC_CHANNELS.completions, () => {
     const db = ctx.store.snapshot()
-    const openGoals = db.goals.filter(g => g.status === 'active' || g.status === 'paused')
-      .map(g => ({ id: g.goalId, title: g.title }))
-    return { rows: readCompletions(db), openGoals }
+    return { rows: readCompletions(db), openGoals: readOpenGoals(db) }
   })
 
   ipcMain.handle(IPC_CHANNELS.bootstrap, async (_event, request: BootstrapRequest) => {

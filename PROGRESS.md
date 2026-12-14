@@ -2,7 +2,9 @@
 
 ## 最新检查点
 
-- 2026-12-14 19:46 北京时间 · 像素成就 / personal-assistant-main / main / 2685cbc（起点 2685cbc）。PW-1 至 PW-3 验收见 TODO。已核对主题、数据、时间轴、图标与前次验证。保留原 DECISIONS、profile/{Exhibit,mesh,morph,renderer,strata}、profile e2e 与 profile-art 单测改动。本轮刚更新 MEMORY、TODO 和检查点，下一步从 profile/world/ 实现 PW-1。尚未测试，无在途操作。 未手动提交推送。
+- 2026-12-14 19:52 北京时间 · 星图会话 / personal-assistant-main / main / 0bc69c3（起点 0bc69c3）。ST-1 已接入目标进度和五种映射，涉及 handlers、services/completions、ipc-contracts、profile/collection、profile/atlas 与两份测试。共享缓存写入 EPERM，npm test -- --no-cache achievements profile-atlas 通过 7 项。ST-2 下一步实现星图渲染，ST-3 未验。另有像素与安卓会话改动，保留。无在途操作，未手动提交推送。
+
+- 2026-12-14 19:49 北京时间 · 像素成就 / personal-assistant-main / main / 0bc69c3（起点 2685cbc）。PW-1 完成，profile/world/world.ts 与 tests/unit/profile-world.spec.ts 未提交，见 AT 像素。npm test -- --no-cache tests/unit/profile-world.spec.ts tests/integration/achievements.spec.ts 通过 7 项，含 500 条分岛。自动提交 0bc69c3 收入原帧率、图标改动和本轮起始记录。下一步 PW-2 从 world/ 绘制并接页面，PW-3 未验。无在途操作。 未手动提交推送。
 
 ## 近期里程碑
 
