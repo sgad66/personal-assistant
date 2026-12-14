@@ -1050,6 +1050,7 @@ export default function NebulaHome({ onOpenSettings }: NebulaHomeProps): React.R
     const onKey = (event: KeyboardEvent): void => {
       if (event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return
       const target = event.target as HTMLElement | null
+      if (target?.closest('dialog')) return
       const inInput = target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)
       if (event.key === 'Escape') {
         if (beltOpen) setBeltOpen(false)

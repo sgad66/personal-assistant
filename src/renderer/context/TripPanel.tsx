@@ -150,7 +150,7 @@ function Itinerary({ route, anchor, plan, demo }: {
         </div>
       </section> : <button className="btn btn-primary" onClick={() => { setInfo(''); setReview(signature) }}>安排出发提醒</button>)}
     </> : <p>{available < route.minutes ? '当前空档连直接步行都不够，请检查上一项日程或换一种出行方式。' :
-      '暂时没有顺路待办。把下方待办的地点填成沿途地点，即可参与匹配。'}</p>}
+      '暂时没有顺路待办。在「待办事项」中填写沿途地点即可参与匹配。'}</p>}
     {info && <p role="status">{info}</p>}
     {!booked && skipped.length > 0 && <details><summary>未安排 {skipped.length} 项</summary>
       {skipped.map(({ task, reason }) => <p key={task.id}>{task.title} · {reason}</p>)}</details>}

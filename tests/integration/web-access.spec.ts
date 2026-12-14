@@ -218,6 +218,7 @@ describe('Desktop WebAccessService and Conversation integration', () => {
       clientMessageId: 'current', modality: 'text', parts: [{ kind: 'text', text: '现在天气怎么样？' }]
     })
     expect(turn.ok && turn.data.assistantMessage.content).toContain('北京市现在雷暴')
+    await expect(restored.weather('北京现在的天气', now)).resolves.toContain('北京现在雷暴')
     current.weather_code = 0
     await expect(restored.currentWeather(now)).resolves.toMatchObject({ condition: '晴', severe: undefined })
     current.wind_gusts_10m = 80

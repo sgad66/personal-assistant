@@ -22,6 +22,12 @@ launcher.config.json
 .env
 .media-env/
 .app-data/
+# Never stage website sign-in data, including temporary encrypted files.
+website-sessions/
+bupt_browser_data/
+website-session-*.enc*
+connectors.json
+weread-session.enc*
 models/
 /Lib/
 

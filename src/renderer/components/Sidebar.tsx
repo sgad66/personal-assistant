@@ -153,6 +153,7 @@ export default function Sidebar({
           data-active={!!shield?.active} data-enabled={!!shield?.enabled} title={'专注护盾 · ' + shieldLabel}
           onClick={() => useNavigationStore.getState().showPanel('shield')}>
           <Icon name="shield" size={18} />
+          {vertical && <span>{shield?.active ? '保护中' : '专注护盾'}</span>}
         </button>
         <button type="button" className={toolClass} onClick={onShowMini} title="小窗模式" aria-label="打开右下角小窗">
           <Icon name="mini" size={17} />

@@ -27,6 +27,7 @@
 | 应用记忆、回顾 | `main/services/` 下的 `memory-learner.ts`、`memory-service.ts`、`conversation-summary-service.ts`、`context-assembler.ts`、`daily-review.ts`。定时逻辑在 `main/care/` | memory、context、care、daily-review |
 | 专注与浮窗 | `renderer/pages/FocusPage.tsx`、`shared/focus-timer.ts`、`main/focus-timer.ts`，窗口生命周期见 `main/index.ts`。场景匹配、画布、像素角色和环境声见 `renderer/focus/`，本地插画在 `renderer/assets/focus/` | focus-timer、renderer-focus、desktop-window-lifecycle |
 | 监控站 | `renderer/pages/MonitorPage.tsx`、`monitor-page.css`（仓库与订阅、微信公众号、邮件）、`renderer/components/EmailConnectForm.tsx`（与消息接入共用）、`shared/monitor-source.ts`、`shared/connectors.ts`、`main/connectors/connector-service.ts`（监控站调度、IMAP 邮件摘要、账号、订阅和未读）、`renderer/components/settings/NotifySettings.tsx`、`main/reminder/notifier.ts`、`weread.ts`（全称匹配与查询）、`weread-session.ts`（本机加密登录） | weread、monitor-station、feed-parse、connectors、notifier、desktop |
+| 网站监听 | `main/connectors/website-browser.ts`（独立浏览器与文档）、`website-vault.ts`（按本机用户和资料隔离）、`website-dom.ts` 与 `website-rules.ts`（受限页面读取和地址检查）、`shared/website.ts` | website-security |
 | 监听、灵感、管家、接入 | `main/monitor/`、`main/mind/`、`main/proactive/`、`main/concierge/`、`main/connectors/` | monitor、mind、proactive-pacing、concierge、connectors |
 | 好友、社群 | `main/social/runtime.ts`、`shared/social.ts`、`renderer/pages/FriendsPage.tsx`、`CommunityPage.tsx`、`renderer/stores/forum-store.ts`。好友协议见 [说明](docs/social.md) | social、renderer-community-config、renderer-forum-service |
 | 设备互通 | `main/sync/mobile-api.ts`、`main/sync/`、`shared/sync/`。原生工程在根目录 `mobile/` 下的 `android-assistant/`、`android-konbini/`、`ios-konbini/` | mobile-api、sync-pairing、sync-storage |
@@ -43,7 +44,7 @@
 
 ## 日程与待办辅助功能
 
-- `renderer/context/ToolDialog.tsx` 在当前页打开独立窗口。好友列表提供邀约，主导航提供护盾，周日程提供节奏缓冲和弹性标记，待办提供路线。隐私与来源在 `components/settings/DataSettings.tsx`。护盾与节奏规则在 `main/reminder/shield.ts`、`rhythm.ts`，改期复用 `ScheduleService.rescheduleBatch`。
+- `renderer/context/ToolDialog.tsx` 在当前页打开独立窗口。好友列表提供邀约，主导航管理护盾，`pages/FocusPage.tsx` 也能快速开关，周日程提供节奏缓冲和弹性标记，待办提供路线。隐私与来源在 `components/settings/DataSettings.tsx`。护盾与节奏规则在 `main/reminder/shield.ts`、`rhythm.ts`，改期复用 `ScheduleService.rescheduleBatch`。
 - `renderer/context/TripPanel.tsx` 中的 `AmapControls.tsx` 由 `main/ipc/travel.ts` 接入 `main/services/amap-key.ts`，密文在 `userData/amap-key.enc`。地图请求和折线投影见 `main/services/walking-route.ts`，路线保存在 pa-routes-v1。
 - `renderer/context/ContextNotice.tsx` 汇集待办、小行星及两周日程，`shared/context/travel.ts` 匹配路线，`errand-slots.ts` 排空档。`ErrandSuggestion.tsx` 供首页和星云使用，`main/ipc/travel.ts` 校验预约。日程与周视图用 errandIds 关联无路线待办，tripFor 只用于有目的日程的出发清单。
 - `renderer/context/Weather.tsx` 从日程页配置城市，`stores/weather-store.ts` 负责刷新，主窗口展示询问。`main/web/web-service.ts` 管联网开关与 web-settings.json，`weather.ts` 解析 Open-Meteo 实况及按日预报。覆盖 `web-access` 和 `renderer-weather`。

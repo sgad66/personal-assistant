@@ -173,9 +173,12 @@ export class WebAccessService {
 
   async weather(query: string, now: number): Promise<string | undefined> {
     if (!this.settings.enabled) return undefined
-    if (/^(?:现在|当前|实时|本地|这里|今天)?的?天气(?:如何|怎么样)?$/.test(query)) {
+    const live = /^(?:现在|当前|实时)(?:的)?([\u3400-\u9fff]{2,16}?)?的?天气$|^([\u3400-\u9fff]{2,16}?)(?:现在|当前|实时)的?天气$/.exec(query)
+    if (live || /^(?:本地|这里|今天)?的?天气(?:如何|怎么样)?$/.test(query)) {
+      const city = live?.[1] ?? live?.[2]
       try {
-        const w = await this.currentWeather(now)
+        const w = city && !['本地', '这里', '当地'].includes(city)
+          ? await fetchCurrentWeather(city, now, this.fetcher) : await this.currentWeather(now)
         const risk = w.severe && w.severe !== w.condition ? '，' + w.severe : ''
         return `${w.city}现在${w.condition}，${w.temperature}°C${risk}。\n来源：Open-Meteo`
       } catch (err) {

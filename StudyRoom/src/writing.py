@@ -15,6 +15,13 @@ def cut_arm():
     y,x=np.mgrid[:CH,:CW].astype('f')
     sleeve*=ramp(502,594,y)
     sleeve*=1.-ramp(519,565,x)*ramp(842,789,y)
+    shaft=mask([(415.7,778),(415,769,426,762,433,764),(437,765,445,776),
+                (488,843),(493,848,495,856),(510,882),(503,891),(480,875),
+                (464,853),(454,847,450,838),(418,795),(420,787)],(CW,CH),.42)
+    asset('barrel',alpha(ink,shaft))
+    erase=cv2.dilate((shaft>.19).astype(np.uint8),np.ones((5,5),np.uint8))
+    erase[y>875]=0
+    ink[:,:,:3]=cv2.inpaint(ink[:,:,:3].copy(),erase,4,cv2.INPAINT_TELEA)
     asset('writing',alpha(ink,sleeve))
     yy,xx=np.mgrid[-64:64,-128:128].astype('f')
     a=oval(xx,yy,0,0,55,24)
@@ -70,8 +77,7 @@ class Writing:
         rx,ry=rotate(x,y,574.,1018.,a)
         rx+=tx-574.
         ry+=ty-1018.
-        hand=ramp(260,422,x)*ramp(683,775,y)
-        hand=np.maximum(hand,ramp(332,403,x)*ramp(757,899,y))
+        hand=ramp(210,403,x)*ramp(604,860,y)
         fore=ramp(660,948,y)
         # Shoulder and elbow set the arc. The lateral reach is partly absorbed by the elbow.
         elx=(cx-391.)*.49+s.dx*.27
@@ -80,12 +86,16 @@ class Writing:
         bx=x+mix(elx,s.dx,high)
         by=y+mix(ely,s.dy,high)
         # The pen is rigidly attached to the fingers, even above the fold of the sleeve.
-        shaft=ramp(392,414,x)*ramp(738,759,y)*ramp(925,865,y)
-        locked=np.maximum(hand,shaft)
+        locked=hand
         ax=mix(bx,rx,locked)
         ay=mix(by,ry,locked)
         z=92*fore+54*locked+32*oval(x,y,292,916,94,107)
         dark=.992+.008*s.breath*high
         return Mesh('Right · arm, grip and fountain pen','writing',actor(ax,ay,z),self.uv,self.faces,shade=dark,group='Sumi')
+    def barrel(self,s):
+        tx,ty,_,_,a=self.controls(s)
+        x,y,f=grid((402,747,123,160))
+        X,Y=rotate(x,y,574.,1018.,a)
+        return Mesh('Right · rigid barrel','barrel',actor(X+tx-574.,Y+ty-1018.,168),uv(x,y,CW,CH),f,group='Sumi')
 
 if __name__=='__main__':cut_arm()

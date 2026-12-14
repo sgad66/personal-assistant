@@ -2,8 +2,9 @@
 
 ## 最新检查点
 
-- 2026-12-14 09:42 北京时间 · 学习陪伴片 FILM-2 头部阶段。src/score.py 600 帧表演，geometry.py / draw.py 离屏渲染，portrait.py / eyes.py 头颈、视线和眼睑。python src/portrait.py、python work/heads.py 成功，40 个姿态图见 work/heads*.jpg，修正闭眼遮瞳与双线见 work/eye2.jpg。下一步分件双臂、翻页与环境，检查运动；未出片。FILM-1 静帧见 review/layout.png。 位置 personal-assistant-main / main / b5f8db9（基准 1c63e38）。接手时有邮件收尾和记录，保留并行变更。本轮仅 StudyRoom/ 与开发记录，未手动提交推送，大型工程素材仅本机。
-- 2026-12-14 09:40 北京时间 · 入口调整 C1–4，personal-assistant-main / main / b5f8db9（起点 1c63e38，e7398b9 并行邮件，b5f8db9 自动提交 C1–2 与天气服务初版）。C1–3 见 D11、C3 与架构「日程与待办辅助功能」。npm test -- context-travel renderer-context renderer-shield 15 项、web-access renderer-weather 10 项及 build 通过，公开城市两接口返回 200。typecheck 先后发现 findGap 返回、ShieldPanel 测试 props 推断，已改待复验。C4 更新测试、README 与指南。npm run typecheck、全量 1135 测试通过，真实北京查询经打包 weather.ts 返回有效数据。npm run e2e -- tests/e2e/context-assistant.spec.ts 高德通过，待办确认和缓冲标记后截图超时。准备加 Electron 遮挡参数重测第 2 项，日志 %TEMP%/pa-context-e7398b9/。保留并行素材和记录，未手动提交推送。
+- 2026-12-14 09:52 北京时间 · 学习陪伴片 FILM-2 书写模块。python src/writing.py、python work/strokes.py 检查 9 个时刻，见 work/pen_test.png。修正角色视角下三行笔迹方向、笔尖约束和笔帽牵动袖口。保留已验证的头部及眼睑。c20f96d 定时同步含首版脚本。本轮继续 src/paper.py、手臂、环境及 Blender 场景，未出片。 位置 personal-assistant-main / main / c20f96d（基准 1c63e38）。接手时有邮件收尾和记录，保留并行变更。本轮仅 StudyRoom/ 与开发记录，未手动提交推送，大型工程素材仅本机。
+- 2026-12-14 09:56 北京时间 · 网站监听，personal-assistant-main / main / c20f96d（起点 b5f8db9）。WS1 代码与忽略规则见架构、决策 WS。已读分享正文，校外未能核实实际页面。npm test -- website-security 3 项通过，git check-ignore 验证密文、临时文件与浏览器资料，无相关已跟踪文件。下一步 WS2–4，尚未装配桌面采集拦截与 IPC，未测真实登录。 保留并行工作，未手动提交或推送。
+- 2026-12-14 09:52 北京时间 · 入口调整 C1–4，personal-assistant-main / main / c20f96d。起点 1c63e38，并行邮件 e7398b9，b5f8db9、c20f96d 由现有自动同步提交实现和测试。见 D11、C3。npm run typecheck、npm run build、全量 1135 项通过。真实北京查询经打包 weather.ts 返回有效数据。npm run e2e -- tests/e2e/context-assistant.spec.ts 高德通过，缓冲截图超时后加遮挡参数重测第二项通过，经典/像素/星云截图已核对。日志和截图 %TEMP%/pa-context-e7398b9/。C4 收尾补 FocusPage 护盾快捷开关、顶部导航空间与天气刷新，准备 npm run build、npm run typecheck、npm test -- --maxWorkers=4 --minWorkers=1 和上述 e2e 加 desktop 相关用例，日志 build2、type3、all2、desktop3。保留并行素材和记录，未手动提交推送。
 
 ## 近期里程碑
 

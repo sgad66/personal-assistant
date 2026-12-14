@@ -269,6 +269,15 @@ test('待办排期、实况天气、节奏缓冲、邀约、护盾与溯源', as
     await page.getByRole('switch', { name:'专注护盾' }).click()
 
     await button('关闭专注护盾').click()
+    await go('focus')
+    const quickShield = page.getByRole('switch', { name: '专注护盾' })
+    await quickShield.click()
+    await expect(quickShield).toBeChecked()
+    await inBounds('.focus-top')
+    await shot('focus-shield')
+    await quickShield.click()
+    await expect(quickShield).not.toBeChecked()
+    await page.locator('.focus-top').getByRole('button', { name: '返回' }).click()
     await go('friends')
     await expect(button('多人邀约')).toBeVisible()
     await shot('friends')
@@ -312,12 +321,23 @@ test('待办排期、实况天气、节奏缓冲、邀约、护盾与溯源', as
     await button('保留原安排').click()
 
     for (const style of ['pixel16','nebula']) {
-      await page.evaluate(style => localStorage.setItem('pa-ui-style-v1',style), style)
+      await page.evaluate(style => {
+        localStorage.setItem('pa-ui-style-v1', style)
+        localStorage.setItem('pa-nav-position-v1', style === 'pixel16' ? 'center' : 'left')
+      }, style)
       await page.reload()
       await page.setViewportSize({ width: style === 'pixel16' ? 1180 : 390, height: 844 })
       await go('week')
       await inBounds('.week-top')
       await shot(style + '-week')
+      if (style === 'pixel16') {
+        await page.setViewportSize({ width: 900, height: 700 })
+        await inBounds('.week-top')
+        const nav = await page.locator('.app-topbar-nav').boundingBox()
+        const tools = await page.locator('.app-topbar-actions').boundingBox()
+        expect(nav!.x + nav!.width).toBeLessThanOrEqual(tools!.x)
+        await shot('top-nav')
+      }
       for (const name of ['节奏缓冲','专注护盾','天气提醒','多人邀约']) {
         if (name === '多人邀约') await go('friends')
         await button(name).click()

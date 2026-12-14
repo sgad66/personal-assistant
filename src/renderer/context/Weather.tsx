@@ -73,6 +73,9 @@ export function WeatherPanel() {
     try {
       const next = await window.pa.web.setSettings({ weatherCity })
       configure(next)
+      if (!weatherCity) {
+        try { localStorage.removeItem(answerKey) } catch { /* Optional dismissal history. */ }
+      }
       setCity(undefined)
     } catch (err) { setIssue(readableError(err)) }
     finally { setSaving(false) }
@@ -83,10 +86,10 @@ export function WeatherPanel() {
         <h3>{report.city} · {report.condition} {report.temperature}°C</h3>
         <button type="button" className="ctx-link" disabled={busy} onClick={() => void refresh()}>刷新天气</button>
       </div>
-      <small>Open-Meteo · {dateTime(report.at)} {report.severe && ' · ' + report.severe}</small>
+      <small>Open-Meteo · {dateTime(report.at)}{report.severe && report.severe !== report.condition && ' · ' + report.severe}</small>
       {question && <>
         <strong>{question}</strong>
-        <p>选择受影响的日程，在详情里修改时间。未保存时会保留原计划。</p>
+        <p>选择受影响的日程，在详情中改期。保存前会保留原计划。</p>
         {events.map(event => <button type="button" className="weather-event" key={event.eventId}
           onClick={() => {
             answer()
@@ -105,7 +108,7 @@ export function WeatherPanel() {
       else if (value.trim()) void save(value.trim())
     }}>
       <label>天气城市
-        <input required maxLength={24} value={value} placeholder="例如北京、上海市浦东新区" disabled={saving}
+        <input required maxLength={24} value={value} placeholder="例如北京、广东省深圳市" disabled={saving}
           onChange={event => { setCity(event.target.value); setIssue('') }} />
       </label>
       <p>开启后每 15 分钟检查一次天气，遇大雨、雷暴、大雪等情况会询问近期安排。只向 Open-Meteo 查询所填城市和对应坐标，日程在本机匹配。</p>
@@ -116,7 +119,8 @@ export function WeatherPanel() {
         {settings?.enabled === false
           ? <button type="button" className="btn btn-secondary btn-sm"
             onClick={() => useNavigationStore.getState().openSettings('ai')}>前往 AI 与连接</button>
-          : <button type="submit" className="btn btn-primary btn-sm" disabled={!value.trim() || saving || busy}>
+          : (!report || value.trim() !== settings?.weatherCity) && <button type="submit" className="btn btn-primary btn-sm"
+            disabled={!value.trim() || saving || busy}>
             {!settings?.weatherCity ? '开启天气提醒' : value.trim() !== settings.weatherCity ? '更换城市' : '重新查询'}
           </button>}
         {settings?.weatherCity && <button type="button" className="btn btn-quiet btn-sm" disabled={saving}

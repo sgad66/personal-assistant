@@ -93,6 +93,15 @@ html[data-ui-theme="nebula"] :is(.focus-workspace, .focus-float) {
 .focus-current-clock { gap: 14px; font-size: 13px; letter-spacing: .04em; }
 .focus-current-clock span { opacity: .85; }
 .focus-current-clock time { font-size: 15px; font-variant-numeric: tabular-nums; }
+.focus-top .focus-shield { font-size: 13px; margin: 0; padding-inline: 9px; }
+.focus-top .focus-shield[aria-checked="true"] {
+  background: var(--accent-face);
+  color: var(--accent-ink);
+  text-shadow: none;
+}
+@media (max-width: 465px) {
+  .focus-current-clock span { display: none; }
+}
 
 .focus-setup, .focus-session-top, .focus-custom, .focus-timer-card {
   display: flex;
