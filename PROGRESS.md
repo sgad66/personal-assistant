@@ -2,8 +2,8 @@
 
 ## 最新检查点
 
-- 2026-12-14 17:53 北京时间 · 桌面误报 SCAN-1–2 见 TODO。personal-assistant-main / main / 685a64c。接手时仅同站多主题会话已改三份记录，后续 website 源码也有并行改动，保留。已查工作树及暂存差异。桌面两条路径先入箱，OCR 和视觉候选都可能采用修改时间。已记需求和待办，下一步先复现再在监听入口过滤。尚未改代码、验证或手动提交推送，无阻塞和在途。
-- 2026-12-14 17:52 北京时间 · 同一网址多主题，验收与路径见 TODO WS-T1–3。personal-assistant-main / main / 685a64c，接手干净，已比对 1ef1184..HEAD 和工作树。确认旧逻辑按网址拒绝重复来源，站点 ID 关联本机登录。已更新 MEMORY、TODO 和本检查点，未手动提交或推送。下一步 WS-T1，在原站点内分别筛选，保留登录与已读进度。尚未改代码或验证，无在途和阻塞。
+- 2026-12-14 18:06 北京时间 · 桌面误报 SCAN-1–2 完成，SCAN-3 已接入历史核对，入口与决定见 SCAN。personal-assistant-main / main / 369336b（起点 685a64c，保留并行网站会话与交接记录，部分测试被自动提交）。修前模拟列表排 3 项、模型改写 1 项、混合屏 3 项。修正截断和误滤后 monitor-screen-text、monitor-autoschedule 24 项通过，继续改了文件判断、MonitorViewDto、VisionSettings、cute.css 与 desktop 测试。准备 npm run typecheck、npm run build、npm run e2e -- tests/e2e/desktop.spec.ts -g 桌面识别 --trace=off、npm test -- --no-cache --maxWorkers=4 --minWorkers=1，见 %TEMP%/pa-scan-685a64c/ 日志。尚未核实结果。未动真实资料，未手动提交推送。
+- 2026-12-14 18:02 北京时间 · 同一网址多主题，personal-assistant-main / main / 369336b（起点 685a64c，保留并行 SCAN）。WS-T1 已自动提交，见 WS 筛选。WS-T2 界面、检索和单测完成，已更新 README、站内指引，未手动提交推送。npm run typecheck 与 npm test -- station-search website --no-cache 22 项通过，本机临时目录 pa-web-topics-685a64c/{type1,focused1}.txt。WS-T3 进行中，准备 npm run build 和 npm run e2e -- tests/e2e/website-monitor.spec.ts tests/e2e/monitor-station.spec.ts --trace=off，日志同目录 build1、desktop1。待验证隔离桌面与全量测试。
 
 ## 近期里程碑
 

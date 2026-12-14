@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { _electron as electron, type ElectronApplication, type Page } from 'playwright'
 import type { PaBridge } from '@shared/ipc-contracts'
+import type { ScheduleEvent } from '@shared/domain/types'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -12,11 +13,11 @@ function nextWeekDate(offset: number): string {
   return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}`
 }
 
-async function withDesktop(run: (page: Page, app: ElectronApplication) => Promise<void>): Promise<void> {
+async function withDesktop(run: (page: Page, app: ElectronApplication) => Promise<void>, events: ScheduleEvent[] = []): Promise<void> {
   const dir = mkdtempSync(join(tmpdir(), 'pa-desktop-flow-'))
   // Both check-ins and daily summaries can populate the empty conversation on startup.
   writeFileSync(join(dir, 'monitor-state.json'), JSON.stringify({ settings: { checkinEnabled: false } }))
-  writeFileSync(join(dir, 'data.json'), JSON.stringify({ careSettings: { enabled: false } }))
+  writeFileSync(join(dir, 'data.json'), JSON.stringify({ careSettings: { enabled: false }, events }))
   const app = await electron.launch({
     args: ['.'],
     env: { ...process.env, PA_USER_DATA: dir, PA_SHARED_DIR: join(dir, 'shared'), PA_SPLASH_MS: '100' }
@@ -34,6 +35,40 @@ async function withDesktop(run: (page: Page, app: ElectronApplication) => Promis
     rmSync(dir, { recursive: true, force: true, maxRetries: 5 })
   }
 }
+
+test('桌面识别只列出监听产生的疑似文件误报，经详情确认才删除', async () => {
+  const now = Date.now()
+  const row: ScheduleEvent = {
+    eventId: 'evt_file_scan', title: '应用安装程序_7.2.exe 14:54 应用程序 142MB',
+    startAt: now + 86400000, endAt: now + 90000000, createdAt: now, updatedAt: now,
+    sourceModality: 'image', importSourceLabel: '桌面监听', status: 'active', hasConflict: false,
+    reminderStatus: 'not_reminded', snoozeCount: 0
+  }
+  await withDesktop(async page => {
+    await page.locator('nav [data-page="more"]').click()
+    await page.locator('.more-row').filter({ hasText: '通用' }).click()
+    await page.locator('.settings-nav-item').filter({ hasText: '桌面识别' }).click()
+    const review = page.locator('.monitor-file-review')
+    await review.locator('summary').click()
+    await expect(review.getByRole('listitem')).toHaveCount(1)
+    await expect(review).toContainText(row.title)
+    await page.setViewportSize({ width: 390, height: 800 })
+    await expect.poll(() => review.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+    await review.getByRole('button', { name: '查看详情' }).click()
+    const dialog = page.getByRole('dialog', { name: '事项详情' })
+    await expect(dialog).toContainText(row.title)
+    await dialog.getByRole('button', { name: '删除', exact: true }).click()
+    await expect(review).toHaveCount(1)
+    await dialog.getByRole('button', { name: '确认删除' }).click()
+    await expect(dialog).toHaveCount(0)
+    await expect(review).toHaveCount(0)
+  }, [
+    row,
+    { ...row, eventId: 'evt_manual', sourceModality: 'text', importSourceLabel: undefined },
+    { ...row, eventId: 'evt_cancelled', status: 'cancelled' },
+    { ...row, eventId: 'evt_notice', title: '提交实验报告.docx' }
+  ])
+})
 
 test('使用指南跟随当前页面和设置，关闭后保留原窗口与草稿', async () => {
   await withDesktop(async page => {

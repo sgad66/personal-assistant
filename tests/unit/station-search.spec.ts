@@ -8,8 +8,12 @@ const view: ConnectorsView = {
   emailUpdates: [{ subject: '报名', sender: '教学办', time: 1 }, { subject: '课表', sender: '教务处', time: 2 }],
   websites: [{
     id: 'portal', name: '校园门户', url: 'https://campus.example/', intervalMinutes: 0, keywords: ['活动'],
+    topics: [{ id: 'events', name: '', keywords: ['活动'] }],
     checking: false, browsing: false, details: true, session: 'none',
-    updates: [{ id: '1', title: '竞赛', summary: '提交作品', attachments: ['说明.pdf'] }, { id: '2', title: '报名' }]
+    updates: [
+      { id: '1', title: '竞赛', summary: '提交作品', attachments: ['说明.pdf'], matches: [{ topicId: 'events' }] },
+      { id: '2', title: '报名', matches: [{ topicId: 'events' }] }
+    ]
   }],
   feeds: [
     { id: 'repo', name: 'App', url: 'https://github.com/dev/app', keywords: ['fix'], received: 2,
@@ -29,6 +33,18 @@ it('跨分类查已有内容，匹配来源时仍可管理该来源', () => {
   expect(searchStation(view, '北邮青年').publishers).toHaveLength(1)
   expect(searchStation(view, 'demo@').messages).toHaveLength(2)
   expect(searchStation(view, '  ').publishers).toHaveLength(3)
+})
+
+it('按网站主题与关键词找对应记录，不拼接两个主题的结果，空主题仍可编辑', () => {
+  const site = view.websites![0]
+  const multi = { ...view, websites: [{
+    ...site, topics: [...site.topics, { id: 'course', name: '教务', keywords: ['选课'] }, { id: 'empty', name: '', keywords: ['奖学金'] }],
+    updates: [...site.updates, { id: '3', title: '退补安排', matches: [{ topicId: 'course' }] }]
+  }] }
+  expect(searchStation(multi, '校园 教务').sites.get('portal')?.map(row => row.id)).toEqual(['3'])
+  expect(searchStation(multi, '选课 退补').sites.get('portal')).toHaveLength(1)
+  expect(searchStation(multi, '教务 作品').sites.size).toBe(0)
+  expect(searchStation(multi, '奖学金').sites.get('portal')).toEqual([])
 })
 
 it('多词支持跨字段、全半角和大小写，不能混用同一来源的不同记录', () => {

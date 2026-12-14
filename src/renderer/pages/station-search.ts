@@ -1,5 +1,5 @@
 import type { ConnectorsView, FeedStatusView, WeReadAccount } from '@shared/connectors'
-import type { WebsiteNotice } from '@shared/website'
+import { topicLabel, type WebsiteNotice } from '@shared/website'
 
 const normalize = (text: string) => text.normalize('NFKC').toLowerCase()
 
@@ -22,9 +22,15 @@ export function searchStation(view: ConnectorsView, query: string) {
   const sites = new Map<string, readonly WebsiteNotice[]>()
   for (const site of view.websites ?? []) {
     const notices = site.updates.length ? site.updates : site.recent?.notices ?? []
-    const hits = matches([site.name, site.url, ...site.keywords], notices,
-      notice => [notice.title, notice.summary, notice.date, notice.deadline, ...(notice.attachments ?? [])])
+    const source = [site.name, site.url]
+    const topics = new Map(site.topics.map(topic => [topic.id, [topicLabel(topic), ...topic.keywords]]))
+    const hits = matches(source, notices, notice => [
+      notice.title, notice.summary, notice.date, notice.deadline, ...(notice.attachments ?? []),
+      ...(notice.matches ?? []).flatMap(m => topics.get(m.topicId) ?? [])
+    ])
     if (hits) sites.set(site.id, hits)
+    // A topic with no results is still editable. Never show another topic's notices for it.
+    else if ([...topics.values()].some(fields => matches([...source, ...fields], [], () => []))) sites.set(site.id, [])
   }
 
   const sources: FeedStatusView[] = []

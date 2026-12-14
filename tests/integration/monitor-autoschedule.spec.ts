@@ -64,10 +64,36 @@ describe('桌面扫描自动排程', () => {
     expect(onNotice).not.toHaveBeenCalled()
   })
 
-  it('同屏出现通知时只安排正文要求，保留要提交的文件名', async () => {
+  it('没有原文时，模型返回的文件标题也不产生发现提示', async () => {
+    const { monitor, ctx, onNotice } = desktop({
+      extract: async () => ok({ text: '' }),
+      understandImage: async () => ok({
+        intentKind: 'schedule', confidence: 1, replyText: '',
+        candidates: [
+          { title: '附件4：大赛参赛证明表.docx 15:33 Microsoft', startExpression: '今天15:33' },
+          { title: '缓存.tmp 15:45 TMP', startExpression: '今天15:45' }
+        ]
+      })
+    })
+    monitor.updateSettings({ autoSchedule: false })
+    expect(await monitor.scanNow()).toMatchObject({ status: 'no_schedule', createdCount: 0 })
+    expect(ctx.store.snapshot().concierge?.items ?? []).toEqual([])
+    expect(onNotice).not.toHaveBeenCalled()
+    expect(monitor.view().state.recentLogs).toEqual([])
+  })
+
+  it.each(['OCR', '视觉模型'])('%s 同屏出现通知时只安排正文要求，保留要提交的文件名', async mode => {
     const text = downloads + '\n群聊：\n老师：明天15:00前提交实验报告.docx'
-    const { monitor, ctx } = desktop({ extract: async () => ok({ text }) })
+    const extract = vi.fn<IImageToTextProvider['extract']>(async () => ok({ text }))
+    const { monitor, ctx } = desktop(mode === 'OCR' ? { extract } : {
+      extract,
+      understandImage: async () => ok({
+        intentKind: 'schedule', confidence: 0.99, replyText: '', extractedText: text,
+        candidates: [{ title: '提交参赛证明表', startExpression: '今天15:33' }]
+      })
+    })
     expect(await monitor.scanNow()).toMatchObject({ status: 'scheduled', createdCount: 1 })
+    expect(extract).toHaveBeenCalledTimes(mode === 'OCR' ? 1 : 0)
     const { events, concierge } = ctx.store.snapshot()
     expect(events[0]?.title).toContain('实验报告.docx')
     expect(events[0]?.deadlineAt).toBe(new Date(2026, 11, 12, 15).getTime())

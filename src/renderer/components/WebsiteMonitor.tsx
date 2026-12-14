@@ -1,15 +1,50 @@
 import React, { useEffect, useState } from 'react'
 import type { ConnectorActionResult, ConnectorsView } from '@shared/connectors'
-import { BUPT_AUTH, BUPT_NOTICES, WEBSITE_INTERVALS, buptListAddress, type WebsiteAction, type WebsiteNotice, type WebsiteView } from '@shared/website'
+import {
+  BUPT_AUTH, BUPT_NOTICES, WEBSITE_INTERVALS, buptListAddress, topicLabel,
+  type WebsiteAction, type WebsiteNotice, type WebsiteTopic, type WebsiteView
+} from '@shared/website'
 import { addWebsiteAssignment, readAssignments } from './home/AssignmentTodos'
 import Icon from './Icon'
 import { StationAdd, StationHeading } from './StationControls'
 
-type Submit = (action: WebsiteAction) => Promise<boolean>
+type Submit = (action: WebsiteAction, onError?: (message: string) => void) => Promise<ConnectorsView | undefined>
 const stamp = new Intl.DateTimeFormat('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
 
-function SiteForm({ site, initialUrl, disabled, submit, cancel }: {
-  site?: WebsiteView; initialUrl?: string; disabled: boolean; submit: Submit; cancel: () => void
+function TopicForm({ site, topic, disabled, submit, cancel, saved, children }: {
+  site: WebsiteView; topic?: WebsiteTopic; disabled: boolean; submit: Submit; cancel: () => void
+  saved: (id: string) => void; children?: React.ReactNode
+}) {
+  const [error, setError] = useState('')
+  return <form className="website-form website-topic-form" onSubmit={async event => {
+    event.preventDefault()
+    const fields = new FormData(event.currentTarget)
+    const view = await submit({
+      action: 'setTopic', id: site.id, topicId: topic?.id,
+      name: String(fields.get('name')), keywords: String(fields.get('keywords'))
+    }, setError)
+    const updated = view?.websites?.find(row => row.id === site.id)
+    if (updated) saved(topic?.id ?? updated.topics.at(-1)!.id)
+  }}>
+    {children}
+    <div className="station-fields">
+      <label>主题名称（选填）<input name="name" maxLength={80} disabled={disabled} defaultValue={topic?.name}
+        placeholder="默认用关键词命名"/></label>
+      <label>关注关键词<input name="keywords" maxLength={300} disabled={disabled} autoFocus={!children}
+        defaultValue={topic?.keywords.join('，')} placeholder="如 考试，补考，缓考"/></label>
+    </div>
+    <p>用逗号分隔，匹配任一词，留空接收全部。各主题共用本站登录和检查频率，重叠通知只提醒一次。</p>
+    {site.useAssistant && <p>本站已开启助手 AI。使用云端模型时会发送脱敏后的关键词、候选标题和摘要所需的内容节选。</p>}
+    {error && <p role="alert">{error}</p>}
+    <div className="station-actions website-submit">
+      <button type="submit" className="btn btn-primary btn-sm" disabled={disabled}>保存主题</button>
+      <button type="button" className="btn btn-quiet btn-sm" onClick={cancel} disabled={disabled}>取消</button>
+    </div>
+  </form>
+}
+
+function SiteForm({ site, sites, initialUrl, disabled, submit, cancel }: {
+  site?: WebsiteView; sites?: readonly WebsiteView[]; initialUrl?: string; disabled: boolean; submit: Submit; cancel: () => void
 }) {
   const [url, setUrl] = useState(initialUrl ?? site?.url ?? '')
   const [name, setName] = useState(site?.name ?? '')
@@ -23,6 +58,17 @@ function SiteForm({ site, initialUrl, disabled, submit, cancel }: {
     }).catch(() => {})
     return () => { active = false }
   }, [])
+  const urlField = <label>通知列表网址<input type="url" required autoFocus={!site} autoComplete="off" spellCheck={false}
+    disabled={disabled} maxLength={2048} placeholder="https://example.edu.cn/news/" value={url}
+    onChange={e => setUrl(e.target.value)}/></label>
+  const address = URL.parse(url)?.href
+  const same = sites?.find(row => row.url === address)
+  if (same) return <TopicForm site={same} disabled={disabled || same.checking || same.browsing}
+    submit={submit} cancel={cancel} saved={cancel}>
+    <div className="station-fields">{urlField}</div>
+    <p>「{same.name}」已在监听，可直接添加新主题。</p>
+  </TopicForm>
+  const multiple = site && site.topics.length > 1
   const changing = site && site.url !== url.trim()
   const campus = /^http:/i.test(url.trim()) && !!buptListAddress(url)
   const campusLogin = campus && (!site || changing)
@@ -43,18 +89,17 @@ function SiteForm({ site, initialUrl, disabled, submit, cancel }: {
       <p>请先连接校园网或学校提供的 VPN。</p>
     </div>}
     <div className="station-fields">
-      <label>通知列表网址<input type="url" required autoFocus={!site} autoComplete="off" spellCheck={false}
-        disabled={disabled} maxLength={2048} placeholder="https://example.edu.cn/news/" value={url}
-        onChange={e => setUrl(e.target.value)}/></label>
+      {urlField}
       <label>网站名称<input maxLength={80} value={name} disabled={disabled} placeholder="默认使用域名"
         onChange={e => setName(e.target.value)}/></label>
-      <label>关注关键词<input name="keywords" disabled={disabled} defaultValue={site?.keywords.join('，')} maxLength={300}
-        placeholder="考试，选课，竞赛"/></label>
+      {!multiple && <label>关注关键词<input name="keywords" disabled={disabled} defaultValue={site?.keywords.join('，')} maxLength={300}
+        placeholder="考试，选课，竞赛"/></label>}
       <label>网站检查频率<select name="interval" disabled={disabled} defaultValue={site?.intervalMinutes ?? 5}>
         {Object.entries(WEBSITE_INTERVALS).map(([value, text]) => <option key={value} value={value}>{text}</option>)}
       </select></label>
     </div>
-    <p>关键词用逗号分隔，匹配任一词，留空接收全部。只提醒新增的匹配通知。</p>
+    <p>{multiple ? '下方设置对本站所有主题生效。要改关键词，请选择相应主题并点「编辑主题」。' :
+      '同一主题的关键词用逗号分隔，匹配任一词，留空接收全部。保存后可在本站添加其他主题。'}</p>
     <label className="website-details"><input type="checkbox" name="details" disabled={disabled} defaultChecked={site?.details ?? true}/>
       读取正文和同站 PDF、DOCX 附件，为匹配的新通知生成摘要</label>
     <label className="website-details"><input key={changing ? url : 'current'} type="checkbox" name="useAssistant"
@@ -84,13 +129,16 @@ function deadlineInput(value?: string): string {
   return year + '-' + month + '-' + day + 'T' + hour + ':' + minute
 }
 
-function Notice({ item, open, summarize, disabled }: {
+function Notice({ item, topics, selected, open, summarize, disabled }: {
+  topics: WebsiteTopic[]; selected?: WebsiteTopic
   item: WebsiteNotice; open: () => void; summarize?: () => void; disabled: boolean
 }) {
   const taskId = 'website-' + item.id
   const [added, setAdded] = useState(() => readAssignments().some(task => task.id === taskId))
   const [editing, setEditing] = useState(false)
   const [failed, setFailed] = useState(false)
+  const semantic = selected ? item.matches?.find(m => m.topicId === selected.id)?.semantic : item.semantic
+  const labels = topics.filter(topic => item.matches?.some(m => m.topicId === topic.id))
   return <article className="website-notice">
     <button className="station-link" onClick={open} disabled={disabled}>{item.title} ↗</button>
     {item.summary && <p>{item.assistantSummary ? '助手 AI 摘要' : item.analyzed ? '本机摘要' : '原文摘录'} · {item.summary}</p>}
@@ -98,7 +146,10 @@ function Notice({ item, open, summarize, disabled }: {
     {!!item.attachments?.length && <p>已读附件 · {item.attachments.join('、')}</p>}
     {item.partial && <p>部分正文或附件未能读取，请打开原文核对。</p>}
     <div className="station-foot">
-      <p>{[item.date, item.important && '重要', item.semantic && 'AI 匹配', item.baseline && '已有通知'].filter(Boolean).join(' · ')}</p>
+      <p className="website-notice-meta">
+        {topics.length > 1 && labels.map(topic => <span key={topic.id} title={topicLabel(topic)}>{topicLabel(topic)}</span>)}
+        {[item.date, item.important && '重要', semantic && 'AI 匹配', item.baseline && '已有通知'].filter(Boolean).join(' · ')}
+      </p>
       {!editing && <div className="station-actions">
         {summarize && !item.assistantSummary && <button className="btn btn-quiet btn-sm" disabled={disabled} onClick={summarize}>
           <Icon name="spark" size={15}/>AI 摘要
@@ -134,15 +185,30 @@ function Site({ site, disabled, submit, check, notices, searching }: {
   site: WebsiteView; disabled: boolean; submit: Submit; check: () => void
   notices?: readonly WebsiteNotice[]; searching: boolean
 }) {
-  const { id, browsing, checking, updates, recent, session } = site
-  const [panel, setPanel] = useState<'edit' | 'campus' | 'clear' | 'remove'>()
+  const { id, browsing, checking, updates, recent, session, topics } = site
+  const [panel, setPanel] = useState<'edit' | 'campus' | 'clear' | 'remove' | 'addTopic' | 'editTopic' | 'removeTopic'>()
+  const [selectedId, setSelectedId] = useState('')
+  const selected = topics.find(topic => topic.id === selectedId)
+  const counts = new Map<string, number>()
+  for (const item of notices ?? []) {
+    for (const m of item.matches ?? []) counts.set(m.topicId, (counts.get(m.topicId) ?? 0) + 1)
+  }
+  const filtered = selected ? notices?.filter(item => item.matches?.some(m => m.topicId === selected.id)) : notices
   const campusAddress = buptListAddress(site.url)
   const canSwitch = campusAddress && site.url !== campusAddress && site.lastError &&
     !site.lastSyncAt && !site.requiresLogin && session === 'none'
   const [expanded, setExpanded] = useState(false)
+  function selectTopic(topicId: string) {
+    setSelectedId(topicId)
+    setExpanded(false)
+    setPanel(undefined)
+  }
+  useEffect(() => {
+    if (searching) setSelectedId('')
+  }, [searching])
   const busy = disabled || checking || browsing
   const toggleForm = () => setPanel(panel === 'edit' || panel === 'campus' ? undefined : 'edit')
-  const renderNotice = (item: WebsiteNotice) => <Notice key={item.id} item={item} disabled={busy}
+  const renderNotice = (item: WebsiteNotice) => <Notice key={item.id} item={item} topics={topics} selected={selected} disabled={busy}
     open={() => submit({ action: 'open', id, itemId: item.id })}
     summarize={site.useAssistant && site.details && !site.requiresLogin
       ? () => submit({ action: 'summarize', id, itemId: item.id }) : undefined}/>
@@ -166,7 +232,7 @@ function Site({ site, disabled, submit, check, notices, searching }: {
     <p>{new URL(site.url).hostname} · {WEBSITE_INTERVALS[site.intervalMinutes]}
       {site.lastSyncAt ? ' · 最近检查 ' + stamp.format(site.lastSyncAt) : ''}
       {recent ? ' · 读取 ' + recent.count + ' 条通知' : ''}
-      {site.keywords.length ? ' · 关注关键词 ' + site.keywords.join('、') : ''}</p>
+      {topics.length > 1 ? ' · ' + topics.length + ' 个主题' : site.keywords.length ? ' · 关注关键词 ' + site.keywords.join('、') : ''}</p>
     <div className="station-actions">
       {session !== 'none' && <p>{session === 'saved' ? '登录状态已在本机加密保存' : '登录仅在此次运行期间保留，重启后可能需要重新登录'}</p>}
       {(session !== 'none' || site.requiresLogin || browsing) && <button className="btn btn-sm btn-quiet" disabled={disabled}
@@ -191,11 +257,41 @@ function Site({ site, disabled, submit, check, notices, searching }: {
         setPanel(undefined)
       }}>{panel === 'remove' ? '确认移除网站' : '确认清除登录'}</button>
     </div>}
-    {!updates.length && site.lastSyncAt && <p>暂无匹配的通知。</p>}
-    {!updates.length && !!recent?.notices.length && <p>最近读取的通知</p>}
-    {(searching || expanded ? notices : notices?.slice(0, 3))?.map(renderNotice)}
-    {!searching && updates.length > 3 && <button className="btn btn-sm btn-quiet" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
-      {expanded ? '收起通知' : '查看最近 ' + updates.length + ' 条通知'}</button>}
+    <div className="website-topics" role="group" aria-label="监听主题">
+      {(topics.length > 1 || selected) && <button aria-pressed={!selected} onClick={() => selectTopic('')}>全部主题</button>}
+      {topics.map(topic => <button key={topic.id} aria-pressed={topic === selected} aria-label={topicLabel(topic)}
+        title={topicLabel(topic)} onClick={() => selectTopic(topic === selected ? '' : topic.id)}>
+        <span>{topicLabel(topic)}</span><small>{counts.get(topic.id) ?? 0}</small>
+      </button>)}
+      <button className="website-topic-add" disabled={busy} aria-expanded={panel === 'addTopic'}
+        onClick={() => setPanel(panel === 'addTopic' ? undefined : 'addTopic')}><Icon name="plus" size={14}/>添加主题</button>
+    </div>
+    {selected && !panel && <div className="station-foot website-topic-info">
+      <p>{selected.keywords.length ? '关键词 · ' + selected.keywords.join('、') : '接收所有通知'}</p>
+      <div className="station-actions">
+        <button className="btn btn-sm btn-quiet" disabled={busy} onClick={() => setPanel('editTopic')}>
+          <Icon name="pencil" size={14}/>编辑主题
+        </button>
+        {topics.length > 1 && <button className="btn btn-sm btn-quiet" disabled={busy} onClick={() => setPanel('removeTopic')}>
+          <Icon name="trash" size={14}/>移除主题
+        </button>}
+      </div>
+    </div>}
+    {(panel === 'addTopic' || (panel === 'editTopic' && selected)) && <TopicForm key={panel} site={site}
+      topic={panel === 'editTopic' ? selected : undefined} disabled={busy} submit={submit}
+      cancel={() => setPanel(undefined)} saved={selectTopic}/>}
+    {panel === 'removeTopic' && selected && <div className="station-actions">
+      <p>移除「{topicLabel(selected)}」及仅属于它的记录？其他主题和本机登录会保留。</p>
+      <button className="btn btn-quiet btn-sm" disabled={busy} onClick={() => setPanel(undefined)}>取消</button>
+      <button className="btn btn-primary btn-sm" disabled={busy} onClick={async () => {
+        if (await submit({ action: 'removeTopic', id, topicId: selected.id })) selectTopic('')
+      }}>确认移除主题</button>
+    </div>}
+    {!checking && site.lastSyncAt && (!updates.length || !filtered?.length) && <p>暂无匹配的通知。</p>}
+    {!selected && !updates.length && !!filtered?.length && <p>最近读取的通知</p>}
+    {(searching || expanded ? filtered : filtered?.slice(0, 3))?.map(renderNotice)}
+    {!searching && filtered && filtered.length > 3 && <button className="btn btn-sm btn-quiet" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+      {expanded ? '收起通知' : '查看最近 ' + filtered.length + ' 条通知'}</button>}
   </section>
 }
 
@@ -208,19 +304,18 @@ export default function WebsiteMonitor({ view, disabled, onView, hidden, matches
   const [error, setError] = useState('')
   const sites = view.websites ?? []
   const busy = pending || disabled
-  async function run(action: () => Promise<ConnectorActionResult>, added = false, checkedId?: string) {
+  async function run(action: () => Promise<ConnectorActionResult>, onError: (message: string) => void = setError, checkedId?: string) {
     setPending(true)
     setError('')
     try {
       const result = await action()
       onView(result.view)
-      if (!result.ok && !result.view.websites?.some(site => site.id === checkedId && site.lastError)) setError(result.message)
-      if (added && result.ok) setAdding(false)
-      return result.ok
-    } catch { setError('网站操作失败，请稍后重试。'); return false }
+      if (!result.ok && !result.view.websites?.some(site => site.id === checkedId && site.lastError)) onError(result.message)
+      return result.ok ? result.view : undefined
+    } catch { onError('网站操作失败，请稍后重试。'); return undefined }
     finally { setPending(false) }
   }
-  const submit: Submit = action => run(() => window.pa.connectors.website(action), action.action === 'add')
+  const submit: Submit = (action, onError) => run(() => window.pa.connectors.website(action), onError)
   return <section className="station-box station-websites" aria-label="网站监听" hidden={hidden}>
     <div className="station-foot">
       <StationHeading icon="globe" count={matches.size}>网站监听</StationHeading>
@@ -228,9 +323,9 @@ export default function WebsiteMonitor({ view, disabled, onView, hidden, matches
     </div>
     {!sites.length && !adding && <p className="station-empty">添加北邮校园门户或其他网站，跟踪通知列表的更新。</p>}
     {view.websiteWarning && <p role="alert">{view.websiteWarning}</p>}
-    {adding && <SiteForm disabled={busy} cancel={() => { setAdding(false); setError('') }} submit={submit}/>}
+    {adding && <SiteForm sites={sites} disabled={busy} cancel={() => { setAdding(false); setError('') }} submit={submit}/>}
     {error && <p role="alert">{error}</p>}
     {sites.map(site => <Site key={site.id} site={site} disabled={busy} submit={submit} searching={searching} notices={matches.get(site.id)}
-      check={() => void run(() => window.pa.connectors.checkFeeds(site.id), false, site.id)}/>)}
+      check={() => void run(() => window.pa.connectors.checkFeeds(site.id), undefined, site.id)}/>)}
   </section>
 }

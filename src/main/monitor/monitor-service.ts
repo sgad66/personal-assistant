@@ -22,6 +22,7 @@ import {
   type DesktopMonitorState,
   type MonitorActivityItem
 } from '@shared/monitor/rules'
+import { isFileListRow, stripFileList } from '@shared/monitor/file-list'
 import {
   DAY_MS,
   MINUTE_MS,
@@ -36,6 +37,7 @@ import {
   truncateToMinute
 } from '@shared/time-kit'
 import type { AppContext } from '../app-context'
+import type { MonitorViewDto } from '@shared/ipc-contracts'
 import { LIMITS } from '@shared/schemas'
 import type { ProactiveService } from '../proactive/proactive-service'
 import type { IImageToTextProvider, ParsedCandidate } from '../providers/types'
@@ -47,6 +49,7 @@ const MAX_TRACKED_FINGERPRINTS = 200
 const TEXT_DEDUP_WINDOW_MS = 180 * MINUTE_MS
 const DESKTOP_SCAN_HINTS = [
   '这是一次电脑桌面截图扫描，请忽略「AI 日程助手」自身窗口界面以及微信/通讯软件左侧列表的纯消息时间戳（如 14:30、昨天 17:59）。',
+  '文件列表、下载记录中的文件名、修改时间、类型和大小不是待办，不要据此推断安装、提交或报名。只有正文明确要求的事项才可安排，保留正文提到的附件名。',
   '若画面明确显示聊天或邮件，请在 extractedText 首行写可见的平台名与冒号，每条消息按“实际发件人：原文”分行，保留紧急请求和普通通知。不要猜测发件人或平台。',
   '重点提取聊天正文、群公告或网页中需要用户后续完成的未来事项，包括会议、活动、作业、考试、报名、问卷填写或教学评价等截止提醒（如“请同学们于12月18日前完成问卷填写”）。',
   '只要识别到具体待办或截止日期，就必须将 intentKind 设为 "schedule"，在 title 中写明简明事项（如“填写AI基础与应用教学评价问卷”），在 note 中尽量保留画面里可见的完整详细内容、平台/链接、操作步骤、提交要求与注意事项，并在 startExpression 原样保留截止表达（如“12月18日前”，不要省略“前”或“截止”）。'
@@ -61,13 +64,7 @@ export interface MonitorNoticeEvent {
   readonly eventIds?: readonly string[]
 }
 
-export interface MonitorView {
-  readonly settings: DesktopMonitorSettings
-  readonly state: DesktopMonitorState
-  readonly isBackground: boolean
-  readonly visionReady: boolean
-  readonly nextCheckinLabel?: string
-}
+export type MonitorView = MonitorViewDto
 
 export interface MonitorScanResult {
   readonly status: 'scheduled' | 'detected' | 'unchanged' | 'no_schedule' | 'need_vision' | 'skipped' | 'error'
@@ -162,9 +159,18 @@ export class DesktopMonitorService {
     const nextCheckinLabel = next
       ? `${startOfDay(next.at) === startOfDay(now) ? '今天' : '明天'} ${next.slot}`
       : undefined
+    // Review existing items without rewriting them or relying on the 20-entry log.
+    const { events, concierge } = this.options.ctx.store.snapshot()
+    const completed = new Set(concierge?.completedEvents)
+    const fileListEvents = events
+      .filter(event => event.status === 'active' && event.importSourceLabel === '桌面监听' &&
+        event.sourceModality === 'image' && !completed.has(event.eventId) && isFileListRow(event.title))
+      .sort((a, b) => b.createdAt - a.createdAt)
+      .map(({ eventId, title, startAt }) => ({ eventId, title, startAt }))
     return {
       settings: this.settings,
       state: this.state,
+      fileListEvents,
       isBackground: this.isBackground,
       visionReady,
       ...(nextCheckinLabel ? { nextCheckinLabel } : {})
@@ -282,6 +288,7 @@ export class DesktopMonitorService {
       let rawCandidates: PendingIntent[] | undefined
       let dedupText = ''
       let regions: OcrResult['regions']
+      let remainingText: string | undefined
       let resolvedViaSingleHop = false
       let routedResult: MonitorScanResult | undefined
 
@@ -293,13 +300,18 @@ export class DesktopMonitorService {
           timeZone: this.options.ctx.timeZone,
           contextHints: [...DESKTOP_SCAN_HINTS]
         })
-        if (directRes.ok) {
-          regions = directRes.data.regions
-          dedupText = sanitizeScreenText(
-            directRes.data.extractedText ||
-              directRes.data.candidates.map((c) => `${c.title ?? ''} ${c.startExpression ?? ''}`).join('\n') ||
-              directRes.data.replyText
-          ).trim()
+        const direct = directRes.ok ? directRes.data : undefined
+        const transcript = direct?.extractedText?.trim() || direct?.candidates.map(candidateTranscript).join('\n') ||
+          direct?.replyText || ''
+        const cleaned = stripFileList(transcript)
+        if (cleaned !== transcript) {
+          // The model may already have turned a file timestamp into a plausible
+          // task. Reparse only the surviving text, without scanning the image again.
+          remainingText = cleaned
+          regions = direct?.regions
+        } else if (direct) {
+          regions = direct.regions
+          dedupText = sanitizeScreenText(cleaned)
           const textDigest = dedupText.length >= 4 ? hashText(dedupText) : undefined
           const recentlySameText =
             textDigest !== undefined &&
@@ -318,7 +330,7 @@ export class DesktopMonitorService {
             this.persist()
             return { status: 'unchanged', summary, createdCount: 0 }
           }
-          const hasSchedule = directRes.data.intentKind === 'schedule' && directRes.data.candidates.length > 0
+          const hasSchedule = direct.intentKind === 'schedule' && direct.candidates.length > 0
           // 自动安排开启时静默入箱，避免同一段群消息既出简报又出日程。
           routedResult = this.routeInbox(
             dedupText,
@@ -331,7 +343,7 @@ export class DesktopMonitorService {
           if (routedResult?.summary.startsWith('[专注暂存]')) return routedResult
           if (routedResult && !this.settings.autoSchedule) return routedResult
           if (hasSchedule) {
-            rawCandidates = normalizeMonitorCandidates(directRes.data.candidates, dedupText, now)
+            rawCandidates = normalizeMonitorCandidates(direct.candidates, dedupText, now)
             resolvedViaSingleHop = true
             this.state = {
               ...this.state,
@@ -345,8 +357,8 @@ export class DesktopMonitorService {
       }
 
       if (!resolvedViaSingleHop) {
-        const ocrResult = await ocrProvider.extract(tempFilePath, capture.mimeType)
-        if (!ocrResult.ok) {
+        const ocrResult = remainingText === undefined ? await ocrProvider.extract(tempFilePath, capture.mimeType) : undefined
+        if (ocrResult && !ocrResult.ok) {
           const summary = '本次桌面文字提取未返回内容'
           this.state = {
             ...this.state,
@@ -359,8 +371,8 @@ export class DesktopMonitorService {
           return { status: 'no_schedule', summary, createdCount: 0 }
         }
 
-        const extractedText = sanitizeScreenText(ocrResult.data.text).trim()
-        regions = ocrResult.data.regions
+        const extractedText = sanitizeScreenText(remainingText ?? stripFileList(ocrResult?.data.text ?? ''))
+        regions = ocrResult?.data.regions ?? regions
         if (extractedText.length < 4) {
           const summary = '桌面未检测到有效文字'
           this.state = {
@@ -757,6 +769,11 @@ export function buildCheckinMessage(
   return sections.join('\n\n')
 }
 
+function candidateTranscript({ sourceText, title = '', startExpression = '' }: ParsedCandidate): string {
+  // Don't append a second clock to a file row when the model omits extractedText.
+  return sourceText || (isFileListRow(title) ? title : [title, startExpression].filter(Boolean).join(' '))
+}
+
 function normalizeMonitorCandidates(
   rawCandidates: readonly ParsedCandidate[],
   rawContext: string,
@@ -812,7 +829,7 @@ function normalizeMonitorCandidates(
       ...(isDeadlineOnly && startAt !== undefined ? { isDeadlineOnly: true } : {}),
       ...(isDeadlineOnly && deadlineAt !== undefined ? { deadlineAt: truncateToMinute(deadlineAt) } : {}),
       sourceModality: 'image',
-      originalText: [title, startExpr].filter(Boolean).join(' '),
+      originalText: candidate.sourceText || [title, startExpr].filter(Boolean).join(' '),
       missingFields: startAt === undefined ? ['startAt', 'duration'] : [],
       confidence: startAt !== undefined ? 0.85 : 0.45
     }

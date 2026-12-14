@@ -1386,6 +1386,27 @@ dialog.drawer-layer .drawer-actions .btn:disabled { opacity: .55; }
   font-size: 12px;
 }
 
+.monitor-file-review summary {
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.monitor-file-review .monitor-log-list {
+  max-height: 16rem;
+  overflow-y: auto;
+}
+
+.monitor-file-review .monitor-log-item span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.monitor-file-review button {
+  flex-shrink: 0;
+}
+
 .monitor-log-list {
   display: flex;
   flex-direction: column;

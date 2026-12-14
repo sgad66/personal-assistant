@@ -111,7 +111,7 @@ export const locations: Record<Topic, Location[]> = {
   ],
   station: [
     ['.station-toolbar', '分类和搜索', '切换分类，或按 Ctrl+F 在本机记录中查找来源和动态。'],
-    ['.station-websites .station-add', '网站监听', '添加通知列表，单独设置检查频率、关键词和助手 AI。'],
+    ['.station-websites .station-add', '网站监听', '点加号添加通知列表。在已有网站下点「添加主题」，共用登录和检查频率。'],
     ['.station-box[aria-label="仓库与订阅"] .station-add', '仓库与订阅', '点加号添加 GitHub 仓库或公开订阅地址。'],
     ['.station-wechat .station-add', '微信公众号', '点加号输入公众号全称，在账号旁查询最新推文。'],
     ['.station-email .station-add', '邮件监测', '从这里添加邮箱，连接后可以检查新邮件。'],

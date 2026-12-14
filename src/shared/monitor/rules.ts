@@ -1,6 +1,7 @@
 import type { PendingIntent, ScheduleEvent } from '@shared/domain/types'
 import { DAY_MS, MINUTE_MS } from '@shared/time-kit'
 import { atClock, dateKey, normalizeClock } from '@shared/care/schedule'
+import { isFileListRow } from './file-list'
 
 export const DEFAULT_CHECKIN_TIMES = ['10:00', '14:00', '20:00'] as const
 export const CHECKIN_GRACE_MS = 90 * MINUTE_MS
@@ -176,7 +177,7 @@ export function filterAutoScheduleCandidates(
   const results: QualifiedMonitorCandidate[] = []
   for (const candidate of candidates) {
     const title = candidate.title.trim()
-    if (title.length < 2) continue
+    if (title.length < 2 || isFileListRow(title) || isFileListRow(candidate.originalText)) continue
     if (candidate.startAt === undefined) continue
     if (candidate.confidence < AUTO_SCHEDULE_MIN_CONFIDENCE) continue
     const startAt = candidate.startAt

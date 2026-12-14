@@ -757,6 +757,7 @@ export interface ConversationChangeNotice {
 export interface MonitorViewDto {
   readonly settings: DesktopMonitorSettings
   readonly state: DesktopMonitorState
+  readonly fileListEvents: readonly Pick<ScheduleEventDetail, 'eventId' | 'title' | 'startAt'>[]
   readonly isBackground: boolean
   readonly visionReady: boolean
   readonly nextCheckinLabel?: string
