@@ -21,7 +21,14 @@ class LocalStore(private val context: Context) {
         val raw = prefs[stateKey]
         if (raw != null) {
             try {
-                return json.decodeFromString<PersistedScheduleState>(raw)
+                val decoded = json.decodeFromString<PersistedScheduleState>(raw)
+                val hydratedEvents = if (decoded.events.isNotEmpty() && decoded.events.all { it.dayOffset == 0 }) {
+                    (decoded.events + SampleScheduleData.weekSupplementEvents())
+                        .sortedWith(compareBy({ it.dayOffset }, { it.startMinute }))
+                } else {
+                    decoded.events
+                }
+                return decoded.copy(events = hydratedEvents)
             } catch (_: Exception) {
             }
         }

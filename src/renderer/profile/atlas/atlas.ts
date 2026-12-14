@@ -42,16 +42,36 @@ export function chart(rows: readonly Achievement[], pending: readonly OpenGoal[]
   // Place the most significant body at the focus. Keep drawing order independent of playback.
   const weight = { 微光: 0, 晶核: 1, 胚星: 2, 星体: 3, 奇点: 4 }
   const ordered = stars.slice().reverse().sort((a, b) => weight[b.type] - weight[a.type])
-  const large = ordered.filter(s => weight[s.type] >= 2).length
+  const large = ordered.filter(s => s.type !== '微光').length
   const count = stars.length
+  const clearance = { 微光: .035, 晶核: .058, 星体: .098, 奇点: .113, 胚星: .071 }
+  const density = Math.min(1, Math.sqrt(22 / Math.max(1, large)))
   for (let i = 1; i < count; i++) {
     const star = ordered[i]
     // A golden-angle spiral leaves space between adjacent orbits. Distribute faint stars
     // between the major bodies, so a long history doesn't squeeze the planets together.
     const major = i < large
     const f = major ? i / large : (i - Math.max(0, large - 1)) / (count - Math.max(0, large - 1))
-    const angle = i * 2.399963 + .23 + .1 * Math.sin(star.phase)
-    const r = major ? .23 + .69 * Math.sqrt(f) : .21 + .78 * Math.sqrt(f)
+    let angle = i * 2.399963 + .23 + .1 * Math.sin(star.phase)
+    const r = major ? .29 + .63 * Math.sqrt(f) : .28 + .71 * Math.sqrt(f)
+    // Rotate crowded orbits to the nearest clear angle. Bound the packing work even
+    // for long histories. Zoom and keyboard selection can separate the dense dust.
+    if (i < 160) {
+      let best = -Infinity
+      for (let k = 0; k < 18; k++) {
+        const trial = i * 2.399963 + .23 + .1 * Math.sin(star.phase) + k * (k % 2 ? -.19 : .19)
+        const x = r * Math.cos(trial), y = r * Math.sin(trial)
+        let margin = Infinity
+        for (let j = 0; j < i; j++) {
+          const placed = ordered[j]
+          const dx = x - placed.x, dy = y - placed.y - .24 * dx
+          const reach = j ? clearance[placed.type] * density : .162
+          margin = Math.min(margin, Math.hypot(dx * .78, dy * .46) - reach)
+        }
+        if (margin > best) { best = margin; angle = trial }
+        if (best > clearance[star.type] * density + .026) break
+      }
+    }
     star.orbit = r
     star.x = r * Math.cos(angle)
     star.y = r * Math.sin(angle)

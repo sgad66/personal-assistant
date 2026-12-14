@@ -135,7 +135,8 @@ fun MainApp(viewModel: MainViewModel) {
                     MainTab.TODAY -> TodayScreen(
                         state = state,
                         onOpenPcBridge = viewModel::openPcSheet,
-                        onToggleTomorrow = viewModel::toggleTomorrowExpanded,
+                        onSelectWeekViewMode = viewModel::setWeekViewMode,
+                        onSelectDayOffset = viewModel::selectDayOffset,
                         onToggleTodo = viewModel::toggleTodo,
                         onToggleEventDone = viewModel::markEventCompleted,
                         onPrefillAi = viewModel::openComposer

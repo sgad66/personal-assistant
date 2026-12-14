@@ -9,6 +9,11 @@ interface Hit { index: number; x: number; y: number; rx: number; ry: number }
 export function createScene(canvas: HTMLCanvasElement) {
   const c = canvas.getContext('2d', { alpha: false })!
   const sprites = new Map<string, HTMLCanvasElement>()
+  const flight = document.createElement('canvas')
+  flight.width = 82
+  flight.height = 48
+  const sky = flight.getContext('2d')!
+  sky.translate(41, 24)
   const ground = new Map<number, ReturnType<typeof terrainSprite>>()
   let background: HTMLCanvasElement
   let previous = ''
@@ -17,8 +22,9 @@ export function createScene(canvas: HTMLCanvasElement) {
 
   function resize() {
     const ratio = canvas.clientWidth / Math.max(1, canvas.clientHeight)
-    const w = Math.max(384, 2 * Math.round(104 * ratio))
-    const h = Math.max(208, 2 * Math.round(192 / Math.max(.25, ratio)))
+    const minHeight = canvas.clientHeight < 420 ? 236 : 220
+    const w = Math.max(384, 2 * Math.round(minHeight / 2 * ratio))
+    const h = Math.max(minHeight, 2 * Math.round(192 / Math.max(.25, ratio)))
     if (canvas.width !== w || canvas.height !== h) {
       canvas.width = w
       canvas.height = h
@@ -65,12 +71,14 @@ export function createScene(canvas: HTMLCanvasElement) {
         rx = sprite.radius * scale
         ry = sprite.height * scale * growth / 2
         y -= ry
-      } else if (name === '青龙' || name === '凤凰') {
+      } else if (entry.name === '青龙' || entry.name === '凤凰') {
         x += Math.round(Math.sin(t * .58) * 11)
         y += Math.round(Math.sin(t * 1.8) * 3 - (1 - growth) * 12)
         c.translate(x, y)
         c.scale((phase < .5 ? -1 : 1) * scale * growth, scale * growth)
-        drawMyth(c, name, t)
+        sky.clearRect(-41, -24, 82, 48)
+        drawMyth(sky, entry.name, t)
+        c.drawImage(flight, -41, -24)
         rx = (name === '青龙' ? 35 : 26) * scale
         ry = 13 * scale
       } else {

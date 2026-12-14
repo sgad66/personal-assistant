@@ -82,7 +82,6 @@ function drawBody(c: Brush, point: Point, time: number, age: number, active: boo
   }
   c.save()
   c.translate(x, y)
-  if (s.type === '奇点' && (size > 36 || active)) ripple(c, size, age)
   if (active) {
     const d = Math.max(14, r * (s.type === '奇点' ? .62 : .95))
     c.strokeStyle = tint
@@ -199,7 +198,8 @@ export function createScene(canvas: HTMLCanvasElement, field: HTMLElement) {
       const unit = s.type === '奇点' ? (hero ? .339 : .144)
         : planet ? (hero ? .297 : .117) : s.type === '胚星' ? (hero ? .207 : .083)
         : s.type === '晶核' ? (hero ? .154 : .065) : (hero ? .104 : .046)
-      const size = Math.max(small ? 1.8 : 3, unit * scale * (hero ? 1 : small ? lightScale : density))
+      const variation = hero ? 1 : .9 + .13 * Math.sin(s.phase)
+      const size = Math.max(small ? 1.8 : 3, unit * scale * variation * (hero ? 1 : small ? lightScale : density))
       if (planet && (!hero || large === 1) && (large < 40 || focus === s.id)) {
         orbit(c, s.orbit || .7, a, b, 0, 0, focus === s.id ? '#e8baff80' : '#c6bbff38')
       }
@@ -218,6 +218,14 @@ export function createScene(canvas: HTMLCanvasElement, field: HTMLElement) {
       }
     }
     c.restore()
+    // Bend the background before the bodies, so the lens cannot cover nearby records.
+    for (const p of points) {
+      if (p.star.type !== '奇点' || (p.size <= 36 && p.star.id !== focus)) continue
+      c.save()
+      c.translate(p.x, p.y)
+      ripple(c, p.size, time - (births.get(p.star.id) ?? -5))
+      c.restore()
+    }
     // Small points first, then the larger foreground bodies.
     for (const p of points) {
       if (p.star.type === '微光' && p.star.id !== focus) drawBody(c, p, time, time - (births.get(p.star.id) ?? -5), false)

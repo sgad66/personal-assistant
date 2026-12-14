@@ -23,7 +23,7 @@ interface Props {
   onEmpty: () => void
 }
 
-function useReducedMotion() {
+export function useReducedMotion() {
   const [reduced, set] = useState(() => matchMedia('(prefers-reduced-motion: reduce)').matches)
   useEffect(() => {
     const media = matchMedia('(prefers-reduced-motion: reduce)')

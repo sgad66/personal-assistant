@@ -6,6 +6,10 @@ import com.personalassistant.mobile.model.GoalItem
 import com.personalassistant.mobile.model.GoalMilestone
 import com.personalassistant.mobile.model.ScheduleItem
 import com.personalassistant.mobile.model.TodoItem
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.temporal.ChronoUnit
+import java.time.temporal.TemporalAdjusters
 import java.util.UUID
 
 data class AiEngineState(
@@ -23,30 +27,31 @@ object LocalAiEngine {
 
     fun buildDailySummary(events: List<ScheduleItem>, todos: List<TodoItem>, referenceMinute: Int = 14 * 60 + 10): String {
         val todayEvents = events.filter { it.dayOffset == 0 }.sortedBy { it.startMinute }
+        val weekTotal = events.size
         val undoneTodos = todos.filter { !it.done }
         val highCount = undoneTodos.count { it.isHighPriority }
         val nextEvt = todayEvents.firstOrNull { it.status == EventStatus.UPCOMING && it.startMinute >= referenceMinute }
             ?: todayEvents.firstOrNull { it.status == EventStatus.UPCOMING }
 
         if (todayEvents.isEmpty() && undoneTodos.isEmpty()) {
-            return "今日日程与待办已全部清空，可以安排休息或轻量复盘。"
+            return "今日日程与待办已清空，本周共 $weekTotal 项安排，可做轻量复盘。"
         }
         val gapHint = if (nextEvt != null && nextEvt.startMinute > referenceMinute) {
             val gap = nextEvt.startMinute - referenceMinute
             if (gap >= 25) "${ScheduleItem.formatMinute(nextEvt.startMinute)}「${nextEvt.title}」前有 ${gap} 分钟空档"
             else "即将进入 ${ScheduleItem.formatMinute(nextEvt.startMinute)}「${nextEvt.title}」"
         } else {
-            "今日主线日程已接近收尾"
+            "今日主线日程接近收尾"
         }
         val todoHint = when {
             undoneTodos.isEmpty() -> "待办已全部完成"
             highCount > 0 -> "待办 ${undoneTodos.size} 项（含 ${highCount} 项高优）"
-            else -> "待办还剩 ${undoneTodos.size} 项"
+            else -> "待办剩 ${undoneTodos.size} 项"
         }
-        return "今日 ${todayEvents.size} 项日程，$gapHint，$todoHint。"
+        return "今日 ${todayEvents.size} 项（本周共 $weekTotal 项），$gapHint，$todoHint。"
     }
 
-    fun execute(rawInput: String, state: AiEngineState): AiExecutionResult {
+    fun execute(rawInput: String, state: AiEngineState, today: LocalDate = LocalDate.now()): AiExecutionResult {
         val text = rawInput.trim()
         if (text.isEmpty()) {
             return AiExecutionResult(state, AiFeedback("请输入日程、待办或目标指令。", canUndo = false))
@@ -73,33 +78,37 @@ object LocalAiEngine {
             return AiExecutionResult(state, AiFeedback(buildGapAnswer(state), canUndo = false))
         }
 
-        // 3. 改期到明天 / 后天
-        val moveDayRegex = Regex("(.*?)(?:改到|挪到|推迟到|移到|延后到)\\s*(明天|明日|后天)(.*)")
+        // 3. 改期到明天 / 后天 / 周一~周日
+        val moveDayRegex = Regex("(.*?)(?:改到|挪到|推迟到|移到|延后到)\\s*((?:这周|本周|下周)?(?:今天|今日|明天|明日|后天|(?:周|星期|礼拜)[一二三四五六日天]))(.*)")
         moveDayRegex.find(text)?.let { match ->
-            val targetHint = (match.groupValues[1] + " " + match.groupValues[3]).trim()
-            val dayOffset = if (match.groupValues[2] == "后天") 2 else 1
-            val dayLabel = if (dayOffset == 2) "后天" else "明天"
-            val matched = findBestEvent(state.events.filter { it.dayOffset == 0 }, targetHint)
-            if (matched != null) {
-                val explicitTargetTime = parseTimeMinutes(match.groupValues[3])
-                val duration = (matched.endMinute - matched.startMinute).coerceAtLeast(20)
-                val newStart = explicitTargetTime ?: matched.startMinute
-                val updatedEvt = matched.copy(
-                    startMinute = newStart,
-                    endMinute = (newStart + duration).coerceAtMost(23 * 60 + 55),
-                    dayOffset = dayOffset,
-                    status = EventStatus.UPCOMING
-                )
-                val nextEvents = state.events.map { if (it.id == matched.id) updatedEvt else it }
-                    .sortedWith(compareBy({ it.dayOffset }, { it.startMinute }))
-                return AiExecutionResult(
-                    nextState = state.copy(events = nextEvents),
-                    feedback = AiFeedback(
-                        message = "已将「${ScheduleItem.formatMinute(matched.startMinute)} ${matched.title}」改到${dayLabel} ${updatedEvt.timeRangeText}。",
-                        canUndo = true,
-                        highlightId = updatedEvt.id
+            val targetDayToken = match.groupValues[2]
+            val targetOffset = parseTargetDayOffset(targetDayToken, today)
+            if (targetOffset != null) {
+                val targetHint = (match.groupValues[1] + " " + match.groupValues[3]).trim()
+                val matched = findBestEvent(state.events.filter { it.dayOffset == 0 }, targetHint)
+                    ?: findBestEvent(state.events, targetHint)
+                if (matched != null) {
+                    val explicitTargetTime = parseTimeMinutes(match.groupValues[3])
+                    val duration = (matched.endMinute - matched.startMinute).coerceAtLeast(20)
+                    val newStart = explicitTargetTime ?: matched.startMinute
+                    val updatedEvt = matched.copy(
+                        startMinute = newStart,
+                        endMinute = (newStart + duration).coerceAtMost(23 * 60 + 55),
+                        dayOffset = targetOffset,
+                        status = if (targetOffset < 0) EventStatus.ENDED else EventStatus.UPCOMING
                     )
-                )
+                    val nextEvents = state.events.map { if (it.id == matched.id) updatedEvt else it }
+                        .sortedWith(compareBy({ it.dayOffset }, { it.startMinute }))
+                    return AiExecutionResult(
+                        nextState = state.copy(events = nextEvents),
+                        feedback = AiFeedback(
+                            message = "已将「${ScheduleItem.formatMinute(matched.startMinute)} ${matched.title}」改到${formatDayLabel(targetOffset, today)} ${updatedEvt.timeRangeText}。",
+                            canUndo = true,
+                            highlightId = updatedEvt.id,
+                            focusDayOffset = targetOffset
+                        )
+                    )
+                }
             }
         }
 
@@ -109,6 +118,7 @@ object LocalAiEngine {
             val newTime = parseTimeMinutes(match.groupValues[2])
             if (newTime != null) {
                 val matched = findBestEvent(state.events.filter { it.dayOffset == 0 }, match.groupValues[1])
+                    ?: findBestEvent(state.events, match.groupValues[1])
                 if (matched != null) {
                     val duration = (matched.endMinute - matched.startMinute).coerceAtLeast(20)
                     val updatedEvt = matched.copy(
@@ -121,9 +131,10 @@ object LocalAiEngine {
                     return AiExecutionResult(
                         nextState = state.copy(events = nextEvents),
                         feedback = AiFeedback(
-                            message = "已将「${matched.title}」调整至今日 ${updatedEvt.timeRangeText}。",
+                            message = "已将「${matched.title}」调整至${formatDayLabel(updatedEvt.dayOffset, today)} ${updatedEvt.timeRangeText}。",
                             canUndo = true,
-                            highlightId = updatedEvt.id
+                            highlightId = updatedEvt.id,
+                            focusDayOffset = updatedEvt.dayOffset
                         )
                     )
                 }
@@ -241,11 +252,7 @@ object LocalAiEngine {
 
         // 9. 新增日程（包含明确时间）
         if (parsedTime != null) {
-            val dayOffset = when {
-                text.contains("后天") -> 2
-                text.contains("明天") || text.contains("明日") -> 1
-                else -> 0
-            }
+            val dayOffset = parseTargetDayOffset(text, today) ?: 0
             val title = extractEventTitle(text)
             val id = "evt-${UUID.randomUUID().toString().take(8)}"
             val newEvt = ScheduleItem(
@@ -253,31 +260,69 @@ object LocalAiEngine {
                 title = title,
                 startMinute = parsedTime,
                 endMinute = (parsedTime + 45).coerceAtMost(23 * 60 + 55),
-                location = if (dayOffset > 0) "待定" else "已排程",
+                location = if (dayOffset != 0) "待定" else "已排程",
                 tag = "AI 安排",
-                status = EventStatus.UPCOMING,
+                status = if (dayOffset < 0) EventStatus.ENDED else EventStatus.UPCOMING,
                 dayOffset = dayOffset
             )
             val nextEvents = (state.events + newEvt).sortedWith(compareBy({ it.dayOffset }, { it.startMinute }))
-            val dayText = when (dayOffset) {
-                1 -> "明天"
-                2 -> "后天"
-                else -> "今日"
-            }
             return AiExecutionResult(
                 nextState = state.copy(events = nextEvents),
                 feedback = AiFeedback(
-                    message = "已为你安排${dayText} ${newEvt.timeRangeText}「$title」。",
+                    message = "已为你安排${formatDayLabel(dayOffset, today)} ${newEvt.timeRangeText}「$title」。",
                     canUndo = true,
-                    highlightId = id
+                    highlightId = id,
+                    focusDayOffset = dayOffset
                 )
             )
         }
 
         return AiExecutionResult(
             state,
-            AiFeedback("暂未识别出明确的时间或待办动作，你可以试试「把买教材加进待办」或「下午4点15加个导师讨论」。", canUndo = false)
+            AiFeedback("暂未识别出明确的时间或待办动作，你可以试试「把买教材加进待办」或「把下午3点的会改到周四」。", canUndo = false)
         )
+    }
+
+    fun parseTargetDayOffset(text: String, today: LocalDate = LocalDate.now()): Int? {
+        if (text.contains("后天")) return 2
+        if (text.contains("明天") || text.contains("明日")) return 1
+        if (text.contains("今天") || text.contains("今日")) return 0
+
+        val weekMatch = Regex("(这周|本周|下周)?(?:周|星期|礼拜)([一二三四五六日天])").find(text) ?: return null
+        val prefix = weekMatch.groupValues[1]
+        val targetDow = when (weekMatch.groupValues[2]) {
+            "一" -> DayOfWeek.MONDAY
+            "二" -> DayOfWeek.TUESDAY
+            "三" -> DayOfWeek.WEDNESDAY
+            "四" -> DayOfWeek.THURSDAY
+            "五" -> DayOfWeek.FRIDAY
+            "六" -> DayOfWeek.SATURDAY
+            "日", "天" -> DayOfWeek.SUNDAY
+            else -> return null
+        }
+        val monday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+        val targetDate = monday.plusDays((targetDow.value - DayOfWeek.MONDAY.value).toLong())
+            .let { if (prefix == "下周") it.plusWeeks(1) else it }
+        return ChronoUnit.DAYS.between(today, targetDate).toInt()
+    }
+
+    private fun formatDayLabel(dayOffset: Int, today: LocalDate): String = when (dayOffset) {
+        0 -> "今日"
+        1 -> "明天"
+        2 -> "后天"
+        else -> {
+            val d = today.plusDays(dayOffset.toLong())
+            val w = when (d.dayOfWeek) {
+                DayOfWeek.MONDAY -> "周一"
+                DayOfWeek.TUESDAY -> "周二"
+                DayOfWeek.WEDNESDAY -> "周三"
+                DayOfWeek.THURSDAY -> "周四"
+                DayOfWeek.FRIDAY -> "周五"
+                DayOfWeek.SATURDAY -> "周六"
+                DayOfWeek.SUNDAY -> "周日"
+            }
+            "${d.monthValue}月${d.dayOfMonth}日($w)"
+        }
     }
 
     private fun buildGapAnswer(state: AiEngineState): String {
@@ -339,6 +384,7 @@ object LocalAiEngine {
 
     private fun extractEventTitle(raw: String): String {
         var s = raw
+            .replace(Regex("(这周|本周|下周)?(?:周|星期|礼拜)[一二三四五六日天]"), "")
             .replace(Regex("(今天|明天|明日|后天)"), "")
             .replace(Regex("(早上|清晨|上午|中午|下午|傍晚|晚上|今晚)?\\s*([0-2]?\\d|[一二三四五六七八九十两]+)\\s*[:：点时]\\s*(\\d{1,2}|半|一刻|三刻)?分?"), "")
             .replace(Regex("^(请|帮我|麻烦)?(安排|加个|加一个|添加|新建|创建)?"), "")

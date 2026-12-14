@@ -8,7 +8,26 @@ export function KindGlyph({ kind }: { kind: Kind }) {
   </svg>
 }
 
-export function KindGlyphDefs({ view, colors }: { view: View; colors: Appearance['colors'] }) {
+export function KindGlyphDefs({ view, colors }: { view: View | 'world'; colors: Appearance['colors'] }) {
+  if (view === 'world') return <svg width="0" height="0" style={{ position: 'absolute' }} aria-hidden="true">
+    <defs>
+      <g id="art-小事" transform="scale(3)" shapeRendering="crispEdges">
+        <path fill="#239771" d="M1 5H6V6H8V4H10V3H15V7H14V8H12V9H9V13H7V10H4V9H2V8H1Z"/>
+        <path fill="#b8f470" d="M1 5H6V6H8V9H6V8H4V7H1ZM8 5H10V3H15V5H12V6H10V8H8ZM7 10H8V13H7Z"/>
+        <path fill="#e19b59" d="M3 14H5V12H11V13H13V15H3Z"/>
+      </g>
+      <g id="art-大事" transform="scale(3)" shapeRendering="crispEdges">
+        <path fill="#518acc" d="M0 14V11H2V8H4V5H6V2H9V5H10V7H13V9H14V12H16V14Z"/>
+        <path fill="#8bdced" d="M1 13V11H3V8H5V5H7V9H6V11H5V13ZM10 10V8H12V10Z"/>
+        <path fill="#fffcf0" d="M3 9V7H4V5H6V2H9V5H10V7H8V6H7V8H5V9ZM10 9V7H13V9Z"/>
+      </g>
+      <g id="art-目标" transform="scale(3)" shapeRendering="crispEdges">
+        <path fill="#ff8c44" d="M1 6H5V4H6V2H7V1H9V3H10V5H11V6H15V9H13V11H12V15H10V14H8V13H7V14H5V15H3V11H4V10H2V9H1Z"/>
+        <path fill="#ffd64e" d="M1 6H6V4H7V2H9V5H10V6H14V8H12V9H11V13H10V12H8V11H6V12H4V10H5V9H3V8H1Z"/>
+        <path fill="#fffad4" d="M3 6H7V4H8V7H6V8H3Z"/>
+      </g>
+    </defs>
+  </svg>
   const [ice, violet, , silver, , gold] = colors
   return <svg width="0" height="0" style={{ position: 'absolute' }} aria-hidden="true">
     <defs>

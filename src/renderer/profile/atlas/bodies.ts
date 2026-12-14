@@ -89,14 +89,14 @@ function planet(c: Brush, variant: number) {
     c.lineWidth = .55
     for (let i = 0; i < 38; i++) {
       const r = 52 + rand() * 29
-      c.strokeStyle = i % 4 === 0 ? '#a987ffca' : '#ec46c959'
+      c.strokeStyle = i % 4 === 0 ? '#a987ffca' : ['#ec46c959', '#8773fc62', '#b050fb50'][variant]
       c.beginPath()
       c.ellipse(0, 0, r, r * .226, 0, front ? 0 : Math.PI, front ? Math.PI : tau)
       c.stroke()
     }
     for (let i = 0; i < 850; i++) {
       const a = rand() * Math.PI + (front ? 0 : Math.PI), r = 52 + 35 * rand()
-      c.fillStyle = i % 5 ? '#fc6bcc9b' : '#ffd3ff'
+      c.fillStyle = i % 5 ? ['#fc6bcc9b', '#9aceffa4', '#d397ff9b'][variant] : '#ffd3ff'
       c.fillRect(Math.cos(a) * r, Math.sin(a) * r * .226 + (rand() - .5) * 6, 1, .75)
     }
     c.restore()

@@ -19,11 +19,11 @@
 
 ## 按任务定位
 
-个人成就的像素世界由 `profile/world/world.ts` 按记录生成地形和生物，测试见 `tests/unit/profile-world.spec.ts`。
+个人成就的 `profile/world/PixelWorld.tsx` 管理像素世界回放和气候，`world.ts` 按记录生成地形和生物，`scene.ts` 负责画布与点选，`landscape.ts`、`terrain.ts`、`animals.ts` 分别绘制底景、地形和动物。样式见 `styles/profile-world.css`，测试见 `tests/unit/profile-world.spec.ts`。
 
 `renderer/components/Sidebar.tsx` 的头像进入 `pages/ProfilePage.tsx`，资料编辑和完成记录在 `profile/ProfileDialog.tsx`。统计和记录列表共用 `profile/KindGlyph.tsx`，由页面按作品主题和材质配色定义图案。`profile/collection.ts` 通过 preload 的 `app.completions()` 从 `main/services/completions.ts` 读取已完成日程、管家待办和目标，`profile/achievements.ts` 合并本地待办、星云小事、独立专注步骤和习惯历史。`profile/Exhibit.tsx` 管理时间轴和交互，`mesh.ts` 定义网格和曲面法线，`morph.ts` 通过 `formationAt`、`streamAge` 控制银核与液滴，通过 `blendPose` 在实体、解剖、时间布局间插值，`strata.ts` 管理地层、动态剖面和视角过渡。`renderer.ts`、`shape.vert`、`material.frag` 负责渲染与点选。样式见 `styles/profile*.css`。测试见 `tests/integration/achievements.spec.ts`、`tests/unit/profile-art.spec.ts` 和 `tests/e2e/profile.spec.ts`。
 
-星云成就页的 `profile/atlas/atlas.ts` 按已评定记录与 `readOpenGoals` 返回的进度建立星图，见 AT 星图。测试入口 `tests/unit/profile-atlas.spec.ts`。
+星云成就页的 `profile/atlas/atlas.ts` 按已评定记录与 `readOpenGoals` 返回的进度建立星图，见 AT 星图。`StarAtlas.tsx` 管理时间轴、点选和图鉴，`scene.ts` 负责轨道与动画，`bodies.ts`、`light.ts` 生成天体和深空背景。样式见 `styles/profile-atlas.css`。测试入口 `tests/unit/profile-atlas.spec.ts`。
 
 | 模块 | 首选入口 | 测试关键词 |
 | --- | --- | --- |

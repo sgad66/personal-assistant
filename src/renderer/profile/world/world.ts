@@ -34,16 +34,15 @@ export function featureFor(row: Achievement) {
   const minor = row.kind === '小事'
   const effort = row.level === '挑战' ? 2 : row.level === '投入' ? 1 : 0
   const size = (minor ? 1 : 4) + effort + Number(row.kind === '目标')
-  const roll = seed('species' + row.id)
-  const pick = <T>(names: readonly T[]) => names[Math.floor(roll * names.length)]
-  const chance = (row.kind === '目标' ? .35 : .05) + effort * .1
+  const pick = <T>(names: readonly T[], key: string) => names[Math.floor(seed(key + row.id) * names.length)]
+  const chance = (row.kind === '目标' ? .35 : .04) + effort * .08
   let feature: Feature
   if (seed('kind' + row.id) >= .5) {
-    feature = { type: 'terrain', name: minor ? pick(lowlands) : highlands[Math.floor(seed('land' + row.id) * highlands.length)] }
+    feature = { type: 'terrain', name: minor ? pick(lowlands, 'soil') : pick(highlands, 'wild') }
   } else if (!minor && seed('myth' + row.id) < chance) {
     feature = { type: 'animal', name: seed('art' + row.id) < .5 ? '凤凰' : '青龙' }
   } else {
-    feature = { type: 'animal', name: minor ? pick(small) : pick(large) }
+    feature = { type: 'animal', name: minor ? pick(small, 'hero') : pick(large, 'wild') }
   }
   return { ...feature, size, phase: seed('phase' + row.id) }
 }
@@ -56,13 +55,13 @@ export function describe(row: Achievement): string {
 // Logical coordinates in the 384 × 208 island. Fill from the centre out, leaving
 // the back ridge free for tall landforms and the sky clear for winged creatures.
 const ridge = [[169, 104], [238, 110], [105, 109], [297, 117], [57, 126], [340, 134]]
-const sky = [[161, 39], [253, 52], [82, 60]]
+const sky = [[147, 38], [249, 41], [324, 40]]
 const meadow = [
-  [193, 149], [122, 139], [267, 142], [162, 124], [225, 127], [81, 156], [298, 161],
-  [147, 169], [242, 170], [49, 140], [331, 151], [197, 176], [95, 128], [281, 125],
-  [161, 147], [229, 151], [113, 161], [263, 158], [66, 131], [314, 135], [193, 125],
-  [138, 122], [254, 123], [91, 143], [296, 144], [171, 177], [218, 179], [139, 152],
-  [247, 138], [46, 154], [320, 161], [118, 175], [269, 177]
+  [193, 148], [119, 142], [274, 147], [165, 123], [220, 124], [83, 162], [304, 163],
+  [145, 168], [238, 168], [42, 146], [341, 154], [192, 177], [96, 126], [279, 125],
+  [158, 145], [231, 146], [113, 161], [266, 168], [66, 139], [321, 135], [194, 119],
+  [131, 123], [249, 123], [93, 144], [302, 143], [167, 177], [215, 179], [134, 153],
+  [254, 141], [54, 157], [315, 152], [113, 174], [277, 178]
 ]
 
 export type Resident = ReturnType<typeof featureFor> & {

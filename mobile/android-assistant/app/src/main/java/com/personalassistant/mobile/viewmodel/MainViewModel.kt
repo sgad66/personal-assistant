@@ -18,6 +18,7 @@ import com.personalassistant.mobile.model.TodoItem
 import com.personalassistant.mobile.model.WanChatMsg
 import com.personalassistant.mobile.model.WanPeer
 import com.personalassistant.mobile.model.WanStatus
+import com.personalassistant.mobile.model.WeekViewMode
 import com.personalassistant.mobile.net.WanCrypto
 import com.personalassistant.mobile.net.WanIncomingEvent
 import com.personalassistant.mobile.net.WanRelayClient
@@ -48,7 +49,8 @@ data class MainUiState(
         SampleScheduleData.initialEvents(),
         SampleScheduleData.initialTodos()
     ),
-    val tomorrowExpanded: Boolean = false,
+    val weekViewMode: WeekViewMode = WeekViewMode.CLEAR,
+    val selectedDayOffset: Int = 0,
     val composerExpanded: Boolean = false,
     val aiInputText: String = "",
     val feedback: AiFeedback? = null,
@@ -134,8 +136,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(activeTab = tab) }
     }
 
-    fun toggleTomorrowExpanded() {
-        _uiState.update { it.copy(tomorrowExpanded = !it.tomorrowExpanded) }
+    fun setWeekViewMode(mode: WeekViewMode) {
+        _uiState.update { it.copy(weekViewMode = mode) }
+    }
+
+    fun selectDayOffset(dayOffset: Int) {
+        _uiState.update { it.copy(selectedDayOffset = dayOffset) }
     }
 
     fun openComposer(prefill: String? = null) {
@@ -177,8 +183,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             result.feedback
         }
 
-        val tomorrowIncreased = result.nextState.events.count { it.dayOffset > 0 } > before.events.count { it.dayOffset > 0 }
-
         _uiState.update {
             it.copy(
                 events = result.nextState.events,
@@ -187,7 +191,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 dailySummary = LocalAiEngine.buildDailySummary(result.nextState.events, result.nextState.todos),
                 composerExpanded = false,
                 aiInputText = "",
-                tomorrowExpanded = it.tomorrowExpanded || tomorrowIncreased,
+                selectedDayOffset = finalFeedback.focusDayOffset ?: it.selectedDayOffset,
                 feedback = finalFeedback,
                 highlightedId = finalFeedback.highlightId
             )
@@ -348,6 +352,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val zone = ZoneId.systemDefault()
                 val today = LocalDate.now(zone)
 
+                val weekDays = SampleScheduleData.weekDays(today)
+                val minWeekOffset = ChronoUnit.DAYS.between(today, weekDays.first()).toInt()
+                val maxWeekOffset = ChronoUnit.DAYS.between(today, weekDays.last()).toInt()
+
                 val desktopEvents = root["events"]?.jsonArray?.mapNotNull { el ->
                     val obj = el.jsonObject
                     val eventId = obj["eventId"]?.jsonPrimitive?.content ?: return@mapNotNull null
@@ -357,7 +365,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     val startZdt = Instant.ofEpochMilli(startAt).atZone(zone)
                     val endZdt = Instant.ofEpochMilli(endAt).atZone(zone)
                     val dayOffset = ChronoUnit.DAYS.between(today, startZdt.toLocalDate()).toInt()
-                    if (dayOffset !in 0..2) return@mapNotNull null
+                    if (dayOffset !in minWeekOffset..maxWeekOffset) return@mapNotNull null
                     val nowMs = System.currentTimeMillis()
                     val evStatus = when {
                         endAt <= nowMs -> EventStatus.ENDED
