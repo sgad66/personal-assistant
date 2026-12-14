@@ -374,6 +374,41 @@ test('监控站导入本地插件、复制开发文档、监测、暂停和卸�
   })
 })
 
+test('助手处理已保存的日程冲突，重新打开对话后可继续确认改期', async () => {
+  await withDesktop(async (page) => {
+    const startAt = new Date(`${nextWeekDate(0)}T15:00:00`).getTime()
+    const hour = 60 * 60_000
+    const ids = await page.evaluate(async ({ startAt, hour }) => {
+      const { schedule } = (globalThis as typeof globalThis & { pa: PaBridge }).pa
+      const first = await schedule.create({ title: '设计评审', startAt, endAt: startAt + hour })
+      const second = await schedule.create({ title: '课程答疑', startAt: startAt + hour / 2, endAt: startAt + hour * 1.5 })
+      return [first.eventId, second.eventId]
+    }, { startAt, hour })
+    const openAgent = () => page.locator('nav [data-page="agent"]').click()
+    const details = () => page.evaluate((ids) => Promise.all(ids.map(eventId =>
+      (globalThis as typeof globalThis & { pa: PaBridge }).pa.schedule.detail({ eventId }))), ids)
+    await openAgent()
+    await page.locator('.composer textarea').fill('处理日程冲突')
+    await page.getByRole('button', { name: '发送', exact: true }).click()
+    await page.getByRole('button', { name: '优先保留本次时段' }).click()
+    const suggestion = page.getByRole('region', { name: '改期建议' })
+    await expect(suggestion).toContainText('16:10-17:10')
+    expect((await details()).map(event => event.startAt)).toEqual([startAt, startAt + hour / 2])
+
+    await page.reload()
+    await openAgent()
+    await expect(suggestion).toContainText('16:10-17:10')
+    await page.setViewportSize({ width: 420, height: 740 })
+    expect(await suggestion.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+    await suggestion.getByRole('button', { name: '确认排期' }).click()
+    await expect(suggestion).toHaveCount(0)
+    expect(await details()).toMatchObject([
+      { startAt, endAt: startAt + hour, hasConflict: false },
+      { startAt: startAt + hour + 10 * 60_000, endAt: startAt + 2 * hour + 10 * 60_000, hasConflict: false }
+    ])
+  })
+})
+
 test('监控站校验公众号地址，按全称监控 GitHub，切换通知并查看未读', async () => {
   await withDesktop(async (page, app) => {
     await app.evaluate(() => {

@@ -54,3 +54,4 @@
 | A3 | 图片保留原始 OCR 文本与位置。同一行有时间或字段名时跨列合并，普通分栏保留断行。识别结果和用户问题分开处理，状态栏与聊天时戳不作为日程依据。文字、文件及截图共用否定判断，图片可以点名课程或指定序号，模型只接收所选原文，溯源沿用原图索引。视觉模型只负责读图与答疑，单靠生成式转录得到的安排先确认，识图异常复用本机 OCR 和坐标。 | `scripts/media.py`、`shared/parse/image.ts`、本地视觉通道 |
 | A4 | 多图按选择顺序暂存，沿用 IPC 每条最多 6 个部分的限制，窄窗按三列排。PNG 在识别分辨率内不转 JPEG。来源框随图片缩放并按原图及同名行次定位。 | `InputBar.tsx`、`chat-attachment.ts`、`SourceProof.tsx`、`source-evidence.ts` |
 | A5 | 明确询问日历或空档时，本地文字通道按需取完整有效日程，按所问日期、星期或时段查交集。仅截止项按截止点展示，不占用空档。保留云端和普通对话原有的近期摘要范围。 | `readLocalSchedule`、`isLocalCalendarQuestion`、`tests/integration/context.spec.ts` |
+| CF | 优先事项保留所选时段，另一项保留时长，在优先事项结束后搜索 7 天内每天 08–21 时的空档，和相邻安排间隔至少 10 分钟。多个重叠项时可一起保留已有时段并移动本次安排。已开始、仅截止、关联出行和同步冲突项不作为自动移动对象。建议绑定一次确认凭证，确认时查验原日程和空档。双项变更在日程仓库一次写入，同时更新提醒。 | `conflict-slots.ts`、`schedule-service.ts`、`conversation-orchestrator.ts` |

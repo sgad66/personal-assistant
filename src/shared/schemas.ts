@@ -90,6 +90,11 @@ export const resolutionCommandSchema = z.discriminatedUnion('kind', [
   }),
   z.object({ kind: z.literal('reparse') }),
   z.object({
+    kind: z.literal('plan_conflict'),
+    token: z.string().uuid(),
+    choice: z.enum(['existing', 'proposed', 'apply', 'another', 'back'])
+  }),
+  z.object({
     kind: z.literal('conflict_decision'),
     choice: z.enum(['reschedule', 'create_anyway', 'abandon'])
   })
