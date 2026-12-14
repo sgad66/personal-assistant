@@ -47,6 +47,7 @@ export interface WebsiteView extends Omit<WebsiteSettings, 'keywords'> {
   url: string
   keywords: string[]
   updates: WebsiteNotice[]
+  recent?: { count: number; notices: WebsiteNotice[] }
   lastSyncAt?: number
   lastError?: string
   requiresLogin?: boolean

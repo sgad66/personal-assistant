@@ -42,8 +42,8 @@ function setup() {
   cleanup.push(() => rmSync(dir, { recursive: true, force: true }))
   const service = start()
   const site = () => service.view().websites![0]!
-  async function add() {
-    expect(service.website(fixture).ok).toBe(true)
+  async function add(keywords = fixture.keywords) {
+    expect(service.website({ ...fixture, keywords }).ok).toBe(true)
     await vi.waitFor(() => expect(site().checking).toBe(false))
     return site().id
   }
@@ -71,6 +71,31 @@ it('仅经用户确认修复旧版北邮地址，保留关键词、频率与编�
   expect(again.view().websites?.[0]).toMatchObject({ id, session: 'saved', url: BUPT_NOTICES })
   await again.checkFeeds(id)
   expect(browser.open).toHaveBeenCalledTimes(1)
+})
+
+it('已有列表可重新匹配整句标题，未命中时仍可核对最近读取的通知', async () => {
+  const { add, service, site, list, browser, notify, summarize, restart } = setup()
+  const title = '关于印发《校园竞赛2028年工作方案》及任务分解的通知'
+  list.links.unshift({ ...fresh, title })
+  const keywords = '关于印发《校园竞赛2028工作方案》及任务分解通知'
+  const id = await add('选课')
+  expect(site().updates).toEqual([])
+  expect(site().recent).toMatchObject({ count: 2, notices: [{ title }, { title: old.title }] })
+  const preview = site().recent!.notices[0]!
+  expect(preview).not.toHaveProperty('link')
+  expect(service.website({ action: 'open', id, itemId: preview.id }).ok).toBe(true)
+  await vi.waitFor(() => expect(site().browsing).toBe(false))
+  expect(browser.open).toHaveBeenCalledWith(expect.objectContaining({ id }), 'https://my.bupt.edu.cn/info/11.html')
+
+  service.stop()
+  const again = restart()
+  again.setStation({ intervalMinutes: 0, notification: 'app' })
+  expect(again.website({ ...fixture, action: 'edit', id, keywords }).ok).toBe(true)
+  await vi.waitFor(() => expect(again.view().websites![0].updates).toEqual([expect.objectContaining({ title, baseline: true })]))
+  expect((await again.checkFeeds(id)).ok).toBe(true)
+  expect(again.view().websites![0].updates).toHaveLength(1)
+  expect(summarize).not.toHaveBeenCalled()
+  expect(notify).not.toHaveBeenCalled()
 })
 
 it('建立基线、去重、按正文筛选、只分析新通知并合并提醒，重启和跨站安全', async () => {

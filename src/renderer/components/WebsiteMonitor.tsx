@@ -44,7 +44,7 @@ function SiteForm({ site, initialUrl, disabled, submit, cancel }: {
     </div>
     <label className="website-details"><input type="checkbox" name="details" disabled={disabled} defaultChecked={site?.details ?? true}/>
       读取新通知正文和同站 PDF、DOCX 附件，使用本机模型摘要</label>
-    <p>关键词用逗号分隔，匹配任一词，留空接收全部。首次检查仅记录当前列表。请遵守网站的访问频率限制。</p>
+    <p>关键词用逗号分隔，匹配任一词，留空接收全部。已有通知可直接查看，新增匹配项会发出提醒。</p>
     {campus ? <>
       <p>北邮门户使用 HTTP，网页和会话信息可能以明文传输。仅在 {BUPT_AUTH} 输入账号、密码或验证码。</p>
       {campusLogin && <label className="website-details"><input name="campus" required type="checkbox" disabled={disabled}/>
@@ -79,7 +79,7 @@ function Notice({ item, open, disabled }: { item: WebsiteNotice; open: () => voi
     {!!item.attachments?.length && <p>已读附件 · {item.attachments.join('、')}</p>}
     {item.partial && <p>部分正文或附件未能读取，请打开原文核对。</p>}
     <div className="station-foot">
-      <p>{[item.date, item.important && '重要', item.baseline && '首次记录'].filter(Boolean).join(' · ')}</p>
+      <p>{[item.date, item.important && '重要', item.baseline && '已有通知'].filter(Boolean).join(' · ')}</p>
       {!editing && <button className="btn btn-quiet btn-sm" disabled={added} onClick={() => setEditing(true)}>
         <Icon name={added ? 'check' : 'plus'} size={15}/>{added ? '已加入待办' : '加入待办'}
       </button>}
@@ -109,7 +109,7 @@ function Notice({ item, open, disabled }: { item: WebsiteNotice; open: () => voi
 function Site({ site, disabled, submit, check }: {
   site: WebsiteView; disabled: boolean; submit: Submit; check: () => void
 }) {
-  const { id, browsing, checking, updates, session } = site
+  const { id, browsing, checking, updates, recent, session } = site
   const [panel, setPanel] = useState<'edit' | 'campus' | 'clear' | 'remove'>()
   const campusAddress = buptListAddress(site.url)
   const canSwitch = campusAddress && site.url !== campusAddress && site.lastError &&
@@ -135,13 +135,15 @@ function Site({ site, disabled, submit, check }: {
     </div>
     <p>{new URL(site.url).hostname} · {WEBSITE_INTERVALS[site.intervalMinutes]}
       {site.lastSyncAt ? ' · 最近检查 ' + stamp.format(site.lastSyncAt) : ''}
-      {site.keywords.length ? ' · ' + site.keywords.join('、') : ''}</p>
+      {recent ? ' · 读取 ' + recent.count + ' 条通知' : ''}
+      {site.keywords.length ? ' · 关注关键词 ' + site.keywords.join('、') : ''}</p>
     <div className="station-actions">
       {session !== 'none' && <p>{session === 'saved' ? '登录状态已在本机加密保存' : '登录仅在此次运行期间保留，重启后可能需要重新登录'}</p>}
       {(session !== 'none' || site.requiresLogin || browsing) && <button className="btn btn-sm btn-quiet" disabled={disabled}
         onClick={() => setPanel('clear')}>清除本机登录</button>}
     </div>
-    {browsing ? <p role="status">请核对窗口顶部的域名。登录完成后关闭网站窗口，助手会重新检查列表。</p>
+    {browsing ? <p role="status">{session !== 'none' && !site.requiresLogin ? '网站窗口打开期间暂停监听，请关闭网站窗口以继续。' :
+      '请核对窗口顶部的域名。登录完成后关闭网站窗口，助手会重新检查列表。'}</p>
       : site.lastError && !checking && <p role="alert">{site.lastError}</p>}
     {canSwitch && panel !== 'campus' && <button className="btn btn-primary btn-sm" disabled={busy}
       onClick={() => setPanel('campus')}>改用北邮原网址</button>}
@@ -156,6 +158,11 @@ function Site({ site, disabled, submit, check }: {
       }}>{panel === 'remove' ? '确认移除网站' : '确认清除登录'}</button>
     </div>}
     {!updates.length && site.lastSyncAt && <p>暂无匹配的通知。</p>}
+    {!updates.length && !!recent?.notices.length && <>
+      <p>最近读取的通知</p>
+      {recent.notices.map(item => <Notice key={item.id} item={item} disabled={busy}
+        open={() => submit({ action: 'open', id, itemId: item.id })}/>)}
+    </>}
     {(expanded ? updates : updates.slice(0, 3)).map(item => <Notice key={item.id} item={item} disabled={busy}
       open={() => submit({ action: 'open', id, itemId: item.id })}/>)}
     {updates.length > 3 && <button className="btn btn-sm btn-quiet" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>

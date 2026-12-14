@@ -22,8 +22,9 @@ const actionSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('remove'), id }).strict()
 ])
 
-interface Site extends Omit<WebsiteView, 'updates' | 'checking' | 'browsing'> {
+interface Site extends Omit<WebsiteView, 'updates' | 'recent' | 'checking' | 'browsing'> {
   updates: StoredNotice[]
+  recent?: { count: number; notices: StoredNotice[] }
   seen: string[]
   lastAttempt?: number
 }
@@ -76,10 +77,12 @@ export class WebsiteMonitor {
   }
 
   view(): WebsiteView[] {
-    return this.sites.map(({ id, url, name, intervalMinutes, keywords, details, lastError, lastSyncAt, session, requiresLogin, updates }) => ({
+    const publicNotices = (notices: StoredNotice[]) => notices.map(({ link: _link, ...notice }) => notice)
+    return this.sites.map(({ id, url, name, intervalMinutes, keywords, details, lastError, lastSyncAt, session, requiresLogin, updates, recent }) => ({
       id, url, name, intervalMinutes, keywords, details, lastError, lastSyncAt, session, requiresLogin,
       checking: this.checks.has(id), browsing: this.windows.has(id),
-      updates: updates.map(({ link: _link, ...notice }) => notice)
+      updates: publicNotices(updates),
+      recent: recent && { count: recent.count, notices: publicNotices(recent.notices) }
     }))
   }
 
@@ -109,9 +112,14 @@ export class WebsiteMonitor {
       if (keywords.length > 20) return fail('最多设置 20 个关键词。')
       const fields = { url, keywords, name: data.name || new URL(url).hostname, intervalMinutes: data.intervalMinutes, details: data.details }
       if (existing && url === existing.url) {
+        const changedKeywords = existing.keywords.join('\n') !== keywords.join('\n')
         Object.assign(existing, fields)
         this.save()
-        return ok('已更新网站设置，将对后续通知生效。')
+        if (changedKeywords && !existing.requiresLogin) {
+          void this.run([existing])
+          return ok('已更新关键词，正在重新检查通知列表。')
+        }
+        return ok('已更新网站设置。')
       }
       const site: Site = { ...fields, id: existing?.id ?? randomUUID(), session: 'none', updates: [], seen: [] }
       if (existing) {
@@ -153,7 +161,8 @@ export class WebsiteMonitor {
       return ok(data.action === 'remove' ? '已移除网站和本机登录。' : '已清除该网站的本机登录。')
     }
     if (this.busy(site)) return fail(new WebsiteError('busy').message)
-    const link = data.action === 'open' ? site.updates.find(item => item.id === data.itemId)?.link : undefined
+    const link = data.action === 'open' ?
+      (site.updates.find(item => item.id === data.itemId) ?? site.recent?.notices.find(item => item.id === data.itemId))?.link : undefined
     if (data.action === 'open' && !link) return fail('没有找到这条通知。')
     void this.browse(site, link)
     return ok(link ? '已请求打开原文。' : '请核对窗口顶部的域名，完成登录后关闭窗口，助手会自动检查。')
@@ -240,9 +249,10 @@ export class WebsiteMonitor {
     const active = () => this.active(site)
     if (!active()) return 0
     const first = site.lastSyncAt === undefined
-    const fresh = rows.filter(row => !site.seen.includes(row.id))
+    const seen = new Set(site.seen)
+    const fresh = rows.filter(row => !seen.has(row.id))
     const batch = first ? rows : fresh.slice(0, site.details ? 5 : 100)
-    const next: StoredNotice[] = first ? baseline(rows, site) : []
+    const next: StoredNotice[] = []
     if (!first) {
       for (const row of batch) {
         if (!active()) return 0
@@ -253,12 +263,16 @@ export class WebsiteMonitor {
     if (!active()) return 0
     if (login || site.session !== 'none') site.session = await browser.remember(site)
     if (!active()) return 0
-    site.updates = [...next, ...site.updates].slice(0, 20)
+    const updates = [...next, ...site.updates.filter(notice => !notice.baseline)]
+    const published = new Set(updates.map(notice => notice.id))
+    const existingRows = rows.filter(row => (first || seen.has(row.id)) && !published.has(row.id))
+    site.updates = [...updates, ...baseline(existingRows, site)].slice(0, 20)
+    site.recent = { count: rows.length, notices: rows.slice(0, 3) }
     site.seen = [...batch.map(row => row.id), ...site.seen].slice(0, 500)
     site.lastSyncAt = this.events.clock()
     delete site.requiresLogin
     delete site.lastError
-    return first ? 0 : next.length
+    return next.length
   }
 
   start() {

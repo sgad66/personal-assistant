@@ -6,9 +6,16 @@ export type SummarizeNotice = (text: string) => Promise<{ summary: string; impor
 
 type Source = Pick<WebsiteView, 'id' | 'url' | 'keywords' | 'details'>
 
+function searchText(text: string): string {
+  return text.normalize('NFKC').toLowerCase().replace(/\s+/g, '')
+    .replace(/(20\d{2})年(?=\p{Script=Han})/gu, '$1')
+    .replace(/的(?=通知)/g, '')
+}
+
 function match(text: string, keywords: string[]): boolean {
-  const lower = text.toLowerCase()
-  return !keywords.length || keywords.some(word => lower.includes(word.toLowerCase()))
+  if (!keywords.length) return true
+  const normalized = searchText(text)
+  return keywords.some(word => normalized.includes(searchText(word)))
 }
 
 function deadlineOf(text: string): string | undefined {
