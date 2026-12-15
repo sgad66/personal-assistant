@@ -2,6 +2,10 @@
 
 桌面端使用 Electron 33、React 18、Zustand、严格模式 TypeScript 和 electron-vite。下表源码路径相对 `src/`，测试列为 `tests/unit/` 或 `tests/integration/` 下的文件名关键词。先查一行，改到共享接口时再沿调用链展开。
 
+## 大赛材料
+
+[初赛材料索引](materials/README.md) 含演示、验证和提交说明。01–06 为可编辑 Word，阅读版按同名放在 `materials/PDF/`。07 仅预填队名，签章资料留在版本库外。计时脚本 `materials/benchmark.ts` 仅测本地解析与冲突重算。
+
 ## 独立学习陪伴片
 
 仓库根目录 `StudyRoom/`。原画和提示在 `art/`，`src/studio.py` 统一取景与坐标，`src/stage.py` 拆分室内、桌椅、窗帘、裙摆到 `assets/`，静帧见 `review/layout.png`。工程不依赖桌面端。
