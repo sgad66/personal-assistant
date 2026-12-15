@@ -34,10 +34,10 @@ export class MemoryService {
     return result.ok ? result.data : []
   }
 
-  add(content: string, kind: MemoryKind = 'fact', source: MemorySource = 'user', pinned = false): Result<MemoryItem> {
+  add(content: string, kind: MemoryKind = 'fact', source: MemorySource = 'user', pinned = false, mobileId?: string): Result<MemoryItem> {
     const now = this.deps.clock()
     const item: MemoryItem = {
-      memoryId: makeId(now),
+      memoryId: mobileId ?? makeId(now),
       content: content.trim().slice(0, MAX_CONTENT),
       kind,
       source,
@@ -46,10 +46,11 @@ export class MemoryService {
       createdAt: now,
       updatedAt: now
     }
-    if (item.content.length === 0) {
+    if (item.content.length === 0 || (mobileId !== undefined && (!mobileId || this.deps.repository.find(mobileId)))) {
       return fail('E_VALIDATION_FAILED', messageKeyOf('E_VALIDATION_FAILED'))
     }
-    const existing = this.findSimilar(item.content)
+    // A synced record must keep its own ID for subsequent edits and deletions.
+    const existing = mobileId ? undefined : this.findSimilar(item.content)
     if (existing) {
       const merged = this.merge(existing, item)
       const saved = this.deps.repository.update(existing.memoryId, merged)

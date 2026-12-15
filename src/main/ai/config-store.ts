@@ -14,6 +14,7 @@ import {
   type PresetKeyRecord
 } from '@shared/ai/access-config'
 import { AI_CHANNELS, type AiChannelKind, type PresetCatalog, type PresetId } from '@shared/ai/preset-catalog'
+import { keyId } from '@shared/ai/endpoint-guard'
 import type { ICredentialVault, SealedSecret } from './credential-vault'
 
 export interface ConfigLoadResult {
@@ -112,8 +113,8 @@ export class VersionedConfigStore {
       }
     } else {
       const entries = new Map(this.options.catalog.entries.map((entry) => [entry.presetId, entry]))
-      const hasKey = (presetId: PresetId): boolean =>
-        config.keys.some((key) => key.presetId === presetId && this.options.vault.open(key) !== undefined)
+      const hasKey = (presetId: PresetId, endpoint: string): boolean =>
+        config.keys.some((key) => keyId(key.presetId, key.origin) === keyId(presetId, endpoint) && Boolean(this.options.vault.open(key)))
       const isLegacyStrict = config.solution === 'deepseek_strict'
       const channels = {} as Record<AiChannelKind, ChannelBinding>
       for (const channel of AI_CHANNELS) {
@@ -128,7 +129,7 @@ export class VersionedConfigStore {
         }
         channels[channel] = {
           ...binding,
-          availability: deriveAvailability(binding, entries.get(binding.presetId), hasKey(binding.presetId), entries)
+          availability: deriveAvailability(binding, entries.get(binding.presetId), hasKey(binding.presetId, binding.endpoint), entries)
         }
       }
       normalized = {

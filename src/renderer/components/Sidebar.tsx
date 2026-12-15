@@ -1,4 +1,5 @@
 import React, { useLayoutEffect, useRef, useState } from 'react'
+import { UI_TEXT } from '@shared/message-catalog'
 import type { AccessStatus } from '@shared/ipc-contracts'
 import ShieldSwitch from './ShieldSwitch'
 import { useShieldStore } from '../stores/shield-store'
@@ -119,7 +120,7 @@ export default function Sidebar({
           <Avatar />
         </button>
         <button type="button" className="dock-brand-name" title="回到今天" aria-label="回到今天"
-          onClick={() => go('home')}>AI 日程</button>
+          onClick={() => go('home')}>{UI_TEXT.appName}</button>
       </div>
       <nav id="top-nav-bar" ref={navRef} aria-label="主导航"
         className={vertical ? 'side-pages' : 'dock-nav app-topbar-nav' + (pixel ? ' pixel-panel' : indicator ? ' has-indicator' : '')}>

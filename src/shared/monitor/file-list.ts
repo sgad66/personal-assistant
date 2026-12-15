@@ -2,7 +2,7 @@
 // Work backwards from the metadata so words like “报名” in a filename are harmless.
 const SIZE = /\d[\d,.]{0,15}\s*(?:[kmgt]i?b|bytes?|字节)$/i
 const TYPE = /(?:应用程序|文件夹|快捷方式|文本文档|压缩文件|[a-z0-9]{1,10}\s*文件|Application|File folder|[a-z0-9]{1,10}\s+file|(?:^|\s)TMP)$/i
-const DOCUMENT = /(?:Microsoft|Adobe Acrobat)(?:\s*(?:Word|Excel|PowerPoint|Edge))?(?:\s*(?:文档|工作表|演示文稿|PDF(?: Document)?|Document|PD?\.{2,3}))?$/i
+const DOCUMENT = /(?:(?:Word|PDF|Excel|PowerPoint)\s*文档|(?:Microsoft|Adobe Acrobat)(?:\s*(?:Word|Excel|PowerPoint|Edge))?(?:\s*(?:文档|工作表|演示文稿|PDF(?: Document)?|Document|PD?\.{2,3}))?)$/i
 const MODIFIED = /(?:(?:\d{1,4}[-/.年]\d{1,2}[-/.月]\d{1,4}日?|今天|昨天)\s*)?(?:上午|下午)?\s*\d{1,2}\s*:\s*\d{2}(?::\d{2})?\s*(?:AM|PM)?$/i
 const EXTENSION = /\.\s*(?:[a-z][a-z0-9]{0,10}|7z)$/i
 const BARE_FILE = /\.\s*(?:exe|msi|tmp|part|crdownload|docx?|xlsx?|pptx?|pdf|zip|rar|7z|txt|md|csv|png|jpe?g|webp|gif|mp[34]|html?)$/i

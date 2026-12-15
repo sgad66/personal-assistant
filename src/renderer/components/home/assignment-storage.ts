@@ -10,6 +10,8 @@ export interface Assignment extends Errand {
 }
 
 const STORAGE_KEY = 'pa-home-assignments-v1'
+export { STORAGE_KEY as ASSIGNMENTS_STORAGE_KEY }
+
 export function readAssignments(): Assignment[] {
   try {
     const saved: unknown = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '[]')

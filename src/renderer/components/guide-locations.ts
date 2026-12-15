@@ -259,11 +259,12 @@ export const locations: Record<Topic, Location[]> = {
     ...install
   ],
   connection: [
-    ['.settings-modes:first-of-type legend', '隐私沙盒', '确认哪些内容在本地处理，哪些可能发给所选服务。'],
-    ['.settings-modes:has([name="textMode"]) legend', '文字服务', '为日程提取和对话选择处理方式。'],
-    ['.settings-modes:has([name="visionMode"]) legend', '图片服务', '选择图片识别方式，再按需填写连接信息。'],
-    ['.settings-modes:has([name="asrMode"]) legend', '语音服务', '选择录音转文字的服务和协议。'],
-    ['.settings-footer .btn-primary', '保存设置', '已保存的密钥留空可以保留原值，保存后再回对话验证。']
+    ['.api-tabs', '选择通道', '文字、图片和语音可分别接入不同厂商。切换时保留正在编辑的内容。'],
+    ['.api-form select', '选择服务商', '按通道列出可选服务。选择本机处理无需密钥。'],
+    ['.api-model', '选择模型', '可获取模型列表，也可直接填写模型 ID。服务商列出的模型未必都支持当前通道。'],
+    ['.api-test-row', '测试连接', '仅使用内置样例，可能消耗服务商额度。不会保存修改。'],
+    ['.api-privacy', '隐私沙盒', '开启后日常截图、录音和敏感消息在本机处理。'],
+    ['.settings-footer .btn-primary', '保存并使用', '一次保存三项，下一次请求使用新配置。']
   ],
   imports: [
     ['.fw-empty', '已导入配置', '从社群导入配置后，会出现在这里。已安装插件请到插件市场查看。'],

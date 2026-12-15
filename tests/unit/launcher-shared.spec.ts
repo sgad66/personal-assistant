@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterEach, beforeEach, expect, it } from 'vitest'
-import { importProfile } from '../../src/main/shared-storage'
+import { importProfile, sharedHome } from '../../src/main/shared-storage'
 
 const { prepareSharedHome, useSharedHome } = require(resolve(__dirname, '../../scripts/launcher/lib/shared-home.cjs'))
 const { inspectPackages, REQUIRED_DEPS } = require(resolve(__dirname, '../../scripts/launcher/lib/env-probe.cjs'))
@@ -18,6 +18,19 @@ beforeEach(() => {
   for (const root of [first, second]) mkdirSync(root)
 })
 afterEach(() => rmSync(dir, { recursive: true, force: true }))
+
+it('安装版将全新资料放到本机目录，旧版资料继续沿用，不因桌面上只有依赖而误判', () => {
+  const legacy = join(first, '个人助理共享')
+  const installed = join(second, '时屿数据')
+  expect(sharedHome(first)).toBe(legacy)
+  expect(sharedHome(first, second)).toBe(installed)
+  mkdirSync(join(legacy, 'models'), { recursive: true })
+  expect(sharedHome(first, second)).toBe(installed)
+  mkdirSync(join(legacy, 'data'))
+  expect(sharedHome(first, second)).toBe(legacy)
+  mkdirSync(join(installed, 'data'), { recursive: true })
+  expect(sharedHome(first, second)).toBe(installed)
+})
 
 it('两次解压复用同一套依赖，删除源码目录不影响共享内容', () => {
   expect(() => useSharedHome(first, join(first, 'unsafe'))).toThrow()

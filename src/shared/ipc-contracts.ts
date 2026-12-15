@@ -250,6 +250,7 @@ export const IPC_CHANNELS = {
   aiConfigGet: 'ai:config-get',
   aiConfigSet: 'ai:config-set',
   aiTestConnection: 'ai:test-connection',
+  aiListModels: 'ai:list-models',
   aiConfigChanged: 'event:ai-config-changed',
   goalList: 'goal:list',
   goalPlan: 'goal:plan',
@@ -271,6 +272,7 @@ export const IPC_CHANNELS = {
   careRunNow: 'care:run-now',
   careRan: 'event:care-ran',
   syncGetState: 'sync:get-state',
+  syncRecords: 'sync:records',
   socialAction: 'social:action',
   gatherAction: 'gather:action',
   communitySettings: 'community:settings',
@@ -916,6 +918,10 @@ export interface AiConnectionTestResult {
   readonly durationMs: number
 }
 
+export type AiModelListResult =
+  | { readonly ok: true; readonly models: readonly string[] }
+  | { readonly ok: false; readonly error: AiErrorDto }
+
 export interface AiConfigChangedNotice {
   readonly privacySandbox?: boolean
   readonly revision: number
@@ -952,6 +958,7 @@ export interface PaBridge {
     getAiConfig(): Promise<AiConfigLoadOutcome>
     setAiConfig(input: AiAccessConfigInput | AiConfigInput): Promise<AiConfigSaveOutcome>
     testConnection(request: AiConnectionTestRequest): Promise<AiConnectionTestResult>
+    listAiModels(request: AiConnectionTestRequest): Promise<AiModelListResult>
     onAiConfigChanged(callback: (notice: AiConfigChangedNotice) => void): () => void
   }
   focus: {
@@ -1119,6 +1126,7 @@ export interface PaBridge {
     onEvent(callback: (notice: MindEventNotice) => void): () => void
   }
   sync: {
+    onRecords(callback: import('./record-sync').WindowExchange): () => void
     getState(): Promise<SyncStateView>
     setEnabled(enabled: boolean): Promise<SyncStateView>
     beginPairing(): Promise<SyncPairingChallengeView>

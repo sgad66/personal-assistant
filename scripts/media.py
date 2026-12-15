@@ -6,6 +6,8 @@ import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+OFFLINE = ROOT / "offline"
+NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 _NUMERIC_OCR = str.maketrans("OolI", "0011")
 _TIME_OCR_RE = re.compile(
@@ -206,7 +208,7 @@ def _decode_audio_pcm(path: str):
     import numpy as np
     from imageio_ffmpeg import get_ffmpeg_exe
 
-    ffmpeg = get_ffmpeg_exe()
+    ffmpeg = str(OFFLINE / "ffmpeg.exe") if OFFLINE.is_dir() else get_ffmpeg_exe()
     filtered_cmd = [
         ffmpeg, "-nostdin", "-v", "error", "-protocol_whitelist", "file,pipe",
         "-i", path, "-t", "300",
@@ -214,14 +216,14 @@ def _decode_audio_pcm(path: str):
         "-ac", "1", "-ar", "16000", "-f", "f32le", "pipe:1",
     ]
     try:
-        audio = subprocess.run(filtered_cmd, stdout=subprocess.PIPE, check=True, timeout=30)
+        audio = subprocess.run(filtered_cmd, stdout=subprocess.PIPE, check=True, timeout=30, creationflags=NO_WINDOW)
         return np.frombuffer(audio.stdout, dtype="<f4").copy()
     except Exception:
         raw_cmd = [
             ffmpeg, "-nostdin", "-v", "error", "-protocol_whitelist", "file,pipe",
             "-i", path, "-t", "300", "-ac", "1", "-ar", "16000", "-f", "f32le", "pipe:1",
         ]
-        audio = subprocess.run(raw_cmd, stdout=subprocess.PIPE, check=True, timeout=30)
+        audio = subprocess.run(raw_cmd, stdout=subprocess.PIPE, check=True, timeout=30, creationflags=NO_WINDOW)
         return np.frombuffer(audio.stdout, dtype="<f4").copy()
 
 
@@ -287,6 +289,27 @@ def _clean_asr_text(raw: str) -> str:
     return re.sub(r"\s{2,}", " ", text).strip()
 
 
+def _only_broadband_noise(samples) -> bool:
+    """Reject uniform hiss without using volume as a proxy for speech."""
+    import numpy as np
+
+    # 25 ms frames at 16 kHz. Normalization can amplify even quiet room noise.
+    # Only skip the chunk if no appreciable frames have spectral structure.
+    count = samples.size // 400
+    if count < 4:
+        return True
+    frames = samples[:count * 400].reshape(count, 400)
+    rms = np.sqrt(np.mean(frames ** 2, axis=1))
+    active = frames[rms > max(0.0001, float(np.max(rms)) * 0.02)]
+    if not len(active):
+        return True
+    power = np.abs(np.fft.rfft(active * np.hanning(400), axis=1))[:, 1:] ** 2 + 1e-18
+    # White noise is typically near 0.5. Use power so even soft voiced
+    # harmonics embedded in a broadband background can keep the recording.
+    flatness = np.exp(np.mean(np.log(power), axis=1)) / np.mean(power, axis=1)
+    return not np.any(flatness < 0.30)
+
+
 def _decode_chunks(sherpa_onnx, model_dir: Path, chunks, language: str) -> str:
     recognizer = sherpa_onnx.OfflineRecognizer.from_sense_voice(
         model=str(model_dir / "model.int8.onnx"),
@@ -307,21 +330,27 @@ def _decode_chunks(sherpa_onnx, model_dir: Path, chunks, language: str) -> str:
 
 
 def recognize_voice(path):
-    import sherpa_onnx
+    model = (OFFLINE if OFFLINE.is_dir() else Path(os.environ.get("PA_SHARED_DIR") or ROOT)) / "models"
+    for name in ("model.int8.onnx", "tokens.txt"):
+        file = model / name
+        if not file.is_file() or not file.stat().st_size:
+            raise FileNotFoundError("missing SenseVoice resources")
 
+    import sherpa_onnx
     samples = _decode_audio_pcm(path)
     samples = _trim_and_normalize(samples, 16000)
     if samples.size == 0:
         return ""
 
-    chunks = _split_long_audio(samples, 16000)
-    model = Path(os.environ.get("PA_SHARED_DIR") or ROOT) / "models"
+    chunks = [chunk for chunk in _split_long_audio(samples) if not _only_broadband_noise(chunk)]
+    if not chunks:
+        return ""
     text = _decode_chunks(sherpa_onnx, model, chunks, "auto")
     if not text or (len(samples) <= 12 * 16000 and not re.search(r"[\u4e00-\u9fffA-Za-z0-9]", text)):
         zh_text = _decode_chunks(sherpa_onnx, model, chunks, "zh")
         if zh_text:
             text = zh_text
-    return text
+    return text if any(ch.isalnum() for ch in text) else ""
 
 
 def document_text(kind):

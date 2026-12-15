@@ -8,6 +8,7 @@ import com.personalassistant.mobile.model.PlanetModel
 import com.personalassistant.mobile.model.PlanetRingKind
 import com.personalassistant.mobile.model.PlanetSource
 import com.personalassistant.mobile.model.PlanetState
+import com.personalassistant.mobile.model.SatelliteItem
 import com.personalassistant.mobile.model.ScheduleItem
 import java.time.Instant
 import java.time.LocalDate
@@ -17,6 +18,7 @@ import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.ceil
 import kotlin.math.cos
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
@@ -34,6 +36,11 @@ object NebulaOrbitMath {
     const val NEAR_PLANE = 0.12
     const val TAU = 2.0 * PI
     const val MIN_LANE_GAP = 0.2
+    const val BLACK_HOLE_HORIZON_WORLD = 0.23
+    const val BLACK_HOLE_DISK_INNER = 0.27
+    const val BLACK_HOLE_DISK_OUTER = 0.64
+    const val ORBIT_DROP_MIN_RADIUS = 0.68
+    const val ORBIT_DROP_MAX_RADIUS = 1.18
 
     data class Vec3(val x: Double, val y: Double, val z: Double)
 
@@ -116,9 +123,9 @@ object NebulaOrbitMath {
         val safeDensity = if (density > 0f) density else 1f
         val widthDp = (widthPx / safeDensity).toFloat()
         val compact = isCompactViewport(widthDp)
-        val cy = heightPx * if (compact) 0.44 else 0.46
+        val cy = heightPx * if (compact) 0.50 else 0.46
         val screenRadius = if (compact) {
-            min(widthPx * 0.35, heightPx * 0.24)
+            min(widthPx * 0.36, heightPx * 0.24)
         } else {
             min(widthPx * 0.31, heightPx * 0.44)
         }
@@ -409,7 +416,8 @@ object NebulaOrbitMath {
                 hue = CATEGORY_HUES[category] ?: CATEGORY_HUES.getValue(PlanetCategory.OTHER),
                 ringTilt = 0.35 + ((seed shr 8) % 100L).toDouble() / 220.0,
                 ringKind = ringKind,
-                hasRing = ringKind != PlanetRingKind.NONE
+                hasRing = ringKind != PlanetRingKind.NONE,
+                allowExpiry = item.allowExpiry
             )
         }
     }
@@ -548,10 +556,75 @@ object NebulaOrbitMath {
         return result
     }
 
+    data class OrbitDropSlot(
+        val startAt: Long,
+        val endAt: Long,
+        val angle: Double,
+        val adjustedFromPast: Boolean
+    )
+
+    fun resolveOrbitDropSlot(
+        rawStartAt: Long,
+        durationMinutes: Int,
+        dayStart: Long,
+        nowMs: Long,
+        isToday: Boolean,
+        snapMinutes: Int = 15
+    ): OrbitDropSlot {
+        val durMin = durationMinutes.coerceIn(15, 180)
+        val durMs = durMin.toLong() * MINUTE_MS
+        val dayEnd = dayStart + DAY_MS
+        if (!isToday) {
+            val maxStart = max(dayStart, dayEnd - 15L * MINUTE_MS)
+            val startAt = rawStartAt.coerceIn(dayStart, maxStart)
+            val endAt = min(dayEnd, max(startAt + 15L * MINUTE_MS, startAt + durMs))
+            return OrbitDropSlot(
+                startAt = startAt,
+                endAt = endAt,
+                angle = angleOfRatio(dayRatio(startAt, dayStart)),
+                adjustedFromPast = false
+            )
+        }
+
+        val rawEnd = min(dayEnd, rawStartAt + durMs)
+        if (rawStartAt >= dayStart && rawEnd > nowMs) {
+            val startAt = min(rawStartAt, max(dayStart, dayEnd - 15L * MINUTE_MS))
+            val endAt = max(rawEnd, nowMs + MINUTE_MS)
+            return OrbitDropSlot(
+                startAt = startAt,
+                endAt = endAt,
+                angle = angleOfRatio(dayRatio(startAt, dayStart)),
+                adjustedFromPast = false
+            )
+        }
+
+        val gridMs = max(1, snapMinutes).toLong() * MINUTE_MS
+        val nextSlot = ceil(nowMs.toDouble() / gridMs.toDouble()).toLong() * gridMs
+        val startAt: Long
+        val endAt: Long
+        if (nextSlot + 15L * MINUTE_MS <= dayEnd) {
+            startAt = max(dayStart, nextSlot)
+            endAt = min(dayEnd, max(startAt + 15L * MINUTE_MS, startAt + durMs))
+        } else {
+            startAt = max(dayStart, dayStart + ((nowMs - dayStart) / MINUTE_MS) * MINUTE_MS)
+            endAt = startAt + durMs
+        }
+        return OrbitDropSlot(
+            startAt = startAt,
+            endAt = endAt,
+            angle = angleOfRatio(dayRatio(startAt, dayStart)),
+            adjustedFromPast = true
+        )
+    }
+
+    fun planetCaptureRadiusPx(planetScreenR: Double, density: Float): Double =
+        max(48.0 * density, planetScreenR * 2.85 + 14.0 * density)
+
     object PlanetExpiry {
         const val COLLAPSE_MS = 300.0
         const val EXPIRY_MS = 850.0
-        const val DUST_END_MS = 1600.0
+        const val ABSORB_MS = 1800.0
+        const val DUST_END_MS = 1800.0
 
         data class ExpiryFrame(
             val collapse: Double,
@@ -566,6 +639,22 @@ object NebulaOrbitMath {
             val ringScale: Double
         )
 
+        data class BlackHolePullFrame(
+            val progress: Double,
+            val labelFade: Double,
+            val tetherAlpha: Double,
+            val infall: Double,
+            val swirlAngle: Double,
+            val radialFactor: Double,
+            val stretch: Double,
+            val heat: Double,
+            val bodyScale: Double,
+            val bodyAlpha: Double,
+            val feedPulse: Double,
+            val rippleProgress: Double,
+            val done: Boolean
+        )
+
         data class DustLight(
             val bright: Boolean,
             val opacity: Double,
@@ -573,7 +662,7 @@ object NebulaOrbitMath {
         )
 
         fun hasExpired(planet: PlanetModel, now: Long, isToday: Boolean): Boolean =
-            isToday && !planet.sample && now >= planet.endAt
+            isToday && planet.allowExpiry && now >= planet.endAt
 
         private fun easeIn(t: Double): Double {
             var u = t
@@ -588,6 +677,46 @@ object NebulaOrbitMath {
         private fun smoothstep(from: Double, to: Double, time: Double): Double {
             val t = clamp((time - from) / (to - from), 0.0, 1.0)
             return t * t * (3.0 - 2.0 * t)
+        }
+
+        fun blackHolePullFrame(elapsedMs: Double): BlackHolePullFrame {
+            val e = clamp(elapsedMs, 0.0, ABSORB_MS)
+            val progress = e / ABSORB_MS
+            val labelFade = 1.0 - smoothstep(0.0, 260.0, e)
+            val tetherAlpha = smoothstep(0.0, 180.0, e) * (1.0 - smoothstep(1050.0, 1450.0, e))
+            val infall = easeInCubic(clamp((e - 140.0) / 1280.0, 0.0, 1.0))
+            val swirlAngle = infall * 2.55
+            val radialFactor = 1.0 - infall
+            val stretch = 1.0 + sin(infall * PI) * 2.1
+            val heat = smoothstep(0.25, 0.85, infall)
+            val bodyScale = lerp(1.0, 0.14, smoothstep(0.55, 1.0, infall))
+            val bodyAlpha = 1.0 - smoothstep(0.84, 1.0, infall)
+            val feedPulse = smoothstep(0.45, 0.88, infall) * (1.0 - smoothstep(1380.0, ABSORB_MS, e))
+            val rippleProgress = clamp((e - 1180.0) / (ABSORB_MS - 1180.0), 0.0, 1.0)
+            return BlackHolePullFrame(
+                progress = progress,
+                labelFade = labelFade,
+                tetherAlpha = tetherAlpha,
+                infall = infall,
+                swirlAngle = swirlAngle,
+                radialFactor = radialFactor,
+                stretch = stretch,
+                heat = heat,
+                bodyScale = bodyScale,
+                bodyAlpha = bodyAlpha,
+                feedPulse = feedPulse,
+                rippleProgress = rippleProgress,
+                done = elapsedMs >= ABSORB_MS
+            )
+        }
+
+        fun spiralPointToOrigin(start: Vec3, infall: Double, swirlRadians: Double): Vec3 {
+            val r0 = hypot(start.x, start.z)
+            val a0 = atan2(start.x, start.z)
+            val r = r0 * (1.0 - infall)
+            val a = a0 + swirlRadians
+            val y = start.y * (1.0 - infall) + sin(infall * PI) * 0.035
+            return Vec3(r * sin(a), y, r * cos(a))
         }
 
         fun expiryFrame(elapsedMs: Double): ExpiryFrame {
@@ -656,13 +785,68 @@ object NebulaOrbitMath {
         return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%02d:%02d".format(m, s)
     }
 
+    fun effectiveSatelliteDeadline(sat: SatelliteItem, planet: PlanetModel?): Long? =
+        sat.deadlineAt ?: planet?.endAt
+
+    fun hasSatelliteExpired(sat: SatelliteItem, planet: PlanetModel?, now: Long, isToday: Boolean): Boolean {
+        if (!isToday || sat.doneAt != null || sat.absorbedAt != null) return false
+        if (sat.deadlineAt != null) return now >= sat.deadlineAt
+        if (planet != null) return PlanetExpiry.hasExpired(planet, now, isToday)
+        return false
+    }
+
+    fun isSatelliteVisibleOnCanvas(sat: SatelliteItem, planet: PlanetModel?, now: Long, isToday: Boolean): Boolean {
+        if (sat.doneAt != null || sat.absorbedAt != null) return false
+        if (!hasSatelliteExpired(sat, planet, now, isToday)) return true
+        val dl = effectiveSatelliteDeadline(sat, planet) ?: return false
+        return now < dl + PlanetExpiry.ABSORB_MS.toLong()
+    }
+
+    fun nextTimelineRefreshAt(
+        planets: List<PlanetModel>,
+        satellites: List<SatelliteItem>,
+        now: Long,
+        isToday: Boolean
+    ): Long {
+        var next = now + 15_000L
+        if (isToday) {
+            val planetByKey = planets.associateBy { it.key }
+            val absorbMs = PlanetExpiry.ABSORB_MS.toLong()
+            for (p in planets) {
+                if (p.startAt > now) next = min(next, p.startAt)
+                if (p.allowExpiry) {
+                    if (p.endAt > now) next = min(next, p.endAt)
+                    val endAbsorb = p.endAt + absorbMs
+                    if (endAbsorb > now) next = min(next, endAbsorb)
+                }
+            }
+            for (sat in satellites) {
+                if (sat.doneAt != null || sat.absorbedAt != null) continue
+                val parent = planetByKey[sat.planetKey]
+                val dl = if (sat.deadlineAt != null) {
+                    sat.deadlineAt
+                } else if (parent != null && parent.allowExpiry) {
+                    parent.endAt
+                } else {
+                    null
+                }
+                if (dl != null) {
+                    if (dl > now) next = min(next, dl)
+                    val dlAbsorb = dl + absorbMs
+                    if (dlAbsorb > now) next = min(next, dlAbsorb)
+                }
+            }
+        }
+        return max(now + 120L, next)
+    }
+
     fun planetTimeline(
         planets: List<PlanetModel>,
         now: Long,
         isToday: Boolean
     ): Triple<List<PlanetModel>, List<PlanetModel>, PlanetModel?> {
         val visible = planets.filter { planet ->
-            !PlanetExpiry.hasExpired(planet, now, isToday) || now < planet.endAt + PlanetExpiry.DUST_END_MS
+            !PlanetExpiry.hasExpired(planet, now, isToday) || now < planet.endAt + PlanetExpiry.ABSORB_MS
         }
         val active = visible.filter { !PlanetExpiry.hasExpired(it, now, isToday) }
         val nextPlanet = active.firstOrNull { it.state == PlanetState.CURRENT }

@@ -52,6 +52,21 @@ it('像素主题逐格播放，连续激活时只取消各部件自己的上一�
   expect(play).toHaveBeenCalledTimes(8)
 })
 
+it('鼠标按下立即反馈，松开不重放，右键跳过，键盘单独响应', () => {
+  const { button, play } = control('refresh')
+  animateButtonIcon({ target: button, type: 'pointerdown', button: 2 })
+  expect(play).not.toHaveBeenCalled()
+  animateButtonIcon({ target: button, type: 'pointerdown', button: 0 })
+  expect(play).toHaveBeenCalledTimes(1)
+  animateButtonIcon({ target: button, type: 'click', detail: 1 })
+  expect(play).toHaveBeenCalledTimes(1)
+  animateButtonIcon({ target: button, type: 'click', detail: 0 })
+  expect(play).toHaveBeenCalledTimes(2)
+  vi.stubGlobal('matchMedia', () => ({ matches: true }))
+  animateButtonIcon({ target: button, type: 'click', detail: 0 })
+  expect(play.mock.results[1].value.cancel).toHaveBeenCalledTimes(1)
+})
+
 it('禁用、处理中或减弱动态时不启动动画', () => {
   const { button, click, play } = control('search')
   for (const attr of ['disabled', 'aria-disabled', 'aria-busy']) {

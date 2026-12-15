@@ -28,7 +28,7 @@ sealed interface NebulaIntent {
         val asteroids: List<String>
     ) : NebulaIntent
 
-    data class Satellite(val title: String) : NebulaIntent
+    data class Satellite(val title: String, val deadlineAt: Long? = null) : NebulaIntent
     data class Asteroid(
         val title: String,
         val estimatedMinutes: Int?,
@@ -75,6 +75,7 @@ object NebulaInputEngine {
     private val DURATION_HINT_PATTERN = Regex("(\\d+(?:\\.\\d+)?|半)\\s*(?:个)?\\s*(?:小时|钟头)|(\\d+)\\s*分钟")
     private val TIME_RANGE_PATTERN = Regex("(\\d{1,2}[:：]\\d{2})\\s*[-~—至到]+\\s*(\\d{1,2}[:：]\\d{2})")
     private val DEADLINE_PATTERN = Regex("(截止|前交|前完成|之前完成|deadline)", RegexOption.IGNORE_CASE)
+    private val RELATIVE_DEADLINE_PATTERN = Regex("(\\d+)\\s*(?:个)?\\s*(分钟|小时|钟头)(?:后|内)")
 
     val NEBULA_QUICK_HINTS = listOf(
         "晚上9点打绝区零，提前更新补丁和领体力，顺便取个快递",
@@ -204,7 +205,9 @@ object NebulaInputEngine {
             null
         }
 
-        val isDeadline = DEADLINE_PATTERN.containsMatchIn(text) && !text.contains("点") && rangeMatch == null
+        val isDeadline = DEADLINE_PATTERN.containsMatchIn(text) &&
+            (!text.contains("点") || focusedPlanetKey != null || preferKind == NebulaInputPreferKind.SATELLITE) &&
+            rangeMatch == null
         if (parsedStartMin != null && !isDeadline) {
             val durationMin = if (parsedEndMinFromRange != null && parsedEndMinFromRange > parsedStartMin) {
                 parsedEndMinFromRange - parsedStartMin
@@ -233,11 +236,20 @@ object NebulaInputEngine {
             return NebulaIntent.AskAi(text)
         }
 
+        val relativeDeadlineAt = extractRelativeDeadlineAt(text, nowMs)
+        val clockDeadlineAt = if (parsedStartMin != null && (isDeadline || preferKind == NebulaInputPreferKind.SATELLITE || focusedPlanetKey != null)) {
+            NebulaOrbitMath.dayStartMillis(parsedDayOffset, today, zone) + parsedStartMin * NebulaOrbitMath.MINUTE_MS
+        } else {
+            null
+        }
+        val parsedDeadlineAt = relativeDeadlineAt ?: clockDeadlineAt
+
         val chore = tidy(text.replaceFirst(CHORE_PREFIX, "")).ifEmpty { tidy(text) }
         val wantSatellite = preferKind == NebulaInputPreferKind.SATELLITE ||
-            (preferKind != NebulaInputPreferKind.ASTEROID && focusedPlanetKey != null)
+            (preferKind != NebulaInputPreferKind.ASTEROID &&
+                (focusedPlanetKey != null || (isDeadline && parsedDeadlineAt != null)))
         if (wantSatellite) {
-            return NebulaIntent.Satellite(title = chore)
+            return NebulaIntent.Satellite(title = chore, deadlineAt = parsedDeadlineAt)
         }
 
         val estimatedMinutes = extractDurationMinutes(text)
@@ -246,6 +258,14 @@ object NebulaInputEngine {
             estimatedMinutes = estimatedMinutes,
             category = NebulaOrbitMath.classifyCategory(chore)
         )
+    }
+
+    private fun extractRelativeDeadlineAt(text: String, nowMs: Long): Long? {
+        val m = RELATIVE_DEADLINE_PATTERN.find(text) ?: return null
+        val amount = m.groupValues[1].toLongOrNull()?.coerceIn(1L, 720L) ?: return null
+        val unit = m.groupValues[2]
+        val mins = if (unit == "分钟") amount else amount * 60L
+        return nowMs + mins * NebulaOrbitMath.MINUTE_MS
     }
 
     private fun stripPlanetTitle(mainClause: String): String {
@@ -294,10 +314,11 @@ object NebulaInputEngine {
             "小行星 · 落入外围待办带 · ${intent.title}$mins"
         }
         is NebulaIntent.Satellite -> {
+            val dlSuffix = intent.deadlineAt?.let { " · 截止 ${NebulaOrbitMath.formatHourMinute(it)}" } ?: ""
             if (!anchorTitle.isNullOrBlank()) {
-                "卫星 · 绕「$anchorTitle」转 · ${intent.title}"
+                "卫星 · 绕「$anchorTitle」转 · ${intent.title}$dlSuffix"
             } else {
-                "卫星 · ${intent.title}"
+                "卫星 · ${intent.title}$dlSuffix"
             }
         }
     }

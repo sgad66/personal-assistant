@@ -34,7 +34,7 @@ async function withDesktop(dir: string, run: (page: Page) => Promise<void>): Pro
       if (message.text().includes('ERR_') && /^https:\/\/fonts\.(googleapis|gstatic)\.com\//.test(message.location().url)) return
       errors.push(message.text())
     })
-    await expect(page).toHaveTitle('AI 日程助手')
+    await expect(page).toHaveTitle('时屿')
     await run(page)
     await expect(page.locator('vite-error-overlay, .fatal-screen')).toHaveCount(0)
     expect(errors).toEqual([])

@@ -85,15 +85,44 @@ fun GoalsScreen(
             }
         }
 
-        items(state.goals, key = { it.id }) { goal ->
-            val collapsed = collapsedMap[goal.id] ?: false
-            GoalCard(
-                goal = goal,
-                collapsed = collapsed,
-                highlighted = state.highlightedId == goal.id,
-                onToggleCollapse = { collapsedMap[goal.id] = !collapsed },
-                onToggleMilestone = { milestoneId -> onToggleMilestone(goal.id, milestoneId) }
-            )
+        if (state.goals.isEmpty()) {
+            item(key = "goals-empty") {
+                Surface(
+                    color = AppColors.CardSurface,
+                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(1.dp, AppColors.CardBorder),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = "暂无长期目标",
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = AppColors.TextPrimary
+                        )
+                        Text(
+                            text = "点右下角「一句话安排」输入「新目标：…」，或在星云日程页连接电脑同步桌面端目标。",
+                            fontSize = 12.5.sp,
+                            lineHeight = 18.sp,
+                            color = AppColors.TextSecondary
+                        )
+                    }
+                }
+            }
+        } else {
+            items(state.goals, key = { it.id }) { goal ->
+                val collapsed = collapsedMap[goal.id] ?: false
+                GoalCard(
+                    goal = goal,
+                    collapsed = collapsed,
+                    highlighted = state.highlightedId == goal.id,
+                    onToggleCollapse = { collapsedMap[goal.id] = !collapsed },
+                    onToggleMilestone = { milestoneId -> onToggleMilestone(goal.id, milestoneId) }
+                )
+            }
         }
     }
 }

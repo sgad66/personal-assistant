@@ -6,6 +6,15 @@ const transient = new Set([
   'Session Storage', 'Shared Dictionary', 'lockfile', 'DevToolsActivePort', 'logs', 'media-temp', 'models'
 ])
 
+// Preserve an existing profile without copying it. A fresh installation doesn't add a data folder to the desktop.
+export function sharedHome(desktop: string, installedLocalAppData?: string): string {
+  const existing = join(desktop, '个人助理共享')
+  if (!installedLocalAppData) return existing
+  const installed = join(installedLocalAppData, '时屿数据')
+  if (existsSync(join(installed, 'data'))) return installed
+  return existsSync(join(existing, 'data')) ? existing : installed
+}
+
 // Import one whole profile. Never mix a second identity into a SQLite database,
 // replay deleted records on the next launch, or follow links outside the profile.
 export function importProfile(target: string, candidates: readonly string[]): void {

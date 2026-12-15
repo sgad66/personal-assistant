@@ -150,8 +150,9 @@ export function PluginTools(props: ToolProps) {
   const count = entries.reduce((sum, p) => sum + (p.type === 'workflow' ? p.suggestions?.length ?? 0 : 0), 0)
   const close = () => select('')
   return <>
-    <button type="button" className="btn btn-ghost btn-sm plugin-launch" data-plugin={props.type} onClick={() => select(entries[0].id)} aria-haspopup="dialog">
-      <Icon name="panel" size={14}/>{props.id ? '使用' : labels[props.type]}{count > 0 && ' · ' + count}
+    <button type="button" className="btn btn-ghost btn-sm plugin-launch" data-plugin={props.type} onClick={() => select(entries[0].id)} aria-haspopup="dialog"
+      title={props.type === 'ai' && !props.id ? labels.ai : undefined}>
+      <Icon name="panel" size={14}/><span>{props.id ? '使用' : labels[props.type]}{count > 0 && ' · ' + count}</span>
     </button>
     {selected && <PluginDialog title={selected.name} close={close}>
       {entries.length > 1 && <select aria-label="选择插件" value={selection} onChange={e => select(e.target.value)}>

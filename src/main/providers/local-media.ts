@@ -24,6 +24,8 @@ function mediaRoot(): string {
 }
 
 function mediaHome(root: string): string {
+  // A packaged application always uses its own verified runtime, including on a development machine.
+  if (root === process.resourcesPath) return join(root, 'offline')
   const shared = process.env.PA_SHARED_DIR
   if (shared && existsSync(join(shared, '.media-env', 'python.exe'))) return shared
   return root
@@ -35,7 +37,7 @@ export async function captureLensPatch(bounds: Electron.Rectangle): Promise<Buff
   if (!existsSync(python)) return null
   const { x, y, width, height } = bounds
   const args = [x, y, x + width, y + height].map(String)
-  const { stdout } = await run(python, ['-I', join(root, 'scripts', 'media.py'), 'lens', ...args],
+  const { stdout } = await run(python, ['-I', '-B', join(root, 'scripts', 'media.py'), 'lens', ...args],
     { cwd: root, windowsHide: true, timeout: 700, maxBuffer: 8 * 1024 * 1024, encoding: 'buffer' })
   return stdout
 }
@@ -44,7 +46,7 @@ export function extractDocument(format: 'pdf' | 'docx', bytes: ArrayBuffer): Pro
   const root = mediaRoot()
   return new Promise((resolveText, reject) => {
     const child = execFile(join(mediaHome(root), '.media-env', 'python.exe'),
-      ['-I', '-X', 'utf8', join(root, 'scripts', 'media.py'), format],
+      ['-I', '-B', '-X', 'utf8', join(root, 'scripts', 'media.py'), format],
       { cwd: root, windowsHide: true, timeout: 30000, maxBuffer: 256 * 1024 },
       (error, stdout) => {
         if (error) reject(new Error('文档读取失败，请检查文件是否损坏或已加密。'))
@@ -60,26 +62,25 @@ async function recognize(channel: 'vision' | 'asr', path: string, logger?: Logge
   const started = Date.now()
   try {
     const result = await run(join(mediaHome(root), '.media-env', 'python.exe'),
-      ['-I', '-X', 'utf8', join(root, 'scripts', 'media.py'), channel, path, ...(channel === 'vision' ? ['--layout'] : [])],
+      ['-I', '-B', '-X', 'utf8', join(root, 'scripts', 'media.py'), channel, path, ...(channel === 'vision' ? ['--layout'] : [])],
       { cwd: root, windowsHide: true, timeout: 90000, maxBuffer: 1024 * 1024 })
     const recognized: OcrResult = channel === 'vision'
       ? layoutSchema.parse(JSON.parse(result.stdout))
       : { text: result.stdout.trim() }
     const text = recognized.text.trim()
     if (text.length === 0) {
-      if (channel === 'vision') {
-        return fail('E_OCR_NO_TEXT', messageKeyOf('E_OCR_NO_TEXT'), true, {
-          failureCategory: 'unparsable',
-          failureMeta: { stage: 'result_parse', receivedFirstByte: false, elapsedMs: Date.now() - started }
-        })
-      }
-      return fail('E_ASR_FAIL', messageKeyOf('E_ASR_FAIL'), true)
+      const code = channel === 'vision' ? 'E_OCR_NO_TEXT' : 'E_ASR_FAIL'
+      return fail(code, messageKeyOf(code), true, {
+        failureCategory: 'unparsable',
+        failureMeta: { stage: 'result_parse', receivedFirstByte: false, elapsedMs: Date.now() - started }
+      })
     }
     return ok({ ...recognized, text })
   } catch (error) {
     const processError = error as { code?: number | string; killed?: boolean; stderr?: string }
     const timeout = processError.killed === true
-    const missingRuntime = processError.code === 'ENOENT' || /ModuleNotFoundError|can't open file/.test(processError.stderr ?? '')
+    const missingRuntime = processError.code === 'ENOENT' ||
+      /ModuleNotFoundError|can't open file|missing SenseVoice resources|Load model .*\.onnx failed/i.test(processError.stderr ?? '')
     const invalidImage = channel === 'vision' && /UnidentifiedImageError|image file is truncated|DecompressionBombError/.test(processError.stderr ?? '')
     const reason = timeout ? 'timeout' : missingRuntime ? 'missing_runtime' : invalidImage ? 'invalid_image' : 'process_error'
     const code = timeout ? 'E_AI_TIMEOUT' : invalidImage ? 'E_VALIDATION_FAILED' : channel === 'vision' ? 'E_AI_UNAVAILABLE' : 'E_ASR_FAIL'

@@ -1,0 +1,109 @@
+name: Build Shiyu iOS IPA
+
+on:
+  push:
+    branches:
+      - 'codex/shiyu-ios-*'
+      - 'ios/**'
+    paths:
+      - 'mobile/ios-assistant/**'
+      - 'src/shared/parse/**'
+      - '.github/workflows/build-shiyu-ios-ipa.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: build-shiyu-ios-ipa
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  build-ios-ipa:
+    name: Build & Test Shiyu iOS IPA (macOS Xcode)
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js and bundle desktop shared parser
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Bundle capture.js from src/shared/parse/capture.ts
+        run: |
+          mkdir -p /tmp/shiyu-bundle
+          npm install --prefix /tmp/shiyu-bundle --no-audit --no-fund esbuild zod@3
+          NODE_PATH=/tmp/shiyu-bundle/node_modules /tmp/shiyu-bundle/node_modules/.bin/esbuild \
+            src/shared/parse/capture.ts \
+            --bundle --minify \
+            --tsconfig=tsconfig.base.json \
+            --target=safari16 \
+            --global-name=Shiyu \
+            --outfile=mobile/ios-assistant/Resources/capture.js
+          ls -lh mobile/ios-assistant/Resources/capture.js
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        working-directory: mobile/ios-assistant
+        run: xcodegen generate
+
+      - name: Run iOS unit tests on Simulator
+        working-directory: mobile/ios-assistant
+        run: |
+          DEST=$(xcrun simctl list devices available iPhone | grep -oE '[0-9A-F-]{36}' | head -n 1)
+          echo "Using Simulator UDID: $DEST"
+          xcodebuild test \
+            -project Shiyu.xcodeproj \
+            -scheme Shiyu \
+            -destination "platform=iOS Simulator,id=$DEST" \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Build arm64 iOS Release App & Package IPA
+        working-directory: mobile/ios-assistant
+        run: |
+          xcodebuild build \
+            -project Shiyu.xcodeproj \
+            -scheme Shiyu \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build/DerivedData \
+            ARCHS=arm64 \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY=""
+          mkdir -p build/ipa/Payload
+          cp -R build/DerivedData/Build/Products/Release-iphoneos/Shiyu.app build/ipa/Payload/
+          test -d build/ipa/Payload/Shiyu.app/PlugIns/ShiyuShareExtension.appex
+          test -f build/ipa/Payload/Shiyu.app/capture.js
+          test -f build/ipa/Payload/Shiyu.app/horizon.png
+          test -f build/ipa/Payload/Shiyu.app/plasma.png
+          file build/ipa/Payload/Shiyu.app/Shiyu
+          cd build/ipa
+          zip -qry ../Shiyu-1.1.0-ios.ipa Payload
+          ls -lh ../Shiyu-1.1.0-ios.ipa
+          shasum -a 256 ../Shiyu-1.1.0-ios.ipa
+
+      - name: Upload iOS IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Shiyu-iOS-IPA
+          path: mobile/ios-assistant/build/Shiyu-1.1.0-ios.ipa
+          if-no-files-found: error
+
+      - name: Publish Shiyu iOS Release asset
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          IPA="mobile/ios-assistant/build/Shiyu-1.1.0-ios.ipa"
+          if gh release view shiyu-ios-latest --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload shiyu-ios-latest "$IPA" --repo "${{ github.repository }}" --clobber
+          else
+            gh release create shiyu-ios-latest "$IPA" \
+              --repo "${{ github.repository }}" \
+              --title "时屿 iOS 1.1.0 (IPA)" \
+              --notes "时屿 iOS 端：星云日程 / 全周日程表 / 目标 / 监控站 / 设置 + 无卡片纯透明小黑洞（图片与文字）+ 系统分享扩展（分享 → 时屿黑洞）+ 快捷指令/轻点背面 + Apple Vision 离线中文识图 + 电脑同源离线解析与加密跨网互联。可通过 AltStore / SideStore / Sideloadly / TrollStore / Xcode 安装。"
+          fi

@@ -70,6 +70,7 @@ class FakeWindow extends EventEmitter {
 
 const electron = vi.hoisted(() => ({
   requestLock: vi.fn(),
+  setToolTip: vi.fn(),
   whenReady: vi.fn(),
   quit: vi.fn(),
   registerIpc: vi.fn(),
@@ -97,6 +98,8 @@ vi.mock('electron', () => {
       getPath: () => electron.path,
       getAppPath: () => electron.path,
       setPath: vi.fn(),
+      setName: vi.fn(),
+      userAgentFallback: 'Mozilla/5.0 时屿/1.0.0 Electron/33',
       setAppUserModelId: vi.fn()
     }),
     BrowserWindow: class extends FakeWindow {
@@ -106,7 +109,7 @@ vi.mock('electron', () => {
       }
     },
     Tray: class extends EventEmitter {
-      setToolTip = vi.fn()
+      setToolTip = electron.setToolTip
       setContextMenu = vi.fn()
       isDestroyed = () => false
       destroy = vi.fn()
@@ -161,6 +164,17 @@ it('never schedules bootstrap for an instance that did not obtain the lock', asy
   expect(electron.whenReady).not.toHaveBeenCalled()
   expect(electron.registerIpc).not.toHaveBeenCalled()
 }, 15_000)
+
+it('uses 时屿 for the app and tray while keeping the selected profile', async () => {
+  electron.requestLock.mockReturnValue(true)
+  const { app } = await import('electron')
+  await import('@main/index')
+  await vi.waitFor(() => expect(electron.setToolTip).toHaveBeenCalledWith('时屿'))
+  expect(app.setName).toHaveBeenCalledWith('时屿')
+  expect(app.userAgentFallback).toBe('Mozilla/5.0 personal-assistant/1.0.0 Electron/33')
+  expect(app.setPath).toHaveBeenCalledWith('userData', electron.path)
+  expect(app.setPath).toHaveBeenCalledWith('sessionData', electron.path)
+})
 
 it('runs one manual desktop scan from Ctrl+Shift+S without revealing the main window', async () => {
   electron.requestLock.mockReturnValue(true)

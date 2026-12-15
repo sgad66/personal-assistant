@@ -38,6 +38,7 @@ import {
 } from '@shared/time-kit'
 import type { AppContext } from '../app-context'
 import type { MonitorViewDto } from '@shared/ipc-contracts'
+import { UI_TEXT } from '@shared/message-catalog'
 import { LIMITS } from '@shared/schemas'
 import type { ProactiveService } from '../proactive/proactive-service'
 import type { IImageToTextProvider, ParsedCandidate } from '../providers/types'
@@ -49,7 +50,7 @@ const MAX_TRACKED_SLOTS = 30
 const MAX_TRACKED_FINGERPRINTS = 200
 const TEXT_DEDUP_WINDOW_MS = 180 * MINUTE_MS
 const DESKTOP_SCAN_HINTS = [
-  '这是一次电脑桌面截图扫描，请忽略「AI 日程助手」自身窗口界面以及微信/通讯软件左侧列表的纯消息时间戳（如 14:30、昨天 17:59）。',
+  `这是一次电脑桌面截图扫描，请忽略「${UI_TEXT.appName}」自身窗口界面以及微信/通讯软件左侧列表的纯消息时间戳（如 14:30、昨天 17:59）。`,
   '文件列表、下载记录中的文件名、修改时间、类型和大小不是待办，不要据此推断安装、提交或报名。只有正文明确要求的事项才可安排，保留正文提到的附件名。',
   '若画面明确显示聊天或邮件，请在 extractedText 首行写可见的平台名与冒号，每条消息按“实际发件人：原文”分行，保留紧急请求和普通通知。不要猜测发件人或平台。',
   '重点提取聊天正文、群公告或网页中需要用户后续完成的未来事项，包括会议、活动、作业、考试、报名、问卷填写或教学评价等截止提醒（如“请同学们于12月18日前完成问卷填写”）。',
@@ -304,7 +305,7 @@ export class DesktopMonitorService {
       if (typeof ocrProvider.understandImage === 'function') {
         const directRes = await ocrProvider.understandImage(tempFilePath, capture.mimeType, {
           description:
-            '请扫描这张电脑桌面截图，忽略「AI 日程助手」自身界面与侧边栏聊天时间，提取微信/群聊/通知/网页中所有未来需要安排的日程、会议、作业、问卷或截止提醒。',
+            `请扫描这张电脑桌面截图，忽略「${UI_TEXT.appName}」自身界面与侧边栏聊天时间，提取微信/群聊/通知/网页中所有未来需要安排的日程、会议、作业、问卷或截止提醒。`,
           referenceTime: now,
           timeZone: this.options.ctx.timeZone,
           contextHints: [...DESKTOP_SCAN_HINTS]

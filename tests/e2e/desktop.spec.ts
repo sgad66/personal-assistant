@@ -36,6 +36,33 @@ async function withDesktop(run: (page: Page, app: ElectronApplication) => Promis
   }
 }
 
+test('像素主题的在线字体未响应时仍可完成启动并输入对话', async () => {
+  await withDesktop(async page => {
+    await page.evaluate(() => localStorage.setItem('pa-ui-style-v1', 'pixel16'))
+    const fonts = 'https://fonts.googleapis.com/**'
+    let release!: () => void
+    const pending = new Promise<void>(resolve => { release = resolve })
+    await page.route(fonts, async route => {
+      await pending
+      await route.fulfill({ contentType: 'text/css', body: '' })
+    })
+    try {
+      await Promise.all([
+        page.waitForRequest(fonts, { timeout: 5000 }),
+        page.reload({ waitUntil: 'commit' })
+      ])
+      await page.waitForLoadState('load', { timeout: 5000 })
+      await page.locator('nav [data-page="agent"]').click({ timeout: 5000 })
+      const input = page.getByLabel('对话输入框')
+      await input.fill('离线草稿')
+      await expect(input).toHaveValue('离线草稿')
+    } finally {
+      release()
+      await page.unrouteAll({ behavior: 'wait' })
+    }
+  })
+})
+
 test('更多的工具、设置、模型连接和教程都能一键返回更多', async () => {
   await withDesktop(async page => {
     await page.locator('nav [data-page="more"]').click()
@@ -297,6 +324,14 @@ test('插件市场按类型查找和复制协议，导入、使用、分享和�
   })
 })
 
+async function expectCompactChatHeader(page: Page): Promise<void> {
+  await expect(page.getByRole('button', { name: '新对话', exact: true })).toBeInViewport({ ratio: 1 })
+  await expect.poll(() => page.locator('.agent-rail').evaluate(rail => {
+    const start = rail.querySelector('.agent-rail-actions')!.getBoundingClientRect().left
+    return [...rail.querySelectorAll('h1, .chat-provider')].every(el => el.getBoundingClientRect().right <= start)
+  })).toBe(true)
+}
+
 test('插件市场扩展日程、复盘、首页、交付检查、自动化和对话', async () => {
   await withDesktop(async (page, app) => {
     page.setDefaultTimeout(8500)
@@ -362,7 +397,11 @@ test('插件市场扩展日程、复盘、首页、交付检查、自动化和�
     await expect(page.locator('.plugin-draft')).toContainText('阅读 · 新一期周报')
     await page.keyboard.press('Escape')
     await go('agent')
+    await page.setViewportSize({ width: 374, height: 620 })
+    await expect(button('AI 工具')).toBeInViewport({ ratio: 1 })
+    await expectCompactChatHeader(page)
     await button('AI 工具').click()
+    await page.setViewportSize({ width: 1240, height: 820 })
     await page.getByLabel('输入文字', { exact: true }).fill('期末笔记')
     await button('运行插件').click()
     await button('填入对话框').click()
@@ -608,7 +647,7 @@ test('监控站独立添加邮箱、检查新邮件、展开摘要和确认断�
     await page.setViewportSize({ width: 1280, height: 940 })
     await page.evaluate(() => localStorage.setItem('pa-ui-style-v1', 'classic'))
     await page.reload()
-    await expect(page).toHaveTitle('AI 日程助手')
+    await expect(page).toHaveTitle('时屿')
     await expect(page).toHaveURL(/^file:.*index\.html/)
     await page.locator('.side-pages [data-page="station"]').click()
     const station = page.locator('.station')
@@ -670,6 +709,96 @@ test('监控站独立添加邮箱、检查新邮件、展开摘要和确认断�
   })
 })
 
+test('时屿在切换主题时保留名称，仅简约暖纸显示敦煌云纹', async () => {
+  await withDesktop(async page => {
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await page.locator('nav [data-page="more"]').click()
+    await page.getByRole('button', { name: /^通用/ }).click()
+    const picker = page.getByRole('radiogroup', { name: '界面主题' })
+    const shell = page.locator('.app-shell')
+    for (const [name, count] of [[/简约暖纸/, 2], [/星云轨道/, 0], [/16-Bit 像素 RPG/, 0]] as const) {
+      const option = picker.getByRole('radio', { name })
+      await option.click()
+      await expect(option).toBeChecked()
+      await expect(page).toHaveTitle('时屿')
+      await expect(page.locator('.dock-brand-name')).toHaveText('时屿')
+      const clouds = await shell.evaluate(el => ['::before', '::after'].flatMap(pseudo => {
+        const style = el.ownerDocument.defaultView!.getComputedStyle(el, pseudo)
+        return style.backgroundImage.includes('dunhuang-') ? [style.pointerEvents] : []
+      }))
+      expect(clouds).toEqual(Array(count).fill('none'))
+    }
+    await page.getByRole('button', { name: '回到今天' }).click()
+    await expect(page.locator('.home-page')).toBeVisible()
+  })
+})
+
+test('三主题桌面小窗与侧边悬浮球复用真实日程、进度与独立皮肤', async () => {
+  await withDesktop(async (page, app) => {
+    const opened = app.waitForEvent('window', { predicate: w => w.url().startsWith('data:') })
+    await page.getByRole('button', { name: '打开右下角小窗' }).click()
+    const mini = await opened
+    const errors: string[] = []
+    mini.on('pageerror', error => errors.push(error.message))
+    await expect(mini).toHaveTitle('时屿 · 今日概览')
+    await expect(mini.locator('#next')).toHaveText('今天还没有安排')
+    await expect(mini.locator('#orbCount')).toBeHidden()
+    const id = await page.evaluate(async () => {
+      const { schedule, goal } = (globalThis as typeof globalThis & { pa: PaBridge }).pa
+      const { eventId } = await schedule.create({
+        title: '检查日程 <b>标题</b>', startAt: new Date().setHours(0, 0, 0, 0), endAt: new Date().setHours(24, 0, 0, 0)
+      })
+      const { goalId } = await goal.create({
+        title: '阅读新书', instruction: '按章节读完这本书', cadence: 'daily', steps: ['第一章', '第二章']
+      })
+      await goal.setStep({ goalId, stepIndex: 0, done: true })
+      return eventId
+    })
+    await expect(mini.locator('#next')).toHaveText('检查日程 <b>标题</b>')
+    await expect(mini.locator('.card .when')).toHaveText('进行中')
+    await expect(mini.locator('#count')).toHaveText('今日还剩 1 项')
+    // Keep the cursor over the native caption without moving the host pointer.
+    await app.evaluate(({ screen, BrowserWindow }) => {
+      const win = BrowserWindow.getAllWindows().find(w => w.isAlwaysOnTop())!
+      screen.getCursorScreenPoint = () => {
+        const { x, y, width } = win.getBounds()
+        return { x: x + width - 32, y: y + 32 }
+      }
+    })
+    for (const [style, skin] of [['classic', 'pixel16'], ['pixel16', 'nebula'], ['nebula', 'classic']] as const) {
+      await page.evaluate(async ([style, skin]) => {
+        const { desktop, community } = (globalThis as typeof globalThis & { pa: PaBridge }).pa
+        await desktop.setUiStyle(style, 'theme')
+        await community.orbSkin(skin)
+      }, [style, skin] as const)
+      await expect(mini.locator('html')).toHaveAttribute('data-ui-theme', style)
+      await expect(mini.locator('#open')).toBeInViewport({ ratio: 1 })
+      await mini.getByRole('button', { name: '缩成侧边悬浮球' }).click()
+      await expect(mini.locator('html')).toHaveAttribute('data-ui-theme', skin)
+      await expect(mini.locator('#orbCount')).toHaveText('1')
+      await expect(mini.locator('.orb-panel')).toBeVisible()
+      await expect(mini.locator('#orbLabel')).toHaveText('进行中')
+      await expect(mini.locator('#orbPercent')).toHaveText('50%')
+      await expect(mini.locator('#orbOpen')).toBeInViewport({ ratio: 1 })
+      await mini.locator('#orbExpand').click()
+      await expect(mini.locator('html')).toHaveAttribute('data-ui-theme', style)
+    }
+    await page.evaluate(eventId => (globalThis as typeof globalThis & { pa: PaBridge }).pa.schedule.feedback({
+      eventId, feedback: { status: 'done', note: '' }
+    }), id)
+    await expect(mini.locator('#next')).toHaveText('今天的安排已完成')
+    await expect(mini.locator('#count')).toHaveText('今日还剩 0 项')
+    await mini.emulateMedia({ reducedMotion: 'reduce' })
+    await mini.locator('#collapse').click()
+    await expect(mini.locator('#orbCount')).toBeHidden()
+    await expect(mini.locator('#orbOpen')).toBeVisible()
+    await expect.poll(() => mini.locator('body').evaluate(body => body.getAnimations({ subtree: true }).length)).toBe(0)
+    await mini.locator('#orbOpen').click()
+    await expect.poll(() => page.locator('body').evaluate(body => body.ownerDocument.hidden)).toBe(false)
+    expect(errors).toEqual([])
+  })
+})
+
 test('简约首页输入框独占一行，卡片和展开面板不被挤压', async () => {
   await withDesktop(async page => {
     await page.evaluate(() => {
@@ -725,7 +854,7 @@ test('合并跨来源任务、按手机空档挑待办并沿用老师反馈', as
       await button('发送').click()
       await expect(page.locator('.bubble.assistant').last()).toBeVisible()
     }
-    await expect(page).toHaveTitle('AI 日程助手')
+    await expect(page).toHaveTitle('时屿')
     await page.keyboard.press('Control+2')
     await send('截图文字：嵌入式实验答辩，明天下午两点，带学生证。')
     await send('邮件：发件人：实验通知\n主题：嵌入式实验答辩\n时间：明天下午两点\n地点：教三楼302')
@@ -1100,6 +1229,7 @@ test('对话缩窗后长标题和文件名可换行，跨天与截止时间可�
     await expect(rows.nth(0)).toContainText(/截止 .*15:00/)
     await expect(rows.nth(1)).toContainText(/23:30 至 .*01:00/)
     await checkFit('写入 3 项')
+    await expectCompactChatHeader(page)
     await rows.last().click()
     await expect(button('写入 2 项')).toBeEnabled()
     await button('全部放弃').click()
@@ -1109,6 +1239,20 @@ test('对话缩窗后长标题和文件名可换行，跨天与截止时间可�
     await send('明天上午10点到11点提醒我给同事发邮件，备注：' + fileName)
     await expect(page.locator('.preview-block')).toContainText(fileName)
     await checkFit('确认安排')
+    await page.setViewportSize({ width: 374, height: 349 })
+    await expectCompactChatHeader(page)
+    await expect(button('确认安排')).toBeInViewport({ ratio: 1 })
+
+    // Reading older messages must suspend automatic following until the user returns.
+    await scroll.evaluate(el => { el.scrollTop = 0 })
+    await expect(button('确认安排')).not.toBeInViewport()
+    await page.setViewportSize({ width: 390, height: 580 })
+    await expect.poll(() => scroll.evaluate(el => el.scrollTop)).toBe(0)
+    await expect(button('确认安排')).not.toBeInViewport()
+    await scroll.evaluate(el => { el.scrollTop = el.scrollHeight })
+    await expect(button('确认安排')).toBeInViewport({ ratio: 1 })
+    await page.setViewportSize({ width: 390, height: 510 })
+    await expect(button('确认安排')).toBeInViewport({ ratio: 1 })
     await button('放弃').click()
     await expect(page.locator('.decision-card')).toHaveCount(0)
   })

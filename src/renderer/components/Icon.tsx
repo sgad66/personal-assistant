@@ -39,6 +39,7 @@ export type IconName =
   | 'play'
   | 'pause'
   | 'history'
+  | 'eye' | 'eyeOff' | 'pulse'
 
 interface IconProps {
   readonly name: IconName
@@ -63,6 +64,12 @@ export default function Icon({ name, size = 20, strokeWidth = 1.7, className }: 
   }
 
   switch (name) {
+    case 'eye':
+    case 'eyeOff':
+      return <svg {...common}><path d="M2 12q4-7 10-7t10 7q-4 7-10 7T2 12Z"/><circle cx="12" cy="12" r="3"/>
+        {name === 'eyeOff' && <path d="M3 3l18 18"/>}</svg>
+    case 'pulse':
+      return <svg {...common}><path d="M2 12h5l3-9 4 18 3-9h5"/></svg>
     case 'mail':
       return <svg {...common}><rect x="2" y="4.5" width="20" height="15" rx="2.5"/><path d="m3 6 8 6a1.7 1.7 0 0 0 2 0l8-6"/></svg>
     case 'key':

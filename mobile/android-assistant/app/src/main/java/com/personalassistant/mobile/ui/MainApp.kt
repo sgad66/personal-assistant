@@ -29,6 +29,11 @@ import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.LaptopMac
+import androidx.compose.material.icons.rounded.Sensors
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -53,6 +58,27 @@ import com.personalassistant.mobile.viewmodel.MainViewModel
 @Composable
 fun MainApp(viewModel: MainViewModel) {
     val state by viewModel.uiState.collectAsState()
+    val screen by viewModel.capture.screen.collectAsState()
+    val pickRequest by viewModel.capture.pickRequests.collectAsState()
+    val picker = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia()
+    ) { uri -> uri?.let(viewModel.capture::open) }
+    androidx.compose.runtime.LaunchedEffect(pickRequest) {
+        if (pickRequest > 0) {
+            picker.launch(
+                androidx.activity.result.PickVisualMediaRequest(
+                    androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly
+                )
+            )
+        }
+    }
+    screen?.let {
+        ScreenshotPopup(it, viewModel.capture, state.wanStatus == com.personalassistant.mobile.model.WanStatus.CONNECTED,
+            viewModel::showCaptureDay, choose = {
+                picker.launch(androidx.activity.result.PickVisualMediaRequest(
+                    androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly))
+            })
+    }
 
     AnimatedContent(
         targetState = state.fullWeekOpen,
@@ -89,14 +115,17 @@ fun MainApp(viewModel: MainViewModel) {
                                 icon = {
                                     Icon(
                                         imageVector = Icons.Rounded.CalendarToday,
-                                        contentDescription = "日程/待办",
+                                        contentDescription = "星云日程",
                                         modifier = Modifier.size(20.dp)
                                     )
                                 },
                                 label = {
                                     Text(
                                         text = "星云日程",
-                                        fontSize = 11.5.sp,
+                                        fontSize = 11.sp,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis,
                                         fontWeight = if (state.activeTab == MainTab.TODAY) FontWeight.SemiBold else FontWeight.Normal
                                     )
                                 },
@@ -121,8 +150,78 @@ fun MainApp(viewModel: MainViewModel) {
                                 label = {
                                     Text(
                                         text = "目标",
-                                        fontSize = 11.5.sp,
+                                        fontSize = 11.sp,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis,
                                         fontWeight = if (state.activeTab == MainTab.GOALS) FontWeight.SemiBold else FontWeight.Normal
+                                    )
+                                },
+                                colors = NavigationBarItemDefaults.colors(
+                                    selectedIconColor = AppColors.Primary,
+                                    selectedTextColor = AppColors.Primary,
+                                    indicatorColor = AppColors.PrimarySoft,
+                                    unselectedIconColor = AppColors.TextSecondary,
+                                    unselectedTextColor = AppColors.TextSecondary
+                                )
+                            )
+                            NavigationBarItem(
+                                selected = state.activeTab == MainTab.MONITOR,
+                                onClick = { viewModel.selectTab(MainTab.MONITOR) },
+                                icon = {
+                                    Box {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Sensors,
+                                            contentDescription = "监控站",
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                        if ((state.monitorHasUnread || state.captures.unread) && state.activeTab != MainTab.MONITOR) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .align(Alignment.TopEnd)
+                                                    .size(7.dp)
+                                                    .clip(CircleShape)
+                                                    .background(AppColors.NowRose)
+                                            )
+                                        }
+                                    }
+                                },
+                                label = {
+                                    Text(
+                                        text = "监控站",
+                                        fontSize = 11.sp,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis,
+                                        fontWeight = if (state.activeTab == MainTab.MONITOR) FontWeight.SemiBold else FontWeight.Normal
+                                    )
+                                },
+                                colors = NavigationBarItemDefaults.colors(
+                                    selectedIconColor = AppColors.Primary,
+                                    selectedTextColor = AppColors.Primary,
+                                    indicatorColor = AppColors.PrimarySoft,
+                                    unselectedIconColor = AppColors.TextSecondary,
+                                    unselectedTextColor = AppColors.TextSecondary
+                                )
+                            )
+                            NavigationBarItem(
+                                selected = state.activeTab == MainTab.SETTINGS,
+                                onClick = { viewModel.selectTab(MainTab.SETTINGS) },
+                                icon = {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Settings,
+                                        contentDescription = "设置",
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                },
+                                label = {
+                                    Text(
+                                        text = "设置",
+                                        fontSize = 11.sp,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis,
+                                        fontWeight = if (state.activeTab == MainTab.SETTINGS) FontWeight.SemiBold else FontWeight.Normal
                                     )
                                 },
                                 colors = NavigationBarItemDefaults.colors(
@@ -145,7 +244,7 @@ fun MainApp(viewModel: MainViewModel) {
                         AnimatedContent(
                             targetState = state.activeTab,
                             transitionSpec = {
-                                val forward = targetState == MainTab.GOALS
+                                val forward = targetState.ordinal > initialState.ordinal
                                 (slideInHorizontally(tween(220)) { if (forward) it / 8 else -it / 8 } + fadeIn(tween(200))) togetherWith
                                     (slideOutHorizontally(tween(180)) { if (forward) -it / 8 else it / 8 } + fadeOut(tween(150)))
                             },
@@ -154,6 +253,10 @@ fun MainApp(viewModel: MainViewModel) {
                             when (tab) {
                                 MainTab.TODAY -> TodayScreen(
                                     state = state,
+                                    onScreenshot = {
+                                        picker.launch(androidx.activity.result.PickVisualMediaRequest(
+                                            androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                    },
                                     onOpenFullWeek = viewModel::openFullWeek,
                                     onOpenPcBridge = viewModel::openPcSheet,
                                     onPrevDay = viewModel::prevDay,
@@ -173,8 +276,10 @@ fun MainApp(viewModel: MainViewModel) {
                                     onCycleQuickHint = viewModel::cycleQuickHint,
                                     onSubmitInput = viewModel::submitNebulaInput,
                                     onAddSatellite = viewModel::addSatelliteToPlanet,
+                                    onUpdateSatelliteDeadline = viewModel::updateSatelliteDeadline,
                                     onCompleteSatellite = viewModel::completeSatellite,
                                     onRequestCompleteSatellite = viewModel::requestCompleteSatelliteOnCanvas,
+                                    onSatelliteAbsorbed = viewModel::markSatelliteAbsorbed,
                                     onAddAsteroid = viewModel::addAsteroidToBelt,
                                     onUpdateAsteroid = viewModel::updateAsteroid,
                                     onCompleteAsteroid = viewModel::completeAsteroid,
@@ -192,6 +297,34 @@ fun MainApp(viewModel: MainViewModel) {
                                 MainTab.GOALS -> GoalsScreen(
                                     state = state,
                                     onToggleMilestone = viewModel::toggleGoalMilestone
+                                )
+                                MainTab.MONITOR -> MonitorScreen(
+                                    state = state,
+                                    capture = viewModel.capture,
+                                    onShowCaptureDay = viewModel::showCaptureDay,
+                                    onSelectFilter = viewModel::selectMonitorFilter,
+                                    onUpdateQuery = viewModel::updateMonitorQuery,
+                                    onAddSource = viewModel::addMonitorSource,
+                                    onRemoveSource = viewModel::removeMonitorSource,
+                                    onCheckSource = viewModel::checkMonitorSource,
+                                    onCheckAll = viewModel::checkAllMonitorSources,
+                                    onMarkPullRead = viewModel::markMonitorPullRead,
+                                    onDismissNotice = viewModel::dismissMonitorNotice,
+                                    onOpenPcBridge = viewModel::openPcSheet,
+                                    onRefreshDesktopMonitor = { viewModel.refreshDesktopMonitor(silent = false) },
+                                    onTriggerDesktopCheck = viewModel::triggerDesktopMonitorCheck,
+                                    onQueryDesktopWechat = viewModel::queryDesktopWechat,
+                                    onMarkDesktopPullRead = viewModel::markDesktopPullRead
+                                )
+                                MainTab.SETTINGS -> SettingsScreen(
+                                    state = state,
+                                    onSaveCapturePrefs = viewModel.capture::savePreferences,
+                                    onSelectFontPreset = viewModel::setFontPreset,
+                                    onSelectFontScale = viewModel::setFontScale,
+                                    onResetFonts = viewModel::resetFontSettings,
+                                    onOpenPcBridge = viewModel::openPcSheet,
+                                    onClearAllData = viewModel::clearAllData,
+                                    onDismissNotice = viewModel::dismissSettingsNotice
                                 )
                             }
                         }

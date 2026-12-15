@@ -4,7 +4,7 @@
 
 ## 本地开发
 
-桌面端主要在 Windows 10 / 11 上开发。按 [README 的环境要求](../README.md#环境要求)准备 Node.js 22+ 和 npm 10+。在新检出的仓库根目录运行以下命令。`npm ci` 按 `package-lock.json` 安装依赖。
+桌面端主要在 Windows 10 / 11 上开发。按 [README 的源码开发说明](../README.md#从源码开发)准备 Node.js 22+ 和 npm 10+。在新检出的仓库根目录运行以下命令。`npm ci` 按 `package-lock.json` 安装依赖。
 
 ```powershell
 node --version
@@ -28,7 +28,14 @@ npm run dev
 
 `PA_USER_DATA` 指定 Electron 的资料目录，并跳过旧资料自动迁入。`PA_SHARED_DIR` 指定共享目录，默认是实际桌面下的 `个人助理共享`。`.bat` 启动器也使用共享目录来保存依赖、模型和启动状态。专门排查 `.bat` 时，用新的 checkout 配合仓库外的独立 `PA_SHARED_DIR`，避免和日常版本竞争共享启动状态。
 
-遇到双击启动失败，可先运行 [`检查运行环境.bat`](../检查运行环境.bat)，再查看当前 checkout 的 `.launcher/logs/launch-YYYYMMDD.log`。用 [`开发模式启动.bat`](../开发模式启动.bat) 或 [`生产模式启动.bat`](../生产模式启动.bat) 缩小范围。窗口已启动后出现的应用问题，可以查看当前资料目录下的 `logs/app.log`。交接时摘录相关阶段和首个错误，先去掉路径里的个人信息、Token、Cookie 和私有内容。
+安装版从 `时屿.exe` 启动，应用问题可在当前资料目录的 `logs/app.log` 定位。排查旧版源码启动器时才需要看 `.launcher/logs/launch-YYYYMMDD.log`。交接时摘录相关阶段和首个错误，先去掉路径里的个人信息、Token、Cookie 和私有内容。
+
+## 构建 Windows 安装程序
+
+1. 在 Windows x64 的独立开发目录中安装 npm 依赖。构建机需要 Visual Studio 的 x64 C++ 可再发行运行库，默认在 `VC/Redist/MSVC/14.*/x64/Microsoft.VC*.CRT` 查找，也可用 `PA_VC_CRT` 指定该目录。
+2. 准备[媒体清单](../scripts/launcher/media-spec.json)所列的嵌入式 Python 3.11 和语音文件。已有合格环境可直接设 `PA_MEDIA_SOURCE` 指向包含 `.media-env` 和 `models` 的父目录。新构建机可先设置绝对路径 `PA_SHARED_DIR`，在 PowerShell 中运行 `./scripts/launcher/bootstrap-media.ps1`。该脚本仅在构建机准备资源。
+3. 运行 `npm run package -- --publish never`。构建钩子仅复制运行时白名单和清单内的模型，校验文件大小及哈希，在受限 PATH 下测试导入和 FFmpeg。校验失败时中止打包。离线组件来源见 [notices](../scripts/installer/notices/README.txt)。
+4. 在没有同名快捷方式或已有安装的测试账户上，运行 `release/时屿 Setup 1.1.0 x64.exe`。检查中文、空格路径、桌面选项、快捷方式目标和无控制台启动。设置 `PA_TEST_EXECUTABLE` 为安装后的 `时屿.exe` 绝对路径，运行 `npm run e2e -- tests/e2e/ai-connection.spec.ts --workers=1`，验证真实安装版使用隔离资料的切换流程。验证离线图片和语音后卸载，检查快捷方式、程序目录移除且用户资料保留。
 
 ## 代码入口
 
@@ -47,7 +54,9 @@ npm run dev
 | 复盘和近期焦点 | [复盘日记书](../src/renderer/components/home/ReviewBook.tsx)、[AI 复盘服务](../src/main/services/daily-review.ts)、[近期焦点](../src/renderer/components/home/FocusCloud.tsx) |
 | 专注模式、小浮窗和提醒 | [FocusPage](../src/renderer/pages/FocusPage.tsx)、[主进程专注计时](../src/main/focus-timer.ts)、[提醒调度和通知](../src/main/reminder/)、[提醒设置](../src/renderer/components/settings/NotifySettings.tsx) |
 | 本地存储、同步和手机端 | [应用服务装配](../src/main/app-context.ts)、[桌面存储](../src/main/storage/)、[同步服务和 Mobile API](../src/main/sync/)、[移动端工程](../mobile/) |
-| Windows 启动和打包 | [启动器脚本](../scripts/launcher/)、[electron-vite 配置](../electron.vite.config.ts)、[npm 脚本与打包配置](../package.json) |
+| 安卓截图与通知排程 | [使用、权限和验证](android.md)、[识图和通知监听](../mobile/android-assistant/app/src/main/java/com/personalassistant/mobile/capture/)、[共享离线解析](../src/shared/parse/capture.ts)、[配对电脑解析](../src/main/sync/mobile-capture.ts) |
+| Windows 启动和打包 | [安装向导](../installer/windows/setup.nsh)、[离线资源构建](../scripts/installer/)、[electron-vite 配置](../electron.vite.config.ts)、[打包配置](../package.json) |
+| 星云启动、托盘小窗与悬浮球 | [星云模板](../src/shared/ui/nebula-splash.html)、[启动器](../scripts/launcher/lib/splash-nebula.cjs)、[小窗文档与交互](../src/main/mini/)、[窗口和拖放](../src/main/index.ts)。用 `npm test -- splash-theme desktop-window-lifecycle`，构建后用 `npm run e2e -- tests/e2e/desktop.spec.ts -g 三主题桌面小窗` 核对三主题和独立皮肤。 |
 
 改 IPC 时同步接口类型、preload 方法和主进程参数校验，复用现有 Zod schema 和错误返回格式。日程、对话等主进程记录主要存于 `userData/data.json`，待办、随想、复盘和部分布局还使用渲染端 `localStorage`。改持久化字段、日期规则或存储键时，验证已有记录能打开、新记录能保存、重启后能恢复。检查不同窗口或入口是否读到同一份状态。
 
@@ -89,7 +98,12 @@ npm run dev
 | --- | --- |
 | `npm run typecheck` | 主进程、渲染端和 Mobile API 对应的 TypeScript 配置 |
 | `npm test` | `tests/unit/` 和 `tests/integration/` 下的 Vitest 测试 |
+| `npm test -- offline ai-failure-text` | 不接入外部服务的日常解析与失败提示。实测 OCR、语音及 Electron 输入框见[离线测试](offline-ai.md)，使用合成输入和隔离目录。 |
+| `npm run test:node` | 按 `tsconfig.test.json` 检查类型，再由 Vitest 运行该范围的用例，排除 `tests/unit/renderer-*.spec.ts` |
+| `npm run test:cov` | 使用 Vitest V8 生成终端和 `coverage/` 报告，统计范围与行覆盖率阈值见 `vitest.config.ts` |
 | `npm test -- tests/integration/reminder.spec.ts` | 定向运行提醒集成测试，路径可换成相关测试 |
+| `npm test -- ai-connection ai-config-service ai-config-store ai-draft` | 走真实服务商请求构造、模拟 HTTP 响应，检查授权头、返回解析、密钥隔离、保存及切换，无需真实账号 |
+| `npm run e2e -- tests/e2e/ai-connection.spec.ts` | 构建后用独立 Electron 资料测试三主题、配置、模型选择、重启和对话。网络响应在主进程模拟，不代表厂商账户已实测 |
 | `npm run build` | 构建 `out/` 下的主进程、preload、渲染端产物 |
 | `npm run e2e -- tests/e2e/desktop.spec.ts` | 先运行 `npm run build`，再在可运行 Electron 的桌面环境执行这个命令 |
 | `npm test -- achievements profile-art profile-world profile-atlas` | 完成状态与时间、记录去重、三维生成、跨日分层、像素世界的单条映射与分岛、星图分类。构建后运行 `npm run e2e -- tests/e2e/profile.spec.ts` 检查头像、点选、回放、剖切、四季天气、主题切换和重启恢复 |

@@ -2,17 +2,18 @@
 
 ## 最新检查点
 
-- 2026-12-14 21:31 北京时间 · 桌面交互 UI-M1–3 / personal-assistant-main / main / 5f3e0db（起点 a0f9cde）。自动提交包含本轮首份记录和既有 SYNC-W 文件，已核对差异。保留并行安卓编辑、原邮件交接，无手动提交或推送。
-- UI-M1 已落盘，见 D13。修改 Icon、button-motion、FocusDial、FocusPage、导航和按钮样式，新增 button-motion 单测。用隔离 Chrome 加载原构建，观察主要导航、三主题监控、空数据与小窗。npm test -- --no-cache button-motion 首轮 3/3。
-- UI-M2 监控站组件分组和提示已改，下一步 monitor-page.css 响应式样式。准备 npm run typecheck、渲染端 tsc 和模块回归，先查 Local/Temp/pa-station-motion-a0f9cde/ 下 types、web、target 日志，仍待 UI-M3 整体验证。
+- 日期：2026-12-15 13:26 北京时间（Asia/Shanghai）。任务 GH-LATEST：按用户要求，以本地最新版更新 GitHub main，包含安卓修改；验收为源码检查通过且远端 main 与最终提交一致。
+- 工作位置：`C:/Users/shfgh/Desktop/personal-assistant-main`，分支 `main`，基准 `2196ed3`；已 fetch，远端 main 为 `95db387`，双方分叉。接手的桌面、安卓、iOS、安装器、素材、测试及文档修改全部保留。本轮新增上传授权与进度记录；已按路径暂存 247 项文件变化。
+- 阶段：GH-1 已核对入口、差异清单与忽略规则。源码候选 1133 项，常见私钥/API Token 扫描无命中；已有 `mobile/android-konbini.zip` 约 93.5 MiB，属于历史跟踪文件。安卓 `.idea/deploymentTargetSelector.xml` 是本机设备选择状态，不上传其修改；已删除的 IDE 缓存随快照移除。真实资料、密钥、SDK 路径及构建缓存按现有规则排除。
+- 决定：遵循本次明确授权更新 main，本地内容优先；保留双方历史，通过 ours 合并远端历史后正常推送，避免重写远端提交。此前独立桌面/iOS 分支保留。自动同步继续关闭。
+- 验证：`git status --short --branch`、`git log -1 --oneline`、普通与暂存差异、`git fetch origin` 已完成。`git -c core.whitespace=cr-at-eol diff --cached --check` 通过（普通 diff 的告警来自 CRLF）。`npm run typecheck`、`npm run build` 均 exit 0；安卓 `gradlew.bat --offline :app:testDebugUnitTest :app:assembleDebug` exit 0，45 项单测零失败。暂存新改文件无超过 5 MiB 的文件，无构建缓存或私人路径。
+- 在途/阻塞：完整桌面测试 `npm test -- --maxWorkers=3 --minWorkers=1` exit 0（176 文件、1654/1654 通过），日志 `.git/upload-tests.log`；其他日志在 `.git/upload-{typecheck,build,android}.log`。所有本轮验证已完成，无运行中测试。下一步 GH-3：提交当前 247 项文件变化、以 ours 合并 origin/main 历史、正常推送、核对远端 SHA。中断后先核对本地提交与 `git ls-remote origin refs/heads/main`，勿盲目重试。
+- 未验证范围：本轮不重复真实账号、付费 API、真机及安装器验收。已有验证见下方里程碑与对应文档。
 
 ## 近期里程碑
 
-- 2026-12-14 21:21 北京时间 · 邮件按钮 / personal-assistant-main / main / a0f9cde（起点 d2f4622）。监控站概览与邮件页已按 MAIL 分组。自动提交包含 EmailMonitor、Icon、monitor-page.css、renderer-email 测试和相关记录。21:07 的同步变基已在 21:18 撤销，邮件文件与提交一致。本轮另改 PROGRESS、TODO，保留并行及未跟踪文件，未手动提交或推送。
-- 原目录重跑 npm run build、npm test -- --no-cache renderer-email station-search monitor-station renderer-interactions connectors（45/45）、相关 git diff --check 和启动器 probeArtifacts 通过。79 个构建文件与独立导出的 a0f9cde 逐个同哈希。该提交 npm run typecheck 通过，撤销变基后的工作目录类型检查受同步残留影响，见 SYNC-W。未跑全量。
-- 隔离 Chrome 在生产构建用模拟 IPC 核对三主题、左侧和顶部两种导航，覆盖双栏与单类、374×349 至 1700×810 的 20 种窗口、长地址和 50 位发件人。六组均通过查信、键盘检索、筛选、AI 开关、授权码表单、断开与取消、空态和切换保留草稿。无控制台报错。两项原生用例在 Electron 开窗前报 Process failed to launch，未接真实邮箱，后续见 MAIL-1。日志及脚本在 Local/Temp/pa-mail-ui-53df026/ 下的 preview3.log、preview.cjs、*-recovered.log 和 *-isolated.log。
-
-- a0f9cde · 安卓星云首页、行星交互和排程已接入，保留周日程和电脑互联。编译、资源与 Gradle 单测 18/18 通过，未打包 APK 或实测设备。细节见该提交的 PROGRESS。
-- 53df026 至 a0f9cde · GitHub 查询备用网络与错误处理见 D16。定向 72/72、类型和构建通过，直连 ENOTFOUND，模拟重试和保留记录通过。见 GH-E 和 Local/Temp/pa-gh-d2f4622/。
-- 53df026 · 更多 12 个入口的一键返回。定向 23/23、类型、构建、隔离 Chrome 144 次往返和重看教程通过。见 MORE-E 和 Local/Temp/pa-more-d2f4622/。
-- d2f4622 · 安卓全屏周日程与时间线居中。Gradle 编译、资源及单测 10/10 通过，未打包 APK。
+- IOS · 2026-12-15：独立分支 `codex/shiyu-ios-20261215` / `a92738c`；Actions Run `49432558926` 的 iOS 模拟器测试与 arm64 Release 打包通过，IPA 已在 `shiyu-ios-latest` Release。本机 `release/时屿-1.1.0-ios.ipa` SHA-256 `3C586EB6F174E4C2F1D22E6159D83C2CF1BE08C48D1228A951D7A76B039192D5`。未实测实体 iPhone 自签；入口见 docs/ios.md。
+- CAP / 安卓 · 2026-12-15：截图、通知筛选、纯透明小黑洞、设置和底部监控站完成；安卓单测 45/45、设备测试 3/3，模拟器图文拖入与选区解析通过。已交付 `release/时屿-1.1.0-android.apk`，SHA-256 `5EC00364021538A23F94353916FED8D3CB7FD26A3348BCDBC5BAB1858E9679B3`。未测实体真机及真实微信/QQ；入口见 docs/android.md。
+- API / WIN · 2026-12-15：连接设置及 Windows 安装器完成；独立桌面分支 `codex/shiyu-desktop-20261215` / `74763ed` 已推送。类型、构建、1654 项 Vitest、8 项 Python、源码离线 E2E 4/4、真实安装版 E2E 5/5 均通过。含中文空格路径安装、无控制台直启与卸载保留资料已验收；未签名的 `release/时屿 Setup 1.1.0 x64.exe` SHA-256 `B1C8DB71312DC1DF920A219685898B8580345A420C55147F4DD0FA89A6B19ED2`。日志在 Local/Temp/pa-connection-2196ed3-0037/；决定见 API、WIN-2–3。
+- SKY / SY · 2026-12-15：时屿命名、经典云纹、星云启动、三主题小窗与悬浮球完成，三主题 E2E、60 组尺寸字体复测通过；设计与截图见 Codex visualizations/2026/12/14/01a27540-8e87-7160-b720-d750cabce896/。决定见 D26–29。
+- OFF · 2026-12-15：无 Qwen/API 的本地文字、图片和语音改进完成，类型、构建、1580 项测试、6 项 Python、6 项 Electron 验证通过。对照和边界见 docs/offline-ai.md；未测真人方言、实拍与手写。后续开放项统一见 TODO.md。

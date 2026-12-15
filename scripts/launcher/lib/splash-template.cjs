@@ -3,7 +3,7 @@
 
 const fs = require('node:fs')
 const path = require('node:path')
-const { LAUNCHER_DIR } = require('./messages.cjs')
+const { APP_NAME, LAUNCHER_DIR } = require('./messages.cjs')
 const { buildNebulaSplashHtml } = require('./splash-nebula.cjs')
 
 /**
@@ -749,7 +749,7 @@ function buildSplashHtml(options) {
       </div>
       <div class="brand-wrap">
         <div class="brand-line">
-          <div class="brand">AI 日程助手</div>
+          <div class="brand">${APP_NAME}</div>
           <span class="px-badge">16-BIT</span>
         </div>
         <div class="sub">PERSONAL ASSISTANT</div>

@@ -28,7 +28,7 @@ test('头像、个人造物与时间地质共用完成记录，跨主题重启�
           if (['error','warning'].includes(msg.type()) && !msg.location().url.includes('fonts.')) errors.push(msg.text().slice(0,200))
         })
         await page.setViewportSize({ width: 1360, height: 850 })
-        await expect(page).toHaveTitle('AI 日程助手')
+        await expect(page).toHaveTitle('时屿')
         if (restart) {
           await page.emulateMedia({ reducedMotion: 'reduce' })
           await button('个人主页').click()

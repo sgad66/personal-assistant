@@ -399,7 +399,7 @@ object LocalAiEngine {
             .trim()
 
     fun parseTimeMinutes(raw: String): Int? {
-        val colonMatch = Regex("\\b([01]?\\d|2[0-3])[:：]([0-5]\\d)\\b").find(raw)
+        val colonMatch = Regex("(?<!\\d)([01]?\\d|2[0-3])[:：]([0-5]\\d)(?!\\d)").find(raw)
         if (colonMatch != null) {
             val h = colonMatch.groupValues[1].toInt()
             val m = colonMatch.groupValues[2].toInt()

@@ -11,6 +11,7 @@ export default defineConfig({
   },
   test: {
     include: ['tests/unit/**/*.spec.ts', 'tests/integration/**/*.spec.ts'],
+    setupFiles: ['tests/helpers/isolated-temp.ts'],
     environment: 'node',
     reporters: 'default',
     coverage: {

@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { formatLocalDate } from '@shared/time-kit'
 import { REVIEW_NOTE_LIMIT, reviewDateSchema } from '@shared/daily-review'
 import type { RecordEntry, RecordReply, RecordRequest, RecordExtra } from '@shared/record-sync'
-import { ASSIGNMENTS_STORAGE_KEY } from './AssignmentTodos'
+import { ASSIGNMENTS_STORAGE_KEY } from './assignment-storage'
 import { THOUGHTS_STORAGE_KEY, cleanThoughtHtml } from './thoughts'
 import { REVIEW_STORAGE_KEY, useReviewBookStore } from './review-book-storage'
 
@@ -75,7 +75,7 @@ function apply(home: Home, change: RecordRequest['changes'][number], current: Va
     } else {
       if (!after.text.trim() || after.text.length > 120) return '待办标题应为 1 到 120 个字符'
       const done = !!after.done
-      const target = row ?? { id, due: '', title: after.text, done: false }
+      const target: Home['todos'][number] = row ?? { id, due: '', title: after.text, done: false }
       if (detailed) {
         const x = after.extra
         if (x?.parent && x.parent !== row?.parentId &&

@@ -9,15 +9,23 @@ const arrows: Record<string, string> = {
   reply: '-3px 0', play: '3px 0'
 }
 
-// React capture also reaches dialogs rendered through portals. Native click
-// covers mouse, touch and keyboard without firing twice for Enter or Space.
-export function animateButtonIcon({ target }: Pick<Event, 'target'>): void {
+// Start on press so navigation buttons still respond before the old page unmounts.
+// The synthetic click for keyboard and assistive input has no pointer click count.
+type Activation = Pick<Event, 'target'> & Partial<Pick<PointerEvent, 'type' | 'detail' | 'button' | 'isPrimary'>>
+export function animateButtonIcon(event: Activation): void {
+  if (event.type === 'pointerdown' ? event.button !== 0 || event.isPrimary === false : event.detail) return
+  const { target } = event
   if (!(target instanceof Element)) return
   const button = target.closest('button')
   if (!button || button.matches(':disabled, [aria-disabled="true"], [aria-busy="true"]')) return
   // Prefer the named action beside the label over a decorative trailing chevron.
   const icon = button.querySelector<SVGSVGElement>('svg[data-icon]')
-  if (!icon?.animate || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return
+  if (!icon?.animate) return
+  if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+    playing.get(icon)?.cancel()
+    icon.querySelectorAll('*').forEach(part => playing.get(part)?.cancel())
+    return
+  }
 
   const name = icon.dataset.icon
   if (!name) return

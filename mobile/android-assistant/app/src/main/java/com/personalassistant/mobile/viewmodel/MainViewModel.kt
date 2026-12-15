@@ -6,17 +6,26 @@ import androidx.lifecycle.viewModelScope
 import com.personalassistant.mobile.data.LocalStore
 import com.personalassistant.mobile.domain.AiEngineState
 import com.personalassistant.mobile.domain.LocalAiEngine
+import com.personalassistant.mobile.domain.MonitorFeedParser
 import com.personalassistant.mobile.domain.NebulaInputEngine
 import com.personalassistant.mobile.domain.NebulaIntent
 import com.personalassistant.mobile.domain.NebulaOrbitMath
 import com.personalassistant.mobile.model.AiFeedback
+import com.personalassistant.mobile.model.AppFontPreset
+import com.personalassistant.mobile.model.AppFontScale
 import com.personalassistant.mobile.model.AsteroidItem
 import com.personalassistant.mobile.model.CameraPreset
 import com.personalassistant.mobile.model.DemoSandboxState
+import com.personalassistant.mobile.model.DesktopMonitorSnapshot
 import com.personalassistant.mobile.model.EventStatus
 import com.personalassistant.mobile.model.GoalItem
 import com.personalassistant.mobile.model.GoalMilestone
+import com.personalassistant.mobile.model.LocalDataSummary
 import com.personalassistant.mobile.model.MainTab
+import com.personalassistant.mobile.model.MonitorFilterSection
+import com.personalassistant.mobile.model.MonitorRepoEvent
+import com.personalassistant.mobile.model.MonitorSource
+import com.personalassistant.mobile.model.MonitorSourceKind
 import com.personalassistant.mobile.model.NebulaInputPreferKind
 import com.personalassistant.mobile.model.NebulaSampleFactory
 import com.personalassistant.mobile.model.NebulaSceneSignal
@@ -32,9 +41,12 @@ import com.personalassistant.mobile.model.WanChatMsg
 import com.personalassistant.mobile.model.WanPeer
 import com.personalassistant.mobile.model.WanStatus
 import com.personalassistant.mobile.model.WeekViewMode
+import com.personalassistant.mobile.net.MonitorNetworkClient
 import com.personalassistant.mobile.net.WanCrypto
 import com.personalassistant.mobile.net.WanIncomingEvent
-import com.personalassistant.mobile.net.WanRelayClient
+import com.personalassistant.mobile.capture.CaptureBook
+import com.personalassistant.mobile.capture.CaptureConnection
+import com.personalassistant.mobile.capture.CaptureController
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -44,10 +56,13 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
+import kotlinx.serialization.json.put
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -57,12 +72,13 @@ import kotlin.math.max
 import kotlin.math.min
 
 data class MainUiState(
+    val captures: CaptureBook = CaptureBook(),
     val activeTab: MainTab = MainTab.TODAY,
-    val events: List<ScheduleItem> = SampleScheduleData.initialEvents(),
-    val todos: List<TodoItem> = SampleScheduleData.initialTodos(),
-    val goals: List<GoalItem> = SampleScheduleData.initialGoals(),
-    val satellites: List<SatelliteItem> = NebulaSampleFactory.initialRealSatellites(System.currentTimeMillis()),
-    val asteroids: List<AsteroidItem> = NebulaSampleFactory.initialRealAsteroids(System.currentTimeMillis()),
+    val events: List<ScheduleItem> = emptyList(),
+    val todos: List<TodoItem> = emptyList(),
+    val goals: List<GoalItem> = emptyList(),
+    val satellites: List<SatelliteItem> = emptyList(),
+    val asteroids: List<AsteroidItem> = emptyList(),
     val categoryOverrides: Map<String, PlanetCategory> = emptyMap(),
     val focusedPlanetKey: String? = null,
     val selectedAsteroidId: String? = null,
@@ -75,8 +91,8 @@ data class MainUiState(
     val nebulaToast: NebulaToast? = null,
     val sceneSignal: NebulaSceneSignal? = null,
     val dailySummary: String = LocalAiEngine.buildDailySummary(
-        SampleScheduleData.initialEvents(),
-        SampleScheduleData.initialTodos()
+        emptyList(),
+        emptyList()
     ),
     val weekViewMode: WeekViewMode = WeekViewMode.CLEAR,
     val selectedDayOffset: Int = 0,
@@ -94,12 +110,25 @@ data class MainUiState(
     val wanMessages: List<WanChatMsg> = emptyList(),
     val unreadPcCount: Int = 0,
     val pcSyncBusy: Boolean = false,
-    val incomingBanner: WanChatMsg? = null
+    val incomingBanner: WanChatMsg? = null,
+    val fontPreset: AppFontPreset = AppFontPreset.DEFAULT,
+    val fontScale: AppFontScale = AppFontScale.STANDARD,
+    val settingsNotice: String? = null,
+    val monitorSources: List<MonitorSource> = emptyList(),
+    val monitorFilter: MonitorFilterSection = MonitorFilterSection.ALL,
+    val monitorQuery: String = "",
+    val monitorBusyId: String? = null,
+    val monitorNotice: String? = null,
+    val monitorHasUnread: Boolean = false,
+    val desktopMonitor: DesktopMonitorSnapshot? = null,
+    val desktopMonitorError: String? = null
 )
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val store = LocalStore(application)
-    private val relay = WanRelayClient()
+    private val relay = CaptureConnection.relay
+    val capture = CaptureController(application, store, relay, viewModelScope)
+    private val monitorClient = MonitorNetworkClient()
     private val json = Json { ignoreUnknownKeys = true }
 
     private val _uiState = MutableStateFlow(MainUiState())
@@ -107,6 +136,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private var undoSnapshot: AiEngineState? = null
     private var nebulaUndoBlock: (() -> Unit)? = null
+    private var initLoadJob: Job? = null
+    private var persistJob: Job? = null
     private var feedbackClearJob: Job? = null
     private var toastClearJob: Job? = null
     private var highlightClearJob: Job? = null
@@ -116,8 +147,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var toastCounter = 0L
 
     init {
-        viewModelScope.launch {
-            val saved = store.load()
+        initLoadJob = viewModelScope.launch {
+            val loaded = store.loadAll()
+            val saved = loaded.scheduleState
             wanAutoConnect = saved.wanAutoConnect && WanCrypto.isValidWanPairCode(saved.pairCode)
             relay.deviceName = saved.deviceName
             _uiState.update {
@@ -130,14 +162,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     categoryOverrides = saved.categoryOverrides,
                     dailySummary = LocalAiEngine.buildDailySummary(saved.events, saved.todos),
                     wanMessages = saved.wanMessages,
-                    pairCode = saved.pairCode
+                    pairCode = saved.pairCode,
+                    fontPreset = loaded.fontPreset,
+                    fontScale = loaded.fontScale,
+                    monitorSources = loaded.monitorSources,
+                    monitorHasUnread = loaded.monitorSources.any { src -> src.unreadCount > 0 }
                 )
             }
-            if (wanAutoConnect) {
+            if (wanAutoConnect && relay.status.value == WanStatus.DISABLED) {
                 relay.connect(saved.pairCode)
             }
         }
 
+        viewModelScope.launch {
+            initLoadJob?.join()
+            store.captures.collect { book -> refreshCaptures(book) }
+        }
         viewModelScope.launch {
             relay.status.collect { status ->
                 _uiState.update { it.copy(wanStatus = status) }
@@ -167,6 +207,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
         }
+    }
+
+    fun refreshCaptures(book: CaptureBook = _uiState.value.captures) {
+        _uiState.update {
+            val events = book.merge(it.events)
+            it.copy(captures = book, events = events, dailySummary = LocalAiEngine.buildDailySummary(events, it.todos))
+        }
+    }
+
+    fun showCaptureDay(day: Int) {
+        selectDayOffset(day)
+        _uiState.update { it.copy(activeTab = MainTab.TODAY, demoSandbox = null, fullWeekOpen = false, beltOpen = false) }
     }
 
     private fun nextSignalSeq(): Long {
@@ -219,6 +271,532 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun selectTab(tab: MainTab) {
         _uiState.update { it.copy(activeTab = tab) }
+        if (tab == MainTab.MONITOR) {
+            markMonitorSeen()
+            val cur = _uiState.value
+            if (cur.wanStatus == WanStatus.CONNECTED && cur.desktopMonitor == null) {
+                refreshDesktopMonitor(silent = true)
+            }
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Settings: Font Customization & Clear All Data
+    // -------------------------------------------------------------------------
+
+    fun setFontPreset(preset: AppFontPreset) {
+        if (_uiState.value.fontPreset == preset) return
+        _uiState.update {
+            it.copy(
+                fontPreset = preset,
+                settingsNotice = "已切换为「${preset.label}」"
+            )
+        }
+        val cur = _uiState.value
+        viewModelScope.launch {
+            store.saveAppearance(cur.fontPreset, cur.fontScale)
+        }
+    }
+
+    fun setFontScale(scale: AppFontScale) {
+        if (_uiState.value.fontScale == scale) return
+        _uiState.update {
+            it.copy(
+                fontScale = scale,
+                settingsNotice = "字体大小已设为「${scale.label}」"
+            )
+        }
+        val cur = _uiState.value
+        viewModelScope.launch {
+            store.saveAppearance(cur.fontPreset, cur.fontScale)
+        }
+    }
+
+    fun resetFontSettings() {
+        _uiState.update {
+            it.copy(
+                fontPreset = AppFontPreset.DEFAULT,
+                fontScale = AppFontScale.STANDARD,
+                settingsNotice = "已恢复默认字体设置"
+            )
+        }
+        viewModelScope.launch {
+            store.saveAppearance(AppFontPreset.DEFAULT, AppFontScale.STANDARD)
+        }
+    }
+
+    fun dismissSettingsNotice() {
+        _uiState.update { it.copy(settingsNotice = null) }
+    }
+
+    fun clearAllData(resetAppearance: Boolean = false) {
+        val prev = _uiState.value
+        val summary = LocalDataSummary(
+            eventCount = prev.events.size,
+            todoCount = prev.todos.size,
+            goalCount = prev.goals.size,
+            satelliteCount = prev.satellites.size,
+            asteroidCount = prev.asteroids.size,
+            monitorSourceCount = prev.monitorSources.size,
+            wanMessageCount = prev.wanMessages.size,
+            hasPairCode = prev.pairCode.isNotBlank(),
+            categoryOverrideCount = prev.categoryOverrides.size
+        )
+
+        initLoadJob?.cancel()
+        com.personalassistant.mobile.capture.ScreenshotWatchService.stop(getApplication())
+        capture.close()
+        persistJob?.cancel()
+        feedbackClearJob?.cancel()
+        toastClearJob?.cancel()
+        highlightClearJob?.cancel()
+        bannerClearJob?.cancel()
+        undoSnapshot = null
+        nebulaUndoBlock = null
+        wanAutoConnect = false
+        relay.deviceName = "我的安卓手机"
+        relay.disconnect()
+
+        val seq = nextSignalSeq()
+        val parts = summary.formatParts()
+        val notice = buildString {
+            if (parts.isNotEmpty()) {
+                append("已清空本地数据：")
+                append(parts.joinToString("、"))
+            } else {
+                append("已清空本地所有数据")
+            }
+            if (resetAppearance) {
+                append("（并已恢复默认字体）")
+            }
+        }
+
+        _uiState.update { state ->
+            state.copy(
+                events = emptyList(),
+                captures = CaptureBook(),
+                todos = emptyList(),
+                goals = emptyList(),
+                satellites = emptyList(),
+                asteroids = emptyList(),
+                categoryOverrides = emptyMap(),
+                focusedPlanetKey = null,
+                selectedAsteroidId = null,
+                beltOpen = false,
+                customView = false,
+                demoSandbox = null,
+                nebulaInputText = "",
+                preferInputKind = null,
+                nebulaToast = null,
+                sceneSignal = NebulaSceneSignal.ResetView(seq),
+                dailySummary = LocalAiEngine.buildDailySummary(emptyList(), emptyList()),
+                selectedDayOffset = 0,
+                fullWeekOpen = false,
+                composerExpanded = false,
+                aiInputText = "",
+                feedback = null,
+                highlightedId = null,
+                pcSheetOpen = false,
+                wanStatus = WanStatus.DISABLED,
+                wanActiveRelay = null,
+                wanError = null,
+                pairCode = "",
+                wanPeers = emptyList(),
+                wanMessages = emptyList(),
+                unreadPcCount = 0,
+                pcSyncBusy = false,
+                incomingBanner = null,
+                monitorSources = emptyList(),
+                monitorQuery = "",
+                monitorBusyId = null,
+                monitorNotice = null,
+                monitorHasUnread = false,
+                desktopMonitor = null,
+                desktopMonitorError = null,
+                fontPreset = if (resetAppearance) AppFontPreset.DEFAULT else state.fontPreset,
+                fontScale = if (resetAppearance) AppFontScale.STANDARD else state.fontScale,
+                settingsNotice = notice
+            )
+        }
+
+        viewModelScope.launch {
+            store.clearAllData(resetAppearance)
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Monitor Station (Standalone Android + Optional Desktop Sync)
+    // -------------------------------------------------------------------------
+
+    fun selectMonitorFilter(section: MonitorFilterSection) {
+        _uiState.update { it.copy(monitorFilter = section) }
+        if (section == MonitorFilterSection.DESKTOP) {
+            val cur = _uiState.value
+            if (cur.wanStatus == WanStatus.CONNECTED && cur.desktopMonitor == null) {
+                refreshDesktopMonitor(silent = true)
+            }
+        }
+    }
+
+    fun updateMonitorQuery(query: String) {
+        _uiState.update { it.copy(monitorQuery = query) }
+    }
+
+    fun dismissMonitorNotice() {
+        _uiState.update { it.copy(monitorNotice = null) }
+    }
+
+    fun markMonitorSeen() {
+        val current = _uiState.value
+        val hasUnreadItems = current.monitorHasUnread || current.monitorSources.any { it.unreadCount > 0 }
+        if (!hasUnreadItems) return
+        val cleared = current.monitorSources.map {
+            if (it.unreadCount > 0) it.copy(unreadCount = 0) else it
+        }
+        _uiState.update {
+            it.copy(
+                monitorSources = cleared,
+                monitorHasUnread = false
+            )
+        }
+        persistMonitorSources(cleared)
+    }
+
+    fun addMonitorSource(
+        kind: MonitorSourceKind,
+        rawAddress: String,
+        repoEvent: MonitorRepoEvent,
+        customName: String,
+        rawKeywords: String
+    ): String? {
+        val address = rawAddress.trim()
+        if (address.isEmpty()) {
+            return when (kind) {
+                MonitorSourceKind.GITHUB -> "请输入 GitHub 仓库全称（如 owner/repo）"
+                MonitorSourceKind.RSS -> "请输入 RSS / Atom / JSON 订阅地址"
+                MonitorSourceKind.WEBPAGE -> "请输入公开网页网址（https://...）"
+            }
+        }
+
+        val (resolvedName, resolvedUrl, resolvedEvent) = try {
+            when (kind) {
+                MonitorSourceKind.GITHUB -> {
+                    val (repoTitle, apiUrl) = MonitorFeedParser.parseGitHubRepoInput(address, repoEvent)
+                    Triple(customName.trim().ifEmpty { repoTitle }, apiUrl, repoEvent)
+                }
+                MonitorSourceKind.RSS -> {
+                    val url = MonitorFeedParser.validatePublicHttpUrl(address, rejectWechatArticle = true)
+                    val host = runCatching { java.net.URI(url).host.orEmpty() }.getOrDefault(url)
+                    Triple(customName.trim().ifEmpty { host }, url, null)
+                }
+                MonitorSourceKind.WEBPAGE -> {
+                    val url = MonitorFeedParser.validatePublicHttpUrl(address, rejectWechatArticle = false)
+                    val host = runCatching { java.net.URI(url).host.orEmpty() }.getOrDefault(url)
+                    Triple(customName.trim().ifEmpty { host }, url, null)
+                }
+            }
+        } catch (e: IllegalArgumentException) {
+            return e.message ?: "输入格式有误"
+        }
+
+        val currentSources = _uiState.value.monitorSources
+        if (currentSources.any { it.url.equals(resolvedUrl, ignoreCase = true) }) {
+            return "该监控源已经在列表中"
+        }
+
+        val keywords = if (kind == MonitorSourceKind.GITHUB &&
+            (repoEvent == MonitorRepoEvent.COMMITS || repoEvent == MonitorRepoEvent.PULLS)
+        ) {
+            emptyList()
+        } else {
+            MonitorFeedParser.parseKeywords(rawKeywords)
+        }
+
+        val newSource = MonitorSource(
+            id = "mon_${UUID.randomUUID().toString().take(8)}",
+            kind = kind,
+            name = resolvedName.take(100),
+            url = resolvedUrl,
+            repoEvent = resolvedEvent,
+            keywords = keywords
+        )
+        val nextSources = listOf(newSource) + currentSources
+        _uiState.update {
+            it.copy(
+                monitorSources = nextSources,
+                monitorNotice = "已添加「${newSource.name}」，正在首次查询…"
+            )
+        }
+        persistMonitorSources(nextSources)
+        checkMonitorSource(newSource.id)
+        return null
+    }
+
+    fun removeMonitorSource(sourceId: String) {
+        val target = _uiState.value.monitorSources.firstOrNull { it.id == sourceId } ?: return
+        val nextSources = _uiState.value.monitorSources.filterNot { it.id == sourceId }
+        _uiState.update {
+            it.copy(
+                monitorSources = nextSources,
+                monitorHasUnread = nextSources.any { src -> src.unreadCount > 0 },
+                monitorNotice = "已移除「${target.name}」"
+            )
+        }
+        persistMonitorSources(nextSources)
+    }
+
+    fun markMonitorPullRead(sourceId: String, itemId: String) {
+        val nextSources = _uiState.value.monitorSources.map { src ->
+            if (src.id != sourceId) src
+            else src.copy(
+                updates = src.updates.map { item ->
+                    if (item.id == itemId) item.copy(read = true) else item
+                }
+            )
+        }
+        _uiState.update { it.copy(monitorSources = nextSources) }
+        persistMonitorSources(nextSources)
+    }
+
+    fun checkMonitorSource(sourceId: String) {
+        if (_uiState.value.monitorBusyId != null) return
+        val target = _uiState.value.monitorSources.firstOrNull { it.id == sourceId } ?: return
+        viewModelScope.launch {
+            _uiState.update { it.copy(monitorBusyId = sourceId) }
+            try {
+                val (updated, newCount) = monitorClient.checkSource(target)
+                val viewingMonitor = _uiState.value.activeTab == MainTab.MONITOR
+                val finalSource = if (viewingMonitor) updated.copy(unreadCount = 0) else updated
+                val nextSources = _uiState.value.monitorSources.map { src ->
+                    if (src.id == sourceId) finalSource else src
+                }
+                val notice = when {
+                    finalSource.lastError != null -> "${finalSource.name}：${finalSource.lastError}"
+                    target.lastSyncAt == null && finalSource.kind == MonitorSourceKind.WEBPAGE ->
+                        "已建立「${finalSource.name}」内容基线"
+                    target.lastSyncAt == null ->
+                        "已完成首次查询：${finalSource.name}（${finalSource.updates.size} 条）"
+                    newCount > 0 ->
+                        "「${finalSource.name}」发现 $newCount 条新动态"
+                    else ->
+                        "「${finalSource.name}」暂无新变化"
+                }
+                _uiState.update {
+                    it.copy(
+                        monitorSources = nextSources,
+                        monitorHasUnread = nextSources.any { src -> src.unreadCount > 0 },
+                        monitorNotice = notice
+                    )
+                }
+                persistMonitorSources(nextSources)
+            } finally {
+                _uiState.update { it.copy(monitorBusyId = null) }
+            }
+        }
+    }
+
+    fun checkAllMonitorSources() {
+        if (_uiState.value.monitorBusyId != null) return
+        val snapshotSources = _uiState.value.monitorSources
+        val wanConnected = _uiState.value.wanStatus == WanStatus.CONNECTED
+        if (snapshotSources.isEmpty() && !wanConnected) {
+            _uiState.update { it.copy(monitorNotice = "请先添加监控源，或连接电脑同步电脑端监控站") }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(monitorBusyId = "all") }
+            try {
+                var totalNew = 0
+                var errorCount = 0
+                var workingList = _uiState.value.monitorSources
+                for (src in snapshotSources) {
+                    val latest = workingList.firstOrNull { it.id == src.id } ?: continue
+                    val (updated, newCount) = monitorClient.checkSource(latest)
+                    totalNew += newCount
+                    if (updated.lastError != null) errorCount += 1
+                    val finalSource = if (_uiState.value.activeTab == MainTab.MONITOR) {
+                        updated.copy(unreadCount = 0)
+                    } else {
+                        updated
+                    }
+                    workingList = workingList.map { if (it.id == src.id) finalSource else it }
+                    _uiState.update {
+                        it.copy(
+                            monitorSources = workingList,
+                            monitorHasUnread = workingList.any { s -> s.unreadCount > 0 }
+                        )
+                    }
+                }
+                persistMonitorSources(workingList)
+
+                var desktopNote = ""
+                if (wanConnected) {
+                    val pcOk = refreshDesktopMonitorSync()
+                    if (pcOk) desktopNote = " · 已刷新电脑监控站"
+                }
+
+                val summaryNotice = when {
+                    snapshotSources.isEmpty() && wanConnected ->
+                        if (desktopNote.isNotEmpty()) "已同步电脑监控站" else "电脑监控站同步失败"
+                    errorCount > 0 ->
+                        "监测完成：新增 $totalNew 条，$errorCount 个来源拉取失败$desktopNote"
+                    totalNew > 0 ->
+                        "监测完成：共发现 $totalNew 条新动态$desktopNote"
+                    else ->
+                        "已检查 ${snapshotSources.size} 个本地来源，暂无新动态$desktopNote"
+                }
+                _uiState.update { it.copy(monitorNotice = summaryNotice) }
+            } finally {
+                _uiState.update { it.copy(monitorBusyId = null) }
+            }
+        }
+    }
+
+    fun refreshDesktopMonitor(silent: Boolean = false) {
+        if (_uiState.value.wanStatus != WanStatus.CONNECTED) {
+            if (!silent) {
+                _uiState.update { it.copy(desktopMonitorError = "请先连接到电脑配对码") }
+            }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(monitorBusyId = "desktop") }
+            try {
+                refreshDesktopMonitorSync()
+            } finally {
+                _uiState.update { it.copy(monitorBusyId = null) }
+            }
+        }
+    }
+
+    private suspend fun refreshDesktopMonitorSync(): Boolean {
+        return try {
+            val (status, body) = relay.requestRpc("GET", "/api/v1/monitor/view", timeoutMs = 15_000L)
+            if (status == 404) {
+                _uiState.update {
+                    it.copy(desktopMonitorError = "当前电脑端版本暂不支持同步监控站，请更新电脑端")
+                }
+                false
+            } else if (status != 200) {
+                _uiState.update {
+                    it.copy(desktopMonitorError = "读取电脑监控站失败（HTTP $status）")
+                }
+                false
+            } else {
+                val parsed = MonitorFeedParser.parseDesktopMonitorSnapshot(body, System.currentTimeMillis())
+                _uiState.update {
+                    it.copy(
+                        desktopMonitor = parsed,
+                        desktopMonitorError = null
+                    )
+                }
+                true
+            }
+        } catch (_: Exception) {
+            _uiState.update {
+                it.copy(desktopMonitorError = "拉取电脑监控站超时，请确认电脑端正在运行")
+            }
+            false
+        }
+    }
+
+    fun triggerDesktopMonitorCheck(id: String? = null) {
+        if (_uiState.value.wanStatus != WanStatus.CONNECTED) {
+            _uiState.update { it.copy(monitorNotice = "尚未连接电脑，无法触发电脑端监测") }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(monitorBusyId = "desktop_check") }
+            try {
+                val payload = buildJsonObject {
+                    if (!id.isNullOrBlank()) put("id", id)
+                }.toString()
+                val (status, body) = relay.requestRpc("POST", "/api/v1/monitor/check", payload, timeoutMs = 25_000L)
+                if (status != 200) {
+                    _uiState.update { it.copy(monitorNotice = "电脑端监测失败（$status）") }
+                    return@launch
+                }
+                val root = json.parseToJsonElement(body).jsonObject
+                val msg = root["message"]?.jsonPrimitive?.contentOrNull ?: "已完成电脑端监测"
+                val viewObj = root["view"]?.toString()
+                val parsed = viewObj?.let {
+                    runCatching { MonitorFeedParser.parseDesktopMonitorSnapshot(it, System.currentTimeMillis()) }.getOrNull()
+                }
+                _uiState.update {
+                    it.copy(
+                        desktopMonitor = parsed ?: it.desktopMonitor,
+                        desktopMonitorError = null,
+                        monitorNotice = "电脑端：$msg"
+                    )
+                }
+            } catch (_: Exception) {
+                _uiState.update { it.copy(monitorNotice = "请求电脑端监测超时，请稍后重试") }
+            } finally {
+                _uiState.update { it.copy(monitorBusyId = null) }
+            }
+        }
+    }
+
+    fun queryDesktopWechat(accountId: String) {
+        if (_uiState.value.wanStatus != WanStatus.CONNECTED) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(monitorBusyId = "wechat:$accountId") }
+            try {
+                val payload = buildJsonObject { put("id", accountId) }.toString()
+                val (status, body) = relay.requestRpc("POST", "/api/v1/monitor/wechat/query", payload, timeoutMs = 25_000L)
+                if (status != 200) {
+                    _uiState.update { it.copy(monitorNotice = "查询公众号失败（$status）") }
+                    return@launch
+                }
+                val root = json.parseToJsonElement(body).jsonObject
+                val msg = root["message"]?.jsonPrimitive?.contentOrNull ?: "已查询"
+                val viewObj = root["view"]?.toString()
+                val parsed = viewObj?.let {
+                    runCatching { MonitorFeedParser.parseDesktopMonitorSnapshot(it, System.currentTimeMillis()) }.getOrNull()
+                }
+                _uiState.update {
+                    it.copy(
+                        desktopMonitor = parsed ?: it.desktopMonitor,
+                        monitorNotice = msg
+                    )
+                }
+            } catch (_: Exception) {
+                _uiState.update { it.copy(monitorNotice = "查询公众号超时，请检查电脑端连接") }
+            } finally {
+                _uiState.update { it.copy(monitorBusyId = null) }
+            }
+        }
+    }
+
+    fun markDesktopPullRead(feedId: String, link: String, time: Long) {
+        if (_uiState.value.wanStatus != WanStatus.CONNECTED) return
+        viewModelScope.launch {
+            try {
+                val payload = buildJsonObject {
+                    put("id", feedId)
+                    put("link", link)
+                    put("time", time)
+                }.toString()
+                val (status, body) = relay.requestRpc("POST", "/api/v1/monitor/pull/read", payload, timeoutMs = 12_000L)
+                if (status == 200) {
+                    val root = json.parseToJsonElement(body).jsonObject
+                    val viewObj = root["view"]?.toString()
+                    val parsed = viewObj?.let {
+                        runCatching { MonitorFeedParser.parseDesktopMonitorSnapshot(it, System.currentTimeMillis()) }.getOrNull()
+                    }
+                    if (parsed != null) {
+                        _uiState.update { it.copy(desktopMonitor = parsed) }
+                    }
+                }
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    private fun persistMonitorSources(sources: List<MonitorSource>) {
+        viewModelScope.launch {
+            store.saveMonitorSources(sources)
+        }
     }
 
     fun setWeekViewMode(mode: WeekViewMode) {
@@ -423,10 +1001,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private fun currentAnchorPlanetKeyAndTitle(state: MainUiState): Pair<String?, String?> {
         val nowMs = System.currentTimeMillis()
         val dayStart = NebulaOrbitMath.dayStartMillis(state.selectedDayOffset)
+        val isToday = state.selectedDayOffset == 0
         val sources = activePlanetSources(state, dayStart)
-        val models = NebulaOrbitMath.buildPlanets(sources, dayStart, nowMs, state.selectedDayOffset == 0)
-        val key = state.focusedPlanetKey ?: NebulaOrbitMath.anchorPlanetKey(models)
-        val title = models.firstOrNull { it.key == key }?.title
+        val models = NebulaOrbitMath.buildPlanets(sources, dayStart, nowMs, isToday)
+        val activeModels = NebulaOrbitMath.planetTimeline(models, nowMs, isToday).first
+        val key = state.focusedPlanetKey?.takeIf { fk -> activeModels.any { it.key == fk } }
+            ?: NebulaOrbitMath.anchorPlanetKey(activeModels)
+        val title = activeModels.firstOrNull { it.key == key }?.title
         return key to title
     }
 
@@ -541,14 +1122,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
             is NebulaIntent.Satellite -> {
                 val (anchorKey, anchorTitle) = currentAnchorPlanetKeyAndTitle(state)
-                val targetKey = anchorKey ?: "pending"
+                if (anchorKey == null) {
+                    showNebulaToast("当前轨道暂无可用行星，请先添加日程或切换到有行星的日期", isWarn = true)
+                    return
+                }
                 val newSat = SatelliteItem(
                     id = "sat_${UUID.randomUUID().toString().take(8)}",
                     title = intent.title,
-                    planetKey = targetKey,
+                    planetKey = anchorKey,
                     createdAt = nowMs,
-                    sample = state.demoSandbox != null
+                    sample = state.demoSandbox != null,
+                    deadlineAt = intent.deadlineAt
                 )
+                val dlSuffix = intent.deadlineAt?.let { "（截止 ${NebulaOrbitMath.formatHourMinute(it)}）" } ?: ""
                 if (state.demoSandbox != null) {
                     _uiState.update {
                         it.copy(
@@ -558,8 +1144,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         )
                     }
                     showNebulaToast(
-                        if (!anchorTitle.isNullOrBlank()) "演示卫星「${intent.title}」开始绕「$anchorTitle」转"
-                        else "已记下「${intent.title}」"
+                        if (!anchorTitle.isNullOrBlank()) "演示卫星「${intent.title}」开始绕「$anchorTitle」转$dlSuffix"
+                        else "已记下「${intent.title}」$dlSuffix"
                     )
                 } else {
                     _uiState.update {
@@ -571,8 +1157,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     }
                     persistCurrent()
                     showNebulaToast(
-                        if (!anchorTitle.isNullOrBlank()) "新卫星「${intent.title}」开始绕「$anchorTitle」转"
-                        else "已记下「${intent.title}」"
+                        if (!anchorTitle.isNullOrBlank()) "新卫星「${intent.title}」开始绕「$anchorTitle」转$dlSuffix"
+                        else "已记下「${intent.title}」$dlSuffix"
                     )
                 }
             }
@@ -585,7 +1171,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         startAt = intent.startAt,
                         endAt = intent.endAt,
                         category = intent.category,
-                        sample = true
+                        sample = true,
+                        allowExpiry = true
                     )
                     val newSats = intent.satellites.mapIndexed { idx, sTitle ->
                         SatelliteItem("demo_sat_${nowMs}_$idx", sTitle, key, nowMs, sample = true)
@@ -670,7 +1257,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun addSatelliteToPlanet(rawTitle: String, planetKey: String) {
+    fun addSatelliteToPlanet(rawTitle: String, planetKey: String, deadlineAt: Long? = null) {
         val title = rawTitle.trim().take(40)
         if (title.isEmpty()) return
         val nowMs = System.currentTimeMillis()
@@ -680,7 +1267,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             title = title,
             planetKey = planetKey,
             createdAt = nowMs,
-            sample = state.demoSandbox != null
+            sample = state.demoSandbox != null,
+            deadlineAt = deadlineAt
         )
         if (state.demoSandbox != null) {
             _uiState.update {
@@ -690,6 +1278,65 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update { it.copy(satellites = it.satellites + newSat) }
             persistCurrent()
         }
+    }
+
+    fun updateSatelliteDeadline(id: String, deadlineAt: Long?) {
+        val state = _uiState.value
+        if (state.demoSandbox != null) {
+            val target = state.demoSandbox.satellites.firstOrNull { it.id == id && it.doneAt == null && it.absorbedAt == null } ?: return
+            _uiState.update {
+                it.copy(
+                    demoSandbox = it.demoSandbox?.copy(
+                        satellites = it.demoSandbox.satellites.map { s ->
+                            if (s.id == id) s.copy(deadlineAt = deadlineAt) else s
+                        }
+                    )
+                )
+            }
+            showNebulaToast(
+                if (deadlineAt != null) "演示卫星「${target.title}」截止设为 ${NebulaOrbitMath.formatHourMinute(deadlineAt)}"
+                else "演示卫星「${target.title}」已改为跟随行星截止"
+            )
+            return
+        }
+        val target = state.satellites.firstOrNull { it.id == id && it.doneAt == null && it.absorbedAt == null } ?: return
+        _uiState.update {
+            it.copy(
+                satellites = it.satellites.map { s -> if (s.id == id) s.copy(deadlineAt = deadlineAt) else s }
+            )
+        }
+        persistCurrent()
+        showNebulaToast(
+            if (deadlineAt != null) "卫星「${target.title}」截止设为 ${NebulaOrbitMath.formatHourMinute(deadlineAt)}"
+            else "卫星「${target.title}」已改为跟随行星截止"
+        )
+    }
+
+    fun markSatelliteAbsorbed(id: String) {
+        val nowMs = System.currentTimeMillis()
+        val state = _uiState.value
+        if (state.demoSandbox != null) {
+            val target = state.demoSandbox.satellites.firstOrNull { it.id == id && it.doneAt == null && it.absorbedAt == null } ?: return
+            _uiState.update {
+                it.copy(
+                    demoSandbox = it.demoSandbox?.copy(
+                        satellites = it.demoSandbox.satellites.map { s ->
+                            if (s.id == id) s.copy(absorbedAt = nowMs) else s
+                        }
+                    )
+                )
+            }
+            showNebulaToast("卫星「${target.title}」已到截止时间，被黑洞吸收")
+            return
+        }
+        val target = state.satellites.firstOrNull { it.id == id && it.doneAt == null && it.absorbedAt == null } ?: return
+        _uiState.update {
+            it.copy(
+                satellites = it.satellites.map { s -> if (s.id == id) s.copy(absorbedAt = nowMs) else s }
+            )
+        }
+        persistCurrent()
+        showNebulaToast("卫星「${target.title}」已到截止时间，被黑洞吸收")
     }
 
     fun requestCompleteSatelliteOnCanvas(id: String) {
@@ -844,19 +1491,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun dropAsteroidToOrbit(asteroidId: String, startAtMs: Long) {
         val state = _uiState.value
+        val nowMs = System.currentTimeMillis()
         val dayStart = NebulaOrbitMath.dayStartMillis(state.selectedDayOffset)
-        val durationMin = if (state.demoSandbox != null) {
+        val isToday = state.selectedDayOffset == 0
+        if (state.demoSandbox != null) {
             val ast = state.demoSandbox.asteroids.firstOrNull { it.id == asteroidId && it.doneAt == null } ?: return
             val mins = (ast.estimatedMinutes ?: 30).coerceIn(15, 180)
-            val endAt = startAtMs + mins * NebulaOrbitMath.MINUTE_MS
+            val slot = NebulaOrbitMath.resolveOrbitDropSlot(startAtMs, mins, dayStart, nowMs, isToday)
             val key = "demo:drop:${UUID.randomUUID().toString().take(8)}"
             val newPlanet = PlanetSource(
                 key = key,
                 title = ast.title,
-                startAt = startAtMs,
-                endAt = endAt,
+                startAt = slot.startAt,
+                endAt = slot.endAt,
                 category = ast.category,
-                sample = true
+                sample = true,
+                allowExpiry = true
             )
             _uiState.update {
                 it.copy(
@@ -867,22 +1517,26 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 )
             }
-            showNebulaToast("已将「${ast.title}」排入 ${NebulaOrbitMath.formatHourMinute(startAtMs)}")
+            val msg = if (slot.adjustedFromPast) {
+                "已将「${ast.title}」顺延入轨至 ${NebulaOrbitMath.formatHourMinute(slot.startAt)}（原时段已过）"
+            } else {
+                "已将「${ast.title}」排入 ${NebulaOrbitMath.formatHourMinute(slot.startAt)}"
+            }
+            showNebulaToast(msg)
             return
-        } else {
-            val ast = state.asteroids.firstOrNull { it.id == asteroidId && it.doneAt == null } ?: return
-            (ast.estimatedMinutes ?: 30).coerceIn(15, 180)
         }
 
         val ast = state.asteroids.firstOrNull { it.id == asteroidId && it.doneAt == null } ?: return
-        val startMin = ((startAtMs - dayStart) / NebulaOrbitMath.MINUTE_MS).toInt().coerceIn(0, 23 * 60 + 45)
-        val endMin = min(23 * 60 + 55, startMin + durationMin)
+        val durationMin = (ast.estimatedMinutes ?: 30).coerceIn(15, 180)
+        val slot = NebulaOrbitMath.resolveOrbitDropSlot(startAtMs, durationMin, dayStart, nowMs, isToday)
+        val startMin = ((slot.startAt - dayStart) / NebulaOrbitMath.MINUTE_MS).toInt().coerceIn(0, 23 * 60 + 59)
+        val endMin = max(startMin + 15, ((slot.endAt - dayStart) / NebulaOrbitMath.MINUTE_MS).toInt())
         val evtId = "evt-${UUID.randomUUID().toString().take(8)}"
         val newEvt = ScheduleItem(
             id = evtId,
             title = ast.title,
             startMinute = startMin,
-            endMinute = max(startMin + 15, endMin),
+            endMinute = endMin,
             location = "星轨入轨",
             tag = ast.category.label,
             status = if (state.selectedDayOffset < 0) EventStatus.ENDED else EventStatus.UPCOMING,
@@ -899,48 +1553,61 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
         persistCurrent()
-        showNebulaToast("已将「${ast.title}」入轨至 ${ScheduleItem.formatMinute(startMin)}")
+        val msg = if (slot.adjustedFromPast) {
+            "已将「${ast.title}」顺延入轨至 ${NebulaOrbitMath.formatHourMinute(slot.startAt)}（原时段已过）"
+        } else {
+            "已将「${ast.title}」入轨至 ${NebulaOrbitMath.formatHourMinute(slot.startAt)}"
+        }
+        showNebulaToast(msg)
     }
 
     fun dropAsteroidToPlanet(asteroidId: String, planetKey: String) {
         val state = _uiState.value
         val nowMs = System.currentTimeMillis()
         val dayStart = NebulaOrbitMath.dayStartMillis(state.selectedDayOffset)
-        val planetTitle = activePlanetSources(state, dayStart).firstOrNull { it.key == planetKey }?.title
+        val isToday = state.selectedDayOffset == 0
+        val sources = activePlanetSources(state, dayStart)
+        val models = NebulaOrbitMath.buildPlanets(sources, dayStart, nowMs, isToday)
+        val activePlanets = NebulaOrbitMath.planetTimeline(models, nowMs, isToday).first
+        val targetPlanet = activePlanets.firstOrNull { it.key == planetKey }
+        if (targetPlanet == null) {
+            showNebulaToast("目标行星已到期被黑洞吸收，小行星已保留", isWarn = true)
+            return
+        }
 
         if (state.demoSandbox != null) {
             val ast = state.demoSandbox.asteroids.firstOrNull { it.id == asteroidId && it.doneAt == null } ?: return
             val sat = SatelliteItem("demo_sat_${UUID.randomUUID().toString().take(8)}", ast.title, planetKey, nowMs, sample = true)
+            val seq = nextSignalSeq()
             _uiState.update {
                 it.copy(
+                    beltOpen = false,
                     selectedAsteroidId = null,
                     demoSandbox = it.demoSandbox?.copy(
                         asteroids = it.demoSandbox.asteroids.filterNot { a -> a.id == asteroidId },
                         satellites = it.demoSandbox.satellites + sat
-                    )
+                    ),
+                    sceneSignal = NebulaSceneSignal.CaptureAsteroidToPlanet(seq, asteroidId, planetKey)
                 )
             }
-            showNebulaToast(
-                if (!planetTitle.isNullOrBlank()) "「${ast.title}」已捕获为「$planetTitle」的卫星"
-                else "已转为「${ast.title}」卫星"
-            )
+            showNebulaToast("「${ast.title}」已成为「${targetPlanet.title}」的卫星")
             return
         }
 
         val ast = state.asteroids.firstOrNull { it.id == asteroidId && it.doneAt == null } ?: return
         val sat = SatelliteItem("sat_${UUID.randomUUID().toString().take(8)}", ast.title, planetKey, nowMs)
+        val seq = nextSignalSeq()
         _uiState.update {
             it.copy(
+                beltOpen = false,
                 selectedAsteroidId = null,
                 asteroids = it.asteroids.filterNot { a -> a.id == asteroidId },
-                satellites = it.satellites + sat
+                satellites = it.satellites + sat,
+                sceneSignal = NebulaSceneSignal.CaptureAsteroidToPlanet(seq, asteroidId, planetKey)
             )
         }
         persistCurrent()
-        showNebulaToast(
-            if (!planetTitle.isNullOrBlank()) "「${ast.title}」已捕获为「$planetTitle」的卫星"
-            else "已转为「${ast.title}」卫星"
-        )
+        showNebulaToast("「${ast.title}」已成为「${targetPlanet.title}」的卫星")
     }
 
     fun runAutoSchedule(targetIds: List<String>? = null) {
@@ -984,7 +1651,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     startAt = slot.startAt,
                     endAt = slot.endAt,
                     category = cat,
-                    sample = true
+                    sample = true,
+                    allowExpiry = true
                 )
             }
             _uiState.update {
@@ -1443,7 +2111,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun persistCurrent() {
         val s = _uiState.value
-        viewModelScope.launch {
+        persistJob = viewModelScope.launch {
             store.save(
                 PersistedScheduleState(
                     events = s.events,
@@ -1457,7 +2125,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     asteroids = s.asteroids,
                     categoryOverrides = s.categoryOverrides,
                     nebulaSeeded = true
-                )
+                ), s.captures
             )
         }
     }

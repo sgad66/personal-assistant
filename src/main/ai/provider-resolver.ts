@@ -5,6 +5,7 @@ import { parsedCandidateSchema, parseResultSchema } from '@shared/schemas'
 import { asksAboutAppearance, DEFAULT_IMAGE_PROMPT, parseImageInput } from '@shared/parse/image'
 import type { AiChannelKind, PresetCatalog, PresetId } from '@shared/ai/preset-catalog'
 import { findPreset, supportsChannel } from '@shared/ai/preset-catalog'
+import { apiBaseUrl, keyId } from '@shared/ai/endpoint-guard'
 import type { AiAccessConfig, AiFailureClass, ChannelBinding } from '@shared/ai/access-config'
 import type { ChannelSourceTrace, DeliveryReview, GoalPlanInput } from '@shared/ipc-contracts'
 import {
@@ -448,29 +449,30 @@ function resolveChannel(
       provider
     }
   }
-  if (!binding.endpoint.startsWith('https://')) {
+  const baseUrl = apiBaseUrl(binding.endpoint)
+  if (!baseUrl) {
     return { kind: 'invalid_endpoint', code: 'E_AI_ENDPOINT_INVALID', presetId: binding.presetId }
   }
   const entry = findPreset(binding.presetId, deps.catalog)
-  if (entry && binding.presetId !== 'custom' && !supportsChannel(entry, channel)) {
+  if (!entry || !supportsChannel(entry, channel)) {
     return {
       kind: 'unsupported',
       code: channel === 'asr' ? 'E_ASR_UNSUPPORTED' : 'E_OCR_UNSUPPORTED',
       presetId: binding.presetId,
-      presetName: entry.displayName
+      presetName: entry?.displayName ?? binding.presetId
     }
   }
   if (!binding.enabled) {
     return { kind: 'disabled', code: 'E_AI_CHANNEL_DISABLED', presetId: binding.presetId }
   }
-  const keyRecord = config.keys.find((key) => key.presetId === binding.presetId)
+  const keyRecord = config.keys.find((key) => keyId(key.presetId, key.origin) === keyId(binding.presetId, baseUrl))
   const secret = keyRecord ? deps.vault.open(keyRecord) : undefined
   if (!secret) {
     return { kind: 'not_configured', code: 'E_AI_PROVIDER_NOT_CONFIGURED', presetId: binding.presetId }
   }
 
   const providerConfig: ProviderConfig = {
-    baseUrl: binding.endpoint,
+    baseUrl,
     apiKey: secret,
     model: binding.model,
     visionModel: binding.model,

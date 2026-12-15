@@ -5,16 +5,33 @@ plugins {
     id("org.jetbrains.kotlin.plugin.serialization")
 }
 
+// Compile the desktop schedule parser from the same checkout into a network-free asset.
+val repoRoot = rootDir.resolve("../..").canonicalFile
+val captureAssets = layout.buildDirectory.dir("generated/captureAssets")
+val bundleCapture by tasks.registering(Exec::class) {
+    workingDir(repoRoot)
+    inputs.dir(repoRoot.resolve("src/shared"))
+    inputs.files(repoRoot.resolve("package-lock.json"), repoRoot.resolve("tsconfig.base.json"))
+    val output = captureAssets.get().file("capture.js").asFile
+    outputs.file(output)
+    commandLine("node", "node_modules/esbuild/bin/esbuild", "src/shared/parse/capture.ts",
+        "--bundle", "--minify", "--tsconfig=tsconfig.base.json", "--target=chrome90",
+        "--global-name=Shiyu", "--outfile=$output")
+}
+tasks.named("preBuild").configure { dependsOn(bundleCapture) }
+
 android {
     namespace = "com.personalassistant.mobile"
     compileSdk = 35
+    sourceSets["main"].assets.srcDir(captureAssets)
 
     defaultConfig {
         applicationId = "com.personalassistant.mobile"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.1.0"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     buildTypes {
@@ -63,4 +80,6 @@ dependencies {
     implementation("com.google.mlkit:text-recognition-chinese:16.0.1")
 
     testImplementation("junit:junit:4.13.2")
+    androidTestImplementation("androidx.test.ext:junit:1.1.5")
+    androidTestImplementation("androidx.test:runner:1.5.2")
 }

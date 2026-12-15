@@ -12,6 +12,8 @@ export default defineConfig({
       }
     },
     build: {
+      // Frameless data: documents have no base URL for relative image paths.
+      assetsInlineLimit: file => /[\\/]shared[\\/]ui[\\/]scenes[\\/]/.test(file) ? true : undefined,
       rollupOptions: {
         input: {
           index: resolve('src/main/index.ts'),

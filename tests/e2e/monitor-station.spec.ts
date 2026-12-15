@@ -88,7 +88,7 @@ test('监控站 · 三主题、四类本地搜索、切换保留草稿和就地�
       await page.setViewportSize({ width: 1536, height: 1024 })
       await page.reload()
       await expect(page).toHaveURL(/^file:.*index\.html/)
-      await expect(page).toHaveTitle('AI 日程助手')
+      await expect(page).toHaveTitle('时屿')
       await expect(page.locator('html')).toHaveAttribute('data-ui-theme', theme)
       await open()
       await expect(station.locator('.station-grid > section:visible')).toHaveCount(4)

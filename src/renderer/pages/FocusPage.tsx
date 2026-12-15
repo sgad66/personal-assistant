@@ -247,7 +247,8 @@ export default function FocusPage({ onExit }: { readonly onExit: () => void }): 
   }
 
   return (
-    <main ref={workspace} tabIndex={-1} className="focus-workspace" data-style={style} onClickCapture={animateButtonIcon}
+    <main ref={workspace} tabIndex={-1} className="focus-workspace" data-style={style}
+      onPointerDownCapture={animateButtonIcon} onClickCapture={animateButtonIcon}
       data-phase={timer?.phase ?? 'preview'} onKeyDown={(event) => {
       if (event.key !== 'Escape' || event.nativeEvent.isComposing || (event.target as Element).closest('dialog') || confirm.current?.open) return
       event.preventDefault()
@@ -437,7 +438,7 @@ export function FloatingFocusTimer(): React.ReactElement {
     }
   }
   return (
-    <main className="focus-float" onClickCapture={animateButtonIcon}>
+    <main className="focus-float" onPointerDownCapture={animateButtonIcon} onClickCapture={animateButtonIcon}>
       <PageHelp topic="float" placement="corner"/>
       {timer && !scene.plain && <img className="focus-float-art" alt="" style={{ opacity: scene.brightness / 100 }}
         src={catalog[style][scene.activeScene ?? matchScene(timer.task)].image} />}

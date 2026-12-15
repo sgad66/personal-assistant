@@ -107,11 +107,13 @@ describe('检测器行为', () => {
     expect(probe.probeNpm({ version: '10.9.8' }).result).toBe('pass')
   })
 
-  it('findNpmCommand 依次查找同级目录、便携版目录与 PATH', () => {
+  it.each([false, true])('findNpmCommand 依次查找同级目录、便携版目录与 PATH（自定义共享目录 %s）', (shared) => {
     const root = mkdtempSync(path.join(tmpdir(), 'launcher-find-npm-'))
     try {
+      const portableRoot = path.join(root, shared ? 'shared' : '.launcher')
+      const env = shared ? { PA_SHARED_DIR: portableRoot } : {}
       const siblingDir = path.join(root, 'sys-node')
-      const portableDir = path.join(root, '.launcher', 'runtime', 'node')
+      const portableDir = path.join(portableRoot, 'runtime', 'node')
       mkdirSync(siblingDir, { recursive: true })
       mkdirSync(portableDir, { recursive: true })
 
@@ -122,18 +124,22 @@ describe('检测器行为', () => {
 
       const fromSibling = probe.findNpmCommand({
         root,
+        env,
         execPath: path.join(siblingDir, 'node.exe')
       })
       expect(fromSibling).toEqual({ command: siblingNpm, dir: siblingDir })
 
       const fromPortable = probe.findNpmCommand({
         root,
+        env,
         execPath: path.join(root, 'other', 'node.exe')
       })
       expect(fromPortable).toEqual({ command: portableNpm, dir: portableDir })
 
+      const missingEnv = shared ? { PA_SHARED_DIR: path.join(root, 'missing-shared') } : {}
       const fromWhere = probe.findNpmCommand({
         root: path.join(root, 'missing-root'),
+        env: missingEnv,
         execPath: path.join(root, 'missing', 'node.exe'),
         where: (name: string) =>
           name === 'npm.cmd' ? 'C:\\First Path\\npm.cmd\r\nC:\\Second\\npm.cmd\r\n' : ''
@@ -142,6 +148,7 @@ describe('检测器行为', () => {
 
       const missing = probe.findNpmCommand({
         root: path.join(root, 'missing-root'),
+        env: missingEnv,
         execPath: path.join(root, 'missing', 'node.exe'),
         where: () => ''
       })

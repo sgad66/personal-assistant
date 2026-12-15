@@ -21,11 +21,13 @@ import type {
   WeekQuery
 } from '@shared/ipc-contracts'
 import { CONTRACT_VERSION, IPC_CHANNELS } from '@shared/ipc-contracts'
+import { effectiveChannels } from '@shared/ai/access-config'
 import {
   LIMITS,
   aiAccessConfigInputSchema,
   aiConfigSchema,
   aiConnectionTestRequestSchema,
+  aiListModelsRequestSchema,
   careKindSchema,
   careSettingsPatchSchema,
   conversationIdSchema,
@@ -178,16 +180,7 @@ export function registerIpcHandlers(ctx: AppContext, mainContents?: () => Electr
       aiConfigured: ctx.aiStatus() !== 'local',
       aiStatus: ctx.aiStatus(),
       privacySandbox: view.privacySandbox !== false,
-      aiChannelStates: {
-        text: view.channels.text.availability,
-        vision: view.channels.vision.availability,
-        asr: view.channels.asr.availability
-      },
-      aiBindings: {
-        text: { presetId: view.channels.text.presetId, endpoint: view.channels.text.endpoint },
-        vision: { presetId: view.channels.vision.presetId, endpoint: view.channels.vision.endpoint },
-        asr: { presetId: view.channels.asr.presetId, endpoint: view.channels.asr.endpoint }
-      }
+      ...effectiveChannels(view)
     }
   })
 
@@ -508,6 +501,12 @@ export function registerIpcHandlers(ctx: AppContext, mainContents?: () => Electr
     const parsed = aiConnectionTestRequestSchema.safeParse(request)
     if (!parsed.success) throwWith('AI 连接测试参数有误')
     return ctx.testAiConnection(parsed.data)
+  })
+
+  ipcMain.handle(IPC_CHANNELS.aiListModels, (_event, request: unknown) => {
+    const parsed = aiListModelsRequestSchema.safeParse(request)
+    if (!parsed.success) throwWith('模型列表参数有误')
+    return ctx.aiConfig.listModels(parsed.data)
   })
 
   ipcMain.handle(IPC_CHANNELS.extractDocument, (_event, format: unknown, bytes: unknown) => {

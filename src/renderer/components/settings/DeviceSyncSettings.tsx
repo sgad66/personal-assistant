@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react'
+import { UI_TEXT } from '@shared/message-catalog'
 import type { SyncPairingChallengeView, SyncStateView } from '@shared/ipc-contracts'
 import { formatDateLabel, formatTime } from '@shared/time-kit'
 import Toggle from './Toggle'
@@ -196,7 +197,7 @@ export default function DeviceSyncSettings(): React.ReactElement {
             <div className="settings-row">
               <div className="settings-row-copy">
                 <strong>添加手机</strong>
-                <p>在安卓端打开「AI 日程助手」扫描二维码，或输入 6 位配对码。</p>
+                <p>在安卓端打开「{UI_TEXT.appName}」扫描二维码，或输入 6 位配对码。</p>
               </div>
               <button
                 type="button"

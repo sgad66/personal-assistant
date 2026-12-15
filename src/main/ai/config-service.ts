@@ -4,7 +4,8 @@ import type {
   AiConfigLoadOutcome,
   AiConfigSaveOutcome,
   AiConnectionTestRequest,
-  AiConnectionTestResult
+  AiConnectionTestResult,
+  AiModelListResult
 } from '@shared/ipc-contracts'
 import { CONTRACT_VERSION } from '@shared/ipc-contracts'
 import {
@@ -12,6 +13,7 @@ import {
   configFromV1Input,
   deriveAvailability,
   deriveStatus,
+  effectiveChannels,
   isV1Input,
   projectView,
   validateChannels,
@@ -22,12 +24,14 @@ import {
   type AiConfigWarning,
   type AiFailureClass,
   type ChannelAvailability,
-  type ChannelBinding,
-  type PresetKeyRecord
+  type ChannelBinding
 } from '@shared/ai/access-config'
 import { AI_CHANNELS, findPreset, supportsChannel, type AiChannelKind, type PresetId } from '@shared/ai/preset-catalog'
 import type { PresetCatalog } from '@shared/ai/preset-catalog'
-import { mapFailure } from '@shared/ai/failure'
+import { disabled, invalidEndpoint, mapFailure, notConfigured, unsupported, type AiErrorDto } from '@shared/ai/failure'
+import { apiBaseUrl, apiOrigin, keyId } from '@shared/ai/endpoint-guard'
+import type { ProviderConfig } from '../providers/types'
+import { fetchModelList, probeModel } from './connection-test'
 import { messageKeyOf } from '@shared/error-catalog'
 import type { Logger } from '../observability/logger'
 import type { AiFailureDiagnosticsSink } from '../observability/ai-diagnostics'
@@ -58,7 +62,7 @@ export class AiConfigService {
 
   initialize(): AiConfigLoadOutcome {
     const outcome = this.load()
-    const access = resolveAccess(outcome.view ? this.deps.store.current() : this.deps.store.current(), 1, {
+    const access = resolveAccess(this.deps.store.current(), 1, {
       catalog: this.deps.catalog,
       vault: this.deps.vault,
       logger: this.deps.logger,
@@ -98,75 +102,64 @@ export class AiConfigService {
     const input: AiAccessConfigInput = isV1Input(raw)
       ? configFromV1Input(raw as AiConfigInput)
       : (raw as AiAccessConfigInput)
-    const keyMap = new Map(current.keys.map((key) => [key.presetId, key]))
-    const pendingSecrets = new Map<PresetId, string>()
-    const cleared = new Set<PresetId>()
-    for (const op of input.keyOps ?? []) {
-      if (op.op === 'set' && op.secret.trim().length > 0) pendingSecrets.set(op.presetId, op.secret.trim())
-      if (op.op === 'clear') cleared.add(op.presetId)
+    const keys = new Map(current.keys.map(key => [keyId(key.presetId, key.origin), key]))
+    const pending = new Map<string, { presetId: PresetId; origin: string; secret: string }>()
+    for (const op of input.keyOps) {
+      if (op.op === 'keep') continue
+      // Older callers send one operation per provider. Resolve it only for a unique target.
+      const targets = new Set(Object.values(input.channels)
+        .filter(b => b.enabled && b.mode === 'ai' && b.presetId === op.presetId)
+        .map(b => apiOrigin(b.endpoint)).filter(Boolean))
+      const origin = op.origin ?? (targets.size === 1 ? [...targets][0] : apiOrigin(findPreset(op.presetId)?.endpoint ?? ''))
+      if (!origin) continue
+      const id = keyId(op.presetId, origin)
+      if (op.op === 'clear') keys.delete(id)
+      else if (op.secret.trim()) pending.set(id, { presetId: op.presetId, origin, secret: op.secret.trim() })
     }
-    const hasKey = (presetId: PresetId): boolean => {
-      if (cleared.has(presetId)) return false
-      if (pendingSecrets.has(presetId)) return true
-      const record = keyMap.get(presetId)
-      if (!record) return false
-      return this.deps.vault.open(record) !== undefined
+    const hasKey = (presetId: PresetId, endpoint: string): boolean => {
+      const id = keyId(presetId, endpoint)
+      const record = keys.get(id)
+      return pending.has(id) || Boolean(record && this.deps.vault.open(record))
     }
-
     const issues = validateChannels(input, this.deps.catalog, hasKey)
-    if (issues.length > 0) {
-      const first = issues[0]
-      return {
-        ok: false,
-        issues,
-        error: first
-          ? {
-              code: first.code,
-              messageKey: first.messageKey,
-              retryable: false,
-              actions: ['open_settings']
-            }
-          : undefined
-      }
+    if (issues.length) {
+      const first = issues[0]!
+      return { ok: false, issues, error: { code: first.code, messageKey: first.messageKey, retryable: false, actions: ['open_settings'] } }
     }
 
-    const entries = new Map(this.deps.catalog.entries.map((entry) => [entry.presetId, entry]))
-    const nextKeys: PresetKeyRecord[] = current.keys
-      .filter((key) => !cleared.has(key.presetId))
-      .map((key) => ({ ...key }))
-    for (const [presetId, secret] of pendingSecrets) {
+    const entries = new Map(this.deps.catalog.entries.map(entry => [entry.presetId, entry]))
+    for (const [id, { presetId, origin, secret }] of pending) {
       const sealed = this.deps.vault.seal(presetId, secret)
-      const record: PresetKeyRecord = {
-        presetId,
-        keyMask: sealed.masked,
-        sealed: sealed.sealed,
-        vault: sealed.vault,
-        updatedAt: sealed.updatedAt
-      }
-      const index = nextKeys.findIndex((key) => key.presetId === presetId)
-      if (index >= 0) nextKeys[index] = record
-      else nextKeys.push(record)
+      keys.set(id, {
+        ...keys.get(id), presetId, origin, keyMask: sealed.masked,
+        sealed: sealed.sealed, vault: sealed.vault, updatedAt: sealed.updatedAt
+      })
     }
 
     const channels = {} as Record<AiChannelKind, ChannelBinding>
     for (const channel of AI_CHANNELS) {
       const binding = input.channels[channel]
-      const availability: ChannelAvailability = deriveAvailability(
-        { ...binding, channel },
-        entries.get(binding.presetId),
-        hasKey(binding.presetId),
-        entries
+      const { presetId, source } = binding
+      const endpoint = apiBaseUrl(binding.endpoint) ?? binding.endpoint.trim()
+      const model = binding.model.trim()
+      const availability = deriveAvailability(
+        { ...binding, channel, endpoint, model }, entries.get(presetId), hasKey(presetId, endpoint), entries
       )
-      channels[channel] = { ...binding, channel, availability }
+      channels[channel] = { ...binding, channel, endpoint, model, availability }
+      const id = keyId(presetId, endpoint)
+      const key = keys.get(id)
+      if (key && binding.mode === 'ai' && binding.enabled) {
+        keys.set(id, { ...key, profiles: { ...key.profiles, [channel]: { endpoint, model, source } } })
+      }
     }
-    const status: AccessStatus = deriveStatus(input.channels, entries, hasKey)
+    const status = deriveStatus(channels, entries, hasKey)
     const timeoutPrefs = input.timeouts !== undefined
       ? { relaxed: input.timeouts.relaxed === true }
       : current.timeouts
     const next: AiAccessConfig = {
       version: CONFIG_VERSION,
       channels,
-      keys: nextKeys,
+      keys: [...keys.values()],
       status,
       lastSavedAt: this.deps.clock(),
       ...(input.solution ? { solution: input.solution } : {}),
@@ -214,74 +207,51 @@ export class AiConfigService {
       ...(this.deps.localAi ? { localAi: this.deps.localAi } : {})
     })
     this.deps.registry.publish(access)
+    this.warnings = []
+    const view = this.project(next)
     this.deps.emit({
       revision: this.deps.registry.current().revision,
       privacySandbox: next.privacySandbox !== false,
       status,
-      channelStates: this.channelStatesOf(this.project(next))
+      channelStates: effectiveChannels(view).aiChannelStates
     })
-    this.warnings = []
-    return { ok: true, view: this.project(next) }
+    return { ok: true, view }
+  }
+
+  private connection(request: AiConnectionTestRequest, listing = false): ProviderConfig | AiErrorDto {
+    const { binding, channel } = request
+    const baseUrl = apiBaseUrl(binding.endpoint)
+    if (!baseUrl) return invalidEndpoint()
+    const entry = findPreset(binding.presetId, this.deps.catalog)
+    if (!entry || !supportsChannel(entry, channel)) {
+      return channel === 'text' ? mapFailure({ category: 'modelUnavailable' }, channel) : unsupported(channel)
+    }
+    if (!binding.enabled || binding.mode !== 'ai') return disabled(channel)
+    const model = binding.model.trim()
+    if (!listing && !model) {
+      return { code: 'E_VALIDATION_FAILED', messageKey: messageKeyOf('E_VALIDATION_FAILED'), retryable: false }
+    }
+    const id = keyId(binding.presetId, baseUrl)
+    const stored = this.deps.store.current().keys.find(key => keyId(key.presetId, key.origin) === id)
+    const publicCatalog = listing && binding.presetId === 'openrouter' && baseUrl === entry.endpoint
+    const secret = publicCatalog ? '' : request.secret?.trim() ?? (stored && this.deps.vault.open(stored))
+    if (!secret && !publicCatalog) return notConfigured(channel)
+    return { baseUrl, apiKey: secret ?? '', model, visionModel: model, asrModel: model, presetId: binding.presetId }
+  }
+
+  async listModels(request: AiConnectionTestRequest): Promise<AiModelListResult> {
+    const config = this.connection(request, true)
+    if ('code' in config) return { ok: false, error: config }
+    return fetchModelList(config, request.channel)
   }
 
   async testConnection(request: AiConnectionTestRequest): Promise<AiConnectionTestResult> {
     const started = this.deps.clock()
     const channel = request.channel
-    const binding = request.binding
-    if (binding.mode === 'local') {
-      return { channel, resultStatus: 'success', durationMs: 0 }
-    }
-    if (!binding.endpoint.startsWith('https://')) {
-      return {
-        channel,
-        resultStatus: 'failure',
-        error: { code: 'E_AI_ENDPOINT_INVALID', messageKey: messageKeyOf('E_AI_ENDPOINT_INVALID'), retryable: false },
-        durationMs: this.deps.clock() - started
-      }
-    }
-    const entry = findPreset(binding.presetId, this.deps.catalog)
-    if (entry && binding.presetId !== 'custom' && !supportsChannel(entry, channel)) {
-      const code = channel === 'asr' ? 'E_ASR_UNSUPPORTED' : 'E_OCR_UNSUPPORTED'
-      return {
-        channel,
-        resultStatus: 'failure',
-        error: { code, messageKey: messageKeyOf(code), retryable: false },
-        durationMs: this.deps.clock() - started
-      }
-    }
-    if (!binding.enabled) {
-      return {
-        channel,
-        resultStatus: 'failure',
-        error: { code: 'E_AI_CHANNEL_DISABLED', messageKey: messageKeyOf('E_AI_CHANNEL_DISABLED'), retryable: false },
-        durationMs: this.deps.clock() - started
-      }
-    }
-    if (channel === 'text' && binding.presetId === 'deepseek' && !binding.model.trim()) {
-      return {
-        channel,
-        resultStatus: 'failure',
-        error: {
-          code: 'E_VALIDATION_FAILED',
-          messageKey: messageKeyOf('E_VALIDATION_FAILED'),
-          retryable: false
-        },
-        durationMs: this.deps.clock() - started
-      }
-    }
-    const stored = this.deps.store.current().keys.find((key) => key.presetId === binding.presetId)
-    const hasKey =
-      (request.secret !== undefined && request.secret.trim().length > 0) ||
-      (stored !== undefined && this.deps.vault.open(stored) !== undefined)
-    if (!hasKey) {
-      return {
-        channel,
-        resultStatus: 'failure',
-        error: mapFailure({ failureClass: 'not_configured' }, channel),
-        durationMs: this.deps.clock() - started
-      }
-    }
-    return { channel, resultStatus: 'success', durationMs: this.deps.clock() - started }
+    const config = this.connection(request)
+    const error = 'code' in config ? config : await probeModel(config, channel, this.deps.store.current().timeouts)
+    const durationMs = Math.max(0, this.deps.clock() - started)
+    return error ? { channel, durationMs, resultStatus: 'failure', error } : { channel, durationMs, resultStatus: 'success' }
   }
 
   refreshResolvedAccess(): void {
@@ -303,24 +273,16 @@ export class AiConfigService {
   }
 
   currentChannelStates(): Readonly<Record<AiChannelKind, ChannelAvailability>> {
-    return this.channelStatesOf(this.currentView())
+    return effectiveChannels(this.currentView()).aiChannelStates
   }
 
   currentStatus(): AccessStatus {
     return this.deps.store.current().status
   }
 
-  private channelStatesOf(view: AiAccessConfigView): Readonly<Record<AiChannelKind, ChannelAvailability>> {
-    return {
-      text: view.channels.text.availability,
-      vision: view.channels.vision.availability,
-      asr: view.channels.asr.availability
-    }
-  }
-
   private project(config: AiAccessConfig): AiAccessConfigView {
     const diagnostics = this.deps.diagnostics
-    return projectView(config, {
+    return { ...projectView(config, {
       contractVersion: CONTRACT_VERSION,
       catalog: this.deps.catalog,
       catalogState: this.deps.catalogState,
@@ -333,6 +295,6 @@ export class AiConfigService {
             }
           }
         : {})
-    })
+    }), keyStorage: this.deps.vault.kind }
   }
 }

@@ -12,9 +12,9 @@ import type { CareKind } from '@shared/domain/types'
 import type { DeliveryReview, GoalPlanInput } from '@shared/ipc-contracts'
 import { formatDateLabel, formatTime } from '@shared/time-kit'
 import { budgetFor, type ChannelBudget } from '@shared/ai/timeout-policy'
-import { extractStreamingReplyText } from '@shared/ai/stream-json'
+import { requestChat } from './model-chat'
 import { shouldTriggerWebSearch } from '@shared/web/rules'
-import { httpsJson, httpsStreamChat, joinUrl, type HttpResult } from './http-client'
+import { httpsJson, joinUrl, type HttpResult } from './http-client'
 import { extractArkOutputText, isVolcArkEndpoint, shouldRetryArkResponsesFallback } from './ark-helpers'
 import { GOAL_ADVICE_PROMPT, GOAL_PLAN_PROMPT, goalAdviceInput, goalAdviceSchema, goalPlanSchema } from './goal-model'
 import type {
@@ -370,6 +370,11 @@ export class LlmProvider implements ITextUnderstandingProvider {
     return this.requestJson(KICKOFF_PROMPT, prompt, kickoffSchema)
   }
 
+  checkConnection(): Promise<Result<{ ok: true }>> {
+    return this.requestJson('只返回指定的 JSON 对象。', '返回 {"ok":true}', z.object({ ok: z.literal(true) }),
+      { maxTokens: 512, disableThinking: true })
+  }
+
   private async requestJson<T>(
     system: string,
     input: string,
@@ -411,41 +416,10 @@ export class LlmProvider implements ITextUnderstandingProvider {
       }
     }
 
-    const isArk = isVolcArkEndpoint(this.config.baseUrl, this.config.presetId)
-    const isDeepSeek = originOf(this.config.baseUrl) === 'https://api.deepseek.com'
-    const wantsStream = Boolean(options?.onReplyDelta)
-    const bodyJson = JSON.stringify({
-      model: this.config.model,
-      temperature: 0.1,
-      ...(options?.maxTokens ? { max_tokens: options.maxTokens } : {}),
-      ...(isDeepSeek ? { response_format: { type: 'json_object' } } : {}),
-      ...(isArk || (isDeepSeek && options?.disableThinking) ? { thinking: { type: 'disabled' } } : {}),
-      ...(wantsStream ? { stream: true } : {}),
-      messages: [
-        { role: 'system', content: system },
-        { role: 'user', content: input }
-      ]
+    response = await requestChat(this.config, budget, {
+      model: this.config.model, system, input, maxTokens: options?.maxTokens,
+      disableThinking: options?.disableThinking, onReplyDelta: options?.onReplyDelta
     })
-    const init: RequestInit = { method: 'POST', headers, body: bodyJson }
-
-    if (wantsStream && options?.onReplyDelta) {
-      let lastEmitted = ''
-      const onDelta = options.onReplyDelta
-      response = await httpsStreamChat(
-        joinUrl(this.config.baseUrl, '/chat/completions'),
-        init,
-        budget,
-        (accumulated) => {
-          const partial = extractStreamingReplyText(accumulated)
-          if (partial && partial !== lastEmitted) {
-            lastEmitted = partial
-            onDelta(partial)
-          }
-        }
-      )
-    } else {
-      response = await httpsJson(joinUrl(this.config.baseUrl, '/chat/completions'), init, budget)
-    }
     return this.handleJsonResponse(response, schema, started)
   }
 

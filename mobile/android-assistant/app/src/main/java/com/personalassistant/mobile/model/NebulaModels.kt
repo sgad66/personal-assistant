@@ -97,7 +97,9 @@ data class SatelliteItem(
     val planetKey: String,
     val createdAt: Long,
     val doneAt: Long? = null,
-    val sample: Boolean = false
+    val sample: Boolean = false,
+    val deadlineAt: Long? = null,
+    val absorbedAt: Long? = null
 )
 
 @Serializable
@@ -121,7 +123,8 @@ data class PlanetSource(
     val category: PlanetCategory? = null,
     val isRecurring: Boolean = false,
     val linkedGoalTitle: String? = null,
-    val tag: String = ""
+    val tag: String = "",
+    val allowExpiry: Boolean = !sample
 )
 
 data class PlanetModel(
@@ -142,14 +145,16 @@ data class PlanetModel(
     val hue: GemHue,
     val ringTilt: Double,
     val ringKind: PlanetRingKind,
-    val hasRing: Boolean
+    val hasRing: Boolean,
+    val allowExpiry: Boolean = !sample
 )
 
 data class DemoSandboxState(
     val dayStart: Long,
     val planets: List<PlanetSource>,
     val satellites: List<SatelliteItem>,
-    val asteroids: List<AsteroidItem>
+    val asteroids: List<AsteroidItem>,
+    val enteredAt: Long = System.currentTimeMillis()
 )
 
 data class NebulaToast(
@@ -169,6 +174,7 @@ sealed interface NebulaSceneSignal {
     data class CompleteSatellite(override val seq: Long, val id: String) : NebulaSceneSignal
     data class CompleteAsteroid(override val seq: Long, val id: String) : NebulaSceneSignal
     data class CaptureAsteroid(override val seq: Long, val asteroidId: String, val targetAngle: Double) : NebulaSceneSignal
+    data class CaptureAsteroidToPlanet(override val seq: Long, val asteroidId: String, val planetKey: String) : NebulaSceneSignal
 }
 
 object NebulaSampleFactory {
@@ -278,7 +284,7 @@ object NebulaSampleFactory {
 
     fun createDemoSandbox(dayStart: Long, now: Long): DemoSandboxState = DemoSandboxState(
         dayStart = dayStart,
-        planets = demoPlanets(dayStart),
+        planets = demoPlanets(dayStart).map { it.copy(allowExpiry = it.endAt > now) },
         satellites = SAMPLE_CHORES.mapIndexed { index, (planetKey, title) ->
             SatelliteItem(
                 id = "demo_sat_$index",
@@ -297,6 +303,7 @@ object NebulaSampleFactory {
                 createdAt = now,
                 sample = true
             )
-        }
+        },
+        enteredAt = now
     )
 }

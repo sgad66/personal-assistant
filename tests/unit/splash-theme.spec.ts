@@ -25,9 +25,28 @@ afterEach(() => {
 })
 
 describe('主题化加载进度界面与启动参数解析', () => {
+  it('星云两入口使用同一动画，阶段和说明只作文本，步骤可隐藏', () => {
+    const options = {
+      uiStyle: 'nebula', theme: 'dark', percent: 38, stepIndex: 1,
+      stage: '<检查> & {{steps}}', detail: '</script> "$&"', showSteps: false
+    } as const
+    const app = buildSplashHtml(options)
+    const launcher = splashTemplate.buildSplashHtml(options)
+    for (const html of [app, launcher]) {
+      expect(html).toContain('&lt;检查&gt; &amp; {{steps}}')
+      expect(html).toContain('&lt;/script&gt; &quot;$&amp;&quot;')
+      expect(html).toContain('id="stepsBar"></div>')
+      expect(html).toContain('prefers-reduced-motion: reduce')
+    }
+    expect(launcher).toContain('data:image/jpeg;base64,')
+    const withoutSource = (html: string) => html.replace(/url\("[^"]+"\)/, '').replace(/\r\n/g, '\n')
+    expect(withoutSource(app)).toBe(withoutSource(launcher))
+  })
+
   it.each(['classic', 'pixel16', 'nebula'] as const)('%s 在首次收到 96% 时从零递增，并在关闭前完成', (uiStyle) => {
     for (const build of [buildSplashHtml, splashTemplate.buildSplashHtml]) {
       const html: string = build({ uiStyle, percent: 0 })
+      expect(html).toContain('>时屿</div>')
       const counter = { textContent: '' }
       const window = {} as { __setSplashProgress: (data: object) => void }
       let frame: (now: number) => void = () => { throw new Error('没有动画帧') }

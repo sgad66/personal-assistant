@@ -58,6 +58,7 @@ import com.personalassistant.mobile.model.SampleScheduleData
 import com.personalassistant.mobile.model.ScheduleItem
 import com.personalassistant.mobile.model.WeekViewMode
 import com.personalassistant.mobile.ui.theme.AppColors
+import com.personalassistant.mobile.ui.theme.LocalAppAppearance
 import com.personalassistant.mobile.viewmodel.MainUiState
 import kotlinx.coroutines.delay
 import java.time.DayOfWeek
@@ -88,7 +89,8 @@ fun WeekTimetableScreen(
     val hScrollState = rememberScrollState()
     val vScrollState = rememberScrollState()
     val density = LocalDensity.current
-    val timeAxisWidth = 44.dp
+    val appearance = LocalAppAppearance.current
+    val timeAxisWidth = if (appearance.fontScale.scale > 1.05f) 50.dp else 44.dp
     val hourHeightDp = WeekTimetableLayout.HOUR_HEIGHT_DP.dp
     val totalHours = WeekTimetableLayout.END_HOUR - WeekTimetableLayout.START_HOUR
     val totalGridHeight = hourHeightDp * totalHours
@@ -373,7 +375,9 @@ fun WeekTimetableScreen(
                                         Text(
                                             text = "%02d:00".format(h),
                                             fontSize = 10.sp,
-                                            fontFamily = FontFamily.Monospace,
+                                            fontFamily = appearance.timeFontFamily,
+                                            maxLines = 1,
+                                            softWrap = false,
                                             color = AppColors.TextMuted,
                                             modifier = Modifier
                                                 .offset(y = topOffset + 2.dp)
@@ -390,7 +394,9 @@ fun WeekTimetableScreen(
                                             text = "%02d:%02d".format(nowTime.hour, nowTime.minute),
                                             fontSize = 9.5.sp,
                                             fontWeight = FontWeight.SemiBold,
-                                            fontFamily = FontFamily.Monospace,
+                                            fontFamily = appearance.timeFontFamily,
+                                            maxLines = 1,
+                                            softWrap = false,
                                             color = AppColors.OnPrimary,
                                             modifier = Modifier.padding(horizontal = 3.dp, vertical = 1.dp)
                                         )

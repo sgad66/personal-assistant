@@ -17,7 +17,7 @@ import {
   createDraft,
   hasDraftKey,
   isDirty,
-
+  keyFor,
   resetToCustom,
   selectPreset,
   setAdvancedOverride,
@@ -28,10 +28,11 @@ import {
   toConfigInput,
   validateDraft
 } from '@shared/ai/draft'
-import { deriveAvailability } from '@shared/ai/access-config'
+import { deriveAvailability, effectiveChannels } from '@shared/ai/access-config'
 import { capabilityGapOf } from '@shared/ai/capability-gate'
 import { deepseekSolutionDraft, groqFreeDraft, strictDeepSeekDraft } from '@shared/ai/solution'
-import { CUSTOM_FALLBACK_CATALOG, getPresetCatalog, type PresetCatalog } from '@shared/ai/preset-catalog'
+import { AI_CHANNELS, CUSTOM_FALLBACK_CATALOG, getPresetCatalog, type PresetCatalog } from '@shared/ai/preset-catalog'
+import { keyId } from '@shared/ai/endpoint-guard'
 import { useAppStore } from './app-store'
 
 export type GapStage = 'switch' | 'strict'
@@ -51,14 +52,15 @@ interface AiSettingsState {
   dirty: boolean
   pendingGap?: { channel: AiChannelKind; gap: ChannelCapabilityGap; stage: GapStage }
   hydrate: () => Promise<void>
+  dismiss: () => void
   pickPreset: (channel: AiChannelKind, presetId: PresetId) => void
   toggleChannel: (channel: AiChannelKind, enabled: boolean) => void
   toggleRelaxed: () => void
   setPrivacySandbox: (enabled: boolean) => void
   changeMode: (channel: AiChannelKind, mode: 'ai' | 'local') => void
   overrideBinding: (channel: AiChannelKind, patch: Partial<Pick<ChannelBindingInput, 'endpoint' | 'model'>>) => void
-  setKey: (presetId: PresetId, secret: string) => void
-  removeKey: (presetId: PresetId) => void
+  setKey: (presetId: PresetId, secret: string, endpoint?: string) => void
+  removeKey: (presetId: PresetId, endpoint?: string) => void
   restoreRecommended: () => void
   applyDeepSeekSolution: () => void
   applyGroqFree: () => void
@@ -82,7 +84,7 @@ export function channelStatesOf(
     return deriveAvailability(
       { ...binding, channel },
       entries.get(binding.presetId),
-      hasDraftKey(draft, binding.presetId),
+      hasDraftKey(draft, binding.presetId, binding.endpoint),
       entries
     )
   }
@@ -90,6 +92,29 @@ export function channelStatesOf(
 }
 
 let hydratePromise: Promise<void> | null = null
+
+function sameConnection(a: AiDraft, b: AiDraft | undefined, channel: AiChannelKind): boolean {
+  const binding = a.bindings[channel]
+  return b?.bindings[channel] === binding && keyFor(a, binding) === keyFor(b, binding)
+}
+
+// Editing a shared key invalidates each of its channels, even when another tab is open.
+function edited(state: AiSettingsState, draft: AiDraft): Partial<AiSettingsState> {
+  const testResults = { ...state.testResults }
+  const testErrors = { ...state.testErrors }
+  const testing = { ...state.testing }
+  for (const channel of AI_CHANNELS) {
+    if (sameConnection(draft, state.draft, channel)) continue
+    delete testResults[channel]
+    delete testErrors[channel]
+    delete testing[channel]
+  }
+  return {
+    draft, dirty: !state.view || isDirty(draft, state.view), saveError: undefined,
+    issues: state.issues.filter(issue => issue.channel && sameConnection(draft, state.draft, issue.channel)),
+    pendingGap: undefined, testResults, testErrors, testing
+  }
+}
 
 function confirmationStatesOf(
   draft: AiDraft
@@ -116,10 +141,12 @@ export const useAiSettingsStore = create<AiSettingsState>((set, get) => ({
   dirty: false,
   pendingGap: undefined,
 
+  dismiss: () => set({ draft: undefined, dirty: false, saveError: undefined, issues: [], testing: {}, testResults: {}, testErrors: {} }),
+
   hydrate: async () => {
     if (hydratePromise) return hydratePromise
     hydratePromise = (async () => {
-      set({ loading: true, loadError: undefined })
+      set({ loading: true, draft: undefined, loadError: undefined, saveError: undefined })
       try {
         const outcome = await window.pa.app.getAiConfig()
         const view = outcome.view
@@ -178,20 +205,16 @@ export const useAiSettingsStore = create<AiSettingsState>((set, get) => ({
       return
     }
     const next = selectPreset(draft, channel, presetId, catalog)
-    set((state) => ({
-      draft: next,
-      pendingGap: undefined,
-      dirty: state.view ? isDirty(next, state.view) : true,
-      testResults: { ...state.testResults, [channel]: undefined },
-      testErrors: { ...state.testErrors, [channel]: undefined }
-    }))
+    set(edited(get(), { ...next, bindings: {
+      ...next.bindings, [channel]: { ...next.bindings[channel], enabled: true, mode: 'ai' }
+    } }))
   },
 
   toggleChannel: (channel, enabled) => {
-    const { draft, view, catalog } = get()
+    const { draft, catalog } = get()
     if (!draft) return
     const next = setChannelEnabledWithCatalog(draft, channel, enabled, catalog)
-    set({ draft: next, dirty: view ? isDirty(next, view) : true })
+    set(edited(get(), next))
   },
 
   setPrivacySandbox: (enabled) => {
@@ -215,29 +238,35 @@ export const useAiSettingsStore = create<AiSettingsState>((set, get) => ({
     if (mode === 'ai' && !next.bindings[channel].enabled) {
       next = setChannelEnabledWithCatalog(next, channel, true, catalog)
     }
-    const changed = next
-    set({ draft: changed, dirty: view ? isDirty(changed, view) : true })
+    if (mode === 'local' && view?.channels[channel].mode === 'local') {
+      next = { ...next, bindings: { ...next.bindings, [channel]: createDraft(view).bindings[channel] } }
+    }
+    set(edited(get(), next))
   },
 
   overrideBinding: (channel, patch) => {
-    const { draft, view } = get()
+    const { draft } = get()
     if (!draft) return
-    const next = setAdvancedOverride(draft, channel, patch)
-    set({ draft: next, dirty: view ? isDirty(next, view) : true })
+    set(edited(get(), setAdvancedOverride(draft, channel, patch)))
   },
 
-  setKey: (presetId, secret) => {
-    const { draft, view } = get()
+  setKey: (presetId, secret, endpoint) => {
+    const { draft } = get()
     if (!draft) return
-    const next = stageKey(draft, presetId, secret)
-    set({ draft: next, dirty: view ? isDirty(next, view) : true })
+    set(edited(get(), stageKey(draft, presetId, secret, endpoint)))
   },
 
-  removeKey: (presetId) => {
-    const { draft, view } = get()
+  removeKey: (presetId, endpoint) => {
+    const { draft } = get()
     if (!draft) return
-    const next = clearKey(draft, presetId)
-    set({ draft: next, dirty: view ? isDirty(next, view) : true })
+    let next = clearKey(draft, presetId, endpoint)
+    for (const channel of AI_CHANNELS) {
+      const binding = draft.bindings[channel]
+      if (binding.mode === 'ai' && keyId(binding.presetId, binding.endpoint) === keyId(presetId, endpoint)) {
+        next = setChannelMode(next, channel, 'local')
+      }
+    }
+    set(edited(get(), next))
   },
 
   restoreRecommended: () => {
@@ -357,8 +386,8 @@ export const useAiSettingsStore = create<AiSettingsState>((set, get) => ({
   },
 
   save: async () => {
-    const { draft, saving, catalog } = get()
-    if (!draft || saving) return false
+    const { draft, saving, catalog, loadError } = get()
+    if (!draft || saving || loadError) return false
     const localIssues = validateDraft(draft, catalog)
     if (localIssues.length > 0) {
       set({ issues: localIssues, saveError: undefined })
@@ -381,7 +410,8 @@ export const useAiSettingsStore = create<AiSettingsState>((set, get) => ({
           saveError: undefined,
           pendingGap: undefined
         })
-        useAppStore.getState().setAiStatus(view.status, channelStatesOf(nextDraft, nextCatalog), view.privacySandbox)
+        const { aiBindings, aiChannelStates } = effectiveChannels(view)
+        useAppStore.getState().setAiStatus(view.status, aiChannelStates, view.privacySandbox, aiBindings)
         return true
       }
       set({
@@ -397,28 +427,31 @@ export const useAiSettingsStore = create<AiSettingsState>((set, get) => ({
   },
 
   test: async (channel) => {
-    const { draft } = get()
-    if (!draft) return
-    const presetId = draft.bindings[channel].presetId
-    const keyDraft = draft.keyDrafts.find((item) => item.presetId === presetId)
-    set((state) => ({
+    const { draft, catalog, testing, saving } = get()
+    if (!draft || testing[channel] || saving) return
+    const binding = draft.bindings[channel]
+    const issues = validateDraft(draft, catalog).filter(issue => issue.channel === channel)
+    if (issues.length) {
+      set({ issues })
+      return
+    }
+    const key = keyFor(draft, binding)
+    set(state => ({
       testing: { ...state.testing, [channel]: true },
+      testResults: { ...state.testResults, [channel]: undefined },
       testErrors: { ...state.testErrors, [channel]: undefined }
     }))
     try {
-      const result = await window.pa.app.testConnection({
-        channel,
-        binding: draft.bindings[channel],
-        ...(keyDraft?.secret ? { secret: keyDraft.secret } : {})
-      })
-      set((state) => ({ testResults: { ...state.testResults, [channel]: result } }))
+      const result = await window.pa.app.testConnection({ channel, binding, secret: key?.secret })
+      if (!sameConnection(draft, get().draft, channel)) return
+      set(state => ({ testResults: { ...state.testResults, [channel]: result } }))
     } catch {
-      set((state) => ({
-        testResults: { ...state.testResults, [channel]: undefined },
-        testErrors: { ...state.testErrors, [channel]: '检查失败，请稍后重试' }
-      }))
+      if (!sameConnection(draft, get().draft, channel)) return
+      set(state => ({ testErrors: { ...state.testErrors, [channel]: '检查失败，请稍后重试' } }))
     } finally {
-      set((state) => ({ testing: { ...state.testing, [channel]: false } }))
+      if (sameConnection(draft, get().draft, channel)) {
+        set(state => ({ testing: { ...state.testing, [channel]: false } }))
+      }
     }
   }
 }))

@@ -5,6 +5,7 @@ import com.personalassistant.mobile.domain.NebulaOrbitMath.RectF2
 import com.personalassistant.mobile.model.CameraPreset
 import com.personalassistant.mobile.model.PlanetCategory
 import com.personalassistant.mobile.model.PlanetSource
+import com.personalassistant.mobile.model.SatelliteItem
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -12,6 +13,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
 import kotlin.math.abs
+import kotlin.math.hypot
 
 class NebulaOrbitMathTest {
 
@@ -98,5 +100,117 @@ class NebulaOrbitMathTest {
         assertFalse(NebulaOrbitMath.rectsOverlap(rectA, rectB, 0.0))
         assertFalse(NebulaOrbitMath.rectsOverlap(rectA, reserved[0], 0.0))
         assertFalse(NebulaOrbitMath.rectsOverlap(rectB, reserved[0], 0.0))
+    }
+
+    @Test
+    fun `resolveOrbitDropSlot snaps past-time today drops forward and handles near midnight`() {
+        val today = LocalDate.of(2026, 12, 14)
+        val dayStart = NebulaOrbitMath.dayStartMillis(0, today)
+        val at = { h: Int, m: Int -> dayStart + (h * 60L + m) * NebulaOrbitMath.MINUTE_MS }
+
+        val pastDrop = NebulaOrbitMath.resolveOrbitDropSlot(
+            rawStartAt = at(9, 0),
+            durationMinutes = 30,
+            dayStart = dayStart,
+            nowMs = at(14, 5),
+            isToday = true
+        )
+        assertTrue(pastDrop.adjustedFromPast)
+        assertEquals(at(14, 15), pastDrop.startAt)
+        assertTrue(pastDrop.endAt > at(14, 5))
+
+        val lateNightDrop = NebulaOrbitMath.resolveOrbitDropSlot(
+            rawStartAt = at(10, 0),
+            durationMinutes = 30,
+            dayStart = dayStart,
+            nowMs = at(23, 52),
+            isToday = true
+        )
+        assertTrue(lateNightDrop.adjustedFromPast)
+        assertTrue(lateNightDrop.endAt > at(23, 52))
+
+        val futureDrop = NebulaOrbitMath.resolveOrbitDropSlot(
+            rawStartAt = at(20, 0),
+            durationMinutes = 30,
+            dayStart = dayStart,
+            nowMs = at(14, 5),
+            isToday = true
+        )
+        assertFalse(futureDrop.adjustedFromPast)
+        assertEquals(at(20, 0), futureDrop.startAt)
+
+        val tomorrowStart = dayStart + NebulaOrbitMath.DAY_MS
+        val tomorrowDrop = NebulaOrbitMath.resolveOrbitDropSlot(
+            rawStartAt = tomorrowStart + 9 * NebulaOrbitMath.HOUR_MS,
+            durationMinutes = 30,
+            dayStart = tomorrowStart,
+            nowMs = at(14, 5),
+            isToday = false
+        )
+        assertFalse(tomorrowDrop.adjustedFromPast)
+        assertEquals(tomorrowStart + 9 * NebulaOrbitMath.HOUR_MS, tomorrowDrop.startAt)
+    }
+
+    @Test
+    fun `planetCaptureRadiusPx covers satellite orbit ring`() {
+        val capR = NebulaOrbitMath.planetCaptureRadiusPx(planetScreenR = 24.0, density = 3f)
+        assertTrue("Capture radius should cover 2.85x satellite orbit", capR >= 24.0 * 2.85)
+    }
+
+    @Test
+    fun `blackHolePullFrame and spiralPointToOrigin pull into origin and finish at ABSORB_MS`() {
+        val start = NebulaOrbitMath.orbitPoint(1.2, 1.0)
+        val f0 = NebulaOrbitMath.PlanetExpiry.blackHolePullFrame(0.0)
+        val fMid = NebulaOrbitMath.PlanetExpiry.blackHolePullFrame(1250.0)
+        val fEnd = NebulaOrbitMath.PlanetExpiry.blackHolePullFrame(NebulaOrbitMath.PlanetExpiry.ABSORB_MS)
+
+        assertFalse(f0.done)
+        assertEquals(0.0, f0.infall, 1e-6)
+        assertTrue(fMid.infall > 0.1 && fMid.feedPulse > 0.0)
+        assertTrue(fEnd.done)
+        assertEquals(0.0, fEnd.bodyAlpha, 1e-6)
+
+        val pStart = NebulaOrbitMath.PlanetExpiry.spiralPointToOrigin(start, f0.infall, f0.swirlAngle)
+        val pMid = NebulaOrbitMath.PlanetExpiry.spiralPointToOrigin(start, fMid.infall, fMid.swirlAngle)
+        val pEnd = NebulaOrbitMath.PlanetExpiry.spiralPointToOrigin(start, fEnd.infall, fEnd.swirlAngle)
+
+        assertEquals(1.0, hypot(pStart.x, pStart.z), 1e-6)
+        assertTrue(hypot(pMid.x, pMid.z) < 1.0)
+        assertEquals(0.0, hypot(pEnd.x, pEnd.z), 1e-6)
+    }
+
+    @Test
+    fun `satellite deadline expiry visibility and timeline refresh work for own and parent deadlines`() {
+        val today = LocalDate.of(2026, 12, 14)
+        val dayStart = NebulaOrbitMath.dayStartMillis(0, today)
+        val at = { h: Int, m: Int -> dayStart + (h * 60L + m) * NebulaOrbitMath.MINUTE_MS }
+        val planet = NebulaOrbitMath.buildPlanets(
+            sources = listOf(PlanetSource("p1", "实验课", at(14, 0), at(16, 0), allowExpiry = true)),
+            dayStart = dayStart,
+            now = at(14, 30),
+            isToday = true
+        ).first()
+
+        val ownDeadlineSat = SatelliteItem("s1", "交预习报告", "p1", createdAt = at(14, 0), deadlineAt = at(15, 0))
+        val parentDeadlineSat = SatelliteItem("s2", "带实验本", "p1", createdAt = at(14, 0), deadlineAt = null)
+
+        assertEquals(at(15, 0), NebulaOrbitMath.effectiveSatelliteDeadline(ownDeadlineSat, planet))
+        assertEquals(at(16, 0), NebulaOrbitMath.effectiveSatelliteDeadline(parentDeadlineSat, planet))
+
+        assertFalse(NebulaOrbitMath.hasSatelliteExpired(ownDeadlineSat, planet, at(14, 59), isToday = true))
+        assertTrue(NebulaOrbitMath.hasSatelliteExpired(ownDeadlineSat, planet, at(15, 0), isToday = true))
+        assertTrue(NebulaOrbitMath.isSatelliteVisibleOnCanvas(ownDeadlineSat, planet, at(15, 0) + 900L, isToday = true))
+        assertFalse(NebulaOrbitMath.isSatelliteVisibleOnCanvas(ownDeadlineSat, planet, at(15, 0) + 2000L, isToday = true))
+
+        assertFalse(NebulaOrbitMath.hasSatelliteExpired(parentDeadlineSat, planet, at(15, 30), isToday = true))
+        assertTrue(NebulaOrbitMath.hasSatelliteExpired(parentDeadlineSat, planet, at(16, 0), isToday = true))
+
+        val refresh = NebulaOrbitMath.nextTimelineRefreshAt(
+            planets = listOf(planet),
+            satellites = listOf(ownDeadlineSat, parentDeadlineSat),
+            now = at(14, 59) + 55_000L,
+            isToday = true
+        )
+        assertEquals(at(15, 0), refresh)
     }
 }

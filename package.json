@@ -1,7 +1,7 @@
 {
   "name": "personal-assistant",
-  "version": "1.0.0",
-  "description": "AI 日程助手 - 多模态录入、周日程表与提前十分钟提醒",
+  "version": "1.1.0",
+  "description": "时屿 - 多模态录入、周日程表与提前十分钟提醒",
   "main": "./out/main/index.js",
   "author": "Personal Assistant",
   "license": "MIT",
@@ -12,7 +12,7 @@
     "typecheck": "tsc -p tsconfig.node.json --noEmit && tsc -p tsconfig.web.json --noEmit && tsc -p tsconfig.mobile.json --noEmit",
     "test": "vitest run",
     "social:demo": "vite-node --config vitest.config.ts scripts/social-demo.ts",
-    "test:node": "tsc -p tsconfig.test.json && node scripts/run-tests.cjs",
+    "test:node": "tsc -p tsconfig.test.json --noEmit && vitest run --exclude \"tests/unit/renderer-*.spec.ts\"",
     "test:watch": "vitest",
     "test:cov": "vitest run --coverage",
     "e2e": "playwright test",
@@ -49,8 +49,9 @@
     "@types/react-dom": "^18.3.1",
     "@types/sql.js": "^1.16.1",
     "@vitejs/plugin-react": "^4.3.4",
+    "@vitest/coverage-v8": "2.1.9",
     "electron": "^33.2.1",
-    "electron-builder": "^25.1.8",
+    "electron-builder": "26.18.0",
     "electron-vite": "^2.3.0",
     "jsdom": "^26.1.0",
     "typescript": "^5.6.3",
@@ -60,8 +61,13 @@
   },
   "build": {
     "appId": "com.personalassistant.app",
-    "productName": "AI 日程助手",
+    "productName": "时屿",
+    "toolsets": {
+      "nsis": "1.2.1"
+    },
+    "afterPack": "./scripts/installer/after-pack.cjs",
     "directories": {
+      "buildResources": "installer/windows",
       "output": "release"
     },
     "files": [
@@ -69,6 +75,7 @@
       "package.json"
     ],
     "win": {
+      "icon": "installer/windows/shiyu.ico",
       "target": [
         {
           "target": "nsis",
@@ -79,14 +86,34 @@
       ]
     },
     "nsis": {
+      "artifactName": "时屿 Setup ${version} x64.${ext}",
+      "include": "installer/windows/setup.nsh",
+      "installerLanguages": ["zh_CN"],
+      "installerIcon": "installer/windows/shiyu.ico",
+      "uninstallerIcon": "installer/windows/shiyu.ico",
+      "installerSidebar": "installer/windows/sidebar.bmp",
+      "uninstallerSidebar": "installer/windows/sidebar.bmp",
+      "installerHeader": "installer/windows/header.bmp",
       "oneClick": false,
-      "allowToChangeInstallationDirectory": true
+      "perMachine": false,
+      "allowElevation": false,
+      "packElevateHelper": false,
+      "allowToChangeInstallationDirectory": true,
+      "shortcutName": "时屿",
+      "createDesktopShortcut": "always",
+      "createStartMenuShortcut": true,
+      "runAfterFinish": true,
+      "deleteAppDataOnUninstall": false,
+      "differentialPackage": false
     },
     "extraResources": [
       {
-        "from": "scripts/launcher",
-        "to": "scripts/launcher",
-        "filter": ["shared-home.ps1", "bootstrap-media.ps1", "check-media.py", "media-spec.json"]
+        "from": "installer/windows/tray.png",
+        "to": "tray.png"
+      },
+      {
+        "from": "scripts/installer/notices",
+        "to": "notices"
       },
       {
         "from": "scripts/media.py",

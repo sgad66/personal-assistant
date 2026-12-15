@@ -34,6 +34,7 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -268,7 +269,7 @@ fun AiQuickInputBar(
                                 value = inputText,
                                 onValueChange = onTextChange,
                                 singleLine = true,
-                                textStyle = TextStyle(
+                                textStyle = LocalTextStyle.current.copy(
                                     fontSize = 13.5.sp,
                                     color = AppColors.TextPrimary
                                 ),

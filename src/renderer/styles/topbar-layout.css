@@ -395,6 +395,7 @@ html[data-ui-theme="pixel16"] .agent-rail .agent-rail-btn {
 /* Keep the conversation and the send action on screen even at minimum window size. */
 @media (max-width: 700px) {
   .page.agent-page .agent-rail {
+    container: chat-bar / inline-size;
     flex-wrap: nowrap;
     gap: 6px;
     padding: 8px;
@@ -408,9 +409,9 @@ html[data-ui-theme="pixel16"] .agent-rail .agent-rail-btn {
   }
   .agent-rail .agent-rail-btn { padding-inline: 8px; white-space: nowrap; }
   html[data-ui-theme] .page.agent-page .agent-rail .agent-rail-btn:not(.agent-new-chat-btn) {
-    flex: 0 0 34px;
-    min-width: 34px;
-    width: 34px;
+    flex: 0 0 var(--chat-button-size, 34px);
+    min-width: var(--chat-button-size, 34px);
+    width: var(--chat-button-size, 34px);
     height: 34px;
     padding: 0;
     justify-content: center;
@@ -427,6 +428,31 @@ html[data-ui-theme="pixel16"] .agent-rail .agent-rail-btn {
   .agent-page .composer-tools, .agent-page .composer-toolbar { flex-wrap: nowrap; }
   .composer-toolbar .tool-button { padding-inline: 7px; }
   .composer-toolbar .composer-submit { gap: 6px; }
+}
+
+/* The sidebar, help button and optional AI tools share the available width. */
+@container chat-bar (max-width: 360px) {
+  .page.agent-page .agent-rail .page-top-actions .plugin-launch {
+    flex: none;
+    width: var(--chat-button-size, 34px);
+    height: 34px;
+    padding: 0;
+    justify-content: center;
+  }
+  .agent-rail .plugin-launch span { display: none; }
+}
+@container chat-bar (max-width: 300px) {
+  .page.agent-page .agent-rail .page-top-actions .agent-new-chat-btn {
+    flex: none;
+    width: var(--chat-button-size, 34px);
+    height: 34px;
+    padding: 0;
+  }
+  .agent-rail .agent-new-chat-btn span { display: none; }
+}
+@container chat-bar (max-width: 255px) {
+  .agent-rail:has(.plugin-launch) > * { --chat-button-size: 30px; }
+  .agent-rail:has(.plugin-launch) .chat-provider { display: none; }
 }
 
 @media (max-width: 480px) {

@@ -102,4 +102,29 @@ class NebulaInputEngineTest {
         assertEquals(at(15, 25), plan.scheduled[1].endAt)
         assertEquals(listOf("超长整理"), plan.unscheduled)
     }
+
+    @Test
+    fun `classifyNebulaInput parses satellite deadline when focused or explicit deadline`() {
+        val dayStart = NebulaOrbitMath.dayStartMillis(0, today)
+        val nowMs = dayStart + 14L * NebulaOrbitMath.HOUR_MS
+        val satDeadlineIntent = NebulaInputEngine.classifyNebulaInput(
+            raw = "22:30前交作业",
+            nowMs = nowMs,
+            today = today,
+            focusedPlanetKey = "evt-2"
+        )
+        assertTrue("Expected Satellite intent, got $satDeadlineIntent", satDeadlineIntent is NebulaIntent.Satellite)
+        satDeadlineIntent as NebulaIntent.Satellite
+        assertEquals(dayStart + (22 * 60L + 30L) * NebulaOrbitMath.MINUTE_MS, satDeadlineIntent.deadlineAt)
+
+        val relSatIntent = NebulaInputEngine.classifyNebulaInput(
+            raw = "15分钟后检查邮件",
+            nowMs = nowMs,
+            today = today,
+            focusedPlanetKey = "evt-2"
+        )
+        assertTrue(relSatIntent is NebulaIntent.Satellite)
+        relSatIntent as NebulaIntent.Satellite
+        assertEquals(nowMs + 15L * NebulaOrbitMath.MINUTE_MS, relSatIntent.deadlineAt)
+    }
 }

@@ -35,7 +35,9 @@ import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.DateRange
 import androidx.compose.material.icons.rounded.LaptopMac
+import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -113,6 +115,7 @@ fun NebulaBackdrop(modifier: Modifier = Modifier) {
 @Composable
 fun TodayScreen(
     state: MainUiState,
+    onScreenshot: () -> Unit,
     onOpenFullWeek: () -> Unit,
     onOpenPcBridge: () -> Unit,
     onPrevDay: () -> Unit,
@@ -131,9 +134,11 @@ fun TodayScreen(
     onTogglePreferKind: (NebulaInputPreferKind) -> Unit,
     onCycleQuickHint: () -> Unit,
     onSubmitInput: (String) -> Unit,
-    onAddSatellite: (String, String) -> Unit,
+    onAddSatellite: (String, String, Long?) -> Unit,
+    onUpdateSatelliteDeadline: (String, Long?) -> Unit,
     onCompleteSatellite: (String) -> Unit,
     onRequestCompleteSatellite: (String) -> Unit,
+    onSatelliteAbsorbed: (String) -> Unit,
     onAddAsteroid: (String) -> Unit,
     onUpdateAsteroid: (String, PlanetCategory?, Int?) -> Unit,
     onCompleteAsteroid: (String) -> Unit,
@@ -156,12 +161,6 @@ fun TodayScreen(
     }
 
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(30_000L)
-            nowMs = System.currentTimeMillis()
-        }
-    }
 
     val today = remember(nowMs) { LocalDate.now() }
     val isToday = state.selectedDayOffset == 0
@@ -190,14 +189,37 @@ fun TodayScreen(
     val allDayPlanets = remember(activeSources, selectedDayStart, nowMs, isToday) {
         NebulaOrbitMath.buildPlanets(activeSources, selectedDayStart, nowMs, isToday)
     }
+    val planetByKey = remember(allDayPlanets) {
+        allDayPlanets.associateBy { it.key }
+    }
+
+    val rawSatellites = remember(state.demoSandbox, state.satellites) {
+        state.demoSandbox?.satellites ?: state.satellites
+    }
+
+    val timelineRefreshAt = remember(allDayPlanets, rawSatellites, nowMs, isToday) {
+        NebulaOrbitMath.nextTimelineRefreshAt(allDayPlanets, rawSatellites, nowMs, isToday)
+    }
+    LaunchedEffect(timelineRefreshAt, nowMs) {
+        val waitMs = (timelineRefreshAt - System.currentTimeMillis()).coerceIn(120L, 15_000L)
+        delay(waitMs)
+        nowMs = System.currentTimeMillis()
+    }
 
     val (activePlanets, canvasPlanets, nextPlanet) = remember(allDayPlanets, nowMs, isToday) {
         NebulaOrbitMath.planetTimeline(allDayPlanets, nowMs, isToday)
     }
 
-    val activeSatellites = remember(state.demoSandbox, state.satellites) {
-        val list = state.demoSandbox?.satellites ?: state.satellites
-        list.filter { it.doneAt == null }
+    val canvasSatellites = remember(rawSatellites, planetByKey, nowMs, isToday) {
+        rawSatellites.filter { NebulaOrbitMath.isSatelliteVisibleOnCanvas(it, planetByKey[it.planetKey], nowMs, isToday) }
+    }
+
+    val activeSatellites = remember(rawSatellites, planetByKey, nowMs, isToday) {
+        rawSatellites.filter {
+            it.doneAt == null &&
+                it.absorbedAt == null &&
+                !NebulaOrbitMath.hasSatelliteExpired(it, planetByKey[it.planetKey], nowMs, isToday)
+        }
     }
 
     val activeAsteroids = remember(state.demoSandbox, state.asteroids) {
@@ -236,7 +258,7 @@ fun TodayScreen(
         else activeSatellites.filter { it.planetKey == focusedPlanet.key }
     }
     val attachTargets = remember(activePlanets) {
-        activePlanets.filter { it.state != PlanetState.PAST }.take(3)
+        activePlanets.filter { it.state != PlanetState.PAST }.ifEmpty { activePlanets }.take(3)
     }
     val doneToday = remember(allDayPlanets, state.satellites, state.asteroids, nowMs) {
         val expiredPlanets = allDayPlanets.count { it.state == PlanetState.PAST }
@@ -274,8 +296,8 @@ fun TodayScreen(
     ) {
         buildList {
             topBarRect?.let { add(ReservedRectArea(it)) }
-            if (state.focusedPlanetKey == null) {
-                coreRect?.let { add(ReservedRectArea(it, center = true)) }
+            if (state.focusedPlanetKey == null && !state.beltOpen) {
+                coreRect?.let { add(ReservedRectArea(it, center = false)) }
             }
             bottomRect?.let { add(ReservedRectArea(it)) }
             if (state.beltOpen || state.focusedPlanetKey != null || state.selectedAsteroidId != null) {
@@ -288,7 +310,7 @@ fun TodayScreen(
         // Layer 1: Full-bleed interactive 3D Nebula Orbit Scene
         NebulaOrbitCanvas(
             planets = canvasPlanets,
-            satellites = activeSatellites,
+            satellites = canvasSatellites,
             asteroids = activeAsteroids,
             gaps = gaps,
             nowMs = nowMs,
@@ -303,6 +325,7 @@ fun TodayScreen(
             onClickAsteroid = { onSelectAsteroid(it) },
             onBackgroundClick = onClearAllOverlays,
             onSatelliteDone = onCompleteSatellite,
+            onSatelliteAbsorbed = onSatelliteAbsorbed,
             onAsteroidDone = onCompleteAsteroid,
             onAsteroidDropToOrbit = onDropAsteroidToOrbit,
             onAsteroidDropToPlanet = onDropAsteroidToPlanet,
@@ -350,7 +373,10 @@ fun TodayScreen(
                         text = "全周",
                         fontSize = 11.5.sp,
                         fontWeight = FontWeight.Medium,
-                        color = AppColors.TextPrimary
+                        color = AppColors.TextPrimary,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -384,13 +410,18 @@ fun TodayScreen(
                         Text(
                             text = "小行星带",
                             fontSize = 11.5.sp,
-                            color = AppColors.TextPrimary
+                            color = AppColors.TextPrimary,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = "${activeAsteroids.size}",
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = AppColors.Success
+                            color = AppColors.Success,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                 }
@@ -404,9 +435,9 @@ fun TodayScreen(
             }
         }
 
-        // Layer 3: Central Clock Core inside the 24h orbit ring
+        // Layer 3: Top Header Clock Core leaving central Black Hole unobstructed
         NebulaClockCore(
-            hidden = focusedPlanet != null,
+            hidden = focusedPlanet != null || state.beltOpen,
             selectedDayStart = selectedDayStart,
             dayOffset = state.selectedDayOffset,
             planets = activePlanets,
@@ -423,8 +454,8 @@ fun TodayScreen(
             onToday = onToday,
             onOpenDemo = onToggleDemoSandbox,
             modifier = Modifier
-                .align(Alignment.Center)
-                .offset(y = (-34).dp)
+                .align(Alignment.TopCenter)
+                .padding(top = 48.dp, start = 14.dp, end = 14.dp)
                 .onGloballyPositioned { coords ->
                     val pos = coords.positionInParent()
                     coreRect = RectF2(
@@ -457,7 +488,7 @@ fun TodayScreen(
             AsteroidBeltPanel(
                 asteroids = activeAsteroids,
                 gaps = gaps,
-                anchorPlanet = focusedPlanet ?: nextPlanet,
+                anchorPlanet = focusedPlanet ?: nextPlanet ?: activePlanets.lastOrNull(),
                 onClose = onToggleBelt,
                 onAddAsteroid = onAddAsteroid,
                 onSelectAsteroid = { onSelectAsteroid(it) },
@@ -485,7 +516,8 @@ fun TodayScreen(
                     onClose = onClearFocus,
                     onChangeCategory = { cat -> onChangeCategoryOverride(focusedPlanet.key, cat) },
                     onCompleteSatellite = onRequestCompleteSatellite,
-                    onAddSatellite = { title -> onAddSatellite(title, focusedPlanet.key) },
+                    onAddSatellite = { title, deadlineAt -> onAddSatellite(title, focusedPlanet.key, deadlineAt) },
+                    onUpdateSatelliteDeadline = onUpdateSatelliteDeadline,
                     onDelay30m = { onDelayFocusedPlanet(30) },
                     onAiReschedule = {
                         val title = focusedPlanet.title
@@ -722,7 +754,10 @@ fun TodayScreen(
                                     value = state.nebulaInputText,
                                     onValueChange = onUpdateInput,
                                     singleLine = true,
-                                    textStyle = TextStyle(fontSize = 13.5.sp, color = AppColors.TextPrimary),
+                                    textStyle = LocalTextStyle.current.copy(
+                                        fontSize = 13.5.sp,
+                                        color = AppColors.TextPrimary
+                                    ),
                                     cursorBrush = SolidColor(AppColors.Primary),
                                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                                     keyboardActions = KeyboardActions(
@@ -734,6 +769,15 @@ fun TodayScreen(
                                     ),
                                     modifier = Modifier.fillMaxWidth()
                                 )
+                            }
+
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.size(36.dp).clip(CircleShape)
+                                    .background(AppColors.WarningSoft).clickable(onClick = onScreenshot)
+                            ) {
+                                Icon(Icons.Rounded.AddPhotoAlternate, "选择截图", tint = AppColors.Warning,
+                                    modifier = Modifier.size(20.dp))
                             }
 
                             // Cycle three-body quick hint button
@@ -857,7 +901,10 @@ private fun PcBridgeChip(
                 text = label,
                 fontSize = 11.5.sp,
                 fontWeight = FontWeight.Medium,
-                color = AppColors.TextPrimary
+                color = AppColors.TextPrimary,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
             )
             if (unreadCount > 0) {
                 Box(

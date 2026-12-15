@@ -240,11 +240,7 @@ $isNebula = ($prefs.uiStyle -eq 'nebula')
 $isPixel = ($prefs.uiStyle -eq 'pixel16')
 $isDark = ($prefs.theme -eq 'dark')
 
-if ($isNebula) {
-    $bgHex = '#070D18'; $fgHex = '#EEF5FF'; $mutedHex = '#93A1CC'; $accentHex = '#6EA8FF'
-    $barBgHex = '#141D3F'; $barFillHex = '#8DC4FF'; $borderHex = '#293C6E'; $radius = '12'; $badgeText = 'NEBULA'
-    $quoteText = '把要记住的事，交给今天。'
-} elseif ($isPixel) {
+if ($isPixel) {
     $bgHex = '#172044'; $fgHex = '#FFFBE8'; $mutedHex = '#9EB9E8'; $accentHex = '#FFBF3C'
     $barBgHex = '#0C122A'; $barFillHex = '#53F0C2'; $borderHex = '#63C7FF'; $radius = '0'; $badgeText = '16-BIT'
     $quoteText = '冒险者日历准备中…'
@@ -258,6 +254,9 @@ if ($isNebula) {
     $quoteText = '把要记住的事，交给今天。'
 }
 
+if ($isNebula) {
+    [xml]$xaml = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'nebula-splash.xaml') -Raw -Encoding UTF8
+} else {
 [xml]$xaml = @"
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -274,11 +273,11 @@ if ($isNebula) {
 
       <StackPanel Grid.Row="0" Orientation="Horizontal" VerticalAlignment="Center">
         <Border Width="42" Height="42" CornerRadius="$radius" Background="$accentHex" Margin="0,0,12,0">
-          <TextBlock Text="日" FontSize="20" FontWeight="Bold" Foreground="#181512" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+          <TextBlock Text="时" FontSize="20" FontWeight="Bold" Foreground="#181512" HorizontalAlignment="Center" VerticalAlignment="Center"/>
         </Border>
         <StackPanel VerticalAlignment="Center">
           <StackPanel Orientation="Horizontal">
-            <TextBlock Text="AI 日程助手" FontSize="16" FontWeight="Bold" Foreground="$fgHex"/>
+            <TextBlock Text="时屿" FontSize="16" FontWeight="Bold" Foreground="$fgHex"/>
             <Border Name="BadgeBox" Background="$accentHex" Padding="6,2" Margin="8,0,0,0" VerticalAlignment="Center">
               <TextBlock Text="$badgeText" FontSize="9" FontWeight="Bold" Foreground="#161410"/>
             </Border>
@@ -309,11 +308,23 @@ if ($isNebula) {
   </Border>
 </Window>
 "@
+}
 
 $reader = New-Object System.Xml.XmlNodeReader $xaml
 $window = [Windows.Markup.XamlReader]::Load($reader)
-$badgeBox = $window.FindName('BadgeBox')
-if (-not $badgeText) { $badgeBox.Visibility = 'Collapsed' }
+$animate = [System.Windows.SystemParameters]::ClientAreaAnimation
+if ($isNebula) {
+    $sky = Join-Path $Root 'src\shared\ui\scenes\planet.jpg'
+    $window.FindName('Planet').Source = [Windows.Media.Imaging.BitmapImage]::new([uri]$sky)
+    if ($animate) {
+        $pulse = [Windows.Media.Animation.DoubleAnimation]::new(0.15, 1, [TimeSpan]::FromMilliseconds(1350))
+        $pulse.AutoReverse = $true
+        $pulse.RepeatBehavior = [Windows.Media.Animation.RepeatBehavior]::Forever
+        $window.FindName('Sunrise').BeginAnimation([Windows.UIElement]::OpacityProperty, $pulse)
+    }
+} elseif (-not $badgeText) {
+    $window.FindName('BadgeBox').Visibility = 'Collapsed'
+}
 $stageText = $window.FindName('StageText')
 $pctText = $window.FindName('PctText')
 $bar = $window.FindName('Bar')
@@ -351,7 +362,8 @@ $timer.Add_Tick({
                     $animation.From = $bar.Value
                     $animation.To = $pct
                     $animation.Duration = [System.Windows.Duration]::new([TimeSpan]::FromMilliseconds(220))
-                    $bar.BeginAnimation([System.Windows.Controls.Primitives.RangeBase]::ValueProperty, $animation)
+                    if ($animate) { $bar.BeginAnimation([System.Windows.Controls.Primitives.RangeBase]::ValueProperty, $animation) }
+                    else { $bar.Value = $pct }
                 }
             }
             if ($data.stage) { $stageText.Text = [string]$data.stage }
@@ -373,6 +385,10 @@ $timer.Add_Tick({
                 if ($data.errorReason) { $msg += [string]$data.errorReason }
                 if ($data.errorSuggestion) { $msg += "建议：$($data.errorSuggestion)" }
                 $errorText.Text = ($msg -join ' · ')
+                if ($isNebula) {
+                    $window.FindName('BootInfo').Visibility = 'Collapsed'
+                    $window.FindName('ProgressArea').Background = '#F0070D18'
+                }
                 $errorText.Visibility = 'Visible'
                 $errBtns.Visibility = 'Visible'
             }

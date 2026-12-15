@@ -1,0 +1,84 @@
+name: Shiyu
+options:
+  bundleIdPrefix: com.personalassistant
+  deploymentTarget:
+    iOS: "16.0"
+  xcodeVersion: "16.0"
+  generateEmptyDirectories: true
+
+settings:
+  base:
+    SWIFT_VERSION: "5.9"
+    IPHONEOS_DEPLOYMENT_TARGET: "16.0"
+    TARGETED_DEVICE_FAMILY: "1,2"
+    MARKETING_VERSION: "1.1.0"
+    CURRENT_PROJECT_VERSION: "2"
+
+targets:
+  Shiyu:
+    type: application
+    platform: iOS
+    sources:
+      - path: Shared
+      - path: Sources
+      - path: Resources/Assets.xcassets
+      - path: Resources/capture.js
+        buildPhase: resources
+      - path: Resources/horizon.png
+        buildPhase: resources
+      - path: Resources/plasma.png
+        buildPhase: resources
+    dependencies:
+      - target: ShiyuShareExtension
+        embed: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.personalassistant.shiyu
+        PRODUCT_NAME: Shiyu
+        INFOPLIST_FILE: Sources/Info.plist
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGNING_ALLOWED: NO
+        CODE_SIGNING_REQUIRED: NO
+        DEVELOPMENT_TEAM: ""
+    scheme:
+      testTargets:
+        - ShiyuTests
+
+  ShiyuShareExtension:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Shared
+      - path: ShareExtension
+      - path: Resources/capture.js
+        buildPhase: resources
+      - path: Resources/horizon.png
+        buildPhase: resources
+      - path: Resources/plasma.png
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.personalassistant.shiyu.share
+        PRODUCT_NAME: ShiyuShareExtension
+        INFOPLIST_FILE: ShareExtension/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SKIP_INSTALL: YES
+        CODE_SIGNING_ALLOWED: NO
+        CODE_SIGNING_REQUIRED: NO
+        DEVELOPMENT_TEAM: ""
+
+  ShiyuTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: Tests
+    dependencies:
+      - target: Shiyu
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.personalassistant.shiyu.tests
+        GENERATE_INFOPLIST_FILE: YES
+        CODE_SIGNING_ALLOWED: NO
+        CODE_SIGNING_REQUIRED: NO

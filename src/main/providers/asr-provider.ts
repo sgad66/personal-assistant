@@ -42,7 +42,7 @@ export function detectAsrProtocol(baseUrl: string, presetId?: PresetId): AsrProt
     const parsed = new URL(baseUrl)
     const host = parsed.hostname.toLowerCase()
     const path = parsed.pathname.toLowerCase()
-    if (host.includes('openspeech.bytedance.com') || path.includes('/auc/bigmodel/recognize')) {
+    if (presetId === 'openspeech' || host === 'openspeech.bytedance.com' || path.includes('/auc/bigmodel/recognize')) {
       return 'volc_openspeech_flash'
     }
     if (presetId === 'doubao' || host.endsWith('.volces.com')) {
@@ -121,8 +121,13 @@ export class AsrProvider implements ISpeechToTextProvider {
       })
     }
 
+    return this.transcribeBytes(bytes, tempFilePath)
+  }
+
+  async transcribeBytes(bytes: Uint8Array, fileName: string): Promise<Result<Transcript>> {
+    const started = this.clock()
     const protocol = detectAsrProtocol(this.config.baseUrl, this.config.presetId)
-    const audio = audioFormatInfo(tempFilePath)
+    const audio = audioFormatInfo(fileName)
     const response = await this.dispatchRequest(protocol, bytes, audio)
 
     if (!response.ok) {
@@ -460,7 +465,8 @@ function extractTranscriptionText(protocol: AsrProtocol, body: TranscriptionResp
     return extractArkOutputText(body)
   }
   if (protocol === 'volc_openspeech_flash') {
-    return (body.result?.text ?? body.text ?? '').trim()
+    const text = body.result?.text ?? body.text
+    return typeof text === 'string' ? text.trim() : ''
   }
-  return (body.text ?? '').trim()
+  return typeof body.text === 'string' ? body.text.trim() : ''
 }

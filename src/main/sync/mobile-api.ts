@@ -18,10 +18,12 @@ import {
   scheduleUpdateInputSchema,
   submitEnvelopeSchema
 } from '@shared/schemas'
+import { repoEvent, repositoryFeed } from '@shared/monitor-source'
 import { DAY_MS } from '@shared/time-kit'
 import { z } from 'zod'
 import type { AppContext } from '../app-context'
 import type { SyncHttpRequest, SyncHttpResponse } from './server'
+import { parseMobileCapture } from './mobile-capture'
 
 const inboxMessageSchema = z.object({
   source: z.enum(['微信', 'QQ', '钉钉', '飞书', '邮件']),
@@ -48,6 +50,34 @@ const mobileSubmitBodySchema = z.object({
 
 const mobileDeleteMessageSchema = z.object({
   messageId: z.string().trim().min(1).max(80)
+})
+
+const monitorCheckSchema = z.object({
+  id: z.string().trim().max(120).optional()
+})
+
+const monitorFeedAddSchema = z.object({
+  kind: z.enum(['github', 'rss']),
+  address: z.string().trim().min(1).max(2048),
+  event: z.enum(['commits', 'releases', 'issues', 'pulls']).optional(),
+  name: z.string().trim().max(100).optional(),
+  keywords: z.string().trim().max(500).optional(),
+  wechat: z.boolean().optional()
+})
+
+const monitorFeedRemoveSchema = z.object({
+  id: z.string().trim().min(1).max(120)
+})
+
+const monitorPullReadSchema = z.object({
+  id: z.string().trim().min(1).max(120),
+  link: z.string().trim().min(1).max(2048),
+  time: z.number().optional()
+})
+
+const monitorWechatQuerySchema = z.object({
+  id: z.string().trim().max(120).optional(),
+  name: z.string().trim().max(100).optional()
 })
 
 function parseJsonBody(body: Buffer): Record<string, unknown> | undefined {
@@ -95,6 +125,10 @@ export class MobileApi {
       return this.snapshot()
     }
 
+    if (method === 'GET' && path === '/api/v1/monitor/view') {
+      return { status: 200, body: this.monitorStationView() }
+    }
+
     if (method !== 'POST') {
       return apiError(404, '接口不存在')
     }
@@ -105,6 +139,8 @@ export class MobileApi {
     }
 
     switch (path) {
+      case '/api/v1/agent/capture':
+        return parseMobileCapture(this.ctx, body)
       case '/api/v1/inbox/receive': {
         const parsed = inboxMessageSchema.safeParse(body)
         if (!parsed.success) return apiError(400, '消息格式有误')
@@ -142,6 +178,16 @@ export class MobileApi {
         return this.memoryDelete(body)
       case '/api/v1/proactive/update':
         return this.proactiveUpdate(body)
+      case '/api/v1/monitor/check':
+        return this.monitorCheck(body)
+      case '/api/v1/monitor/feed/add':
+        return this.monitorFeedAdd(body)
+      case '/api/v1/monitor/feed/remove':
+        return this.monitorFeedRemove(body)
+      case '/api/v1/monitor/pull/read':
+        return this.monitorPullRead(body)
+      case '/api/v1/monitor/wechat/query':
+        return this.monitorWechatQuery(body)
       default:
         return apiError(404, '接口不存在')
     }
@@ -473,5 +519,183 @@ export class MobileApi {
       this.ctx.scheduleService.rescheduleDeadlineReminders()
     }
     return { status: 200, body: view }
+  }
+
+  private monitorStationView() {
+    const view = this.ctx.connectors.view()
+    const emailConnector = view.items.find((item) => item.id === 'email')
+    return {
+      station: view.station,
+      stationUnread: view.stationUnread,
+      feeds: view.feeds.map((feed) => {
+        const event = repoEvent(feed.url)
+        const recent = feed.updates ?? []
+        return {
+          id: feed.id,
+          name: feed.name,
+          url: feed.url,
+          repoEvent: event,
+          keywords: feed.keywords,
+          received: feed.received,
+          lastSyncAt: feed.lastSyncAt,
+          lastError: feed.lastError,
+          updates:
+            event === 'pulls'
+              ? recent.filter((item) => !item.read).slice(0, 20)
+              : event === 'commits'
+                ? recent.slice(0, 1)
+                : recent.slice(0, 20)
+        }
+      }),
+      wechatAccounts: view.weReadAccounts.map((acc) => ({
+        id: acc.id,
+        name: acc.name,
+        alias: acc.alias,
+        article: view.articles[acc.id]
+      })),
+      email: {
+        account: emailConnector?.account,
+        senders: view.emailSenders ?? [],
+        updates: (view.emailUpdates ?? []).slice(0, 20)
+      },
+      websites: (view.websites ?? []).map((site) => {
+        const notices = site.recent?.notices?.length ? site.recent.notices : site.updates
+        return {
+          id: site.id,
+          name: site.name,
+          url: site.url,
+          lastSyncAt: site.lastSyncAt,
+          lastError: site.lastError,
+          recentTitles: notices.slice(0, 5).map((item) => item.title)
+        }
+      }),
+      plugins: view.plugins.map((plugin) => ({
+        id: plugin.id,
+        name: plugin.name,
+        version: plugin.version,
+        enabled: plugin.enabled,
+        lastSyncAt: plugin.lastSyncAt,
+        lastError: plugin.lastError,
+        items: plugin.items.slice(0, 10)
+      }))
+    }
+  }
+
+  private async monitorCheck(body: Record<string, unknown>): Promise<SyncHttpResponse> {
+    const parsed = monitorCheckSchema.safeParse(body)
+    if (!parsed.success) return apiError(400, '监测参数有误')
+    const result = await this.ctx.connectors.checkFeeds(parsed.data.id || undefined)
+    return {
+      status: 200,
+      body: {
+        ok: result.ok,
+        message: result.message,
+        view: this.monitorStationView()
+      }
+    }
+  }
+
+  private monitorFeedAdd(body: Record<string, unknown>): SyncHttpResponse {
+    const parsed = monitorFeedAddSchema.safeParse(body)
+    if (!parsed.success) return apiError(400, '订阅参数有误')
+    const { kind, address, event, name, keywords, wechat } = parsed.data
+    let input: { url: string; name?: string; keywords?: string; wechat?: boolean }
+    try {
+      if (kind === 'github') {
+        const repo = repositoryFeed(address, event ?? 'commits')
+        input = {
+          url: repo.url,
+          name: name || repo.name,
+          ...(keywords ? { keywords } : {})
+        }
+      } else {
+        input = {
+          url: address,
+          ...(name ? { name } : {}),
+          ...(keywords ? { keywords } : {}),
+          ...(wechat !== undefined ? { wechat } : {})
+        }
+      }
+    } catch (error) {
+      return apiError(400, error instanceof Error ? error.message : '来源地址无效')
+    }
+    const result = this.ctx.connectors.addFeed(input)
+    if (!result.ok) {
+      return apiError(400, result.message)
+    }
+    return {
+      status: 200,
+      body: {
+        ok: result.ok,
+        message: result.message,
+        view: this.monitorStationView()
+      }
+    }
+  }
+
+  private monitorFeedRemove(body: Record<string, unknown>): SyncHttpResponse {
+    const parsed = monitorFeedRemoveSchema.safeParse(body)
+    if (!parsed.success) return apiError(400, '订阅编号无效')
+    const result = this.ctx.connectors.removeFeed(parsed.data.id)
+    if (!result.ok) {
+      return apiError(404, result.message)
+    }
+    return {
+      status: 200,
+      body: {
+        ok: result.ok,
+        message: result.message,
+        view: this.monitorStationView()
+      }
+    }
+  }
+
+  private monitorPullRead(body: Record<string, unknown>): SyncHttpResponse {
+    const parsed = monitorPullReadSchema.safeParse(body)
+    if (!parsed.success) return apiError(400, '已读参数有误')
+    const result = this.ctx.connectors.readPull(parsed.data.id, parsed.data.link, parsed.data.time)
+    if (!result.ok) {
+      return apiError(400, result.message)
+    }
+    return {
+      status: 200,
+      body: {
+        ok: result.ok,
+        message: result.message,
+        view: this.monitorStationView()
+      }
+    }
+  }
+
+  private async monitorWechatQuery(body: Record<string, unknown>): Promise<SyncHttpResponse> {
+    const parsed = monitorWechatQuerySchema.safeParse(body)
+    if (!parsed.success) return apiError(400, '公众号查询参数有误')
+    const target = parsed.data.id?.trim()
+      ? parsed.data.id.trim()
+      : parsed.data.name?.trim()
+        ? { name: parsed.data.name.trim() }
+        : undefined
+    if (!target) return apiError(400, '请提供公众号编号或全称')
+    const latest = await this.ctx.connectors.latestWechat(target)
+    if (!latest.ok) {
+      return {
+        status: 200,
+        body: {
+          ok: false,
+          needsQr: Boolean(latest.qr),
+          message: latest.qr ? '请在电脑端扫码登录微信读书后再试' : latest.message,
+          view: this.monitorStationView()
+        }
+      }
+    }
+    return {
+      status: 200,
+      body: {
+        ok: true,
+        message: '已获取最新推文',
+        latest,
+        view: this.monitorStationView()
+      }
+    }
   }
 }

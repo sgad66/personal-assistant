@@ -26,6 +26,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -45,6 +46,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp as lerpColor
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
@@ -76,6 +78,8 @@ import com.personalassistant.mobile.model.PlanetRingKind
 import com.personalassistant.mobile.model.PlanetState
 import com.personalassistant.mobile.model.SatelliteItem
 import com.personalassistant.mobile.ui.theme.AppColors
+import com.personalassistant.mobile.ui.theme.LocalAppAppearance
+import com.personalassistant.mobile.ui.theme.toCanvasTypeface
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -96,7 +100,12 @@ data class ReservedRectArea(
 
 sealed interface AsteroidDragTarget {
     data object Belt : AsteroidDragTarget
-    data class Orbit(val angle: Double, val startAt: Long) : AsteroidDragTarget
+    data class Orbit(
+        val angle: Double,
+        val startAt: Long,
+        val endAt: Long,
+        val adjustedFromPast: Boolean
+    ) : AsteroidDragTarget
     data class Planet(val planetKey: String, val planetTitle: String) : AsteroidDragTarget
 }
 
@@ -156,6 +165,13 @@ private data class CaptureFlight(
     val startMs: Double,
     val from: Vec3,
     val targetAngle: Double,
+    val color: Color
+)
+
+private data class SatCaptureFlight(
+    val startMs: Double,
+    val from: Vec3,
+    val planetKey: String,
     val color: Color
 )
 
@@ -275,11 +291,21 @@ private class NebulaSceneRuntime {
     val astSpeedFactor = mutableMapOf<String, Double>()
     val flights = mutableMapOf<String, SatFlight>()
     val captureFlights = mutableMapOf<String, CaptureFlight>()
+    val satCaptureFlights = mutableMapOf<String, SatCaptureFlight>()
+    val satAbsorbStartWorld = mutableMapOf<String, Vec3>()
+    val reportedAbsorbedSats = mutableSetOf<String>()
+    val lastAsteroidWorld = mutableMapOf<String, Pair<Vec3, Double>>()
+    val dropOrigins = mutableMapOf<String, Pair<Float, Float>>()
+    var lastDropPoint: Triple<Float, Float, Double>? = null
     val goneSatellites = mutableSetOf<String>()
     val goneAsteroids = mutableSetOf<String>()
+    val goneAsteroidTimes = mutableMapOf<String, Double>()
     val flashes = mutableMapOf<String, Double>()
     val energyBoosts = mutableMapOf<String, Double>()
     val waves = mutableListOf<CompletionWave>()
+    var blackHoleFeed: Double = 0.0
+    var blackHoleRipple: Double = 0.0
+    var onSatelliteAbsorbedCallback: (String) -> Unit = {}
 
     var preset: CameraPreset = CameraPreset.DEFAULT
     var cam: Camera = NebulaOrbitMath.presetCamera(CameraPreset.DEFAULT, 0.0, compactPortrait = true)
@@ -417,13 +443,26 @@ private class NebulaSceneRuntime {
         newBeltOpen: Boolean
     ) {
         if (hasData) {
-            newPlanets.forEach { if (it.key !in knownPlanets) arrivals[it.key] = animTimeMs }
-            newSatellites.forEach { if (it.id !in knownSatellites) arrivals[it.id] = animTimeMs }
+            val dropPt = lastDropPoint?.takeIf { animTimeMs - it.third < 1200.0 }
+            newPlanets.forEach {
+                if (it.key !in knownPlanets) {
+                    arrivals[it.key] = animTimeMs
+                    if (dropPt != null) dropOrigins[it.key] = dropPt.first to dropPt.second
+                }
+            }
+            newSatellites.forEach {
+                if (it.id !in knownSatellites) {
+                    arrivals[it.id] = animTimeMs
+                    if (dropPt != null) dropOrigins[it.id] = dropPt.first to dropPt.second
+                }
+            }
             newAsteroids.forEach { if (it.id !in knownAsteroids) arrivals[it.id] = animTimeMs }
         }
         if (hasData && newDayStart != lastDayStart) {
             goneSatellites.clear()
             goneAsteroids.clear()
+            goneAsteroidTimes.clear()
+            satAbsorbStartWorld.clear()
         }
         lastDayStart = newDayStart
 
@@ -432,8 +471,12 @@ private class NebulaSceneRuntime {
         knownAsteroids.clear(); knownAsteroids.addAll(newAsteroids.map { it.id })
 
         arrivals.keys.retainAll { it in knownPlanets || it in knownSatellites || it in knownAsteroids }
+        dropOrigins.keys.retainAll { it in knownPlanets || it in knownSatellites }
         goneSatellites.retainAll(knownSatellites)
         goneAsteroids.retainAll(knownAsteroids)
+        goneAsteroidTimes.keys.retainAll(knownAsteroids)
+        satAbsorbStartWorld.keys.retainAll(knownSatellites)
+        reportedAbsorbedSats.retainAll(knownSatellites)
         astPhase.keys.retainAll(knownAsteroids)
         astSpeedFactor.keys.retainAll(knownAsteroids)
 
@@ -521,14 +564,29 @@ private class NebulaSceneRuntime {
     }
 
     fun captureAsteroidToOrbitVisual(id: String, targetAngle: Double) {
-        val ast = asteroids.firstOrNull { it.id == id } ?: return
-        val world = asteroidWorld(ast)
-        val hue = CATEGORY_HUES[ast.category] ?: CATEGORY_HUES.getValue(PlanetCategory.OTHER)
+        val ast = asteroids.firstOrNull { it.id == id }
+        val world = ast?.let { asteroidWorld(it) } ?: lastAsteroidWorld[id]?.first ?: return
+        val hue = ast?.let { CATEGORY_HUES[it.category] } ?: CATEGORY_HUES.getValue(PlanetCategory.OTHER)
         captureFlights[id] = CaptureFlight(
             startMs = animTimeMs,
             from = world,
             targetAngle = targetAngle,
             color = hue.baseColor
+        )
+    }
+
+    fun captureAsteroidToPlanetVisual(id: String, planetKey: String) {
+        val ast = asteroids.firstOrNull { it.id == id }
+        val fromDrop = lastDropPoint?.takeIf { animTimeMs - it.third < 1200.0 }?.let {
+            NebulaOrbitMath.screenToOrbitPlane(it.first.toDouble(), it.second.toDouble(), cam, viewport)
+        }
+        val world = ast?.let { asteroidWorld(it) } ?: lastAsteroidWorld[id]?.first ?: fromDrop ?: return
+        val hue = ast?.let { CATEGORY_HUES[it.category] } ?: CATEGORY_HUES.getValue(PlanetCategory.OTHER)
+        satCaptureFlights[id] = SatCaptureFlight(
+            startMs = animTimeMs,
+            from = world,
+            planetKey = planetKey,
+            color = hue.lightColor
         )
     }
 
@@ -582,22 +640,40 @@ private class NebulaSceneRuntime {
         return Vec3(radius * sin(angle), bob, radius * cos(angle))
     }
 
-    fun resolveAsteroidDropTarget(sx: Float, sy: Float): AsteroidDragTarget {
-        val visiblePlanets = hitPlanets.filter { it.visible }.sortedBy { it.depth }
-        val touchMargin = 20f * density
-        val minHitR = 38f * density
+    fun resolveAsteroidDropTarget(sx: Float, sy: Float, durationMinutes: Int): AsteroidDragTarget {
+        val visiblePlanets = hitPlanets.filter { it.visible }
+        var closestPlanet: PlanetScreen? = null
+        var closestDist = Double.MAX_VALUE
         for (p in visiblePlanets) {
-            if (hypot(p.x - sx, p.y - sy) <= max(minHitR.toDouble(), p.r + touchMargin)) {
-                return AsteroidDragTarget.Planet(p.key, p.title)
+            val dist = hypot(p.x - sx, p.y - sy)
+            val capR = NebulaOrbitMath.planetCaptureRadiusPx(p.r, density)
+            if (dist <= capR && dist < closestDist) {
+                closestDist = dist
+                closestPlanet = p
             }
+        }
+        if (closestPlanet != null) {
+            return AsteroidDragTarget.Planet(closestPlanet.key, closestPlanet.title)
         }
         val hitPlane = NebulaOrbitMath.screenToOrbitPlane(sx.toDouble(), sy.toDouble(), cam, viewport)
         if (hitPlane != null) {
             val r = hypot(hitPlane.x, hitPlane.z)
-            if (r in 0.72..1.18) {
+            if (r in NebulaOrbitMath.ORBIT_DROP_MIN_RADIUS..NebulaOrbitMath.ORBIT_DROP_MAX_RADIUS) {
                 val angle = NebulaOrbitMath.angleFromOrbitXZ(hitPlane.x, hitPlane.z)
-                val startAt = NebulaOrbitMath.angleToDayTimestamp(angle, dayStart, 15)
-                return AsteroidDragTarget.Orbit(angle, startAt)
+                val rawStartAt = NebulaOrbitMath.angleToDayTimestamp(angle, dayStart, 15)
+                val slot = NebulaOrbitMath.resolveOrbitDropSlot(
+                    rawStartAt = rawStartAt,
+                    durationMinutes = durationMinutes,
+                    dayStart = dayStart,
+                    nowMs = liveNow(),
+                    isToday = isToday
+                )
+                return AsteroidDragTarget.Orbit(
+                    angle = slot.angle,
+                    startAt = slot.startAt,
+                    endAt = slot.endAt,
+                    adjustedFromPast = slot.adjustedFromPast
+                )
             }
         }
         return AsteroidDragTarget.Belt
@@ -699,7 +775,15 @@ private class NebulaSceneRuntime {
         }
 
         for (ast in asteroids) {
-            if (ast.id in goneAsteroids) continue
+            if (ast.id in goneAsteroids) {
+                val goneAt = goneAsteroidTimes[ast.id]
+                if (goneAt != null && t - goneAt > 450.0) {
+                    goneAsteroids.remove(ast.id)
+                    goneAsteroidTimes.remove(ast.id)
+                } else {
+                    continue
+                }
+            }
             if (ast.id !in astPhase) {
                 astPhase[ast.id] = initialAsteroidAngle(ast)
             }
@@ -711,6 +795,26 @@ private class NebulaSceneRuntime {
                 val (_, _, speedMult) = asteroidOrbitParams(ast)
                 val cur = astPhase[ast.id] ?: initialAsteroidAngle(ast)
                 astPhase[ast.id] = (cur + ASTEROID_ORBIT_SPEED * speedMult * factor * dt) % TAU
+            }
+            lastAsteroidWorld[ast.id] = asteroidWorld(ast) to t
+        }
+        lastAsteroidWorld.entries.removeIf { it.key !in knownAsteroids && t - it.value.second > 3000.0 }
+
+        val nowTs = liveNow()
+        val planetByKey = planets.associateBy { it.key }
+        for (sat in satellites) {
+            if (sat.id in reportedAbsorbedSats || sat.doneAt != null || sat.absorbedAt != null) continue
+            val parent = planetByKey[sat.planetKey]
+            val satDl = NebulaOrbitMath.effectiveSatelliteDeadline(sat, parent)
+            if (satDl != null && NebulaOrbitMath.hasSatelliteExpired(sat, parent, nowTs, isToday)) {
+                val elapsed = (nowTs - satDl).toDouble()
+                if (elapsed >= PlanetExpiry.ABSORB_MS) {
+                    reportedAbsorbedSats.add(sat.id)
+                    satAbsorbStartWorld.remove(sat.id)
+                    if (sat.deadlineAt != null) {
+                        onSatelliteAbsorbedCallback(sat.id)
+                    }
+                }
             }
         }
 
@@ -755,6 +859,21 @@ private class NebulaSceneRuntime {
         }
         doneCaptures.forEach { captureFlights.remove(it) }
 
+        val doneSatCaptures = mutableListOf<String>()
+        satCaptureFlights.forEach { (id, flight) ->
+            val k = NebulaOrbitMath.clamp((t - flight.startMs) / CAPTURE_MS, 0.0, 1.0)
+            if (k >= 1.0) {
+                val planet = planets.firstOrNull { it.key == flight.planetKey }
+                if (planet != null) {
+                    val dest = NebulaOrbitMath.orbitPoint(planet.angle, planet.orbitRadius)
+                    val p = NebulaOrbitMath.project(dest, cam, viewport)
+                    if (p.visible) burst(p.x.toFloat(), p.y.toFloat(), Color.White, flight.color, 18)
+                }
+                doneSatCaptures.add(id)
+            }
+        }
+        doneSatCaptures.forEach { satCaptureFlights.remove(it) }
+
         val it = particles.iterator()
         while (it.hasNext()) {
             val pt = it.next()
@@ -790,6 +909,7 @@ fun NebulaOrbitCanvas(
     onClickAsteroid: (String) -> Unit,
     onBackgroundClick: () -> Unit,
     onSatelliteDone: (String) -> Unit,
+    onSatelliteAbsorbed: (String) -> Unit,
     onAsteroidDone: (String) -> Unit,
     onAsteroidDropToOrbit: (String, Long) -> Unit,
     onAsteroidDropToPlanet: (String, String) -> Unit,
@@ -797,8 +917,24 @@ fun NebulaOrbitCanvas(
     modifier: Modifier = Modifier
 ) {
     val density = LocalDensity.current.density
+    val appearance = LocalAppAppearance.current
     val runtime = remember { NebulaSceneRuntime() }
     var frameTick by remember { mutableLongStateOf(0L) }
+
+    LaunchedEffect(appearance.fontPreset) {
+        runtime.hourTextPaint.typeface = appearance.fontPreset.toCanvasTypeface()
+    }
+
+    val currentOnClickPlanet by rememberUpdatedState(onClickPlanet)
+    val currentOnClickAsteroid by rememberUpdatedState(onClickAsteroid)
+    val currentOnBackgroundClick by rememberUpdatedState(onBackgroundClick)
+    val currentOnSatelliteDone by rememberUpdatedState(onSatelliteDone)
+    val currentOnSatelliteAbsorbed by rememberUpdatedState(onSatelliteAbsorbed)
+    val currentOnAsteroidDone by rememberUpdatedState(onAsteroidDone)
+    val currentOnAsteroidDropToOrbit by rememberUpdatedState(onAsteroidDropToOrbit)
+    val currentOnAsteroidDropToPlanet by rememberUpdatedState(onAsteroidDropToPlanet)
+    val currentOnViewCustomChange by rememberUpdatedState(onViewCustomChange)
+    runtime.onSatelliteAbsorbedCallback = currentOnSatelliteAbsorbed
 
     runtime.setData(
         newPlanets = planets,
@@ -841,13 +977,16 @@ fun NebulaOrbitCanvas(
                 }
             }
             is NebulaSceneSignal.CompleteSatellite -> {
-                runtime.completeSatelliteVisual(sceneSignal.id, onSatelliteDone)
+                runtime.completeSatelliteVisual(sceneSignal.id, currentOnSatelliteDone)
             }
             is NebulaSceneSignal.CompleteAsteroid -> {
-                runtime.completeAsteroidVisual(sceneSignal.id, onAsteroidDone)
+                runtime.completeAsteroidVisual(sceneSignal.id, currentOnAsteroidDone)
             }
             is NebulaSceneSignal.CaptureAsteroid -> {
                 runtime.captureAsteroidToOrbitVisual(sceneSignal.asteroidId, sceneSignal.targetAngle)
+            }
+            is NebulaSceneSignal.CaptureAsteroidToPlanet -> {
+                runtime.captureAsteroidToPlanetVisual(sceneSignal.asteroidId, sceneSignal.planetKey)
             }
         }
     }
@@ -855,7 +994,7 @@ fun NebulaOrbitCanvas(
     LaunchedEffect(Unit) {
         while (true) {
             withFrameNanos { nanos ->
-                runtime.stepSimulation(nanos, onSatelliteFlightDone = onSatelliteDone)
+                runtime.stepSimulation(nanos, onSatelliteFlightDone = { id -> currentOnSatelliteDone(id) })
                 frameTick = nanos
             }
         }
@@ -899,7 +1038,7 @@ fun NebulaOrbitCanvas(
                                 runtime.dragAsteroid = null
                                 runtime.dragHud = null
                                 if (!astDrag.moved) {
-                                    onClickAsteroid(astDrag.id)
+                                    currentOnClickAsteroid(astDrag.id)
                                 } else {
                                     when (val tgt = astDrag.target) {
                                         is AsteroidDragTarget.Orbit -> {
@@ -917,13 +1056,17 @@ fun NebulaOrbitCanvas(
                                                     20
                                                 )
                                             }
+                                            runtime.lastDropPoint = Triple(upX, upY, runtime.animTimeMs)
                                             runtime.goneAsteroids.add(astDrag.id)
-                                            onAsteroidDropToOrbit(astDrag.id, tgt.startAt)
+                                            runtime.goneAsteroidTimes[astDrag.id] = runtime.animTimeMs
+                                            currentOnAsteroidDropToOrbit(astDrag.id, tgt.startAt)
                                         }
                                         is AsteroidDragTarget.Planet -> {
                                             if (runtime.hitPlanets.any { it.key == tgt.planetKey }) {
+                                                runtime.lastDropPoint = Triple(upX, upY, runtime.animTimeMs)
                                                 runtime.goneAsteroids.add(astDrag.id)
-                                                onAsteroidDropToPlanet(astDrag.id, tgt.planetKey)
+                                                runtime.goneAsteroidTimes[astDrag.id] = runtime.animTimeMs
+                                                currentOnAsteroidDropToPlanet(astDrag.id, tgt.planetKey)
                                             }
                                         }
                                         AsteroidDragTarget.Belt -> Unit
@@ -936,17 +1079,17 @@ fun NebulaOrbitCanvas(
                             if (!dragged && pinchStartDist == 0.0) {
                                 val satId = runtime.hitSatellite(upX, upY)
                                 if (satId != null) {
-                                    runtime.completeSatelliteVisual(satId, onSatelliteDone)
+                                    runtime.completeSatelliteVisual(satId, currentOnSatelliteDone)
                                 } else {
                                     val ast = runtime.hitAsteroid(upX, upY)
                                     if (ast != null) {
-                                        onClickAsteroid(ast.id)
+                                        currentOnClickAsteroid(ast.id)
                                     } else {
                                         val planetKey = runtime.hitPlanet(upX, upY)
                                         if (planetKey != null) {
-                                            onClickPlanet(planetKey)
+                                            currentOnClickPlanet(planetKey)
                                         } else {
-                                            onBackgroundClick()
+                                            currentOnBackgroundClick()
                                         }
                                     }
                                 }
@@ -970,7 +1113,7 @@ fun NebulaOrbitCanvas(
                                 runtime.tweenTo = null
                                 if (runtime.focusKey == null && !runtime.customView) {
                                     runtime.customView = true
-                                    onViewCustomChange(true)
+                                    currentOnViewCustomChange(true)
                                 }
                                 val minD = if (runtime.focusKey != null) 0.55 else 1.45
                                 runtime.targetCam = runtime.targetCam.copy(
@@ -1028,7 +1171,7 @@ fun NebulaOrbitCanvas(
                                 astDrag.moved = true
                             }
                             if (astDrag.moved) {
-                                astDrag.target = runtime.resolveAsteroidDropTarget(p.x, p.y)
+                                astDrag.target = runtime.resolveAsteroidDropTarget(p.x, p.y, astDrag.estimatedMinutes)
                                 runtime.dragHud = AsteroidDragHudState(
                                     id = astDrag.id,
                                     title = astDrag.title,
@@ -1053,7 +1196,7 @@ fun NebulaOrbitCanvas(
                             runtime.tweenTo = null
                             if (runtime.focusKey == null && !runtime.customView) {
                                 runtime.customView = true
-                                onViewCustomChange(true)
+                                currentOnViewCustomChange(true)
                             }
                             val nowNanos = System.nanoTime()
                             val dtSec = max(0.004, (nowNanos - lastDragMs) / 1_000_000_000.0)
@@ -1093,7 +1236,8 @@ fun NebulaOrbitCanvas(
                 runtime = runtime,
                 reservedAreas = reservedAreas,
                 focusedPlanetKey = focusedPlanetKey,
-                density = density
+                density = density,
+                fontScale = appearance.fontScale.scale
             )
         }
 
@@ -1123,7 +1267,7 @@ fun NebulaOrbitCanvas(
                         runtime.planetLabelSizes[planet.key] = sz.width.toDouble() to sz.height.toDouble()
                     }
                     .clip(RoundedCornerShape(999.dp))
-                    .then(if (visible) Modifier.clickable { onClickPlanet(planet.key) } else Modifier)
+                    .then(if (visible) Modifier.clickable { currentOnClickPlanet(planet.key) } else Modifier)
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -1139,7 +1283,7 @@ fun NebulaOrbitCanvas(
                     Text(
                         text = NebulaOrbitMath.formatHourMinute(planet.startAt),
                         fontSize = 10.5.sp,
-                        fontFamily = FontFamily.Monospace,
+                        fontFamily = appearance.timeFontFamily,
                         fontWeight = FontWeight.Medium,
                         color = planet.hue.lightColor
                     )
@@ -1195,7 +1339,7 @@ fun NebulaOrbitCanvas(
                             runtime.astLabelSizes[ast.id] = sz.width.toDouble() to sz.height.toDouble()
                         }
                         .clip(RoundedCornerShape(999.dp))
-                        .then(if (visible) Modifier.clickable { onClickAsteroid(ast.id) } else Modifier)
+                        .then(if (visible) Modifier.clickable { currentOnClickAsteroid(ast.id) } else Modifier)
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -1243,7 +1387,7 @@ fun NebulaOrbitCanvas(
                         .clip(RoundedCornerShape(999.dp))
                         .then(
                             if (visible) {
-                                Modifier.clickable { runtime.completeSatelliteVisual(sat.id, onSatelliteDone) }
+                                Modifier.clickable { runtime.completeSatelliteVisual(sat.id, currentOnSatelliteDone) }
                             } else {
                                 Modifier
                             }
@@ -1278,11 +1422,15 @@ fun NebulaOrbitCanvas(
         if (hud != null) {
             val subText = when (val tgt = hud.target) {
                 is AsteroidDragTarget.Orbit ->
-                    "松手入轨 · ${NebulaOrbitMath.formatHourMinute(tgt.startAt)}（${hud.estimatedMinutes}分钟）"
+                    if (tgt.adjustedFromPast) {
+                        "已顺延至未来时段 · ${NebulaOrbitMath.formatHourMinute(tgt.startAt)}（${hud.estimatedMinutes}分钟）"
+                    } else {
+                        "松手入轨 · ${NebulaOrbitMath.formatHourMinute(tgt.startAt)}（${hud.estimatedMinutes}分钟）"
+                    }
                 is AsteroidDragTarget.Planet ->
-                    "捕获为「${tgt.planetTitle}」的卫星"
+                    "松手成为「${tgt.planetTitle}」的卫星"
                 AsteroidDragTarget.Belt ->
-                    "拖到主轨道定时，或拖到行星旁变卫星"
+                    "拖到主轨道定时，或拖到行星卫星环变卫星"
             }
             val borderColor = when (hud.target) {
                 is AsteroidDragTarget.Orbit -> AppColors.Success
@@ -1328,7 +1476,8 @@ private fun renderNebulaFrame(
     runtime: NebulaSceneRuntime,
     reservedAreas: List<ReservedRectArea>,
     focusedPlanetKey: String?,
-    density: Float
+    density: Float,
+    fontScale: Float
 ) {
     val w = scope.size.width
     val h = scope.size.height
@@ -1456,48 +1605,70 @@ private fun renderNebulaFrame(
         drawOrbitGaps(scope, runtime.gaps, cam, vp, ::fogOf, t, density)
     }
 
-    drawHourMarks(scope, runtime.hourTextPaint, cam, vp, ::fogOf, reservedAreas, density)
+    drawHourMarks(scope, runtime.hourTextPaint, cam, vp, ::fogOf, reservedAreas, density, fontScale)
 
     val drawables = mutableListOf<Pair<Double, () -> Unit>>()
     val planetScreens = mutableListOf<PlanetScreen>()
-    val exits = mutableMapOf<String, PlanetExpiry.ExpiryFrame>()
+    val planetPulls = mutableMapOf<String, PlanetExpiry.BlackHolePullFrame>()
     val satScreens = mutableListOf<SatScreen>()
     val asteroidScreens = mutableListOf<AsteroidScreen>()
     val nowTs = runtime.liveNow()
-
-    drawables.add(originP.depth to { drawCore(scope, originP, t) })
+    val planetByKey = runtime.planets.associateBy { it.key }
+    var maxFeed = 0.0
+    var maxRipple = 0.0
 
     for (planet in runtime.planets) {
-        var exit: PlanetExpiry.ExpiryFrame? = null
+        var pull: PlanetExpiry.BlackHolePullFrame? = null
         if (PlanetExpiry.hasExpired(planet, nowTs, runtime.isToday)) {
-            val ef = PlanetExpiry.expiryFrame((nowTs - planet.endAt).toDouble())
-            exit = ef
-            exits[planet.key] = ef
+            val pf = PlanetExpiry.blackHolePullFrame((nowTs - planet.endAt).toDouble())
+            pull = pf
+            planetPulls[planet.key] = pf
             runtime.arrivals.remove(planet.key)
-            if (ef.dust >= 1.0) continue
+            if (pf.done) continue
+            maxFeed = max(maxFeed, pf.feedPulse)
+            maxRipple = max(maxRipple, pf.rippleProgress)
         }
 
-        val world = NebulaOrbitMath.orbitPoint(planet.angle, planet.orbitRadius)
+        val baseWorld = NebulaOrbitMath.orbitPoint(planet.angle, planet.orbitRadius)
+        val world = if (pull != null) {
+            PlanetExpiry.spiralPointToOrigin(baseWorld, pull.infall, pull.swirlAngle)
+        } else {
+            baseWorld
+        }
         var p = NebulaOrbitMath.project(world, cam, vp)
         if (!p.visible) {
             planetScreens.add(
-                PlanetScreen(planet.key, planet.title, p.x, p.y, 0.0, p.depth, faded = true, visible = false, absorb = exit?.absorb)
+                PlanetScreen(
+                    planet.key,
+                    planet.title,
+                    p.x,
+                    p.y,
+                    0.0,
+                    p.depth,
+                    faded = true,
+                    visible = false,
+                    absorb = pull?.let { 1.0 - it.labelFade }
+                )
             )
             continue
         }
         var r = max(6.0 * density, planet.size * p.scale)
         val arrivedAt = runtime.arrivals[planet.key]
-        if (arrivedAt != null) {
+        if (arrivedAt != null && pull == null) {
             val arrival = NebulaOrbitMath.clamp((t - arrivedAt) / ARRIVAL_MS, 0.0, 1.0)
             val k = NebulaOrbitMath.easeOutCubic(arrival)
-            val fromX = vp.width / 2.0
-            val fromY = vp.height - 64.0 * density
+            val dropOrigin = runtime.dropOrigins[planet.key]
+            val fromX = dropOrigin?.first?.toDouble() ?: (vp.width / 2.0)
+            val fromY = dropOrigin?.second?.toDouble() ?: (vp.height - 64.0 * density)
             p = p.copy(
                 x = NebulaOrbitMath.lerp(fromX, p.x, k),
                 y = NebulaOrbitMath.lerp(fromY, p.y, k) - sin(k * PI) * vp.height * 0.12
             )
             r *= NebulaOrbitMath.lerp(0.35, 1.0, k)
-            if (arrival >= 1.0) runtime.arrivals.remove(planet.key)
+            if (arrival >= 1.0) {
+                runtime.arrivals.remove(planet.key)
+                runtime.dropOrigins.remove(planet.key)
+            }
         }
 
         val fog = fogOf(p.depth)
@@ -1506,57 +1677,119 @@ private fun renderNebulaFrame(
             centerRect,
             6.0
         )
-        val remaining = 1.0 - (exit?.absorb ?: 0.0)
+        val remaining = pull?.bodyAlpha ?: 1.0
         if (remaining > 0.0) {
             planetScreens.add(
-                PlanetScreen(planet.key, planet.title, p.x, p.y, r, p.depth, faded, visible = true, absorb = exit?.absorb)
+                PlanetScreen(
+                    planet.key,
+                    planet.title,
+                    p.x,
+                    p.y,
+                    r,
+                    p.depth,
+                    faded,
+                    visible = true,
+                    absorb = pull?.let { 1.0 - it.labelFade }
+                )
             )
-            val satCount = runtime.satellitesOf(planet.key).size + runtime.flights.values.count { it.planetKey == planet.key }
-            if (satCount > 0) {
-                pushSatelliteOrbit(scope, drawables, runtime, planet, world, cam, vp, fog, faded, remaining, focusedPlanetKey == planet.key, density)
+            if (pull == null) {
+                val satCount = runtime.satellitesOf(planet.key).size + runtime.flights.values.count { it.planetKey == planet.key }
+                if (satCount > 0) {
+                    pushSatelliteOrbit(scope, drawables, runtime, planet, baseWorld, cam, vp, fog, faded, remaining, focusedPlanetKey == planet.key, density)
+                }
             }
-            if (planet.hasRing) {
-                pushPlanetRing(scope, drawables, planet, world, cam, vp, fog, faded, r, t, exit)
+            if (planet.hasRing && pull == null) {
+                pushPlanetRing(scope, drawables, planet, world, cam, vp, fog, faded, r, t, null)
             }
         }
 
         val projP = p
-        val dropTargeted = exit == null &&
+        val dropTargeted = pull == null &&
             runtime.dragAsteroid?.moved == true &&
             (runtime.dragAsteroid?.target as? AsteroidDragTarget.Planet)?.planetKey == planet.key
         drawables.add(p.depth to {
-            if (exit == null || exit.bodyAlpha > 0.0) {
+            if (pull != null) {
+                drawBlackHoleTidalStream(
+                    scope = scope,
+                    startWorld = baseWorld,
+                    pull = pull,
+                    cam = cam,
+                    vp = vp,
+                    originP = originP,
+                    baseColor = planet.hue.baseColor,
+                    lightColor = planet.hue.lightColor,
+                    orbRadius = (r * pull.bodyScale).toFloat(),
+                    density = density
+                )
+            } else {
                 drawPlanet(
                     scope = scope,
                     runtime = runtime,
                     planet = planet,
                     p = projP,
-                    r = (r * (exit?.scale ?: 1.0)).toFloat(),
+                    r = r.toFloat(),
                     originP = originP,
                     fog = fog,
                     faded = faded,
                     t = t,
                     nowTs = nowTs,
                     dropTargeted = dropTargeted,
-                    exit = exit,
+                    exit = null,
                     density = density
                 )
-            }
-            if (exit != null && exit.collapse > 0.0) {
-                drawExpiry(scope, planet, projP, r.toFloat(), cam, vp, exit, ((1.0 - fog * 0.4) * if (faded) 0.3 else 1.0).toFloat(), density)
             }
         })
     }
 
     for (sat in runtime.satellites) {
-        if (sat.id in runtime.goneSatellites) continue
+        if (sat.id in runtime.goneSatellites || sat.doneAt != null || sat.absorbedAt != null) continue
         val flight = runtime.flights[sat.id]
-        val planet = runtime.planets.firstOrNull { it.key == sat.planetKey } ?: continue
-        val exit = exits[planet.key]
-        if (exit != null) {
+        val planet = planetByKey[sat.planetKey]
+        val satDeadline = NebulaOrbitMath.effectiveSatelliteDeadline(sat, planet)
+        val satExpired = flight == null && NebulaOrbitMath.hasSatelliteExpired(sat, planet, nowTs, runtime.isToday)
+
+        if (satExpired && satDeadline != null) {
+            val pull = PlanetExpiry.blackHolePullFrame((nowTs - satDeadline).toDouble())
             runtime.arrivals.remove(sat.id)
-            if (exit.absorb >= 1.0) continue
+            if (pull.done) {
+                runtime.satAbsorbStartWorld.remove(sat.id)
+                continue
+            }
+            val fallbackWorld = planet?.let { NebulaOrbitMath.orbitPoint(it.angle, it.orbitRadius) }
+                ?: NebulaOrbitMath.orbitPoint(0.0, NebulaOrbitMath.ORBIT_RADIUS)
+            val startWorld = runtime.satAbsorbStartWorld.getOrPut(sat.id) {
+                runtime.satelliteWorld(sat) ?: fallbackWorld
+            }
+            maxFeed = max(maxFeed, pull.feedPulse * 0.85)
+            maxRipple = max(maxRipple, pull.rippleProgress)
+            val world = PlanetExpiry.spiralPointToOrigin(startWorld, pull.infall, pull.swirlAngle)
+            val p = NebulaOrbitMath.project(world, cam, vp)
+            if (!p.visible) continue
+            val r = max(4.2 * density, 0.020 * p.scale)
+            val baseCol = planet?.hue?.baseColor ?: Color(0xFFB396FF)
+            val lightCol = planet?.hue?.lightColor ?: Color(0xFFF0E9FF)
+            drawables.add(p.depth to {
+                drawBlackHoleTidalStream(
+                    scope = scope,
+                    startWorld = startWorld,
+                    pull = pull,
+                    cam = cam,
+                    vp = vp,
+                    originP = originP,
+                    baseColor = baseCol,
+                    lightColor = lightCol,
+                    orbRadius = (r * pull.bodyScale).toFloat(),
+                    density = density
+                )
+            })
+            continue
+        } else {
+            runtime.satAbsorbStartWorld.remove(sat.id)
         }
+
+        if (planet == null) continue
+        val parentPull = planetPulls[planet.key]
+        if (parentPull != null && parentPull.done) continue
 
         var world: Vec3?
         var shrink = 1.0
@@ -1578,24 +1811,35 @@ private fun renderNebulaFrame(
         if (!p.visible) continue
         val arrivedAt = runtime.arrivals[sat.id]
         if (arrivedAt != null && flight == null) {
-            val k = NebulaOrbitMath.easeOutCubic(NebulaOrbitMath.clamp((t - arrivedAt) / 720.0, 0.0, 1.0))
+            val k = NebulaOrbitMath.easeOutCubic(NebulaOrbitMath.clamp((t - arrivedAt) / 620.0, 0.0, 1.0))
+            val dropOrigin = runtime.dropOrigins[sat.id]
+            val fromX = dropOrigin?.first?.toDouble() ?: (vp.width / 2.0)
+            val fromY = dropOrigin?.second?.toDouble() ?: (vp.height - 64.0 * density)
             p = p.copy(
-                x = NebulaOrbitMath.lerp(vp.width / 2.0, p.x, k),
-                y = NebulaOrbitMath.lerp(vp.height - 64.0 * density, p.y, k)
+                x = NebulaOrbitMath.lerp(fromX, p.x, k),
+                y = NebulaOrbitMath.lerp(fromY, p.y, k)
             )
-            if (k >= 1.0) runtime.arrivals.remove(sat.id)
+            if (k >= 1.0) {
+                runtime.arrivals.remove(sat.id)
+                runtime.dropOrigins.remove(sat.id)
+            }
         }
-        val r = max(3.2 * density, 0.015 * p.scale) * shrink
+        val r = max(4.8 * density, 0.021 * p.scale) * shrink
         val fog = fogOf(p.depth)
         val faded = centerRect != null && NebulaOrbitMath.rectsOverlap(RectF2(p.x - r, p.y - r, r * 2, r * 2), centerRect, 4.0)
-        if (flight == null && !faded && exit == null) {
+        if (flight == null && !faded && parentPull == null) {
             satScreens.add(SatScreen(sat.id, sat.title, sat.planetKey, p.x, p.y, r))
         }
         val projP = p
+        val satPhaseVal = runtime.satPhase[sat.id] ?: 0.0
         drawables.add(p.depth to {
-            drawSatellite(scope, projP, r.toFloat(), planet, fog, faded, flight != null, exit)
+            drawSatellite(scope, runtime, sat, projP, r.toFloat(), planet, fog, faded, flight != null, satPhaseVal, cam, vp, density)
         })
     }
+
+    runtime.blackHoleFeed = NebulaOrbitMath.lerp(runtime.blackHoleFeed, maxFeed, 0.28)
+    runtime.blackHoleRipple = maxRipple
+    pushBlackHole(scope, drawables, originP, cam, vp, t, runtime.blackHoleFeed, runtime.blackHoleRipple, density)
 
     for (ast in runtime.asteroids) {
         if (ast.id in runtime.goneAsteroids) continue
@@ -1647,6 +1891,24 @@ private fun renderNebulaFrame(
         }
     }
 
+    runtime.satCaptureFlights.forEach { (_, flight) ->
+        val planet = planetByKey[flight.planetKey] ?: return@forEach
+        val k = NebulaOrbitMath.clamp((t - flight.startMs) / CAPTURE_MS, 0.0, 1.0)
+        val dest = NebulaOrbitMath.orbitPoint(planet.angle, planet.orbitRadius)
+        val e = NebulaOrbitMath.easeOutCubic(k)
+        val world = Vec3(
+            x = NebulaOrbitMath.lerp(flight.from.x, dest.x, e),
+            y = NebulaOrbitMath.lerp(flight.from.y, dest.y, e) + sin(k * PI) * 0.16,
+            z = NebulaOrbitMath.lerp(flight.from.z, dest.z, e)
+        )
+        val p = NebulaOrbitMath.project(world, cam, vp)
+        if (p.visible) {
+            drawables.add(p.depth to {
+                drawCaptureComet(scope, p, flight.color, (1.0 - k * 0.25).toFloat(), density)
+            })
+        }
+    }
+
     if (runtime.isToday) {
         val na = runtime.nowAngle()
         val nowP = NebulaOrbitMath.project(NebulaOrbitMath.orbitPoint(na), cam, vp)
@@ -1671,7 +1933,7 @@ private fun renderNebulaFrame(
         )
     }
 
-    runtime.hitPlanets = if (exits.isNotEmpty()) planetScreens.filter { it.key !in exits } else planetScreens
+    runtime.hitPlanets = if (planetPulls.isNotEmpty()) planetScreens.filter { it.key !in planetPulls } else planetScreens
     runtime.hitSats = satScreens
     runtime.hitAsteroids = asteroidScreens
 
@@ -1719,20 +1981,6 @@ private fun drawOrbitPlane(
                 radius = radius
             )
         )
-    }
-
-    var prev = NebulaOrbitMath.project(NebulaOrbitMath.orbitPoint(0.0, 0.46), cam, vp)
-    for (i in 1..64) {
-        val pt = NebulaOrbitMath.project(NebulaOrbitMath.orbitPoint((i / 64.0) * TAU, 0.46), cam, vp)
-        if (pt.visible && prev.visible) {
-            scope.drawLine(
-                color = Color(0x1CC4D8FF),
-                start = Offset(prev.x.toFloat(), prev.y.toFloat()),
-                end = Offset(pt.x.toFloat(), pt.y.toFloat()),
-                strokeWidth = 0.7f * density
-            )
-        }
-        prev = pt
     }
 }
 
@@ -1910,7 +2158,8 @@ private fun drawHourMarks(
     vp: Viewport,
     fogOf: (Double) -> Double,
     reserved: List<ReservedRectArea>,
-    density: Float
+    density: Float,
+    fontScale: Float
 ) {
     for (h in 0 until 24) {
         val angle = (h / 24.0) * TAU
@@ -1944,7 +2193,7 @@ private fun drawHourMarks(
         if (box.x < 4.0 || box.y < 4.0 || box.x + box.w > vp.width - 4.0 || box.y + box.h > vp.height - 4.0) continue
         if (reserved.any { NebulaOrbitMath.rectsOverlap(box, it.rect, 2.0) }) continue
         val fog = fogOf(lp.depth)
-        paint.textSize = NebulaOrbitMath.lerp(11.0, 9.0, fog).toFloat() * density
+        paint.textSize = NebulaOrbitMath.lerp(11.0, 9.0, fog).toFloat() * density * fontScale.coerceIn(0.88f, 1.18f)
         val alphaInt = (NebulaOrbitMath.lerp(0.76, 0.24, fog) * 255).roundToInt().coerceIn(0, 255)
         paint.color = android.graphics.Color.argb(alphaInt, 218, 228, 255)
         scope.drawContext.canvas.nativeCanvas.drawText(
@@ -1956,24 +2205,310 @@ private fun drawHourMarks(
     }
 }
 
-private fun drawCore(scope: DrawScope, p: Projected, t: Double) {
-    if (!p.visible) return
-    val pulse = 1.0 + sin(t * 0.0012) * 0.06
-    val r = (max(30.0, 0.32 * p.scale) * pulse).toFloat()
-    scope.drawCircle(
-        brush = Brush.radialGradient(
-            colorStops = arrayOf(
-                0.0f to Color(0x42EBF4FF),
-                0.32f to Color(0x1F94B0FF),
-                1.0f to Color.Transparent
-            ),
-            center = Offset(p.x.toFloat(), p.y.toFloat()),
-            radius = r
-        ),
-        center = Offset(p.x.toFloat(), p.y.toFloat()),
-        radius = r,
-        blendMode = BlendMode.Plus
+private fun pushBlackHole(
+    scope: DrawScope,
+    drawables: MutableList<Pair<Double, () -> Unit>>,
+    originP: Projected,
+    cam: Camera,
+    vp: Viewport,
+    t: Double,
+    feed: Double,
+    ripple: Double,
+    density: Float
+) {
+    if (!originP.visible) return
+    val feedF = feed.toFloat().coerceIn(0f, 1.4f)
+    val rippleF = ripple.toFloat().coerceIn(0f, 1f)
+    val horizonR = max(24f * density, (NebulaOrbitMath.BLACK_HOLE_HORIZON_WORLD * originP.scale).toFloat()) * (1f + feedF * 0.06f)
+    val ox = originP.x.toFloat()
+    val oy = originP.y.toFloat()
+    val pitchTilt = cos(cam.pitch).toFloat().coerceIn(0.12f, 1f)
+    val pulse = (1.0 + sin(t * 0.0018) * 0.025).toFloat()
+
+    // Build 3D projected accretion disk segments split into behind-horizon vs front-of-horizon
+    data class DiskSeg(
+        val ax: Float,
+        val ay: Float,
+        val bx: Float,
+        val by: Float,
+        val color: Color,
+        val width: Float
     )
+    val backSegs = mutableListOf<DiskSeg>()
+    val frontSegs = mutableListOf<DiskSeg>()
+    val rings = 4
+    val steps = 56
+    val spinBase = t * (0.0010 + feed * 0.0018)
+
+    for (ringIdx in 0 until rings) {
+        val frac = ringIdx.toDouble() / (rings - 1).toDouble()
+        val worldR = NebulaOrbitMath.lerp(
+            NebulaOrbitMath.BLACK_HOLE_DISK_INNER,
+            NebulaOrbitMath.BLACK_HOLE_DISK_OUTER,
+            frac
+        )
+        val spinSpeed = (1.5 - frac * 0.8) * spinBase
+        val baseWidth = NebulaOrbitMath.lerp(3.2, 1.4, frac).toFloat() * density * (1f + feedF * 0.25f)
+        val ringBaseColor = lerpColor(
+            Color(0xFFFFE5B8),
+            lerpColor(Color(0xFFFF8F4A), Color(0xFF8C6EFF), frac.toFloat()),
+            (frac * 0.92).toFloat()
+        )
+        var prevPt: Projected? = null
+        var prevA = 0.0
+        for (i in 0..steps) {
+            val a = (i.toDouble() / steps) * TAU
+            val wobbleY = sin(a * 2.0 + 0.4) * 0.018 * worldR
+            val wp = Vec3(worldR * sin(a), wobbleY, worldR * cos(a))
+            val proj = NebulaOrbitMath.project(wp, cam, vp)
+            val prev = prevPt
+            if (prev != null && prev.visible && proj.visible) {
+                val midA = (prevA + a) * 0.5
+                val midDepth = (prev.depth + proj.depth) * 0.5
+                val swirl = 0.52 + 0.48 * sin(midA * 3.0 - spinSpeed + ringIdx * 1.3)
+                val doppler = 0.80 + 0.35 * sin(midA - cam.yaw)
+                val alpha = ((0.68 - frac * 0.34) * swirl * doppler * (1.0 + feed * 0.35)).toFloat().coerceIn(0.06f, 0.95f)
+                val seg = DiskSeg(
+                    ax = prev.x.toFloat(),
+                    ay = prev.y.toFloat(),
+                    bx = proj.x.toFloat(),
+                    by = proj.y.toFloat(),
+                    color = ringBaseColor.copy(alpha = alpha),
+                    width = baseWidth * (0.85f + 0.3f * swirl.toFloat())
+                )
+                if (midDepth > originP.depth) backSegs.add(seg) else frontSegs.add(seg)
+            }
+            prevPt = proj
+            prevA = a
+        }
+    }
+
+    // Layer 1: Back gravitational shadow, Einstein lensing arches & back accretion disk
+    drawables.add((originP.depth + 0.015) to {
+        val shadowR = (horizonR * 4.4f * pulse).coerceAtLeast(1f)
+        scope.drawCircle(
+            brush = Brush.radialGradient(
+                colorStops = arrayOf(
+                    0.0f to Color(0xFA010104),
+                    0.26f to Color(0xDD040510),
+                    0.52f to Color(0x52120E28),
+                    0.78f to Color(0x223E2A68),
+                    1.0f to Color.Transparent
+                ),
+                center = Offset(ox, oy),
+                radius = shadowR
+            ),
+            center = Offset(ox, oy),
+            radius = shadowR
+        )
+
+        if (pitchTilt > 0.22f) {
+            val archStrength = ((pitchTilt - 0.22f) / 0.78f).coerceIn(0f, 1f) * (0.55f + feedF * 0.35f)
+            val archW = horizonR * 2.45f
+            val upperH = horizonR * (1.08f + 0.38f * pitchTilt)
+            val lowerH = horizonR * (0.96f + 0.26f * pitchTilt)
+            val upperPath = Path().apply {
+                moveTo(ox - archW * 0.56f, oy - horizonR * 0.12f)
+                cubicTo(
+                    ox - archW * 0.36f, oy - upperH * 1.38f,
+                    ox + archW * 0.36f, oy - upperH * 1.38f,
+                    ox + archW * 0.56f, oy - horizonR * 0.12f
+                )
+            }
+            scope.drawPath(
+                path = upperPath,
+                color = Color(0xFFFFB870).copy(alpha = (0.34f * archStrength).coerceIn(0f, 0.9f)),
+                style = Stroke(width = max(2.2f * density, horizonR * 0.16f), cap = StrokeCap.Round),
+                blendMode = BlendMode.Plus
+            )
+            scope.drawPath(
+                path = upperPath,
+                color = Color(0xFFFFF2D6).copy(alpha = (0.52f * archStrength).coerceIn(0f, 0.95f)),
+                style = Stroke(width = max(1.0f * density, horizonR * 0.055f), cap = StrokeCap.Round),
+                blendMode = BlendMode.Plus
+            )
+            val lowerPath = Path().apply {
+                moveTo(ox - archW * 0.48f, oy + horizonR * 0.18f)
+                cubicTo(
+                    ox - archW * 0.28f, oy + lowerH * 1.26f,
+                    ox + archW * 0.28f, oy + lowerH * 1.26f,
+                    ox + archW * 0.48f, oy + horizonR * 0.18f
+                )
+            }
+            scope.drawPath(
+                path = lowerPath,
+                color = Color(0xFF9F88FF).copy(alpha = (0.28f * archStrength).coerceIn(0f, 0.85f)),
+                style = Stroke(width = max(1.8f * density, horizonR * 0.12f), cap = StrokeCap.Round),
+                blendMode = BlendMode.Plus
+            )
+        }
+
+        for (seg in backSegs) {
+            scope.drawLine(
+                color = seg.color,
+                start = Offset(seg.ax, seg.ay),
+                end = Offset(seg.bx, seg.by),
+                strokeWidth = seg.width,
+                cap = StrokeCap.Round,
+                blendMode = BlendMode.Plus
+            )
+        }
+    })
+
+    // Layer 2: Event Horizon pitch-black core & incandescent photon ring
+    drawables.add(originP.depth to {
+        val coronaR = (horizonR * (1.68f + feedF * 0.35f) * pulse).coerceAtLeast(1f)
+        scope.drawCircle(
+            brush = Brush.radialGradient(
+                colorStops = arrayOf(
+                    0.52f to Color(0x00FFAA66),
+                    0.66f to Color(0xFFFFC884).copy(alpha = (0.62f + feedF * 0.28f).coerceIn(0f, 1f)),
+                    0.78f to Color(0xFFFF8844).copy(alpha = (0.30f + feedF * 0.22f).coerceIn(0f, 1f)),
+                    0.92f to Color(0xFF8B6BFF).copy(alpha = (0.16f + feedF * 0.14f).coerceIn(0f, 1f)),
+                    1.0f to Color.Transparent
+                ),
+                center = Offset(ox, oy),
+                radius = coronaR
+            ),
+            center = Offset(ox, oy),
+            radius = coronaR,
+            blendMode = BlendMode.Plus
+        )
+        scope.drawCircle(
+            color = Color(0xFF010105),
+            radius = horizonR,
+            center = Offset(ox, oy)
+        )
+        scope.drawCircle(
+            color = Color(0xFFFFD699).copy(alpha = (0.72f + feedF * 0.25f).coerceIn(0f, 1f)),
+            radius = horizonR * 1.03f,
+            center = Offset(ox, oy),
+            style = Stroke(width = max(1.8f * density, horizonR * 0.08f))
+        )
+        scope.drawCircle(
+            color = Color(0xFFFFF4DC).copy(alpha = (0.68f + feedF * 0.28f).coerceIn(0f, 1f)),
+            radius = horizonR * 0.99f,
+            center = Offset(ox, oy),
+            style = Stroke(width = max(0.9f * density, horizonR * 0.032f))
+        )
+    })
+
+    // Layer 3: Front accretion disk crossing in front of the event horizon + absorption shockwave
+    drawables.add((originP.depth - 0.015) to {
+        for (seg in frontSegs) {
+            scope.drawLine(
+                color = seg.color,
+                start = Offset(seg.ax, seg.ay),
+                end = Offset(seg.bx, seg.by),
+                strokeWidth = seg.width,
+                cap = StrokeCap.Round,
+                blendMode = BlendMode.Plus
+            )
+        }
+        if (rippleF > 0f) {
+            val rr = (horizonR * (1.05f + rippleF * 1.75f)).coerceAtLeast(1f)
+            val ra = ((1f - rippleF) * 0.85f).coerceIn(0f, 1f)
+            scope.drawCircle(
+                color = Color(0xFFFFD898).copy(alpha = ra),
+                radius = rr,
+                center = Offset(ox, oy),
+                style = Stroke(width = max(1.2f * density, (1f - rippleF * 0.6f) * 3.2f * density)),
+                blendMode = BlendMode.Plus
+            )
+            scope.drawCircle(
+                color = Color(0xFFB396FF).copy(alpha = ra * 0.65f),
+                radius = rr * 1.09f,
+                center = Offset(ox, oy),
+                style = Stroke(width = max(1.0f * density, (1f - rippleF * 0.6f) * 1.8f * density)),
+                blendMode = BlendMode.Plus
+            )
+        }
+    })
+}
+
+private fun drawBlackHoleTidalStream(
+    scope: DrawScope,
+    startWorld: Vec3,
+    pull: PlanetExpiry.BlackHolePullFrame,
+    cam: Camera,
+    vp: Viewport,
+    originP: Projected,
+    baseColor: Color,
+    lightColor: Color,
+    orbRadius: Float,
+    density: Float
+) {
+    val headWorld = PlanetExpiry.spiralPointToOrigin(startWorld, pull.infall, pull.swirlAngle)
+    val headP = NebulaOrbitMath.project(headWorld, cam, vp)
+    val hotColor = lerpColor(baseColor, Color(0xFFFFB266), pull.heat.toFloat())
+    val coreColor = lerpColor(lightColor, Color(0xFFFFF0D4), pull.heat.toFloat())
+
+    if (pull.tetherAlpha > 0.01) {
+        val segs = 10
+        val startT = pull.infall
+        val endT = NebulaOrbitMath.clamp(pull.infall + 0.34, pull.infall, 1.0)
+        var prevPt: Projected? = null
+        for (i in 0..segs) {
+            val f = i.toDouble() / segs.toDouble()
+            val inf = NebulaOrbitMath.lerp(startT, endT, f)
+            val swirl = inf * 2.55
+            val wp = PlanetExpiry.spiralPointToOrigin(startWorld, inf, swirl)
+            val proj = NebulaOrbitMath.project(wp, cam, vp)
+            val prev = prevPt
+            if (prev != null && prev.visible && proj.visible) {
+                val alpha = (pull.tetherAlpha * (1.0 - f * 0.65) * 0.85).toFloat().coerceIn(0f, 1f)
+                val sw = max(0.8f * density, (orbRadius * 0.55f * (1f - f.toFloat() * 0.65f)).coerceAtLeast(1.1f * density))
+                scope.drawLine(
+                    color = hotColor.copy(alpha = alpha),
+                    start = Offset(prev.x.toFloat(), prev.y.toFloat()),
+                    end = Offset(proj.x.toFloat(), proj.y.toFloat()),
+                    strokeWidth = sw,
+                    cap = StrokeCap.Round,
+                    blendMode = BlendMode.Plus
+                )
+            }
+            prevPt = proj
+        }
+    }
+
+    if (headP.visible && pull.bodyAlpha > 0.01 && orbRadius > 0.5f) {
+        val px = headP.x.toFloat()
+        val py = headP.y.toFloat()
+        val bodyAlpha = pull.bodyAlpha.toFloat().coerceIn(0f, 1f)
+        val glowR = (orbRadius * 2.8f).coerceAtLeast(1f)
+        scope.drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(hotColor.copy(alpha = 0.72f * bodyAlpha), Color.Transparent),
+                center = Offset(px, py),
+                radius = glowR
+            ),
+            center = Offset(px, py),
+            radius = glowR,
+            blendMode = BlendMode.Plus
+        )
+        val dirDeg = if (originP.visible) {
+            Math.toDegrees(atan2(originP.y - headP.y, originP.x - headP.x)).toFloat()
+        } else {
+            0f
+        }
+        val stretchX = orbRadius * pull.stretch.toFloat()
+        val stretchY = (orbRadius * (0.92f / sqrt(pull.stretch.toFloat().coerceAtLeast(1f)))).coerceAtLeast(1.2f * density)
+        scope.rotate(degrees = dirDeg, pivot = Offset(px, py)) {
+            drawOval(
+                brush = Brush.radialGradient(
+                    colorStops = arrayOf(
+                        0.0f to Color.White.copy(alpha = bodyAlpha),
+                        0.45f to coreColor.copy(alpha = bodyAlpha),
+                        1.0f to hotColor.copy(alpha = bodyAlpha)
+                    ),
+                    center = Offset(px, py),
+                    radius = stretchX.coerceAtLeast(1f)
+                ),
+                topLeft = Offset(px - stretchX, py - stretchY),
+                size = Size((stretchX * 2f).coerceAtLeast(1f), (stretchY * 2f).coerceAtLeast(1f))
+            )
+        }
+    }
 }
 
 private fun tiltedSegments(
@@ -2077,9 +2612,9 @@ private fun pushSatelliteOrbit(
     } else {
         emptyList<Pair<Projected, Projected>>() to emptyList()
     }
-    val alpha = ((if (focused) 0.36 else 0.22) * (1.0 - fog * 0.6) * (if (faded) 0.3 else 1.0) * remaining).toFloat()
-    val w0 = (if (focused) 1.0f else 0.75f) * density
-    val w1 = (if (focused) 0.8f else 0.6f) * density
+    val alpha = ((if (focused) 0.52 else 0.34) * (1.0 - fog * 0.55) * (if (faded) 0.3 else 1.0) * remaining).toFloat()
+    val w0 = (if (focused) 1.3f else 0.95f) * density
+    val w1 = (if (focused) 1.05f else 0.8f) * density
     drawables.add((centerDepth + 2e-4) to {
         strokeSegments(scope, band0.first, planet.hue.glowColor(alpha), w0)
         strokeSegments(scope, band1.first, planet.hue.glowColor(alpha * 0.8f), w1)
@@ -2407,24 +2942,65 @@ private fun drawExpiry(
 
 private fun drawSatellite(
     scope: DrawScope,
+    runtime: NebulaSceneRuntime,
+    sat: SatelliteItem,
     p: Projected,
     r: Float,
     planet: PlanetModel,
     fog: Double,
     faded: Boolean,
     flying: Boolean,
-    exit: PlanetExpiry.ExpiryFrame?
+    satPhaseVal: Double,
+    cam: Camera,
+    vp: Viewport,
+    density: Float
 ) {
     val px = p.x.toFloat()
     val py = p.y.toFloat()
-    val alpha = ((1.0 - fog * 0.55) * (if (faded) 0.25 else 1.0) *
-        (exit?.let { 1.0 - it.absorb } ?: if (planet.state == PlanetState.PAST) 0.75 else 1.0)).toFloat()
-    val glowR = r * 3.2f
+    val alpha = ((1.0 - fog * 0.50) * (if (faded) 0.25 else 1.0) *
+        (if (planet.state == PlanetState.PAST) 0.78 else 1.0)).toFloat()
+
+    if (!flying && !faded) {
+        val siblings = runtime.satellitesOf(planet.key)
+        val index = max(0, siblings.indexOfFirst { it.id == sat.id })
+        val (tilt, node) = runtime.satelliteBands(planet)
+        val band = index % 2
+        val orbitR = planet.size * (2.2 + band * 0.8)
+        val planetCenter = NebulaOrbitMath.orbitPoint(planet.angle, planet.orbitRadius)
+        val steps = 6
+        var prev = NebulaOrbitMath.project(
+            NebulaOrbitMath.tiltedCirclePoint(planetCenter, orbitR, tilt + band * 0.22, node, satPhaseVal - steps * 0.08),
+            cam,
+            vp
+        )
+        for (i in steps - 1 downTo 0) {
+            val ph = satPhaseVal - i * 0.08
+            val pt = if (i == 0) p else NebulaOrbitMath.project(
+                NebulaOrbitMath.tiltedCirclePoint(planetCenter, orbitR, tilt + band * 0.22, node, ph),
+                cam,
+                vp
+            )
+            if (pt.visible && prev.visible) {
+                val k = 1f - i.toFloat() / steps
+                scope.drawLine(
+                    color = planet.hue.glowColor((0.46f * k * k * alpha).coerceIn(0f, 1f)),
+                    start = Offset(prev.x.toFloat(), prev.y.toFloat()),
+                    end = Offset(pt.x.toFloat(), pt.y.toFloat()),
+                    strokeWidth = (0.7f + k * 1.8f) * density,
+                    cap = StrokeCap.Round,
+                    blendMode = BlendMode.Plus
+                )
+            }
+            prev = pt
+        }
+    }
+
+    val glowR = (r * 3.4f).coerceAtLeast(1f)
     scope.drawCircle(
         brush = Brush.radialGradient(
-            colors = listOf(planet.hue.glowColor((if (flying) 0.85f else 0.48f) * alpha), Color.Transparent),
+            colors = listOf(planet.hue.glowColor((if (flying) 0.88f else 0.58f) * alpha), Color.Transparent),
             center = Offset(px, py),
-            radius = max(1f, glowR)
+            radius = glowR
         ),
         center = Offset(px, py),
         radius = glowR,
@@ -2437,11 +3013,17 @@ private fun drawSatellite(
                 0.55f to planet.hue.lightColor.copy(alpha = alpha),
                 1.0f to planet.hue.baseColor.copy(alpha = alpha)
             ),
-            center = Offset(px - r * 0.35f, py - r * 0.35f),
+            center = Offset(px - r * 0.3f, py - r * 0.3f),
             radius = max(1f, r)
         ),
         center = Offset(px, py),
         radius = r
+    )
+    scope.drawCircle(
+        color = Color.White.copy(alpha = 0.65f * alpha),
+        radius = r,
+        center = Offset(px, py),
+        style = Stroke(width = 0.75f * density)
     )
 }
 
@@ -2690,7 +3272,30 @@ private fun drawDragOverlay(
     val drag = runtime.dragAsteroid ?: return
     if (!drag.moved) return
     val tgt = drag.target
-    if (tgt is AsteroidDragTarget.Orbit) {
+    if (tgt is AsteroidDragTarget.Planet) {
+        val targetPlanet = runtime.hitPlanets.firstOrNull { it.key == tgt.planetKey && it.visible }
+        if (targetPlanet != null) {
+            val px = targetPlanet.x.toFloat()
+            val py = targetPlanet.y.toFloat()
+            val satRingR = max(28f * density, (targetPlanet.r * 2.25).toFloat())
+            scope.drawLine(
+                color = Color(0x99BBA8FB),
+                start = Offset(drag.currentX, drag.currentY),
+                end = Offset(px, py),
+                strokeWidth = 1.5f * density,
+                pathEffect = PathEffect.dashPathEffect(floatArrayOf(4f * density, 4f * density), 0f)
+            )
+            scope.drawCircle(
+                color = Color(0xCCBBA8FB),
+                radius = satRingR,
+                center = Offset(px, py),
+                style = Stroke(
+                    width = 1.8f * density,
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(5f * density, 4f * density), 0f)
+                )
+            )
+        }
+    } else if (tgt is AsteroidDragTarget.Orbit) {
         val targetP = NebulaOrbitMath.project(NebulaOrbitMath.orbitPoint(tgt.angle), cam, vp)
         if (targetP.visible) {
             val tx = targetP.x.toFloat()

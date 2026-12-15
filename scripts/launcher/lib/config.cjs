@@ -3,7 +3,7 @@
 
 const fs = require('node:fs')
 const path = require('node:path')
-const { CONFIG_FILE } = require('./messages.cjs')
+const { APP_NAME, CONFIG_FILE } = require('./messages.cjs')
 
 /** @typedef {'auto' | 'dev' | 'prod'} LaunchMode */
 
@@ -33,7 +33,7 @@ const DEFAULTS = {
   selfCheckTimeoutSec: 10,
   logRetentionDays: 30,
   logMaxFiles: 20,
-  shortcutName: 'AI 日程助手',
+  shortcutName: APP_NAME,
   debugWindow: false
 }
 

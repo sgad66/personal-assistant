@@ -52,7 +52,7 @@ test('高德步行 · 本机加密，保存后显式查询，重启可更换和�
             animations: 'disabled', path: join(process.env.PA_TEST_SCREENSHOTS, name + '.png')
           })
         }
-        await expect(page).toHaveTitle('AI 日程助手')
+        await expect(page).toHaveTitle('时屿')
         await page.setViewportSize({ width: restart ? 390 : 1320, height: 880 })
         if (!restart) {
           await page.getByText('跳过教程', { exact: true }).click()
@@ -158,7 +158,7 @@ test('待办排期、实况天气、节奏缓冲、邀约、护盾与溯源', as
       await expect(page.locator('vite-error-overlay,.fatal-screen')).toHaveCount(0)
     }
     await page.getByText('跳过教程', { exact: true }).click()
-    await expect(page).toHaveTitle('AI 日程助手')
+    await expect(page).toHaveTitle('时屿')
     expect(page.url()).toMatch(/^file:/)
     await page.setViewportSize({ width: 1320, height: 880 })
     await page.evaluate(() => localStorage.setItem('pa-ui-style-v1','classic'))

@@ -1,4 +1,5 @@
 import type { AccessStatus, ChannelAvailability } from './access-config'
+import { sourceDisplayNameOf } from './failure-text'
 import {
   findPreset,
   supportsChannel,
@@ -127,13 +128,14 @@ export function describeChannelSource(
 export function inputHintOf(
   status: AccessStatus,
   channelStates: Readonly<Record<AiChannelKind, ChannelAvailability>>,
-  bindings?: Readonly<Record<AiChannelKind, { readonly endpoint: string }>>
+  bindings?: Readonly<Record<AiChannelKind, { readonly endpoint: string; readonly presetId?: PresetId }>>
 ): string {
   const visionReady = channelStates.vision === 'available'
   const asrReady = channelStates.asr === 'available'
   let text = '文字可用'
   if (channelStates.text !== 'available') text = '文字服务当前不可用'
-  else if (status === 'local') text = '文字由本地规则解析'
+  else if (status === 'local' || bindings?.text.endpoint === 'local') text = '文字由本地规则解析'
+  else if (bindings?.text.presetId) text = '文字由 ' + sourceDisplayNameOf(bindings.text.presetId) + ' 回答'
   else if (status === 'deepseek_solution' || status === 'deepseek_text_only') text = '文字由 DeepSeek 回答'
 
   if (visionReady && asrReady) {

@@ -43,6 +43,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -82,6 +83,7 @@ import com.personalassistant.mobile.model.PlanetRingKind
 import com.personalassistant.mobile.model.PlanetState
 import com.personalassistant.mobile.model.SatelliteItem
 import com.personalassistant.mobile.ui.theme.AppColors
+import com.personalassistant.mobile.ui.theme.LocalAppAppearance
 import kotlinx.coroutines.delay
 import java.time.DayOfWeek
 import java.time.Instant
@@ -305,40 +307,41 @@ fun NebulaClockCore(
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(5.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
             modifier = Modifier
-                .padding(horizontal = 18.dp)
-                .widthIn(max = 310.dp)
+                .widthIn(max = 360.dp)
+                .padding(horizontal = 6.dp)
         ) {
-            DangoMascot(mood = mood, size = 36.dp)
-
-            Row(verticalAlignment = Alignment.Bottom) {
-                Text(
-                    text = "%02d:%02d".format(hours, mins),
-                    fontSize = 36.sp,
-                    fontWeight = FontWeight.Light,
-                    fontFamily = FontFamily.Serif,
-                    color = AppColors.TextPrimary,
-                    letterSpacing = 1.sp
-                )
-                Text(
-                    text = "%02d".format(secs),
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Normal,
-                    fontFamily = FontFamily.Monospace,
-                    color = AppColors.Primary.copy(alpha = 0.85f),
-                    modifier = Modifier.padding(start = 3.dp, bottom = 6.dp)
-                )
-            }
-
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
+                DangoMascot(mood = mood, size = 26.dp)
+
+                Row(verticalAlignment = Alignment.Bottom) {
+                    val appearance = LocalAppAppearance.current
+                    Text(
+                        text = "%02d:%02d".format(hours, mins),
+                        fontSize = 24.sp,
+                        fontWeight = FontWeight.Light,
+                        fontFamily = appearance.clockFontFamily,
+                        color = AppColors.TextPrimary,
+                        letterSpacing = 0.8.sp
+                    )
+                    Text(
+                        text = "%02d".format(secs),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Normal,
+                        fontFamily = appearance.timeFontFamily,
+                        color = AppColors.Primary.copy(alpha = 0.85f),
+                        modifier = Modifier.padding(start = 2.dp, bottom = 3.dp)
+                    )
+                }
+
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .size(22.dp)
+                        .size(20.dp)
                         .clip(CircleShape)
                         .clickable(onClick = onPrevDay)
                 ) {
@@ -346,18 +349,19 @@ fun NebulaClockCore(
                         imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
                         contentDescription = "前一天",
                         tint = AppColors.TextSecondary,
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.size(15.dp)
                     )
                 }
                 Text(
-                    text = "$dayPrefix${displayDate.monthValue}月${displayDate.dayOfMonth}日 · $weekdayFull",
-                    fontSize = 12.sp,
-                    color = AppColors.TextSecondary
+                    text = "$dayPrefix${displayDate.monthValue}月${displayDate.dayOfMonth}日",
+                    fontSize = 11.5.sp,
+                    color = AppColors.TextSecondary,
+                    maxLines = 1
                 )
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .size(22.dp)
+                        .size(20.dp)
                         .clip(CircleShape)
                         .clickable(onClick = onNextDay)
                 ) {
@@ -365,7 +369,7 @@ fun NebulaClockCore(
                         imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                         contentDescription = "后一天",
                         tint = AppColors.TextSecondary,
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.size(15.dp)
                     )
                 }
                 if (dayOffset != 0) {
@@ -378,10 +382,10 @@ fun NebulaClockCore(
                     ) {
                         Text(
                             text = "回今天",
-                            fontSize = 10.5.sp,
+                            fontSize = 10.sp,
                             fontWeight = FontWeight.Medium,
                             color = AppColors.Primary,
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                         )
                     }
                 }
@@ -420,7 +424,7 @@ fun NebulaClockCore(
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp)
                     ) {
                         when {
                             nextPlanet == null && canOpenDemo -> {
@@ -438,10 +442,11 @@ fun NebulaClockCore(
                                 )
                             }
                             dayOffset != 0 -> {
+                                val timeFont = LocalAppAppearance.current.timeFontFamily
                                 Text(
                                     text = NebulaOrbitMath.formatHourMinute(nextPlanet.startAt),
                                     fontSize = 11.sp,
-                                    fontFamily = FontFamily.Monospace,
+                                    fontFamily = timeFont,
                                     color = nextPlanet.hue.lightColor
                                 )
                                 Text(
@@ -460,6 +465,7 @@ fun NebulaClockCore(
                                 )
                             }
                             nextPlanet.state == PlanetState.CURRENT -> {
+                                val timeFont = LocalAppAppearance.current.timeFontFamily
                                 Box(
                                     modifier = Modifier
                                         .size(6.dp)
@@ -484,15 +490,16 @@ fun NebulaClockCore(
                                     text = "还剩 ${NebulaOrbitMath.formatCountdown(nextPlanet.endAt - nowMs)}",
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    fontFamily = FontFamily.Monospace,
+                                    fontFamily = timeFont,
                                     color = AppColors.TextPrimary
                                 )
                             }
                             else -> {
+                                val timeFont = LocalAppAppearance.current.timeFontFamily
                                 Text(
                                     text = NebulaOrbitMath.formatHourMinute(nextPlanet.startAt),
                                     fontSize = 11.sp,
-                                    fontFamily = FontFamily.Monospace,
+                                    fontFamily = timeFont,
                                     color = nextPlanet.hue.lightColor
                                 )
                                 Text(
@@ -507,7 +514,7 @@ fun NebulaClockCore(
                                     text = NebulaOrbitMath.formatCountdown(nextPlanet.startAt - nowMs),
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    fontFamily = FontFamily.Monospace,
+                                    fontFamily = timeFont,
                                     color = AppColors.Primary
                                 )
                             }
@@ -518,8 +525,10 @@ fun NebulaClockCore(
 
             Text(
                 text = ritualText,
-                fontSize = 11.sp,
-                color = AppColors.TextSecondary.copy(alpha = 0.86f)
+                fontSize = 10.5.sp,
+                color = AppColors.TextSecondary.copy(alpha = 0.86f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
@@ -615,7 +624,7 @@ fun AsteroidBeltPanel(
                         value = draft,
                         onValueChange = { draft = it },
                         singleLine = true,
-                        textStyle = TextStyle(fontSize = 12.5.sp, color = AppColors.TextPrimary),
+                        textStyle = LocalTextStyle.current.copy(fontSize = 12.5.sp, color = AppColors.TextPrimary),
                         cursorBrush = SolidColor(AppColors.Primary),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                         keyboardActions = KeyboardActions(
@@ -757,13 +766,15 @@ fun PlanetDetailSheet(
     onClose: () -> Unit,
     onChangeCategory: (PlanetCategory) -> Unit,
     onCompleteSatellite: (String) -> Unit,
-    onAddSatellite: (String) -> Unit,
+    onAddSatellite: (String, Long?) -> Unit,
+    onUpdateSatelliteDeadline: (String, Long?) -> Unit,
     onDelay30m: () -> Unit,
     onAiReschedule: () -> Unit,
     onCancelPlanet: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var choreDraft by remember { mutableStateOf("") }
+    var deadlineOffsetMin by remember(planet.key) { mutableStateOf<Int?>(null) }
     var confirmCancel by remember(planet.key) { mutableStateOf(false) }
 
     val stateSuffix = when (planet.state) {
@@ -814,7 +825,7 @@ fun PlanetDetailSheet(
                     Text(
                         text = "${NebulaOrbitMath.formatHourMinute(planet.startAt)} – ${NebulaOrbitMath.formatHourMinute(planet.endAt)}$stateSuffix",
                         fontSize = 11.5.sp,
-                        fontFamily = FontFamily.Monospace,
+                        fontFamily = LocalAppAppearance.current.timeFontFamily,
                         color = AppColors.TextSecondary
                     )
                 }
@@ -913,7 +924,7 @@ fun PlanetDetailSheet(
 
             // Satellites section
             Text(
-                text = "卫星 ${satellites.size}",
+                text = "卫星 ${satellites.size} · 到截止后被黑洞吸收",
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = AppColors.TextSecondary
@@ -927,6 +938,9 @@ fun PlanetDetailSheet(
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     satellites.forEach { sat ->
+                        val deadlineText = sat.deadlineAt?.let {
+                            "截止 ${NebulaOrbitMath.formatHourMinute(it)}"
+                        } ?: "随行星 ${NebulaOrbitMath.formatHourMinute(planet.endAt)}"
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -951,6 +965,30 @@ fun PlanetDetailSheet(
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f)
                             )
+                            Surface(
+                                color = if (sat.deadlineAt != null) AppColors.WarningSoft else AppColors.SubtleSurface,
+                                shape = RoundedCornerShape(999.dp),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .clickable {
+                                        val now = System.currentTimeMillis()
+                                        val nextDeadline = when {
+                                            sat.deadlineAt == null -> now + 1L * NebulaOrbitMath.MINUTE_MS
+                                            sat.deadlineAt - now <= 2L * NebulaOrbitMath.MINUTE_MS -> now + 15L * NebulaOrbitMath.MINUTE_MS
+                                            sat.deadlineAt - now <= 20L * NebulaOrbitMath.MINUTE_MS -> now + 30L * NebulaOrbitMath.MINUTE_MS
+                                            else -> null
+                                        }
+                                        onUpdateSatelliteDeadline(sat.id, nextDeadline)
+                                    }
+                            ) {
+                                Text(
+                                    text = deadlineText,
+                                    fontSize = 10.sp,
+                                    fontFamily = LocalAppAppearance.current.timeFontFamily,
+                                    color = if (sat.deadlineAt != null) AppColors.Warning else AppColors.TextMuted,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                )
+                            }
                             Text(
                                 text = "完成",
                                 fontSize = 10.5.sp,
@@ -985,13 +1023,16 @@ fun PlanetDetailSheet(
                         value = choreDraft,
                         onValueChange = { choreDraft = it },
                         singleLine = true,
-                        textStyle = TextStyle(fontSize = 12.sp, color = AppColors.TextPrimary),
+                        textStyle = LocalTextStyle.current.copy(fontSize = 12.sp, color = AppColors.TextPrimary),
                         cursorBrush = SolidColor(AppColors.Primary),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                         keyboardActions = KeyboardActions(
                             onDone = {
                                 if (choreDraft.isNotBlank()) {
-                                    onAddSatellite(choreDraft)
+                                    val dl = deadlineOffsetMin?.let {
+                                        System.currentTimeMillis() + it * NebulaOrbitMath.MINUTE_MS
+                                    }
+                                    onAddSatellite(choreDraft, dl)
                                     choreDraft = ""
                                 }
                             }
@@ -1007,7 +1048,10 @@ fun PlanetDetailSheet(
                         .clip(CircleShape)
                         .background(if (canAdd) planet.hue.baseColor else AppColors.SubtleSurface)
                         .clickable(enabled = canAdd) {
-                            onAddSatellite(choreDraft)
+                            val dl = deadlineOffsetMin?.let {
+                                System.currentTimeMillis() + it * NebulaOrbitMath.MINUTE_MS
+                            }
+                            onAddSatellite(choreDraft, dl)
                             choreDraft = ""
                         }
                 ) {
@@ -1017,6 +1061,43 @@ fun PlanetDetailSheet(
                         tint = if (canAdd) AppColors.OnPrimary else AppColors.TextMuted,
                         modifier = Modifier.size(15.dp)
                     )
+                }
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = "卫星截止：",
+                    fontSize = 10.5.sp,
+                    color = AppColors.TextMuted
+                )
+                listOf<Pair<Int?, String>>(
+                    null to "随行星",
+                    1 to "1分钟后",
+                    15 to "15分钟后",
+                    30 to "30分钟后"
+                ).forEach { (mins, label) ->
+                    val active = deadlineOffsetMin == mins
+                    Surface(
+                        color = if (active) AppColors.WarningSoft else AppColors.SubtleSurface.copy(alpha = 0.7f),
+                        shape = RoundedCornerShape(999.dp),
+                        border = BorderStroke(1.dp, if (active) AppColors.Warning else AppColors.CardBorder),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .clickable { deadlineOffsetMin = mins }
+                    ) {
+                        Text(
+                            text = label,
+                            fontSize = 10.5.sp,
+                            color = if (active) AppColors.Warning else AppColors.TextSecondary,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
                 }
             }
 
@@ -1175,7 +1256,7 @@ fun AsteroidDetailSheet(
                         Text(
                             text = "${mins}m",
                             fontSize = 11.sp,
-                            fontFamily = FontFamily.Monospace,
+                            fontFamily = LocalAppAppearance.current.timeFontFamily,
                             color = if (active) AppColors.Primary else AppColors.TextSecondary,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                         )

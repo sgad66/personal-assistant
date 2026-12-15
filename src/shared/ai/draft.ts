@@ -7,6 +7,7 @@ import type {
   ValidationIssue
 } from './access-config'
 import { CONFIG_VERSION, validateChannels } from './access-config'
+import { apiBaseUrl, apiOrigin, keyId } from './endpoint-guard'
 import type { SolutionId } from './solution'
 import {
   DEFAULT_TIMEOUT_PREFERENCES,
@@ -27,6 +28,7 @@ export const MAX_CONFIRMATIONS = 20
 
 export interface KeyDraft {
   readonly presetId: PresetId
+  readonly origin?: string
   readonly storedMask: string
   readonly hasStoredKey: boolean
   readonly secret?: string
@@ -34,6 +36,7 @@ export interface KeyDraft {
 }
 
 export interface AiDraft {
+  readonly remembered?: Readonly<Record<string, ChannelBindingInput>>
   readonly privacySandbox?: boolean
   readonly expectedVersion: number
   readonly bindings: Readonly<Record<AiChannelKind, ChannelBindingInput>>
@@ -76,7 +79,16 @@ export function createDraft(view: AiAccessConfigView): AiDraft {
     vision: cloneBinding(view.channels.vision),
     asr: cloneBinding(view.channels.asr)
   }
-  const keyDrafts: KeyDraft[] = uniquePresetIds(view).map((presetId) => {
+  const remembered: Record<string, ChannelBindingInput> = {}
+  const keyDrafts: KeyDraft[] = view.connections?.filter(key => key.origin !== '').map(({ presetId, origin, keyMask, profiles }) => {
+    for (const channel of AI_CHANNELS) {
+      const profile = profiles?.[channel]
+      if (profile && typeof profile.model === 'string' && apiOrigin(profile.endpoint) && keyId(presetId, profile.endpoint) === keyId(presetId, origin)) {
+        remembered[channel + ':' + presetId] = { ...profile, enabled: true, mode: 'ai', presetId }
+      }
+    }
+    return { presetId, origin, storedMask: keyMask, hasStoredKey: true, cleared: false }
+  }) ?? uniquePresetIds(view).map((presetId) => {
     const channel = AI_CHANNELS.map((kind) => view.channels[kind]).find((item) => item.presetId === presetId)
     const storedMaskFromMap = view.storedKeys?.[presetId]
     const hasStoredKey = (channel?.hasKey ?? false) || storedMaskFromMap !== undefined
@@ -89,6 +101,7 @@ export function createDraft(view: AiAccessConfigView): AiDraft {
   })
   return {
     expectedVersion: view.version,
+    remembered,
     privacySandbox: view.privacySandbox !== false,
     bindings,
     keyDrafts,
@@ -99,12 +112,23 @@ export function createDraft(view: AiAccessConfigView): AiDraft {
   }
 }
 
-function ensureKeyDraft(keyDrafts: readonly KeyDraft[], presetId: PresetId): KeyDraft[] {
-  if (keyDrafts.some((draft) => draft.presetId === presetId)) return keyDrafts.slice()
+export function keyFor(draft: AiDraft, binding: ChannelBindingInput): KeyDraft | undefined {
+  return draft.keyDrafts.find(key => keyId(key.presetId, key.origin) === keyId(binding.presetId, binding.endpoint))
+}
+
+function ensureKeyDraft(keyDrafts: readonly KeyDraft[], presetId: PresetId, endpoint?: string): KeyDraft[] {
+  if (keyDrafts.some(key => keyId(key.presetId, key.origin) === keyId(presetId, endpoint))) return keyDrafts.slice()
   return [
     ...keyDrafts,
-    { presetId, storedMask: '', hasStoredKey: false, cleared: false }
+    { presetId, origin: endpoint ? apiOrigin(endpoint) : undefined, storedMask: '', hasStoredKey: false, cleared: false }
   ]
+}
+
+function remember(draft: AiDraft, channel: AiChannelKind): AiDraft['remembered'] {
+  const current = draft.bindings[channel]
+  return current.mode === 'ai' && current.enabled
+    ? { ...draft.remembered, [channel + ':' + current.presetId]: current }
+    : draft.remembered
 }
 
 function markTouched(touched: readonly AiChannelKind[], channel: AiChannelKind): AiChannelKind[] {
@@ -128,12 +152,17 @@ export function selectPreset(
     source = 'preset_default'
   } else if (presetId === 'custom') {
     source = 'custom_override'
+    endpoint = ''
+    model = ''
   }
-  const next: ChannelBindingInput = { ...current, presetId, endpoint, model, source }
+  const remembered = remember(draft, channel)
+  const saved = remembered?.[channel + ':' + presetId]
+  const next: ChannelBindingInput = { ...current, presetId, endpoint, model, source, ...saved }
   return {
     ...draft,
+    remembered,
     bindings: { ...draft.bindings, [channel]: next },
-    keyDrafts: ensureKeyDraft(draft.keyDrafts, presetId),
+    keyDrafts: draft.keyDrafts,
     touchedChannels: markTouched(draft.touchedChannels, channel)
   }
 }
@@ -178,9 +207,12 @@ export function setChannelMode(draft: AiDraft, channel: AiChannelKind, mode: 'ai
   if (channel === 'text') {
     return {
       ...draft,
+      remembered: remember(draft, channel),
       bindings: {
         ...draft.bindings,
-        [channel]: { ...current, mode, enabled: mode === 'local' ? true : current.enabled }
+        [channel]: mode === 'local'
+          ? { ...current, mode, enabled: true, endpoint: 'local', model: 'local' }
+          : { ...current, mode }
       },
       touchedChannels: markTouched(draft.touchedChannels, channel)
     }
@@ -201,6 +233,7 @@ export function setChannelMode(draft: AiDraft, channel: AiChannelKind, mode: 'ai
         }
   return {
     ...draft,
+    remembered: remember(draft, channel),
     bindings: {
       ...draft.bindings,
       [channel]: nextBinding
@@ -215,15 +248,19 @@ export function setAdvancedOverride(
   patch: Partial<Pick<ChannelBindingInput, 'endpoint' | 'model'>>
 ): AiDraft {
   const current = draft.bindings[channel]
+  const endpoint = patch.endpoint ?? current.endpoint
+  const model = patch.model ?? current.model
+  const preset = findPreset(current.presetId)
+  const isDefault = preset && current.presetId !== 'custom' && endpoint === preset.endpoint && model === preset.models[channel]
   return {
     ...draft,
     bindings: {
       ...draft.bindings,
       [channel]: {
         ...current,
-        ...(patch.endpoint !== undefined ? { endpoint: patch.endpoint } : {}),
-        ...(patch.model !== undefined ? { model: patch.model } : {}),
-        source: 'custom_override'
+        endpoint,
+        model,
+        source: isDefault ? 'preset_default' : 'custom_override'
       }
     },
     touchedChannels: markTouched(draft.touchedChannels, channel),
@@ -231,18 +268,18 @@ export function setAdvancedOverride(
   }
 }
 
-export function stageKey(draft: AiDraft, presetId: PresetId, secret: string): AiDraft {
-  const keyDrafts = ensureKeyDraft(draft.keyDrafts, presetId).map((item) =>
-    item.presetId === presetId
-      ? { ...item, secret: secret.length > 0 ? secret : undefined, cleared: false }
+export function stageKey(draft: AiDraft, presetId: PresetId, secret: string, endpoint?: string): AiDraft {
+  const keyDrafts = ensureKeyDraft(draft.keyDrafts, presetId, endpoint).map((item) =>
+    keyId(item.presetId, item.origin) === keyId(presetId, endpoint)
+      ? { ...item, secret: secret.trim() || undefined, cleared: false }
       : item
   )
   return { ...draft, keyDrafts }
 }
 
-export function clearKey(draft: AiDraft, presetId: PresetId): AiDraft {
-  const keyDrafts = ensureKeyDraft(draft.keyDrafts, presetId).map((item) =>
-    item.presetId === presetId
+export function clearKey(draft: AiDraft, presetId: PresetId, endpoint?: string): AiDraft {
+  const keyDrafts = ensureKeyDraft(draft.keyDrafts, presetId, endpoint).map((item) =>
+    keyId(item.presetId, item.origin) === keyId(presetId, endpoint)
       ? { ...item, secret: undefined, cleared: true }
       : item
   )
@@ -300,8 +337,8 @@ export function resetToCustom(draft: AiDraft): AiDraft {
   }
 }
 
-export function hasDraftKey(draft: AiDraft, presetId: PresetId): boolean {
-  const item = draft.keyDrafts.find((entry) => entry.presetId === presetId)
+export function hasDraftKey(draft: AiDraft, presetId: PresetId, endpoint?: string): boolean {
+  const item = draft.keyDrafts.find(entry => keyId(entry.presetId, entry.origin) === keyId(presetId, endpoint))
   if (!item) return false
   if (item.cleared) return false
   if (item.secret !== undefined && item.secret.length > 0) return true
@@ -309,20 +346,27 @@ export function hasDraftKey(draft: AiDraft, presetId: PresetId): boolean {
 }
 
 export function validateDraft(draft: AiDraft, catalog: PresetCatalog): readonly ValidationIssue[] {
-  return validateChannels(toConfigInput(draft), catalog, (presetId) => hasDraftKey(draft, presetId))
+  return validateChannels(toConfigInput(draft), catalog, (presetId, endpoint) => hasDraftKey(draft, presetId, endpoint))
 }
 
 export function toConfigInput(draft: AiDraft): AiAccessConfigInput {
-  const keyOps: KeyOp[] = draft.keyDrafts.map((item) => {
-    if (item.cleared) return { op: 'clear', presetId: item.presetId }
-    if (item.secret !== undefined && item.secret.length > 0) {
-      return { op: 'set', presetId: item.presetId, secret: item.secret }
-    }
-    return { op: 'keep', presetId: item.presetId }
-  })
+  const keyOps: KeyOp[] = []
+  const channels = {} as Record<AiChannelKind, ChannelBindingInput>
+  for (const channel of AI_CHANNELS) {
+    const binding = draft.bindings[channel]
+    channels[channel] = { ...binding, endpoint: apiBaseUrl(binding.endpoint) ?? binding.endpoint.trim(), model: binding.model.trim() }
+  }
+  for (const item of draft.keyDrafts) {
+    const target = { presetId: item.presetId, origin: item.origin }
+    if (item.cleared) keyOps.push({ op: 'clear', ...target })
+    else if (item.secret && AI_CHANNELS.some(channel => {
+      const binding = channels[channel]
+      return binding.enabled && binding.mode === 'ai' && keyFor(draft, binding) === item
+    })) keyOps.push({ op: 'set', ...target, secret: item.secret })
+  }
   return {
     expectedVersion: draft.expectedVersion,
-    channels: draft.bindings,
+    channels,
     privacySandbox: draft.privacySandbox !== false,
     keyOps,
     timeouts: effectiveTimeoutPreferences(draft.timeouts),
@@ -358,11 +402,7 @@ export function isDirty(draft: AiDraft, view: AiAccessConfigView): boolean {
       return true
     }
   }
-  for (const item of draft.keyDrafts) {
-    if (item.secret !== undefined && item.secret.length > 0) return true
-    if (item.cleared) return true
-  }
-  return false
+  return toConfigInput(draft).keyOps.length > 0
 }
 
 export function createBlankDraft(catalog: PresetCatalog): AiDraft {

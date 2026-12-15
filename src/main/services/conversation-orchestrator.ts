@@ -29,7 +29,10 @@ import { containsSensitiveText, modelExcerpt } from '@shared/privacy'
 import { errorText, translate } from '@shared/message-catalog'
 import { goalCadenceLabel } from '@shared/goals/schedule'
 import { fail, ok, type Result } from '@shared/result'
-import { formatScheduleTime, formatTime, normalizeExpression, overlapsWith, truncateToMinute } from '@shared/time-kit'
+import {
+  formatDateLabel, formatScheduleTime, formatTime, MINUTE_MS, normalizeExpression, overlapsWith,
+  REMINDER_LEAD_MS, truncateToMinute
+} from '@shared/time-kit'
 import { formatDeadlineIntervalLabel } from '@shared/reminder/deadline-reminder'
 import { presentFailure } from '@shared/ai/failure-text'
 import { judgeNextStep } from '@shared/conversation/rules'
@@ -40,7 +43,7 @@ import {
   type EndTimeReplyResolution
 } from '@shared/conversation/end-time'
 import { stripImportHeader } from '@shared/import/header'
-import { cleanImageText } from '@shared/parse/image'
+import { imageScheduleText } from '@shared/parse/image'
 import { quickTaskWindow } from '@shared/context/quick-task'
 import type { ConversationRepository } from '../storage/conversation-repository'
 import type { DataStore } from '../storage/data-store'
@@ -486,15 +489,22 @@ export class ConversationOrchestrator {
         now
       )
       if (!envelope.attachment && outcome.description.length > 0) {
-        this.updateMessage(userMessage.messageId, preserveUserText ? userMessage.content : outcome.description, 'parsed', now)
+        const content = preserveUserText ? userMessage.content : outcome.imageQuestion ?? outcome.description
+        this.updateMessage(userMessage.messageId, content, 'parsed', now)
+        // The accepted message still contains the recording placeholder. Send
+        // the transcript back in this turn as well as persisting it for reload.
+        if (envelope.parts.some(part => part.kind === 'voice')) {
+          userMessage = { ...userMessage, content: content.slice(0, 1000), status: 'parsed' }
+        }
       }
       if (this.deps.concierge && !envelope.attachment?.question) {
-        const hasQuestion = envelope.parts.some(p => p.kind === 'text' && p.text.trim())
+        const hasQuestion = envelope.parts.some(p => p.kind === 'voice' || (p.kind === 'text' && p.text.trim()))
         const hasImage = envelope.parts.some(p => p.kind === 'image')
         let reply: string | undefined
         if (hasImage && !hasQuestion && outcome.extractedText && outcome.images?.length === 1) {
           if (outcome.candidates.length <= 1) {
-            reply = this.deps.concierge.receive(cleanImageText(outcome.extractedText), false, false, outcome.candidates[0], turnImageMediaId)
+            const body = imageScheduleText(outcome.extractedText)
+            if (body) reply = this.deps.concierge.receive(body, false, false, outcome.candidates[0], turnImageMediaId)
           }
         } else if (!hasImage && envelope.modality === 'voice' && outcome.description) {
           reply = this.deps.concierge.handle(outcome.description)
@@ -1042,6 +1052,13 @@ export class ConversationOrchestrator {
     })
 
     if (leadingStep === 'ask_missing') {
+      if (candidate.missingFields.includes('title')) {
+        this.setSession({ state: 'clarifying', pendingIntent: candidate }, now)
+        const prompt = candidate.startAt === undefined ? '要安排什么事，具体几点开始？' : '这个时间要安排什么事？'
+        return ok(this.turn('clarifying', userMessage, this.appendAssistant(prompt, 'clarifying', now), {
+          parsePreview: previewOf(candidate)
+        }))
+      }
       if (
         candidate.startAt !== undefined &&
         candidate.missingFields.includes('endAt') &&
@@ -1587,7 +1604,12 @@ export class ConversationOrchestrator {
       : `已安排：${event.title}，${formatScheduleTime(event)}${
           event.location ? `，地点：${event.location}` : ''
         }`
-    const replyBody = companionReply ? `${companionReply}\n\n${baseReply}` : baseReply
+    const lead = event.startAt - REMINDER_LEAD_MS
+    let replyBody = companionReply ? `${companionReply}\n\n${baseReply}` : baseReply
+    if (!event.isDeadlineOnly && event.startAt > now && /提醒我|叫我/.test(userMessage.content)) {
+      const timing = lead > now ? `计划在 ${formatDateLabel(lead)} ${formatTime(lead)} 提醒` : '现在已进入提醒时段'
+      replyBody += `。日程默认提前 ${REMINDER_LEAD_MS / MINUTE_MS} 分钟提醒，${timing}。`
+    }
     this.setSession({ lastEventId: event.eventId }, now)
     const next = this.continueCandidateReview(userMessage, now, replyBody, event.eventId)
     if (next) return next

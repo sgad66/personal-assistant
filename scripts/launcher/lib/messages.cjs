@@ -1,6 +1,7 @@
 // @ts-check
 'use strict'
 
+const APP_NAME = require('../../../package.json').build.productName
 const LAUNCHER_VERSION = '1.0.0'
 const CONTRACT_VERSION = 'launcher-1'
 
@@ -141,6 +142,7 @@ function describe(code) {
 }
 
 module.exports = {
+  APP_NAME,
   LAUNCHER_VERSION,
   CONTRACT_VERSION,
   LAUNCHER_DIR,

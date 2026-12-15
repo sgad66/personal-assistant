@@ -85,7 +85,9 @@ data class WanChatMsg(
 
 enum class MainTab {
     TODAY,
-    GOALS
+    GOALS,
+    MONITOR,
+    SETTINGS
 }
 
 enum class WeekViewMode {

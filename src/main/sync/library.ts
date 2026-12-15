@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { normalizeGoalDraft } from '@shared/goals/schedule'
 import { goalCreateInputSchema, memoryCreateInputSchema } from '@shared/schemas'
 import type { AppContext } from '../app-context'
 
@@ -25,7 +26,7 @@ export function syncLibrary(ctx: AppContext, raw: unknown): string | undefined {
   const conflict = '电脑端也改过这条记录'
   const failed = '无法保存，请检查内容或保留手机副本'
   if (type === 'goal') {
-    const current = ctx.goals.list().find(g => g.goalId === id)
+    const current = ctx.goals.find(id)
     if (!current) {
       if (!after) return
       if (before) return '电脑已删除'
@@ -34,18 +35,30 @@ export function syncLibrary(ctx: AppContext, raw: unknown): string | undefined {
       if (!goal.success || !status.success) return failed
       return ctx.goals.create(goal.data, { goalId: id, progress: after.progress, status: status.data }).ok ? undefined : failed
     }
-    if (after?.status === current.status && after.text === current.title && after.details === current.instruction) return
+    // Compare the schedule as stored. Missing or sub-minute times are normalized at creation.
+    // Existing goals only support status changes, so reject any other edits.
+    const matchesGoal = (value: z.infer<typeof row>) =>
+      value.text.trim() === current.title && value.details.trim() === current.instruction &&
+      value.cadence === current.cadence && value.hour === current.hour && value.minute === current.minute &&
+      value.weekday === current.weekday && value.intervalMinutes === current.intervalMinutes &&
+      (value.onceAt === current.onceAt || (current.cadence === 'once' &&
+        normalizeGoalDraft(value, current.createdAt).onceAt === current.onceAt))
+    if (after?.status === current.status && matchesGoal(after) &&
+        (after.progress === current.progress || current.status === 'completed')) return
     if (!before || before.updated !== current.updatedAt || before.status !== current.status ||
-        before.text !== current.title || before.progress !== current.progress) return conflict
+        !matchesGoal(before) || before.progress !== current.progress) return conflict
     if (!after) return ctx.goals.remove(id).ok ? undefined : failed
+    if (!matchesGoal(after) || (after.progress !== current.progress &&
+        !(after.status === 'completed' && after.progress === 100))) return '已有目标仅支持同步状态，请在电脑编辑内容'
     const action = after.status === 'completed' ? 'complete' : after.status === 'paused' ? 'pause' : after.status === 'active' ? 'resume' : null
     return action && ctx.goals.setStatus({ goalId: id, action }).ok ? undefined : failed
   }
   if (type === 'memory') {
     const current = ctx.memories.list().find(m => m.memoryId === id)
     if (!current && !after) return
-    if (current && after?.text === current.content && after.pinned === current.pinned && after.kind === current.kind) return
-    if (current ? !before || before.updated !== current.updatedAt || before.text !== current.content || before.pinned !== current.pinned : before) return conflict
+    if (current && after?.text.trim() === current.content && after.pinned === current.pinned && after.kind === current.kind) return
+    if (current ? !before || before.updated !== current.updatedAt || before.text !== current.content ||
+        before.pinned !== current.pinned || before.kind !== current.kind : before) return conflict
     if (!after) return ctx.memories.remove(id).ok ? undefined : failed
     const data = memoryCreateInputSchema.safeParse({ content: after.text, kind: after.kind, pinned: after.pinned })
     if (!data.success) return failed
@@ -53,8 +66,8 @@ export function syncLibrary(ctx: AppContext, raw: unknown): string | undefined {
       ctx.memories.add(data.data.content, data.data.kind, 'user', after.pinned, id)).ok ? undefined : failed
   }
   const existing = ctx.conversation.history(500).find(m => m.messageId === id)
-  if (existing ? after?.text === existing.content && after.role === existing.role : !after) return
-  if (existing && (!before || before.text !== existing.content || before.created !== existing.createdAt)) return conflict
+  if (existing ? after?.text === existing.content && after.role === existing.role && after.created === existing.createdAt : !after) return
+  if (existing && (!before || before.text !== existing.content || before.created !== existing.createdAt || before.role !== existing.role)) return conflict
   if (after && (before || !after.text.trim() || after.created > ctx.clock() + 86400000)) return failed
   const saved = after ? ctx.conversationRepo.appendMessage({
     messageId: id, content: after.text, role: after.role, modality: 'text',

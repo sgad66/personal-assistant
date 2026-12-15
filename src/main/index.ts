@@ -2,8 +2,7 @@ import { app, BrowserWindow, clipboard, globalShortcut, ipcMain, Menu, nativeIma
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { basename, dirname, extname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { execFile } from 'node:child_process'
-import { copyMissing, importProfile } from './shared-storage'
+import { copyMissing, importProfile, sharedHome } from './shared-storage'
 import { protectWindowNavigation } from './window-navigation'
 import { createAppContext } from './app-context'
 import { registerIpcHandlers } from './ipc/handlers'
@@ -31,9 +30,10 @@ import {
 } from '@shared/ipc-contracts'
 import { summarizeUfoReply } from '@shared/capture/ufo-scene'
 import { computeImageResizeTarget } from '@shared/ai/local-ai'
+import { UI_TEXT } from '@shared/message-catalog'
 import { buildSplashHtml, splashBackgroundColor } from '@shared/ui/splash-html'
 import { normalizeFontPreset, type FontPreset } from '@shared/ui/font-presets'
-import fontPresetCss from '@shared/ui/font-presets.css?raw'
+import { buildMiniHtml, MINI_ORB_SIZE, MINI_ORB_SLIDE_MS } from './mini/mini-window'
 import { destroyUfoOverlays, showDesktopUfoOverlay, showUfoCompletePopup } from './ufo-overlay'
 import { PlainFileVault, type ICredentialVault } from './ai/credential-vault'
 import { SafeStorageVault } from './ai/safe-storage-vault'
@@ -47,10 +47,8 @@ let miniWindow: BrowserWindow | null = null
 type MiniMode = 'widget' | 'orb'
 const MINI_WIDGET_WIDTH = 320
 const MINI_WIDGET_HEIGHT = 180
-const MINI_ORB_SIZE = 72
 const MINI_ORB_HOVER_WIDTH = 340
 const MINI_ORB_HOVER_HEIGHT = 208
-const MINI_ORB_SLIDE_MS = 180
 const MINI_FRAME_MS = 16
 const MINI_DRAG_THRESHOLD = 4
 const MINI_ORB_IDLE_MS = 800
@@ -127,947 +125,20 @@ function buildAppSplashHtml(): string {
   })
 }
 
-function buildMiniHtml(initialStyle: 'pixel16' | 'classic' | 'nebula', fontPreset: FontPreset): string {
-  return `<!doctype html>
-<html lang="zh-CN" data-ui-theme="${initialStyle}" data-font-preset="${fontPreset}">
-<head>
-<meta charset="utf-8" />
-<style>
-  ${fontPresetCss}
-  * { box-sizing: border-box; }
-  button { font-family: var(--interface-font, revert); }
-  body {
-    margin: 0; height: 100vh; background: transparent; overflow: hidden;
-    font-family: var(--interface-font, "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif);
-    color: #f4efe4; -webkit-user-select: none;
-  }
-  .card {
-    position: relative; display: flex; flex-direction: column; gap: 7px;
-    height: 100%; padding: 15px 17px 14px; border-radius: 18px;
-    background: #1b1915; border: 1px solid rgba(244, 239, 228, 0.14);
-    box-shadow: 0 22px 55px rgba(0, 0, 0, 0.32);
-    cursor: grab; overflow: hidden; touch-action: none;
-    -webkit-app-region: ${MINI_NATIVE_DRAG ? 'drag' : 'no-drag'};
-  }
-  .card button { -webkit-app-region: no-drag; }
-  body.is-dragging .card,
-  body.is-dragging .orb-ball { cursor: grabbing !important; }
-  .halo { position: absolute; right: -40px; top: -60px; width: 160px; height: 160px; border-radius: 50%; background: radial-gradient(circle, rgba(182, 74, 42, 0.35), transparent 68%); }
-  .px-deco { display: none; }
-  .px-cat { display: none; }
-  .top { position: relative; display: flex; align-items: center; gap: 8px; }
-  .mark { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 9px; background: #b64a2a; color: #fffaf3; font-family: var(--interface-font, Georgia, "Songti SC", serif); font-size: 15px; font-weight: 600; flex-shrink: 0; }
-  .mark-px { display: none; }
-  .brand-row { display: flex; align-items: center; gap: 5px; }
-  .brand { font-size: 12px; font-weight: 600; letter-spacing: -0.01em; }
-  .px-badge { display: none; }
-  .meta { font-size: 9px; color: #a89f8f; }
-  .status { display: flex; align-items: center; gap: 5px; margin-left: auto; font-size: 9px; color: #c8bfae; }
-  .dot { width: 5px; height: 5px; border-radius: 50%; background: #8fd3b4; box-shadow: 0 0 0 2px rgba(143, 211, 180, 0.2); }
-  .clock { position: relative; margin-top: 3px; font-family: var(--interface-font, Georgia, "Times New Roman", serif); font-size: 31px; line-height: 1; letter-spacing: -0.04em; }
-  .next { position: relative; max-width: 192px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10.5px; color: #d9d2c2; margin-top: auto; }
-  .open {
-    position: absolute; right: 14px; bottom: 13px;
-    height: 26px; padding: 0 10px; border: 0; border-radius: 999px;
-    background: #b64a2a; color: #fffaf3; font-size: 10px; font-weight: 600;
-    cursor: pointer;
-  }
-  .open:hover { background: #d96a45; }
-  .collapse {
-    position: relative; width: 24px; height: 24px; flex-shrink: 0;
-    border: 1px solid rgba(244, 239, 228, 0.2); border-radius: 7px;
-    background: rgba(255, 255, 255, 0.05); color: #d9d2c2;
-    font-size: 13px; line-height: 1; cursor: pointer;
-  }
-  .collapse:hover { background: rgba(217, 106, 69, 0.25); color: #fffaf3; }
-  .orb-ui { display: none; position: relative; }
-  body.is-orb { padding: 0; }
-  body.is-orb .card { display: none; }
-  body.is-orb .orb-ui { display: block; width: 100%; height: 100%; }
-  .orb-ball {
-    position: absolute; top: 0; right: 0; z-index: 2;
-    width: ${MINI_ORB_SIZE}px; height: ${MINI_ORB_SIZE}px; padding: 0;
-    display: grid; place-items: center; border: 0; background: none;
-    cursor: grab; touch-action: none;
-    -webkit-app-region: ${MINI_NATIVE_DRAG ? 'drag' : 'no-drag'};
-  }
-  .orb-visual {
-    position: relative; display: grid; place-items: center; width: 60px; height: 60px;
-    border: 2px solid #b64a2a; border-radius: 50%;
-    background: #1b1915; color: #f2d6c4;
-    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.34), inset 0 0 0 3px rgba(255, 255, 255, 0.06);
-    pointer-events: none;
-    transform: translateX(var(--orb-shift, 0px));
-    transition: transform ${MINI_ORB_SLIDE_MS}ms cubic-bezier(0.2, 0.75, 0.25, 1);
-  }
-  body.is-orb-tucked { --orb-shift: ${MINI_ORB_SIZE / 2}px; }
-  body.is-orb-tucked.is-orb-left { --orb-shift: -${MINI_ORB_SIZE / 2}px; }
-  body.is-dragging .orb-visual { transition: none; }
-  .orb-face { width: 34px; height: 34px; }
-  .orb-eye {
-    transform-box: fill-box; transform-origin: center;
-    animation: orb-blink 16s infinite ease-in-out;
-  }
-  @keyframes orb-blink {
-    0%, 20.6%, 21.9%, 46.3%, 47.6%, 70%, 71.3%, 72%, 73.3%, 97.7%, 99%, 100% { transform: scaleY(1); }
-    21.2%, 46.9%, 70.6%, 72.6%, 98.3% { transform: scaleY(0.15); }
-  }
-  .orb-flash-clip {
-    position: absolute; inset: 0; z-index: 4; overflow: hidden; border-radius: inherit;
-  }
-  .orb-flash {
-    position: absolute; inset: 0; opacity: 0;
-    background: linear-gradient(115deg, transparent 32%, rgba(255, 248, 220, 0.65) 50%, transparent 68%);
-  }
-  .orb-orbit { display: none; }
-  .orb-notice {
-    position: absolute; right: -2px; bottom: -1px; min-width: 20px; height: 18px;
-    padding: 0 4px; display: grid; place-items: center;
-    border: 2px solid #1b1915; border-radius: 999px;
-    background: #8fd3b4; color: #1b1915; font-size: 9px; font-weight: 700;
-    z-index: 5; pointer-events: none;
-  }
-  .orb-panel {
-    position: absolute; left: 6px; top: 6px; right: 78px; height: min(184px, calc(100% - 12px));
-    display: none; padding: 11px 12px; flex-direction: column; gap: 5px;
-    border: 1px solid rgba(244, 239, 228, 0.18); border-radius: 14px;
-    background: #1b1915; color: #f4efe4;
-    box-shadow: 0 3px 6px rgba(0, 0, 0, 0.34);
-  }
-  body.is-orb-left .orb-ball { left: 0; right: auto; }
-  body.is-orb-up .orb-ball { top: auto; bottom: 0; }
-  body.is-orb-left .orb-panel { left: 78px; right: 6px; }
-  /* Never paint a cut-off panel during a native mode/size change. */
-  @media (min-width: 280px) and (min-height: 196px) {
-    body.is-orb-hover .orb-panel { display: flex; }
-  }
-  .orb-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
-  .orb-title { font-size: 11px; font-weight: 700; }
-  .orb-live { color: #8fd3b4; font-size: 8px; white-space: nowrap; }
-  .orb-clock { font-family: var(--interface-font, Georgia, "Times New Roman", serif); font-size: 23px; line-height: 1; }
-  .orb-row { display: grid; grid-template-columns: 34px minmax(0, 1fr); align-items: center; gap: 6px; font-size: 10px; }
-  .orb-row > span { color: #a89f8f; }
-  .orb-row > strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
-  .orb-goal-track { height: 3px; overflow: hidden; background: rgba(255, 255, 255, 0.1); }
-  .orb-goal-fill { display: block; width: 0; height: 100%; background: #d96a45; transition: width 180ms ease; }
-  .orb-actions { display: flex; gap: 6px; margin-top: auto; }
-  .orb-actions button {
-    flex: 1; height: 24px; border: 1px solid rgba(244, 239, 228, 0.16); border-radius: 7px;
-    background: rgba(255, 255, 255, 0.07); color: #f4efe4;
-    font-size: 9px; cursor: pointer;
-  }
-  .orb-actions button:last-child { border-color: #b64a2a; background: #b64a2a; }
-  .orb-actions button:hover { filter: brightness(1.12); }
-  .orb-tip { color: #8f8678; font-size: 8px; text-align: center; }
-
-  /* ==================== 16-Bit Pixel RPG Mini Widget ==================== */
-  html[data-ui-theme="pixel16"] {
-    --px-bg: #111836;
-    --px-bg-alt: #1A244D;
-    --px-border: #070B1A;
-    --px-hi: #3D5299;
-    --px-sh: #060914;
-    --px-text: #E8F4FF;
-    --px-sub: #95B2E0;
-    --px-accent: #38BDF8;
-    --px-accent-text: #070B1A;
-    --px-dot: #4ADE80;
-    --px-gold: #FACC15;
-    --px-scan: rgba(0, 0, 0, 0.14);
-  }
-  html[data-ui-theme="pixel16"][data-sky-mode="day"] {
-    --px-bg: #FFF9EB;
-    --px-bg-alt: #F4E8CE;
-    --px-border: #2C223B;
-    --px-hi: #FFFFFF;
-    --px-sh: #C7B28E;
-    --px-text: #221A2E;
-    --px-sub: #5E4E6E;
-    --px-accent: #FF6B35;
-    --px-accent-text: #FFFFFF;
-    --px-dot: #2EC4B6;
-    --px-gold: #FFB703;
-    --px-scan: rgba(44, 34, 59, 0.045);
-  }
-  html[data-ui-theme="pixel16"][data-sky-mode="dusk"] {
-    --px-bg: #2E1F3D;
-    --px-bg-alt: #3E2A52;
-    --px-border: #170D21;
-    --px-hi: #6D4C85;
-    --px-sh: #1A0F26;
-    --px-text: #FFF3E2;
-    --px-sub: #E3C2B0;
-    --px-accent: #FF7B47;
-    --px-accent-text: #1A0F26;
-    --px-dot: #FFCA3A;
-    --px-gold: #FFCA3A;
-    --px-scan: rgba(0, 0, 0, 0.12);
-  }
-  html[data-ui-theme="pixel16"] body {
-    padding: 3px;
-    font-family: var(--interface-font, "DotGothic16", "Silkscreen", "Cascadia Mono", "Consolas", "Microsoft YaHei", monospace);
-    color: var(--px-text);
-    image-rendering: pixelated;
-  }
-  html[data-ui-theme="pixel16"] .card {
-    padding: 12px 14px 12px;
-    border-radius: 0;
-    background: var(--px-bg);
-    border: 3px solid var(--px-border);
-    box-shadow:
-      inset 3px 3px 0 0 var(--px-hi),
-      inset -3px -3px 0 0 var(--px-sh),
-      4px 4px 0 0 rgba(0, 0, 0, 0.45);
-  }
-  html[data-ui-theme="pixel16"] .card::after {
-    content: "";
-    position: absolute;
-    inset: 3px;
-    pointer-events: none;
-    background: repeating-linear-gradient(
-      0deg,
-      transparent 0px,
-      transparent 2px,
-      var(--px-scan) 2px,
-      var(--px-scan) 4px
-    );
-  }
-  html[data-ui-theme="pixel16"] .halo { display: none; }
-  html[data-ui-theme="pixel16"] .px-deco {
-    display: block;
-    position: absolute;
-    inset: 0;
-    pointer-events: none;
-  }
-  html[data-ui-theme="pixel16"] .px-star {
-    position: absolute;
-    width: 3px;
-    height: 3px;
-    background: var(--px-gold);
-    opacity: 0.75;
-    animation: pxTwinkle 1.8s steps(2, end) infinite;
-  }
-  html[data-ui-theme="pixel16"] .px-star.s1 { right: 16px; top: 48px; animation-delay: 0s; }
-  html[data-ui-theme="pixel16"] .px-star.s2 { right: 54px; top: 64px; width: 2px; height: 2px; background: var(--px-accent); animation-delay: 0.6s; }
-  html[data-ui-theme="pixel16"] .px-star.s3 { right: 28px; top: 76px; width: 2px; height: 2px; animation-delay: 1.1s; }
-  html[data-ui-theme="pixel16"] .px-cat {
-    display: block;
-    position: absolute;
-    right: 22px;
-    bottom: 46px;
-    width: 28px;
-    height: 22px;
-    pointer-events: none;
-    animation: pxBob 1.6s steps(2, end) infinite;
-  }
-  html[data-ui-theme="pixel16"] .mark {
-    width: 28px;
-    height: 28px;
-    border-radius: 0;
-    background: var(--px-bg-alt);
-    color: var(--px-accent);
-    border: 2px solid var(--px-border);
-    box-shadow: inset 2px 2px 0 var(--px-hi), 2px 2px 0 rgba(0, 0, 0, 0.35);
-  }
-  html[data-ui-theme="pixel16"] .mark-classic { display: none; }
-  html[data-ui-theme="pixel16"] .mark-px { display: block; }
-  html[data-ui-theme="pixel16"] .brand {
-    font-size: 12px;
-    font-weight: 700;
-    color: var(--px-text);
-    letter-spacing: 0.02em;
-  }
-  html[data-ui-theme="pixel16"] .px-badge {
-    display: inline-block;
-    padding: 1px 4px;
-    font-size: 8px;
-    font-weight: 700;
-    background: var(--px-border);
-    color: var(--px-gold);
-    border: 1px solid var(--px-hi);
-    line-height: 1.1;
-  }
-  html[data-ui-theme="pixel16"] .meta {
-    font-size: 10px;
-    color: var(--px-sub);
-  }
-  html[data-ui-theme="pixel16"] .status {
-    padding: 3px 7px;
-    background: var(--px-bg-alt);
-    border: 2px solid var(--px-border);
-    box-shadow: 2px 2px 0 rgba(0, 0, 0, 0.32);
-    color: var(--px-text);
-    font-size: 10px;
-    font-weight: 700;
-  }
-  html[data-ui-theme="pixel16"] .dot {
-    width: 6px;
-    height: 6px;
-    border-radius: 0;
-    background: var(--px-dot);
-    border: 1px solid var(--px-border);
-    box-shadow: none;
-    animation: pxTwinkle 1.4s steps(2, end) infinite;
-  }
-  html[data-ui-theme="pixel16"] .clock {
-    margin-top: 2px;
-    font-family: var(--interface-font, "Press Start 2P", "Silkscreen", "Cascadia Mono", "Consolas", monospace);
-    font-size: 28px;
-    font-weight: 800;
-    line-height: 1.08;
-    letter-spacing: 0.06em;
-    color: var(--px-text);
-    text-shadow: 2px 2px 0 var(--px-sh);
-  }
-  html[data-ui-theme="pixel16"][data-sky-mode="day"] .clock {
-    text-shadow: 2px 2px 0 rgba(44, 34, 59, 0.22);
-  }
-  html[data-ui-theme="pixel16"] .next {
-    max-width: 176px;
-    padding: 3px 7px;
-    background: var(--px-bg-alt);
-    border: 2px solid var(--px-border);
-    color: var(--px-text);
-    font-size: 10.5px;
-    font-weight: 600;
-  }
-  html[data-ui-theme="pixel16"] .open {
-    right: 12px;
-    bottom: 11px;
-    height: 28px;
-    padding: 0 11px;
-    border-radius: 0;
-    border: 2px solid var(--px-border);
-    background: var(--px-accent);
-    color: var(--px-accent-text);
-    font-family: inherit;
-    font-size: 11px;
-    font-weight: 700;
-    box-shadow:
-      inset 2px 2px 0 rgba(255, 255, 255, 0.28),
-      inset -2px -2px 0 rgba(0, 0, 0, 0.22),
-      2px 2px 0 rgba(0, 0, 0, 0.42);
-    transition: transform 60ms steps(1);
-  }
-  html[data-ui-theme="pixel16"] .open:hover {
-    filter: brightness(1.08);
-  }
-  html[data-ui-theme="pixel16"] .open:active {
-    transform: translate(2px, 2px);
-    box-shadow: none;
-  }
-  html[data-ui-theme="pixel16"] .collapse {
-    width: 24px; height: 24px; border-radius: 0;
-    border: 2px solid var(--px-border); background: var(--px-bg-alt); color: var(--px-accent);
-    box-shadow: 2px 2px 0 rgba(0, 0, 0, 0.32); font-family: inherit; font-weight: 700;
-  }
-  html[data-ui-theme="pixel16"] .collapse:hover { background: var(--px-accent); color: var(--px-accent-text); }
-  html[data-ui-theme="pixel16"] body.is-orb { padding: 0; }
-  html[data-ui-theme="pixel16"] .orb-visual {
-    border: 3px solid var(--px-border); background: var(--px-bg); color: var(--px-accent);
-    box-shadow: inset 3px 3px 0 var(--px-hi), inset -3px -3px 0 var(--px-sh), 4px 4px 0 rgba(0, 0, 0, 0.42);
-  }
-  html[data-ui-theme="pixel16"] .orb-notice {
-    border: 2px solid var(--px-border); border-radius: 0; background: var(--px-dot); color: var(--px-accent-text);
-  }
-  html[data-ui-theme="pixel16"] .orb-panel {
-    border-radius: 0; border: 3px solid var(--px-border); background: var(--px-bg); color: var(--px-text);
-    box-shadow: inset 2px 2px 0 var(--px-hi), inset -2px -2px 0 var(--px-sh), 4px 4px 0 rgba(0, 0, 0, 0.42);
-  }
-  html[data-ui-theme="pixel16"] .orb-live { color: var(--px-dot); }
-  html[data-ui-theme="pixel16"] .orb-clock {
-    font-family: var(--interface-font, "Press Start 2P", "Silkscreen", "Cascadia Mono", "Consolas", monospace);
-    font-size: 20px; font-weight: 800; letter-spacing: 0.05em; text-shadow: 2px 2px 0 var(--px-sh);
-  }
-  html[data-ui-theme="pixel16"] .orb-row > span { color: var(--px-sub); }
-  html[data-ui-theme="pixel16"] .orb-goal-track { background: var(--px-bg-alt); border: 1px solid var(--px-border); }
-  html[data-ui-theme="pixel16"] .orb-goal-fill { background: var(--px-accent); }
-  html[data-ui-theme="pixel16"] .orb-actions button {
-    border: 2px solid var(--px-border); border-radius: 0; background: var(--px-bg-alt); color: var(--px-text);
-    font-family: inherit; font-weight: 700; box-shadow: 2px 2px 0 rgba(0, 0, 0, 0.3);
-  }
-  html[data-ui-theme="pixel16"] .orb-actions button:last-child { background: var(--px-accent); color: var(--px-accent-text); }
-  html[data-ui-theme="pixel16"] .orb-tip { color: var(--px-sub); }
-  @keyframes pxTwinkle {
-    0%, 100% { opacity: 0.9; }
-    50% { opacity: 0.35; }
-  }
-  @keyframes pxBob {
-    0%, 100% { transform: translateY(0); }
-    50% { transform: translateY(-2px); }
-  }
-
-  /* ==================== Nebula Space Mini Widget ==================== */
-  html[data-ui-theme="nebula"] body { color: #eef4ff; }
-  html[data-ui-theme="nebula"] .card {
-    gap: 5px;
-    padding: 13px 16px 12px;
-    border-radius: 18px;
-    border: 1px solid rgba(168, 196, 255, 0.16);
-    color: #eef4ff;
-    background:
-      radial-gradient(1.4px 1.4px at 12% 22%, rgba(255, 255, 255, 0.85), transparent 100%),
-      radial-gradient(1.2px 1.2px at 27% 64%, rgba(200, 220, 255, 0.7), transparent 100%),
-      radial-gradient(1px 1px at 41% 18%, rgba(255, 255, 255, 0.55), transparent 100%),
-      radial-gradient(1.3px 1.3px at 55% 82%, rgba(210, 230, 255, 0.6), transparent 100%),
-      radial-gradient(1px 1px at 72% 30%, rgba(255, 255, 255, 0.5), transparent 100%),
-      radial-gradient(1.6px 1.6px at 88% 12%, rgba(255, 255, 255, 0.65), transparent 100%),
-      radial-gradient(120% 95% at 86% 74%, rgba(126, 164, 222, 0.3), transparent 60%),
-      radial-gradient(90% 130% at 102% -8%, rgba(96, 130, 205, 0.26), transparent 62%),
-      linear-gradient(154deg, #08101f 0%, #0b1730 46%, #12213f 100%);
-    box-shadow:
-      0 20px 48px rgba(2, 6, 16, 0.55),
-      0 0 0 1px rgba(6, 10, 22, 0.45),
-      inset 0 1px 0 rgba(255, 255, 255, 0.07),
-      0 0 34px rgba(96, 146, 240, 0.08);
-  }
-  html[data-ui-theme="nebula"] .halo {
-    display: block;
-    right: -96px;
-    top: -64px;
-    width: 220px;
-    height: 220px;
-    opacity: 0.55;
-    border-radius: 50%;
-    background: radial-gradient(circle at 32% 26%, #bdd6f0 0%, #83a3c6 14%, #4d6987 32%, #2a3d56 52%, #152137 72%, #070e1a 92%);
-    box-shadow: inset -26px -20px 48px rgba(0, 0, 0, 0.7), 0 0 44px rgba(120, 165, 235, 0.1);
-  }
-  html[data-ui-theme="nebula"] .halo::after {
-    content: '';
-    position: absolute;
-    left: -22px;
-    top: 94px;
-    width: 264px;
-    height: 58px;
-    border-radius: 50%;
-    border: 2px solid rgba(246, 208, 143, 0.55);
-    border-top-color: rgba(246, 208, 143, 0.12);
-    transform: rotate(-16deg);
-    box-shadow: 0 0 16px rgba(246, 208, 143, 0.18);
-  }
-  html[data-ui-theme="nebula"] .top { gap: 9px; }
-  html[data-ui-theme="nebula"] .mark {
-    position: relative;
-    width: 32px;
-    height: 32px;
-    border-radius: 10px;
-    border: 1px solid rgba(160, 190, 255, 0.25);
-    background: linear-gradient(160deg, #233a5f, #0e1a31);
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35), inset 0 0 12px rgba(120, 170, 240, 0.25);
-  }
-  html[data-ui-theme="nebula"] .mark-classic,
-  html[data-ui-theme="nebula"] .mark-px { display: none; }
-  html[data-ui-theme="nebula"] .mark::before {
-    content: '';
-    position: absolute;
-    left: 50%;
-    top: 50%;
-    width: 15px;
-    height: 15px;
-    margin: -8px 0 0 -8px;
-    border-radius: 50%;
-    background: radial-gradient(circle at 34% 30%, #dcecff, #93b6dd 30%, #52779f 55%, #243a58 80%, #0d1930 100%);
-    box-shadow: inset -3px -2px 5px rgba(0, 0, 0, 0.55);
-  }
-  html[data-ui-theme="nebula"] .mark::after {
-    content: '';
-    position: absolute;
-    left: 50%;
-    top: 50%;
-    width: 25px;
-    height: 8px;
-    margin: -4px 0 0 -12.5px;
-    border-radius: 50%;
-    border: 1.5px solid rgba(246, 208, 143, 0.85);
-    border-top-color: rgba(246, 208, 143, 0.12);
-    transform: rotate(-18deg);
-  }
-  html[data-ui-theme="nebula"] .brand { font-size: 12.5px; font-weight: 650; letter-spacing: 0.01em; color: #eef4ff; }
-  html[data-ui-theme="nebula"] .meta { font-size: 9px; color: #8ea3c2; }
-  html[data-ui-theme="nebula"] .status {
-    margin-left: auto;
-    padding: 4px 8px;
-    border-radius: 999px;
-    border: 1px solid rgba(160, 190, 255, 0.18);
-    background: rgba(15, 26, 46, 0.78);
-    color: #d5e3f7;
-    font-size: 9px;
-    gap: 5px;
-    white-space: nowrap;
-  }
-  html[data-ui-theme="nebula"] .dot {
-    width: 6px;
-    height: 6px;
-    background: #5ce0b0;
-    box-shadow: 0 0 8px rgba(92, 224, 176, 0.9), 0 0 0 2px rgba(92, 224, 176, 0.14);
-  }
-  html[data-ui-theme="nebula"] .collapse {
-    width: 24px;
-    height: 24px;
-    border-radius: 50%;
-    border: 1px solid rgba(160, 190, 255, 0.22);
-    background: rgba(20, 33, 56, 0.7);
-    color: #cfe0f5;
-    font-size: 11px;
-  }
-  html[data-ui-theme="nebula"] .collapse:hover { background: rgba(56, 82, 122, 0.6); color: #ffffff; }
-  html[data-ui-theme="nebula"] .clock {
-    position: relative;
-    margin-top: 4px;
-    font-family: var(--interface-font, "Segoe UI Variable Display", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif);
-    font-size: 44px;
-    font-weight: 700;
-    letter-spacing: -0.03em;
-    line-height: 1;
-    color: #f4f8ff;
-    text-shadow: 0 4px 18px rgba(0, 0, 0, 0.45);
-  }
-  html[data-ui-theme="nebula"] #date {
-    position: relative;
-    margin-top: 3px;
-    font-size: 10px;
-    color: #8ea3c2;
-  }
-  html[data-ui-theme="nebula"] .next {
-    position: relative;
-    margin-top: auto;
-    padding-right: 96px;
-    font-size: 10.5px;
-    color: #b9c9e0;
-  }
-  html[data-ui-theme="nebula"] .open {
-    right: 14px;
-    bottom: 12px;
-    height: 27px;
-    padding: 0 13px;
-    border-radius: 999px;
-    border: 1px solid rgba(255, 235, 200, 0.6);
-    background: linear-gradient(180deg, #f9dda6, #efc277);
-    color: #241a0b;
-    font-size: 10px;
-    font-weight: 700;
-    box-shadow: 0 6px 18px rgba(244, 205, 139, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.6);
-  }
-  html[data-ui-theme="nebula"] .open:hover { filter: brightness(1.06); }
-
-  html[data-ui-theme="nebula"] .orb-visual {
-    width: 64px;
-    height: 64px;
-    border: 1px solid rgba(175, 205, 255, 0.28);
-    border-radius: 50%;
-    background: radial-gradient(circle at 50% 38%, rgba(58, 84, 126, 0.92) 0%, rgba(20, 32, 56, 0.97) 58%, rgba(7, 12, 24, 1) 100%);
-    box-shadow:
-      0 0 0 1px rgba(8, 13, 24, 0.9),
-      0 1px 3px rgba(0, 0, 0, 0.55),
-      inset 0 0 20px rgba(120, 165, 235, 0.22),
-      0 0 4px rgba(96, 146, 240, 0.22);
-  }
-  html[data-ui-theme="nebula"] .orb-face { display: none; }
-  html[data-ui-theme="nebula"] .orb-orbit {
-    display: block; position: absolute; inset: 3px;
-    transform: rotate(-18deg) scaleY(0.8);
-  }
-  .orb-orbit-spin {
-    position: absolute; inset: 0; animation: orb-orbit 8s infinite linear;
-  }
-  .orb-orbit-spin::before, .orb-orbit-spin::after {
-    content: ''; position: absolute; border-radius: 50%;
-    animation: orb-starlight 4s infinite ease-in-out alternate;
-  }
-  .orb-orbit-spin::before {
-    top: 0; left: 50%; width: 5px; height: 5px; background: #f4cd8b;
-    box-shadow: 0 0 6px #f4cd8b;
-  }
-  .orb-orbit-spin::after {
-    bottom: 3px; right: 19%; width: 3px; height: 3px; background: #a9d2ff;
-    box-shadow: 0 0 5px #8fc2ff; animation-direction: alternate-reverse;
-  }
-  @keyframes orb-orbit { to { transform: rotate(1turn); } }
-  @keyframes orb-starlight { from { opacity: 0.45; transform: scale(0.8); } to { opacity: 1; transform: scale(1); } }
-  @media (prefers-reduced-motion: reduce) {
-    .orb-eye, .orb-orbit-spin, .orb-orbit-spin::before, .orb-orbit-spin::after { animation: none; }
-    .orb-visual { transition: none; }
-  }
-  html[data-ui-theme="nebula"] .orb-visual::before {
-    content: '';
-    position: absolute;
-    z-index: 1;
-    left: 50%;
-    top: 50%;
-    width: 36px;
-    height: 36px;
-    margin: -18px 0 0 -18px;
-    border-radius: 50%;
-    background: radial-gradient(circle at 34% 30%, #dcecff 0%, #a9c8e8 20%, #6d92bc 42%, #35516f 64%, #122036 88%);
-    box-shadow: inset -7px -6px 13px rgba(0, 0, 0, 0.55), 0 0 14px rgba(140, 180, 240, 0.3);
-  }
-  html[data-ui-theme="nebula"] .orb-visual::after {
-    content: '';
-    position: absolute;
-    z-index: 2;
-    left: 50%;
-    top: 50%;
-    width: 54px;
-    height: 16px;
-    margin: -8px 0 0 -27px;
-    border-radius: 50%;
-    border: 2px solid rgba(246, 208, 143, 0.85);
-    border-top-color: rgba(246, 208, 143, 0.12);
-    transform: rotate(-18deg);
-    filter: drop-shadow(0 0 4px rgba(246, 208, 143, 0.35));
-  }
-  html[data-ui-theme="nebula"] .orb-notice {
-    right: -1px;
-    bottom: -1px;
-    min-width: 15px;
-    height: 15px;
-    padding: 0 2px;
-    border: 2px solid #0a1222;
-    border-radius: 999px;
-    background: #5ce0b0;
-    color: #06251c;
-    font-size: 7.5px;
-    line-height: 1;
-    box-shadow: 0 0 10px rgba(92, 224, 176, 0.7);
-  }
-  html[data-ui-theme="nebula"] .orb-panel {
-    border: 1px solid rgba(168, 196, 255, 0.2);
-    border-radius: 16px;
-    color: #eaf2ff;
-    background: linear-gradient(160deg, rgba(18, 30, 52, 0.97), rgba(8, 14, 27, 0.99));
-    box-shadow: 0 3px 6px rgba(2, 7, 18, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.06);
-  }
-  html[data-ui-theme="nebula"] .orb-title { color: #eef4ff; }
-  html[data-ui-theme="nebula"] .orb-live { color: #5ce0b0; }
-  html[data-ui-theme="nebula"] .orb-clock {
-    font-family: var(--interface-font, "Segoe UI Variable Display", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif);
-    font-size: 26px;
-    font-weight: 700;
-    letter-spacing: -0.02em;
-    color: #f4f8ff;
-  }
-  html[data-ui-theme="nebula"] .orb-row > span { color: #8ea3c2; }
-  html[data-ui-theme="nebula"] .orb-goal-track { border-radius: 999px; background: rgba(255, 255, 255, 0.08); }
-  html[data-ui-theme="nebula"] .orb-goal-fill { border-radius: 999px; background: linear-gradient(90deg, #8fc2ff, #f4cd8b); }
-  html[data-ui-theme="nebula"] .orb-actions button {
-    border-radius: 999px;
-    border: 1px solid rgba(168, 196, 255, 0.22);
-    background: rgba(255, 255, 255, 0.06);
-    color: #dfeaf9;
-  }
-  html[data-ui-theme="nebula"] .orb-actions button:last-child {
-    border-color: rgba(255, 235, 200, 0.5);
-    background: linear-gradient(180deg, #f9dda6, #efc277);
-    color: #241a0b;
-    font-weight: 700;
-  }
-  html[data-ui-theme="nebula"] .orb-tip { color: #7f93b2; }
-</style>
-</head>
-<body>
-  <div class="card">
-    <div class="halo"></div>
-    <div class="px-deco" aria-hidden="true">
-      <span class="px-star s1"></span>
-      <span class="px-star s2"></span>
-      <span class="px-star s3"></span>
-    </div>
-    <svg class="px-cat" viewBox="0 0 14 11" shape-rendering="crispEdges" aria-hidden="true">
-      <rect x="2" y="1" width="2" height="2" fill="#FFB703" />
-      <rect x="10" y="1" width="2" height="2" fill="#FFB703" />
-      <rect x="3" y="2" width="1" height="1" fill="#FF8FA3" />
-      <rect x="10" y="2" width="1" height="1" fill="#FF8FA3" />
-      <rect x="2" y="3" width="10" height="6" fill="#FFF7E6" />
-      <rect x="3" y="2" width="8" height="1" fill="#FFF7E6" />
-      <rect x="3" y="9" width="8" height="1" fill="#E4DACB" />
-      <rect x="4" y="5" width="2" height="2" fill="#170D21" />
-      <rect x="8" y="5" width="2" height="2" fill="#170D21" />
-      <rect x="4" y="5" width="1" height="1" fill="#FFFFFF" />
-      <rect x="8" y="5" width="1" height="1" fill="#FFFFFF" />
-      <rect x="3" y="7" width="1" height="1" fill="#FF8FA3" />
-      <rect x="10" y="7" width="1" height="1" fill="#FF8FA3" />
-      <rect x="6" y="7" width="2" height="1" fill="#170D21" />
-    </svg>
-    <div class="top">
-      <div class="mark">
-        <span class="mark-classic">日</span>
-        <svg class="mark-px" viewBox="0 0 12 12" width="16" height="16" shape-rendering="crispEdges" fill="none">
-          <rect x="3" y="1" width="6" height="1" fill="currentColor" />
-          <rect x="3" y="10" width="6" height="1" fill="currentColor" />
-          <rect x="1" y="3" width="1" height="6" fill="currentColor" />
-          <rect x="10" y="3" width="1" height="6" fill="currentColor" />
-          <rect x="2" y="2" width="1" height="1" fill="currentColor" />
-          <rect x="9" y="2" width="1" height="1" fill="currentColor" />
-          <rect x="2" y="9" width="1" height="1" fill="currentColor" />
-          <rect x="9" y="9" width="1" height="1" fill="currentColor" />
-          <rect x="5" y="3" width="1" height="4" fill="#FF6B35" />
-          <rect x="6" y="6" width="3" height="1" fill="#FF6B35" />
-        </svg>
-      </div>
-      <div>
-        <div class="brand-row"><div class="brand">AI 日程助手</div><span class="px-badge">16-BIT</span></div>
-        <div class="meta">桌面悬浮 · 可拖动</div>
-      </div>
-      <div class="status"><span class="dot"></span><span id="count">今天</span></div>
-      <button class="collapse" id="collapse" type="button" title="缩成侧边悬浮球" aria-label="缩成侧边悬浮球">»</button>
-    </div>
-    <div class="clock" id="clock">--:--</div>
-    <div class="meta" id="date"></div>
-    <div class="next" id="next">正在读取日程…</div>
-    <button class="open" id="open">打开主窗口</button>
-  </div>
-  <div class="orb-ui" id="orbStage">
-    <div class="orb-panel" aria-label="今日概览">
-      <div class="orb-head"><span class="orb-title">AI 日程助手</span><span class="orb-live">● 在线</span></div>
-      <div class="orb-clock" id="orbClock">--:--</div>
-      <div class="orb-row"><span>待办</span><strong id="orbTodo">正在读取…</strong></div>
-      <div class="orb-row"><span>下一项</span><strong id="orbNext">正在读取…</strong></div>
-      <div class="orb-row"><span>目标</span><strong id="orbGoal">正在读取…</strong></div>
-      <div class="orb-goal-track" aria-hidden="true"><i class="orb-goal-fill" id="orbGoalFill"></i></div>
-      <div class="orb-actions">
-        <button type="button" id="orbExpand">展开小窗</button>
-        <button type="button" id="orbOpen">打开主窗口</button>
-      </div>
-      <div class="orb-tip">按住拖动 · 点击小球展开小窗</div>
-    </div>
-    <button class="orb-ball" id="orbBall" type="button" title="拖动或点击展开小窗" aria-label="展开小窗">
-      <span class="orb-visual">
-        <svg class="orb-face" viewBox="0 0 16 16" shape-rendering="crispEdges" aria-hidden="true">
-          <rect x="2" y="2" width="3" height="3" fill="#ffe2b5"/>
-          <rect x="11" y="2" width="3" height="3" fill="#ffe2b5"/>
-          <rect x="3" y="3" width="1" height="1" fill="#ff947d"/>
-          <rect x="12" y="3" width="1" height="1" fill="#ff947d"/>
-          <rect x="2" y="4" width="12" height="9" fill="#fff7e2"/>
-          <rect x="3" y="13" width="10" height="1" fill="#f3ddaa"/>
-          <rect class="orb-eye" x="5" y="7" width="2" height="2" fill="#1b1c36"/>
-          <rect class="orb-eye" x="9" y="7" width="2" height="2" fill="#1b1c36"/>
-          <rect x="3" y="9" width="2" height="1" fill="#ff8f8f"/>
-          <rect x="11" y="9" width="2" height="1" fill="#ff8f8f"/>
-          <rect x="7" y="10" width="2" height="1" fill="#1b1c36"/>
-        </svg>
-        <span class="orb-orbit" aria-hidden="true"><span class="orb-orbit-spin"></span></span>
-        <span class="orb-flash-clip" aria-hidden="true"><span class="orb-flash" id="orbFlash"></span></span>
-        <span class="orb-notice" id="orbCount">0</span>
-      </span>
-    </button>
-  </div>
-  <script>
-    (function () {
-      var currentMode = 'widget';
-      var activeDrag = null;
-      var clockTimer = null;
-      var hoverLoadTimer = null;
-      var loadVersion = 0;
-      var flash = null;
-      var reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
-      function byId(id) { return document.getElementById(id); }
-      function two(value) { return String(value).padStart(2, '0'); }
-      function skyModeOfHour(hour) {
-        if (hour >= 7.2 && hour < 15.6) return 'day';
-        if ((hour >= 5.2 && hour < 7.2) || (hour >= 15.6 && hour < 18.6)) return 'dusk';
-        return 'night';
-      }
-      function applySky() {
-        var now = new Date();
-        var hour = now.getHours() + now.getMinutes() / 60;
-        document.documentElement.dataset.skyMode = skyModeOfHour(hour);
-      }
-      window.__applyMiniTheme = function (style, fontPreset) {
-        document.documentElement.dataset.uiTheme =
-          style === 'classic' ? 'classic' : style === 'nebula' ? 'nebula' : 'pixel16';
-        document.documentElement.dataset.fontPreset = fontPreset;
-        applySky();
-      };
-      window.__setMiniMode = function (mode, hovered, side, up, tucked) {
-        if (mode !== currentMode) clearPointerDrag();
-        var wasHovered = document.body.classList.contains('is-orb-hover');
-        currentMode = mode === 'orb' ? 'orb' : 'widget';
-        document.body.classList.toggle('is-orb', currentMode === 'orb');
-        document.body.classList.toggle('is-orb-hover', currentMode === 'orb' && hovered === true);
-        document.body.classList.toggle('is-orb-left', currentMode === 'orb' && side === 'left');
-        document.body.classList.toggle('is-orb-up', currentMode === 'orb' && up === true);
-        document.body.classList.toggle('is-orb-tucked', currentMode === 'orb' && tucked === true);
-        if (!hovered) clearTimeout(hoverLoadTimer);
-        else if (!wasHovered) hoverLoadTimer = setTimeout(load, 150);
-      };
-      function tick() {
-        var now = new Date();
-        var timeText = two(now.getHours()) + ':' + two(now.getMinutes());
-        byId('clock').textContent = timeText;
-        byId('orbClock').textContent = timeText;
-        var weekday = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][now.getDay()];
-        byId('date').textContent = (now.getMonth() + 1) + '月' + now.getDate() + '日 · ' + weekday;
-        applySky();
-      }
-      function requestOrbHover(hovered) {
-        if (currentMode === 'orb' && !activeDrag) void window.pa.desktop.setMiniOrbHover(hovered);
-      }
-
-      function clearPointerDrag() {
-        if (!activeDrag) return;
-        var drag = activeDrag;
-        activeDrag = null;
-        document.body.classList.remove('is-dragging');
-        if (drag.element.hasPointerCapture(drag.pointerId)) drag.element.releasePointerCapture(drag.pointerId);
-      }
-
-      function concludePointerDrag(phase) {
-        if (!activeDrag) return;
-        clearPointerDrag();
-        void window.pa.desktop.miniDrag(phase);
-      }
-
-      function attachDrag(el) {
-        el.addEventListener('pointerdown', function (ev) {
-          if (activeDrag || !ev.isPrimary || ev.button !== 0) return;
-          if (el.id !== 'orbBall' && ev.target.closest('button, a, input')) return;
-          try { el.setPointerCapture(ev.pointerId); } catch (_) { return; }
-          activeDrag = { element: el, pointerId: ev.pointerId };
-          document.body.classList.add('is-dragging');
-          void window.pa.desktop.miniDrag('start');
-        });
-        el.addEventListener('pointerup', function (ev) {
-          if (activeDrag && activeDrag.pointerId === ev.pointerId) concludePointerDrag('end');
-        });
-        function cancel(ev) {
-          if (activeDrag && activeDrag.pointerId === ev.pointerId) concludePointerDrag('cancel');
-        }
-        el.addEventListener('pointercancel', cancel);
-        el.addEventListener('lostpointercapture', cancel);
-      }
-
-      function stopClock() {
-        clearInterval(clockTimer);
-        clockTimer = null;
-      }
-      function updateClock() {
-        stopClock();
-        if (document.hidden) return;
-        tick();
-        clockTimer = setInterval(tick, 30000);
-      }
-      document.addEventListener('visibilitychange', function () {
-        if (document.hidden) {
-          clearTimeout(hoverLoadTimer);
-          concludePointerDrag('cancel');
-        }
-        updateClock();
-      });
-      window.addEventListener('pagehide', function () {
-        concludePointerDrag('cancel');
-        stopClock();
-      });
-      window.addEventListener('blur', function () { concludePointerDrag('cancel'); });
-      updateClock();
-
-      if (!${MINI_NATIVE_DRAG}) {
-        attachDrag(document.querySelector('.card'));
-        attachDrag(byId('orbBall'));
-      }
-
-      byId('open').addEventListener('click', function () {
-        window.pa.desktop.showMain();
-      });
-      byId('orbOpen').addEventListener('click', function () {
-        window.pa.desktop.showMain();
-      });
-      byId('collapse').addEventListener('click', function () {
-        window.pa.desktop.showOrb();
-      });
-      byId('orbBall').addEventListener('click', function (ev) {
-        if (ev.detail === 0) void window.pa.desktop.showMini();
-      });
-      byId('orbBall').addEventListener('mouseenter', function () {
-        if (activeDrag || reducedMotion.matches) return;
-        if (flash) flash.cancel();
-        flash = byId('orbFlash').animate([
-          { transform: 'translateX(-85%)', opacity: 0 },
-          { opacity: 0.55, offset: 0.4 },
-          { transform: 'translateX(85%)', opacity: 0 }
-        ], { duration: 500, easing: 'ease-out' });
-      });
-      byId('orbExpand').addEventListener('click', function () {
-        window.pa.desktop.showMini();
-      });
-      byId('orbStage').addEventListener('mouseenter', function () { requestOrbHover(true); });
-      byId('orbBall').addEventListener('mousemove', function () {
-        if (!document.body.classList.contains('is-orb-hover')) requestOrbHover(true);
-      });
-      byId('orbStage').addEventListener('mouseleave', function () { requestOrbHover(false); });
-
-      async function load() {
-        var version = ++loadVersion;
-        try {
-          var home = await window.pa.app.bootstrap({ contractVersion: window.paContractVersion });
-          var results = await Promise.all([
-            window.pa.schedule.week({ weekStart: home.currentWeekStart }),
-            window.pa.goal.list().catch(function () { return []; })
-          ]);
-          if (version !== loadVersion) return;
-          var week = results[0];
-          var goals = results[1];
-          var today = week.days.filter(function (day) { return day.isToday; })[0];
-          var items = today ? today.items : [];
-          var now = Date.now();
-          var remaining = items.filter(function (item) {
-            return item.timeLabel === 'all_day_pending' || item.endAt > now;
-          });
-          var current = items.filter(function (item) {
-            return item.timeLabel === 'timed' && item.startAt <= now && item.endAt > now;
-          }).sort(function (a, b) { return a.startAt - b.startAt; })[0];
-          var next = current || items.filter(function (item) {
-            return item.timeLabel === 'timed' && item.startAt > now;
-          }).sort(function (a, b) { return a.startAt - b.startAt; })[0];
-          var nextText = items.length > 0 ? '今天的安排已经结束' : '今天还没有安排';
-          if (next) {
-            var start = new Date(next.startAt);
-            nextText = current ? '进行中 · ' + next.title : two(start.getHours()) + ':' + two(start.getMinutes()) + ' ' + next.title;
-          }
-          var todoText = remaining.length > 0
-            ? '今天还有 ' + remaining.length + ' 项'
-            : items.length > 0 ? '今日安排已完成' : '今天暂无待办';
-          var activeGoal = goals.filter(function (goal) { return goal.status === 'active'; })
-            .sort(function (a, b) { return a.nextRunAt - b.nextRunAt; })[0];
-          var goalText = activeGoal
-            ? activeGoal.title + ' · ' + activeGoal.progress + '%'
-            : goals.length > 0 ? '暂无进行中的目标' : '还没有设置目标';
-          var goalProgress = activeGoal ? Math.max(0, Math.min(100, activeGoal.progress)) : 0;
-
-          byId('count').textContent = '今天 ' + items.length + ' 项';
-          byId('next').textContent = nextText;
-          byId('orbCount').textContent = String(remaining.length);
-          byId('orbTodo').textContent = todoText;
-          byId('orbNext').textContent = nextText;
-          byId('orbNext').title = nextText;
-          byId('orbGoal').textContent = goalText;
-          byId('orbGoal').title = goalText;
-          byId('orbGoalFill').style.width = goalProgress + '%';
-        } catch (error) {
-          if (version !== loadVersion) return;
-          byId('next').textContent = '打开主窗口查看日程';
-          byId('orbTodo').textContent = '暂时无法读取';
-          byId('orbNext').textContent = '打开主窗口查看';
-          byId('orbGoal').textContent = '暂时无法读取';
-          byId('orbGoalFill').style.width = '0%';
-        }
-      }
-      window.__reloadMiniSchedule = load;
-      load();
-    })();
-  </script>
-</body>
-</html>`
-}
-
 const customUserData = process.env.PA_USER_DATA?.trim()
 const projectRoot = app.isPackaged ? dirname(process.execPath) : app.getAppPath()
-const sharedDir = process.env.PA_SHARED_DIR?.trim() || join(app.getPath('desktop'), '个人助理共享')
+const sharedDir = process.env.PA_SHARED_DIR?.trim() || sharedHome(
+  app.getPath('desktop'), app.isPackaged ? process.env.LOCALAPPDATA : undefined
+)
 if (process.versions.electron) process.env.PA_SHARED_DIR = sharedDir
 const dataDir = customUserData || join(sharedDir, 'data')
 const oldData = app.getPath('userData')
 mkdirSync(dataDir, { recursive: true })
 app.setPath('userData', dataDir)
 app.setPath('sessionData', dataDir)
+app.setName(UI_TEXT.appName)
+// Keep the HTTP product token ASCII for Electron sessions, including website monitors.
+app.userAgentFallback = app.userAgentFallback.replace(UI_TEXT.appName, 'personal-assistant')
 
 function loadInitialUiPrefs(): void {
   const candidates = [
@@ -1211,7 +282,7 @@ function writeWakeAck(argv: readonly string[]): void {
     writeJsonAtomic(remoteProgress, {
       percent: 100,
       stage: '已唤起窗口',
-      detail: '正在切换到 AI 日程助手…',
+      detail: `正在切换到${UI_TEXT.appName}…`,
       stepIndex: 3,
       status: 'done',
       mainPid: process.pid,
@@ -1227,16 +298,10 @@ if (!gotLock) {
   if (!customUserData) {
     const legacy = join(projectRoot, '.app-data')
     importProfile(dataDir, [legacy, oldData, join(app.getPath('appData'), 'personal-assistant')])
-    for (const base of [legacy, projectRoot, ...(app.isPackaged ? [process.resourcesPath] : [])]) {
+    for (const base of [legacy, projectRoot]) {
       const models = join(base, 'models')
       if (existsSync(models) && !existsSync(join(sharedDir, 'models'))) copyMissing(models, join(sharedDir, 'models'))
     }
-  }
-  if (app.isPackaged && process.platform === 'win32' && !process.argv.includes('--skip-media')) {
-    const installer = join(process.resourcesPath, 'scripts', 'launcher', 'bootstrap-media.ps1')
-    execFile('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', installer],
-      { windowsHide: true, timeout: 1800000, env: { ...process.env, PA_SHARED_DIR: sharedDir } },
-      error => { if (error) console.warn('离线识别组件尚未就绪') })
   }
   loadInitialUiPrefs()
   app.on('second-instance', (_event, argv) => {
@@ -1284,7 +349,7 @@ function createSplashWindow(): void {
 }
 
 function revealWindow(window: BrowserWindow): void {
-  reportStartupProgress(100, '启动完成', '正在进入 AI 日程助手…', 'done')
+  reportStartupProgress(100, '启动完成', `正在进入${UI_TEXT.appName}…`, 'done')
   writeWakeAck(process.argv)
   const override = Number.parseInt(process.env.PA_SPLASH_MS ?? '', 10)
   const minimum = externalSplash ? 0 : Number.isFinite(override) && override > 0 ? override : 0
@@ -1311,7 +376,7 @@ function createWindow(options?: { readonly silent?: boolean }): BrowserWindow {
     minWidth: Math.min(400, workAreaSize.width),
     minHeight: Math.min(420, workAreaSize.height),
     show: false,
-    title: process.env.PA_WINDOW_TITLE?.trim() || 'AI 日程助手',
+    title: process.env.PA_WINDOW_TITLE?.trim() || UI_TEXT.appName,
     backgroundColor: splashBackgroundColor(currentUiStyle, currentTheme),
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
@@ -1766,9 +831,7 @@ function createMiniWindow(): BrowserWindow {
     if (miniWindow !== win || win.isDestroyed()) return
     syncMiniTheme()
     syncMiniMode(win)
-    void win.webContents
-      .executeJavaScript('window.__reloadMiniSchedule && window.__reloadMiniSchedule()')
-      .catch(() => undefined)
+    reloadMiniSchedule()
   })
   win.on('show', () => settleMiniOrbHover(win))
   win.on('hide', resetMiniInteraction)
@@ -1786,7 +849,7 @@ function createMiniWindow(): BrowserWindow {
   protectWindowNavigation(win.webContents)
   void win.loadURL(
     'data:text/html;charset=utf-8,' +
-      encodeURIComponent(buildMiniHtml(currentUiStyle, currentFontPreset))
+      encodeURIComponent(buildMiniHtml(currentUiStyle, currentFontPreset, currentTheme, MINI_NATIVE_DRAG))
   )
   return win
 }
@@ -1871,9 +934,11 @@ function refreshTrayMenu(): void {
 
 function createTray(): void {
   if (tray) return
-  const icon = nativeImage.createFromDataURL(TRAY_ICON)
+  const icon = app.isPackaged
+    ? nativeImage.createFromPath(join(process.resourcesPath, 'tray.png')).resize({ width: 24, height: 24 })
+    : nativeImage.createFromDataURL(TRAY_ICON)
   tray = new Tray(icon)
-  tray.setToolTip('AI 日程助手')
+  tray.setToolTip(UI_TEXT.appName)
   tray.setContextMenu(buildTrayMenu())
   tray.on('click', () => showMainWindow())
 }
@@ -1892,8 +957,16 @@ function hideMiniWindow(): void {
 function syncMiniTheme(): void {
   if (!miniWindow || miniWindow.isDestroyed()) return
   const style = miniMode === 'orb' && orbSkin !== 'follow' ? orbSkin : currentUiStyle
+  const args = [style, currentFontPreset, currentTheme]
   void miniWindow.webContents
-    .executeJavaScript(`window.__applyMiniTheme && window.__applyMiniTheme(${JSON.stringify(style)}, ${JSON.stringify(currentFontPreset)})`)
+    .executeJavaScript(`window.__applyMiniTheme && window.__applyMiniTheme(...${JSON.stringify(args)})`)
+    .catch(() => undefined)
+}
+
+function reloadMiniSchedule(): void {
+  if (!miniWindow || miniWindow.isDestroyed() || !miniWantsVisible) return
+  void miniWindow.webContents
+    .executeJavaScript('window.__reloadMiniSchedule && window.__reloadMiniSchedule()')
     .catch(() => undefined)
 }
 
@@ -1913,10 +986,8 @@ function showDesktopMini(mode: MiniMode): void {
   const win = miniWindow
   applyMiniMode(mode)
   syncMiniTheme()
-  void win.webContents
-    .executeJavaScript('window.__reloadMiniSchedule && window.__reloadMiniSchedule()')
-    .catch(() => undefined)
   if (miniReady) {
+    reloadMiniSchedule()
     if (!win.isVisible()) win.show()
     win.focus()
   }
@@ -2330,6 +1401,7 @@ function bootstrapApp(): void {
   ipcMain.handle(IPC_CHANNELS.desktopSetTheme, (_event, nextTheme: unknown) => {
     currentTheme = nextTheme === 'dark' ? 'dark' : 'light'
     persistUiPrefs()
+    syncMiniTheme()
     return undefined
   })
 
@@ -2376,6 +1448,7 @@ function bootstrapApp(): void {
   })
 
   ctx.events.on('schedule-changed', (notice: { revision: number; affectedWeekStarts: number[] }) => {
+    reloadMiniSchedule()
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.send(IPC_CHANNELS.scheduleChanged, notice)
     }
@@ -2390,6 +1463,7 @@ function bootstrapApp(): void {
   })
 
   ctx.events.on('goal-changed', (notice: GoalChangeNotice) => {
+    reloadMiniSchedule()
     const silent = notice.reason === 'run' && notice.message && shield.collect('goal')
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.send(IPC_CHANNELS.goalChanged, silent ? { ...notice, silent } : notice)
@@ -2435,13 +1509,7 @@ function bootstrapApp(): void {
   })
   app.once('before-quit', unbindSyncChanged)
 
-  ctx.events.on('local-records-reset', () => {
-    if (miniWindow && !miniWindow.isDestroyed()) {
-      void miniWindow.webContents
-        .executeJavaScript('window.__reloadMiniSchedule && window.__reloadMiniSchedule()')
-        .catch(() => undefined)
-    }
-  })
+  ctx.events.on('local-records-reset', reloadMiniSchedule)
 
   ctx.events.on('mind-event', (notice: { kind: 'serendipity' | 'crystal' | 'kickoff' | 'rescue'; title: string; body: string }) => {
     if (notice.kind === 'rescue') {
