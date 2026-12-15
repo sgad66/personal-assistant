@@ -2,10 +2,10 @@
 
 ## 最新检查点
 
-- 2026-12-15 北京时间（Asia/Shanghai），personal_assistant / main，基准 16f00c1，修改材料前工作区干净。MAT1–3 和材料推送已完成。按 MAT 决定重写 materials/README.md、01–06 Word 和同名 PDF，围绕大学生自主复盘、监控站减轻录入、定制和同伴交流统一演示、技术说明及验证。更新 MEMORY、ARCHITECTURE、DECISIONS 和本检查点。07、签章资料、计时脚本与应用均未改。git diff --cached --check 通过，材料与三份协作记录共 16 个文件提交为 86727d6。git push origin main 成功，git ls-remote 核实远端一致。交接提交仅更新本检查点，自动同步保持关闭。
-- 共享 runtime/node 22.14.0 下按索引运行 npm test 共 100 项通过，npm run build 与 benchmark.ts 通过。模拟网站与插件扩展界面用例通过。插件分享原测试超时，加时后主题截图超时，隔离副本关闭后台节流并放宽超时后通过。另核对同日手记与预置回顾刷新保留。
-- 独立 Word 实例更新目录并导出，已逐页检查共 54 页。place.py 和 validate.py placed 核对 6 对文件，772 处正文比对无缺失，文档链接一致，完成匿名检查、索引 17 个目标及 07 未变核对。脚本、原稿和日志位于 %TEMP%/shiyu-materials-16f00c1。无在途操作或阻塞。
-- 未开展真实学生试用、真机及在线模型验证。下一步如进入提交阶段，按 materials/README.md 复现与提交前核对一节补充授权试用反馈和成员原始协作记录。
+- 2026-12-15 北京时间。独立 worktree tour-release-1215，分支 codex/tour-release-1215，基准 a6a7b0d。教程源码 82923c3 已快进推送 main；原安卓 checkout 的未提交改动保留。
+- TOUR-1 完成。18 章目录、逐页教学、跳过和回看通过类型检查、1654 项 Vitest、构建与 2 项源码桌面 E2E。高亮会随前一元素加载变动重新定位。入口见 ARCHITECTURE，取舍见 DECISIONS / TOUR。
+- TOUR-2 完成。锁定的 electron-builder 26.18.0 生成 `release/final/时屿 Setup 1.1.1 x64.exe`，391601416 字节。白名单离线组件自检通过。在隔离中文空格路径安装，版本 1.1.1.0，2 项真实安装版 E2E 通过，卸载退出码 0。未签名，本次未重跑独立 OCR/语音识别操作。
+- GitHub Latest 为 windows-v1.1.1，指向 82923c3。附件 SHA-256 与本地一致（e5a00ebb06ba908788f51dd833eae1be2b4c98d0f2fd32d3ebe88346e89135f5）。匿名首页已包含直接下载链接，匿名分段请求返回 206、MZ 和预期总长度，未完整拉回文件。无在途与阻塞。
 
 ## 近期里程碑
 

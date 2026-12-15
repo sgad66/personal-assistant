@@ -59,6 +59,7 @@
 | D19 | 监控插件 v1 用带 JSON 清单的单个 .monitor.js。宿主只请求声明的公开 HTTPS 地址，拒绝跳转。QuickJS WASM 在独立 worker 中编译与运行，限制内存和时间，只传入响应文本和 URL，输出按记录契约校验。插件独立保存在 connectors.json，共用 D16 的调度、未读和通知。首轮建立基线，按 ID 比较标题和链接，失败保留旧结果。 | monitor-plugin、monitor-worker、connector-service |
 | D20 | 社群沿用本地帖子存储。监控插件附件只存单文件源码，和 JSON 配置互斥。按 ID 导出已安装插件时只取清单字段与代码，避免带出结果和状态。选择时在 QuickJS 编译，浏览不运行，安装沿用 D19 的确认和校验。跨设备可保存文件后自行转交。 | forum、connector-service、MonitorPluginImport |
 | D21 | 统一市场复用 D19 的运行隔离和 D20 的本地社群。保留监控文件格式，新脚本按固定类型接收最小输入，主题仅允许颜色。使用者逐条确认日程，AI 工具只能生成输入文字。市场不自动下载更新或发布。 | plugins、extensions、connector-service |
+| TOUR | 首次启动和手动回看共用可选章节目录；教程借用实际页面展示入口，退出恢复原导航，沿用已有跳过标记。 | OnboardingTour、Spotlight |
 | D22 | 小问号首屏仍展示本页原说明。位置引导只查找当前页面或所在弹窗可见的控件，按实际位置高亮，退出还原滚动。复用新手教程的画面，分开处理导航与完成标记，避免切页或丢失草稿。 | PageHelp、Spotlight、guide-locations |
 | D23 | 5f3e0db 只收录了部分离线记录实现。沿用 95db387 的记录校验和独立消息端口，对接当前待办存储。导入保留原编号，重放不重复创建。已有目标只允许改状态，按创建时相同的分钟精度和默认时间比较。未给这组内部模块新增网络入口。 | shared/record-sync、main/sync/library、record-bridge |
 | D24 | 缩窗换行时，旧滚动事件可能早于尺寸变化回调。只有向上翻阅并离开底部才暂停跟随，滑回底部恢复。按对话栏实际宽度收起按钮文字，保留可访问名称。 | AgentPage、topbar-layout、desktop.spec |
