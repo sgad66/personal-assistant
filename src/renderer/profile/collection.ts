@@ -45,7 +45,7 @@ export function useCollection() {
   return { data, failed, retry: () => setAttempt(n => n + 1) }
 }
 
-// Explicit opt-in exhibit for an empty account. No sample is saved or mixed into user data.
+// All exhibits share the same fictional year, including the goal still in progress.
 export function previewCollection(): Collection {
   const entries = [
     '晨跑三公里', '复习单词', '整理书架', '读完第一本原著', '实验报告', '给家人打电话',
@@ -61,6 +61,7 @@ export function previewCollection(): Collection {
       source: [9, 17, 35].includes(i) ? '目标' : '待办',
       steps: i === 35 ? 6 : undefined,
       minutes: [3, 4, 7, 8, 13, 15, 19, 23, 26, 27, 30].includes(i) ? (i % 2 ? 150 : 70) : 12
-    })), openGoals: []
+    })),
+    openGoals: [{ id: 'preview', title: '完成摄影集', progress: 45 }]
   }
 }

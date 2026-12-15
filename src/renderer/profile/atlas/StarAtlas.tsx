@@ -20,7 +20,6 @@ interface Props {
   onEmpty: () => void
 }
 
-export const sampleGoals = [{ id: 'preview', title: '完成摄影集', progress: 45 }]
 const overview = () => ({ x: 0, y: 0, zoom: 1 })
 
 export default function StarAtlas({ canvas, rows, pending, paused, selectedId, inspect, filtered, onEmpty }: Props) {

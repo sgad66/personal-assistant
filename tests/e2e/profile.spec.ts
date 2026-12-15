@@ -1,32 +1,44 @@
 import { expect, test } from '@playwright/test'
-import { _electron as electron } from 'playwright'
+import { _electron as electron, type ElectronApplication } from 'playwright'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { PaBridge } from '@shared/ipc-contracts'
 
+function launchProfile(dir: string) {
+  return electron.launch({
+    args: ['--disable-backgrounding-occluded-windows', '.'],
+    env: { ...process.env, PA_USER_DATA: dir, PA_SHARED_DIR: join(dir, 'shared'), PA_SPLASH_MS: '100' }
+  })
+}
+
+async function profileWindow(app: ElectronApplication, errors: string[]) {
+  const page = app.windows().find(w => w.url().startsWith('file:')) ??
+    await app.waitForEvent('window', { predicate: w => w.url().startsWith('file:') })
+  // Keep animation frames running when the test window is behind the editor.
+  const win = await app.browserWindow(page)
+  await win.evaluate(window => window.webContents.setBackgroundThrottling(false))
+  page.on('pageerror', error => errors.push(error.message))
+  page.on('console', msg => {
+    if (['error', 'warning'].includes(msg.type()) && !msg.location().url.includes('fonts.')) errors.push(msg.text().slice(0,200))
+  })
+  return page
+}
+
 test('头像、个人造物与时间地质共用完成记录，跨主题重启可恢复', async () => {
-  test.setTimeout(120000)
+  test.setTimeout(240000)
   const dir = mkdtempSync(join(tmpdir(), 'pa-profile-'))
   writeFileSync(join(dir, 'monitor-state.json'), JSON.stringify({ settings: { checkinEnabled: false } }))
   const errors: string[] = []
   try {
     for (const restart of [false,true]) {
-      const app = await electron.launch({
-        args: ['--disable-backgrounding-occluded-windows', '.'],
-        env: { ...process.env, PA_USER_DATA: dir, PA_SHARED_DIR: join(dir, 'shared'), PA_SPLASH_MS: '100' }
-      })
+      const app = await launchProfile(dir)
       try {
-        const page = app.windows().find(w => w.url().startsWith('file:')) ??
-          await app.waitForEvent('window', { predicate: w => w.url().startsWith('file:') })
+        const page = await profileWindow(app, errors)
         const button = (name: string) => page.getByRole('button', { name, exact: true })
         const canvas = page.locator('.art-canvas')
         const total = page.locator('.art-total strong')
         const glyphs = page.locator('.art-count .art-glyph use')
-        page.on('pageerror', error => errors.push(error.message))
-        page.on('console', msg => {
-          if (['error','warning'].includes(msg.type()) && !msg.location().url.includes('fonts.')) errors.push(msg.text().slice(0,200))
-        })
         await page.setViewportSize({ width: 1360, height: 850 })
         await expect(page).toHaveTitle('时屿')
         if (restart) {
@@ -222,7 +234,8 @@ test('头像、个人造物与时间地质共用完成记录，跨主题重启�
         await expect(button('暂停')).toBeVisible()
         await button('暂停').click()
         await button('继续').click()
-        await expect(button('回放')).toBeVisible()
+        // On a throttled desktop each frame advances the simulation by at most 130 ms.
+        await expect(button('回放')).toBeVisible({ timeout: 25000 })
         await button('时间地质').click()
         await button('剖切').click()
         await page.getByLabel('选择地层日期').selectOption({ index: 0 })
@@ -245,4 +258,112 @@ test('头像、个人造物与时间地质共用完成记录，跨主题重启�
     }
   } finally { rmSync(dir, { recursive: true, force: true, maxRetries: 5 }) }
   expect(errors).toEqual([])
+})
+
+test('四种成就演示独立播放，退出恢复个人筛选、视图和偏好', async () => {
+  test.setTimeout(240000)
+  const dir = mkdtempSync(join(tmpdir(), 'pa-achievement-demo-'))
+  writeFileSync(join(dir, 'monitor-state.json'), JSON.stringify({ settings: { checkinEnabled: false } }))
+  const errors: string[] = []
+  const app = await launchProfile(dir)
+  try {
+    const page = await profileWindow(app, errors)
+    const button = (name: string) => page.getByRole('button', { name, exact: true })
+    const total = page.locator('.art-total strong')
+    const range = page.getByLabel('完成时间轴')
+    const period = page.getByLabel('完成时间范围')
+    const minor = page.locator('.art-count').filter({ hasText: '小事' })
+    const prefs = () => page.evaluate(() => ['pa-art-view-v1', 'pa-artwork-v1', 'pa-achievement-ratings-v1']
+      .map(key => localStorage.getItem(key)))
+    const capture = async (name: string) => {
+      if (process.env.PA_TEST_SCREENSHOTS) {
+        await page.screenshot({ path: join(process.env.PA_TEST_SCREENSHOTS, name + '.png') })
+      }
+    }
+    await page.setViewportSize({ width: 1280, height: 820 })
+    await page.emulateMedia({ reducedMotion: 'no-preference' })
+    await expect(page).toHaveTitle('时屿')
+    await button('跳过教程').click()
+    await page.evaluate(() => {
+      localStorage.setItem('pa-home-assignments-v1', JSON.stringify([
+        { id: 'private', title: '个人记录', done: true, due: '', completedAt: new Date(2025, 2, 1, 12).getTime() }
+      ]))
+    })
+    for (const [style, view, label] of [
+      ['classic', 'morph', '人生造物'], ['classic', 'strata', '时间地质'],
+      ['pixel16', 'world', '像素世界'], ['nebula', 'atlas', '成就星图']
+    ]) {
+      await page.evaluate(theme => localStorage.setItem('pa-ui-style-v1', theme), style)
+      await page.reload()
+      await button('个人主页').click()
+      await expect(total).toHaveText('1')
+      await button(label).click()
+      await period.selectOption('2025-03')
+      await minor.click()
+      if (view === 'morph') await button('解剖').click()
+      const before = await prefs()
+      const enter = button('演示' + label)
+      await expect(enter).toBeInViewport({ ratio: .99 })
+      if (view === 'morph') await capture('entry')
+      await enter.click()
+      await expect(page.locator('.art-page')).toHaveAttribute('data-view', view)
+      await expect(total).toHaveText('36')
+      await expect(period).toHaveValue('')
+      await expect(minor).toHaveAttribute('aria-pressed', 'false')
+      await expect(range).toHaveAttribute('max', '36')
+      await button('暂停').click()
+      await button('继续').click()
+      await range.press('Home')
+      await range.press('ArrowRight')
+      await expect(page.locator('.art-label')).toContainText('晨跑三公里')
+      await range.press('End')
+      await expect(button('回放')).toBeVisible()
+      await expect(page.locator('.art-label')).toContainText('举办个人作品展')
+      if (view === 'world') await expect(page.locator('.art-label')).toContainText('青龙')
+      if (view === 'atlas') {
+        await expect(page.locator('.art-label')).toHaveAttribute('data-star', '奇点')
+        await button('星图图鉴').click()
+        await expect(page.locator('.atlas-goal')).toContainText('45%')
+        await page.keyboard.press('Escape')
+      }
+      await expect(page.locator('vite-error-overlay, .art-page [role="alert"]')).toHaveCount(0)
+      await page.mouse.move(1, 1)
+      await capture(view)
+      if (view === 'morph') {
+        await button('完成记录').click()
+        await page.getByLabel('搜索完成记录').fill('晨跑三公里')
+        await page.locator('.art-entries button').click()
+        await button('大事').click()
+        await button('挑战').click()
+        await button('应用到演示').click()
+        await button('时间地质').click()
+        await button('材质').click()
+        await page.getByRole('checkbox', { name: '石墨背景' }).check()
+        await page.keyboard.press('Escape')
+        await expect(page.locator('.art-page')).toHaveAttribute('data-charcoal', 'true')
+        await button('完成记录').click()
+        await page.getByLabel('搜索完成记录').fill('晨跑三公里')
+        await expect(page.locator('.art-entries')).toContainText('大事 · 健康 · 挑战')
+        await page.getByRole('dialog').getByRole('button', { name: '关闭' }).click()
+        await button('人生造物').click()
+      }
+      await page.setViewportSize({ width: 390, height: 844 })
+      const exit = button('示例演示 · 退出')
+      await expect(exit).toBeInViewport({ ratio: .99 })
+      await capture(view + '-narrow')
+      await exit.click()
+      await expect(total).toHaveText('1')
+      await expect(period).toHaveValue('2025-03')
+      await expect(minor).toHaveAttribute('aria-pressed', 'true')
+      await expect(button(label)).toHaveAttribute('aria-pressed', 'true')
+      if (view === 'morph') await expect(button('解剖')).toHaveAttribute('aria-pressed', 'true')
+      expect(await prefs()).toEqual(before)
+      await expect(enter).toBeInViewport({ ratio: .99 })
+      await page.setViewportSize({ width: 1280, height: 820 })
+    }
+    expect(errors).toEqual([])
+  } finally {
+    await app.close()
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5 })
+  }
 })

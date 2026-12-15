@@ -111,7 +111,8 @@ export function RecordList({ rows, open, world, atlas }: {
   </>
 }
 
-export function Detail({ row, save, back, world, atlas }: {
+export function Detail({ row, save, back, world, atlas, demo }: {
+  demo?: boolean
   row: Achievement; save?: (rating: Rating) => void; back?: () => void; world?: boolean; atlas?: boolean
 }) {
   const [draft, setDraft] = useState<Rating>({ kind: row.kind, level: row.level, category: row.category })
@@ -138,7 +139,7 @@ export function Detail({ row, save, back, world, atlas }: {
         onClick={() => setDraft({ ...draft, category })}>{category}{!atlas && !world && ' · ' + materials[i]}</button>)}
     </fieldset>
     {save && <footer><button onClick={() => setDraft(ratingFor(row))}>自动估计</button>
-      <button className="art-save" onClick={() => save(draft)}>保存调整</button></footer>}
+      <button className="art-save" onClick={() => save(draft)}>{demo ? '应用到演示' : '保存调整'}</button></footer>}
   </div>
 }
 

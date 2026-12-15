@@ -43,6 +43,11 @@
   border-bottom: 1px solid var(--edge);
   z-index: 3;
 }
+/* Leave room for the floating help button beside the records action. */
+html[data-ui-theme=classic][data-nav-pos=left] .art-page .art-top {
+  grid-template-columns: minmax(0, 1fr) auto minmax(max-content, 1fr);
+}
+html[data-ui-theme=classic][data-nav-pos=left] .art-tools { margin-right: max(0px, 52px - 3cqw); }
 .art-top .art-me { justify-self: start; max-width: 90%; min-width: 0; gap: 1em; }
 .art-me .profile-avatar { width: clamp(34px, 5.5cqh, 60px); }
 .art-me span:not(.profile-avatar), .art-label span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
@@ -86,6 +91,15 @@
 .art-heading h1 { font: 200 clamp(33px, min(4.45cqw,6.5cqh),80px)/1 var(--display); letter-spacing: .037em; }
 .art-heading h1 span { font-size: .46em; color: #c8c8ce; vertical-align: .2em; }
 .art-heading p { font-size: var(--small); letter-spacing: .7em; margin: .6em 0 0 .12em; color: #bbb; }
+.art-sample-note {
+  color: var(--gold, var(--white));
+  font-size: var(--small);
+  white-space: nowrap;
+}
+@container (max-width: 660px) {
+  .art-sample-note span { display: none; }
+}
+.art-page button.art-demo { gap: .45em; white-space: nowrap; }
 .art-demo {
   left: 50%;
   top: max(62px, 9cqh);
