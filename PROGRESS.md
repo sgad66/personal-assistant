@@ -2,14 +2,14 @@
 
 ## 最新检查点
 
-- 日期：2026-12-15 13:26 北京时间（Asia/Shanghai）。任务 GH-LATEST：按用户要求，以本地最新版更新 GitHub main，包含安卓修改；验收为源码检查通过且远端 main 与最终提交一致。
-- 工作位置：`C:/Users/shfgh/Desktop/personal-assistant-main`，分支 `main`，基准 `2196ed3`；已 fetch，远端 main 为 `95db387`，双方分叉。接手的桌面、安卓、iOS、安装器、素材、测试及文档修改全部保留。本轮新增上传授权与进度记录；已按路径暂存 247 项文件变化。
-- 阶段：GH-1 已核对入口、差异清单与忽略规则。源码候选 1133 项，常见私钥/API Token 扫描无命中；已有 `mobile/android-konbini.zip` 约 93.5 MiB，属于历史跟踪文件。安卓 `.idea/deploymentTargetSelector.xml` 是本机设备选择状态，不上传其修改；已删除的 IDE 缓存随快照移除。真实资料、密钥、SDK 路径及构建缓存按现有规则排除。
-- 决定：遵循本次明确授权更新 main，本地内容优先；保留双方历史，通过 ours 合并远端历史后正常推送，避免重写远端提交。此前独立桌面/iOS 分支保留。自动同步继续关闭。
-- 验证：`git status --short --branch`、`git log -1 --oneline`、普通与暂存差异、`git fetch origin` 已完成。`git -c core.whitespace=cr-at-eol diff --cached --check` 通过（普通 diff 的告警来自 CRLF）。`npm run typecheck`、`npm run build` 均 exit 0；安卓 `gradlew.bat --offline :app:testDebugUnitTest :app:assembleDebug` exit 0，45 项单测零失败。暂存新改文件无超过 5 MiB 的文件，无构建缓存或私人路径。
-- 在途/阻塞：完整桌面测试 `npm test -- --maxWorkers=3 --minWorkers=1` exit 0（176 文件、1654/1654 通过），日志 `.git/upload-tests.log`；其他日志在 `.git/upload-{typecheck,build,android}.log`。所有本轮验证已完成，无运行中测试。下一步 GH-3：提交当前 247 项文件变化、以 ours 合并 origin/main 历史、正常推送、核对远端 SHA。中断后先核对本地提交与 `git ls-remote origin refs/heads/main`，勿盲目重试。
-- 未验证范围：本轮不重复真实账号、付费 API、真机及安装器验收。已有验证见下方里程碑与对应文档。
-
+- 日期：2026-12-15 13:27 北京时间（Asia/Shanghai）。GH-LATEST 已完成：本地最新版应用源码已更新至 GitHub `sgad66/personal-assistant` 的 `main`，包含桌面、安卓及 iOS 修改。验收依据为提交前检查全部通过、推送成功和远端 SHA 核对一致。
+- 工作位置：`C:/Users/shfgh/Desktop/personal-assistant-main`，分支 `main`。接手基准 `2196ed3`，247 项文件变化提交为 `550adcd`；以 ours 策略接入远端 `95db387` 历史，生成 `d2f6f7e`。应用源码树与 `550adcd` 完全一致，双方提交历史均保留。收尾仅更新本检查点与 TODO，后续提交号以 `git log -1` 为准。
+- 推送证据：`git push origin main:main` exit 0，远端从 `95db387` 更新至 `d2f6f7e`；`git ls-remote origin refs/heads/main` 与本地 origin/main 均为 `d2f6f7e94bd7980e5ec05e763602bbc78ee8c128`。`git diff --exit-code 550adcd d2f6f7e` exit 0。
+- 本轮验证：`npm run typecheck`、`npm run build` 均 exit 0；`npm test -- --maxWorkers=3 --minWorkers=1` exit 0（176 文件、1654/1654 项）；安卓 `gradlew.bat --offline :app:testDebugUnitTest :app:assembleDebug` exit 0（45 项、零失败）。日志在 `.git/upload-{typecheck,tests,build,android}.log`。`git -c core.whitespace=cr-at-eol diff --cached --check` 通过，普通检查的告警来自已有 CRLF。
+- 上传范围：桌面连接与离线解析、启动与三主题小窗、Windows 安装器、安卓设置/监控/截图/通知/黑洞、iOS 工程及配套素材、测试与文档。常见私钥/API Token 扫描无命中；暂存新改文件无构建缓存或私人路径。安装包继续留在本地 `release/`，本轮上传的是源码。此前独立桌面/iOS 分支及 iOS Release 保留，自动同步仍关闭。
+- 保留的本机改动：仅 `mobile/android-assistant/.idea/deploymentTargetSelector.xml`（设备选择状态），未提交。已删除的历史 IDE 缓存随快照移除；真实资料、密钥、SDK 路径及构建缓存按忽略规则排除。未改应用运行逻辑。
+- 未验证范围：本轮未重复真实账号、付费 API、安卓/iOS 真机及安装器验收；此前证据见下方里程碑与对应文档。
+- 阻塞与在途：无。后续开放项见 TODO.md，本次无待开发步骤。若会话突然中断，先核对 `git status --short --branch`、`git log -1 --oneline` 和远端 main；源码推送已确认，勿重复发布或启用自动同步。
 ## 近期里程碑
 
 - IOS · 2026-12-15：独立分支 `codex/shiyu-ios-20261215` / `a92738c`；Actions Run `49432558926` 的 iOS 模拟器测试与 arm64 Release 打包通过，IPA 已在 `shiyu-ios-latest` Release。本机 `release/时屿-1.1.0-ios.ipa` SHA-256 `3C586EB6F174E4C2F1D22E6159D83C2CF1BE08C48D1228A951D7A76B039192D5`。未实测实体 iPhone 自签；入口见 docs/ios.md。
