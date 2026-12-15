@@ -1,10 +1,10 @@
 # 时屿
 
-## [⬇ 下载 Windows 安装包（.exe）](https://github.com/sgad66/personal-assistant/releases/download/windows-v1.1.0/Shiyu-Setup-1.1.0-x64.exe)
+## [⬇ 下载 Windows 安装包（.exe）](https://github.com/sgad66/personal-assistant/releases/download/windows-v1.1.1/Shiyu-Setup-1.1.1-x64.exe)
 
-**Windows 10 / 11 · 64 位（x64）· v1.1.0 · 373 MB**
+**Windows 10 / 11 · 64 位（x64）· v1.1.1**
 
-下载后双击安装即可，无需下载源码。安装包未签名，可在[发布页核对 SHA-256](https://github.com/sgad66/personal-assistant/releases/tag/windows-v1.1.0)。
+下载后双击安装即可，无需下载源码。安装包未签名，可在[发布页核对 SHA-256](https://github.com/sgad66/personal-assistant/releases/tag/windows-v1.1.1)。
 
 ---
 
@@ -14,7 +14,7 @@
 
 ## 在 Windows 上安装
 
-1. 下载 [Shiyu-Setup-1.1.0-x64.exe](https://github.com/sgad66/personal-assistant/releases/download/windows-v1.1.0/Shiyu-Setup-1.1.0-x64.exe)。升级前先在系统托盘退出正在运行的时屿。
+1. 下载 [Shiyu-Setup-1.1.1-x64.exe](https://github.com/sgad66/personal-assistant/releases/download/windows-v1.1.1/Shiyu-Setup-1.1.1-x64.exe)。升级前先在系统托盘退出正在运行的时屿。
 2. 双击安装程序，在向导里保留默认位置或选择可写的其他目录。确认最终的「时屿」文件夹路径，按需勾选「在桌面创建『时屿』快捷方式」，点击「安装」。
 3. 完成时可以立即打开。以后双击桌面的「时屿」，或从开始菜单打开。快捷方式直达 `时屿.exe`。文字输入、图片识别和语音转写可离线使用，无需另外装 Node.js、Python 或下载模型。
 4. 如需云端推理，在对话页打开「连接设置」，按文字、图片、语音分别选择厂商，填写自己的 API Key 和模型，测试后保存。安装包不带开发电脑的密钥和个人资料。
@@ -99,7 +99,7 @@ npm run test:watch
 
 ### 新手引导
 
-首次打开应用会自动展开 9 步教程，从快速录入、对话核对开始，带你熟悉周日程、目标、专注、好友与社群、看板和提醒设置。按左右方向键翻页，按 Esc 退出。看完或跳过后，教程不会再自动弹出。
+首次打开应用会显示新手教程目录。点「开始教程」按顺序学习，或直接选章节，阅读中可随时返回目录。教程涵盖录入、对话、日程、待办、目标、专注、复盘、成就、监控站、社交、看板、记忆、插件和设置。用左右方向键翻页，点「跳过教程」或按 Esc 退出。完成或跳过后，可在「更多 → 新手教程」按章节回看。
 
 想了解当前页面时，点右上角的「？」阅读文字说明，再点「查看位置」。说明卡会逐个指向页面上的实际控件。折叠或隐藏的模块会跳过，展开后可重新查看。退出时会回到原来的滚动位置。
 

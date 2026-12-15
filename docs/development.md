@@ -35,7 +35,7 @@ npm run dev
 1. 在 Windows x64 的独立开发目录中安装 npm 依赖。构建机需要 Visual Studio 的 x64 C++ 可再发行运行库，默认在 `VC/Redist/MSVC/14.*/x64/Microsoft.VC*.CRT` 查找，也可用 `PA_VC_CRT` 指定该目录。
 2. 准备[媒体清单](../scripts/launcher/media-spec.json)所列的嵌入式 Python 3.11 和语音文件。已有合格环境可直接设 `PA_MEDIA_SOURCE` 指向包含 `.media-env` 和 `models` 的父目录。新构建机可先设置绝对路径 `PA_SHARED_DIR`，在 PowerShell 中运行 `./scripts/launcher/bootstrap-media.ps1`。该脚本仅在构建机准备资源。
 3. 运行 `npm run package -- --publish never`。构建钩子仅复制运行时白名单和清单内的模型，校验文件大小及哈希，在受限 PATH 下测试导入和 FFmpeg。校验失败时中止打包。离线组件来源见 [notices](../scripts/installer/notices/README.txt)。
-4. 在没有同名快捷方式或已有安装的测试账户上，运行 `release/时屿 Setup 1.1.0 x64.exe`。检查中文、空格路径、桌面选项、快捷方式目标和无控制台启动。设置 `PA_TEST_EXECUTABLE` 为安装后的 `时屿.exe` 绝对路径，运行 `npm run e2e -- tests/e2e/ai-connection.spec.ts --workers=1`，验证真实安装版使用隔离资料的切换流程。验证离线图片和语音后卸载，检查快捷方式、程序目录移除且用户资料保留。
+4. 在没有同名快捷方式或已有安装的测试账户上，运行 `release/时屿 Setup <版本> x64.exe`。检查中文、空格路径、桌面选项、快捷方式目标和无控制台启动。设置 `PA_TEST_EXECUTABLE` 为安装后的 `时屿.exe` 绝对路径，运行 `npm run e2e -- tests/e2e/ai-connection.spec.ts --workers=1`，验证真实安装版使用隔离资料的切换流程。验证离线图片和语音后卸载，检查快捷方式、程序目录移除且用户资料保留。
 
 ## 代码入口
 

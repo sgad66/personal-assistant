@@ -78,9 +78,10 @@ interface Props {
   returnToMore?: boolean
   scope?: ParentNode
   overview?: () => void
+  contents?: () => void
 }
 
-export default function Spotlight({ step, index, total, prev, next, close, scope, overview, returnToMore }: Props) {
+export default function Spotlight({ step, index, total, prev, next, close, scope, overview, contents, returnToMore }: Props) {
   const isLast = index === total - 1
   const [layout, setLayout] = useState<ReturnType<typeof layoutFor> | null>(null)
   const cardRef = useRef<HTMLDivElement>(null)
@@ -94,6 +95,7 @@ export default function Spotlight({ step, index, total, prev, next, close, scope
     let frame = 0
     let tries = 0
     let observedTarget: HTMLElement | undefined
+    let preceding: Element | null = null
     const scrolls = new Map<HTMLElement, ScrollToOptions>()
     const measure = (): void => {
       cancelAnimationFrame(frame)
@@ -110,8 +112,12 @@ export default function Spotlight({ step, index, total, prev, next, close, scope
       }
       if (target !== observedTarget) {
         if (observedTarget) observer.unobserve(observedTarget)
+        if (preceding) observer.unobserve(preceding)
         observer.observe(target)
         observedTarget = target
+        // Loading a header above the target can shift it without changing its size.
+        preceding = target.previousElementSibling
+        if (preceding) observer.observe(preceding)
         // A page guide must leave nested panels and the underlying page where the user left them.
         if (scope) {
           for (let el = target.parentElement; el; el = el.parentElement) {
@@ -166,10 +172,11 @@ export default function Spotlight({ step, index, total, prev, next, close, scope
           <p id="ob-body">{step.body}</p>
           {step.tip && <p className="ob-tip">{step.tip}</p>}
         </div>
-        <div className="ob-actions">
+        <div className={contents ? "ob-actions ob-tour-actions" : "ob-actions"}>
           {overview ? <button type="button" className="ob-skip" onClick={overview}>文字说明</button>
             : returnToMore ? <button type="button" className="ob-skip" onClick={close}>返回更多</button>
-            : !isLast && <button type="button" className="ob-skip" onClick={close}>跳过教程</button>}
+            : (!isLast || contents) && <button type="button" className="ob-skip" onClick={close}>跳过教程</button>}
+          {contents && <button type="button" className="ob-btn" onClick={contents}>章节目录</button>}
           {index > 0 && <button type="button" className="ob-btn" onClick={prev}>上一步</button>}
           <button type="button" className="ob-btn ob-btn-primary" onClick={next}>
             {isLast ? (overview ? '完成' : '开始使用') : '下一步'}

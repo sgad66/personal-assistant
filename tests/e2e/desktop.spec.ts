@@ -18,8 +18,10 @@ async function withDesktop(run: (page: Page, app: ElectronApplication) => Promis
   // Both check-ins and daily summaries can populate the empty conversation on startup.
   writeFileSync(join(dir, 'monitor-state.json'), JSON.stringify({ settings: { checkinEnabled: false } }))
   writeFileSync(join(dir, 'data.json'), JSON.stringify({ careSettings: { enabled: false }, events }))
+  const executablePath = process.env.PA_TEST_EXECUTABLE
   const app = await electron.launch({
-    args: ['.'],
+    executablePath,
+    args: executablePath ? [] : ['.'],
     env: { ...process.env, PA_USER_DATA: dir, PA_SHARED_DIR: join(dir, 'shared'), PA_SPLASH_MS: '100' }
   })
   try {
@@ -220,12 +222,27 @@ test('位置引导对齐实际控件，支持前后翻页、还原滚动和重�
     expect(await more.evaluate(el => el.scrollTop)).toBe(before)
     await page.setViewportSize({ width: 1140, height: 760 })
     await page.locator('[data-entry="tour"]').click()
+    const contents = page.getByRole('dialog', { name: '新手教程', exact: true })
+    await expect(contents.getByRole('listitem')).toHaveCount(18)
+    await contents.getByRole('button', { name: '开始教程' }).click()
     await expect(title).toHaveText('记下第一条日程')
     await aligned('.quick-capture-field')
     await button('下一步').click()
     await aligned('.agent-page .composer')
-    await button('返回更多').click()
+    await button('章节目录').click()
+    await contents.getByRole('button', { name: '在监控站订阅更新' }).click()
+    await expect(title).toHaveText('在监控站订阅更新')
+    await aligned('.station-toolbar')
+    await page.keyboard.press('Escape')
     await expect(more).toBeVisible()
+    const tutorial = page.locator('[data-entry="tour"]')
+    await expect(tutorial).toBeFocused()
+    await tutorial.click()
+    await contents.getByRole('button', { name: '小窗和后台提醒' }).click()
+    await button('开始使用').click()
+    await expect(more).toBeVisible()
+    await page.reload()
+    await expect(page.locator('.ob-layer')).toHaveCount(0)
   })
 })
 

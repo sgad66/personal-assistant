@@ -68,7 +68,7 @@ const GROUPS: readonly Group[] = [
       {
         key: 'tour',
         title: '新手教程',
-        hint: '了解快速录入、目标、看板和托盘的用法',
+        hint: '随时回看，按章节学习各项功能',
         icon: 'play',
         action: 'tour'
       }

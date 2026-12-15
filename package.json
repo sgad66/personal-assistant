@@ -1,6 +1,6 @@
 {
   "name": "personal-assistant",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "时屿 - 多模态录入、周日程表与提前十分钟提醒",
   "main": "./out/main/index.js",
   "author": "Personal Assistant",
