@@ -1,12 +1,20 @@
 # 时屿
 
+## [⬇ 下载 Windows 安装包（.exe）](https://github.com/sgad66/personal-assistant/releases/download/windows-v1.1.0/Shiyu-Setup-1.1.0-x64.exe)
+
+**Windows 10 / 11 · 64 位（x64）· v1.1.0 · 373 MB**
+
+下载后双击安装即可，无需下载源码。安装包未签名，可在[发布页核对 SHA-256](https://github.com/sgad66/personal-assistant/releases/tag/windows-v1.1.0)。
+
+---
+
 一个本地优先的 AI 日程桌面应用：用一句话、一段语音或一张截图录入事项，自动解析时间、地点和备注；也会记住你的偏好，按节奏跟进目标，在早上、晚上和周末把回顾直接写进对话。
 
 应用基于 Electron + React + TypeScript 构建，数据默认保存在本机，不依赖云端账户。
 
 ## 在 Windows 上安装
 
-1. 把 `release/时屿 Setup 1.1.0 x64.exe` 复制到 Windows 10 或 11 的 64 位电脑。只需这一个文件。升级前先在系统托盘退出正在运行的时屿。
+1. 下载 [Shiyu-Setup-1.1.0-x64.exe](https://github.com/sgad66/personal-assistant/releases/download/windows-v1.1.0/Shiyu-Setup-1.1.0-x64.exe)。升级前先在系统托盘退出正在运行的时屿。
 2. 双击安装程序，在向导里保留默认位置或选择可写的其他目录。确认最终的「时屿」文件夹路径，按需勾选「在桌面创建『时屿』快捷方式」，点击「安装」。
 3. 完成时可以立即打开。以后双击桌面的「时屿」，或从开始菜单打开。快捷方式直达 `时屿.exe`。文字输入、图片识别和语音转写可离线使用，无需另外装 Node.js、Python 或下载模型。
 4. 如需云端推理，在对话页打开「连接设置」，按文字、图片、语音分别选择厂商，填写自己的 API Key 和模型，测试后保存。安装包不带开发电脑的密钥和个人资料。
