@@ -21,7 +21,7 @@ permissions:
 jobs:
   build-ios-ipa:
     name: Build & Test Shiyu iOS IPA (macOS Xcode)
-    runs-on: macos-15
+    runs-on: macos-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
