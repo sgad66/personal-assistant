@@ -33,8 +33,10 @@ jobs:
 
       - name: Bundle capture.js from src/shared/parse/capture.ts
         run: |
-          npm install --no-save --no-audit --no-fund esbuild zod
-          npx esbuild src/shared/parse/capture.ts \
+          mkdir -p /tmp/shiyu-bundle
+          npm install --prefix /tmp/shiyu-bundle --no-audit --no-fund esbuild zod@3
+          NODE_PATH=/tmp/shiyu-bundle/node_modules /tmp/shiyu-bundle/node_modules/.bin/esbuild \
+            src/shared/parse/capture.ts \
             --bundle --minify \
             --tsconfig=tsconfig.base.json \
             --target=safari16 \
