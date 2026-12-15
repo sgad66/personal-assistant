@@ -8,7 +8,7 @@ export interface FailurePresentationInput {
   readonly channel: AiChannelKind
   readonly boundPresetId: PresetId
   readonly boundPresetName?: string
-  readonly sourcePresetId?: PresetId
+  readonly sourcePresetId?: PresetId | 'local'
   readonly sourceName?: string
   readonly failureClass: AiFailureClass
   readonly stage: FailureStage
@@ -35,14 +35,26 @@ export function channelLabelOf(channel: AiChannelKind): string {
   return '文字理解'
 }
 
-export function sourceDisplayNameOf(presetId: PresetId, fallbackName?: string): string {
+export function sourceDisplayNameOf(presetId: PresetId | 'local', fallbackName?: string): string {
   switch (presetId) {
+    case 'local':
+      return fallbackName === 'SenseVoiceSmall' || fallbackName === 'PP-OCRv4' ? fallbackName : '本地解析'
     case 'deepseek':
       return 'DeepSeek'
     case 'doubao':
       return '豆包'
     case 'groq':
       return 'Groq'
+    case 'qwen':
+      return '通义千问'
+    case 'siliconflow':
+      return '硅基流动'
+    case 'openai':
+      return 'OpenAI'
+    case 'anthropic':
+      return 'Claude'
+    case 'openspeech':
+      return '火山语音'
     case 'gemini':
       return 'Google Gemini'
     case 'glm':
@@ -61,11 +73,15 @@ export function sourceDisplayNameOf(presetId: PresetId, fallbackName?: string): 
 export function messageKeyForFailure(
   input: Pick<
     FailurePresentationInput,
-    'channel' | 'failureClass' | 'stage' | 'unsupportedModality'
+    'channel' | 'failureClass' | 'stage' | 'unsupportedModality' | 'sourcePresetId'
   >
 ): string {
   if (input.unsupportedModality) {
     return input.channel === 'asr' ? 'error.asrUnsupported' : 'error.ocrUnsupported'
+  }
+  if (input.sourcePresetId === 'local' && input.channel !== 'text' &&
+      input.failureClass === 'model_unavailable' && input.stage === 'local_check') {
+    return 'ai.fail.localMediaMissing'
   }
   switch (input.failureClass) {
     case 'network':
@@ -104,18 +120,21 @@ export function presentFailure(input: FailurePresentationInput): FailurePresenta
   if (input.channel !== 'text' && input.compositeMedia) {
     text = `${text}\n${translate('ai.fail.compositeMediaFailed')}`
   }
-  if ((input.consecutiveFailures ?? 0) >= 3) {
-    text = `${text}\n${translate('ai.fail.repeated', { count: input.consecutiveFailures ?? 0 })}`
+  const localMedia = input.sourcePresetId === 'local' && input.channel !== 'text'
+  const missingLocal = messageKey === 'ai.fail.localMediaMissing'
+  if ((input.consecutiveFailures ?? 0) >= 3 && !missingLocal) {
+    const hint = localMedia ? 'ai.fail.repeated.' + input.channel : 'ai.fail.repeated'
+    text += '\n' + translate(hint, { count: input.consecutiveFailures ?? 0 })
   }
 
-  let actions: UiAction[] = [...failureActionsOf(input.failureClass)]
+  let actions: UiAction[] = missingLocal ? [] : [...failureActionsOf(input.failureClass)]
   if (input.channel !== 'text') {
     actions = uniqueActions([...actions, 'use_text'])
   }
-  if (input.failureClass === 'service_error') {
+  if (input.failureClass === 'service_error' && !localMedia) {
     actions = uniqueActions([...actions, 'switch_preset'])
   }
-  if (input.channel !== 'text' && input.mediaRetryable === false) {
+  if (input.channel !== 'text' && input.mediaRetryable === false && !missingLocal) {
     actions = uniqueActions(actions.filter((action) => action !== 'retry').concat('reselect_media'))
   }
   return {

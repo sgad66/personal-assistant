@@ -3,6 +3,7 @@ import { fail, ok, type Result } from '../result'
 import { messageKeyOf } from '../error-catalog'
 import {
   AI_CHANNELS,
+  PRESET_IDS,
   CUSTOM_FALLBACK_CATALOG,
   type PresetCatalog,
   type PresetCatalogEntry
@@ -12,7 +13,7 @@ const capabilityLevelSchema = z.enum(['supported', 'unsupported'])
 const capabilityTagSchema = z.enum(['text_only', 'official_api'])
 
 const entrySchema = z.object({
-  presetId: z.enum(['groq', 'deepseek', 'doubao', 'gemini', 'glm', 'openrouter', 'custom']),
+  presetId: z.enum(PRESET_IDS),
   displayName: z.string().min(1).max(30),
   endpoint: z.string().min(1),
   models: z.object({
@@ -46,7 +47,7 @@ const entrySchema = z.object({
 const catalogSchema = z.object({
   catalogVersion: z.number().int().positive(),
   entries: z.array(entrySchema).min(6),
-  recommendedPresetId: z.enum(['groq', 'deepseek', 'doubao', 'gemini', 'glm', 'openrouter', 'custom'])
+  recommendedPresetId: z.enum(PRESET_IDS)
 })
 
 function semanticIssue(entry: PresetCatalogEntry): boolean {

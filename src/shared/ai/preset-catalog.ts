@@ -1,18 +1,22 @@
 // 预设服务商目录：编译期常量，零网络依赖，只提供建议值，永不反写用户配置
 
 export type AiChannelKind = 'text' | 'vision' | 'asr'
-export type PresetId = 'groq' | 'deepseek' | 'doubao' | 'gemini' | 'glm' | 'openrouter' | 'custom'
-
 export const AI_CHANNELS: readonly AiChannelKind[] = ['text', 'vision', 'asr']
-export const PRESET_IDS: readonly PresetId[] = [
+export const PRESET_IDS = [
   'groq',
   'deepseek',
   'doubao',
+  'qwen',
+  'siliconflow',
+  'openai',
+  'anthropic',
+  'openspeech',
   'gemini',
   'glm',
   'openrouter',
   'custom'
-]
+] as const
+export type PresetId = typeof PRESET_IDS[number]
 
 export type CapabilityLevel = 'supported' | 'unsupported'
 export type PresetBadge = 'free_recommended' | 'domestic_direct' | 'official_api' | 'none'
@@ -130,12 +134,62 @@ const BUILTIN_ENTRIES: readonly PresetCatalogEntry[] = [
     keyHelpKey: 'ai.keyHelp.doubao'
   },
   {
+    presetId: 'qwen',
+    displayName: '通义千问 / 阿里云百炼',
+    endpoint: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
+    models: { text: 'qwen3.5-flash', vision: 'qwen3.5-flash' },
+    capabilities: caps(SUPPORTED, SUPPORTED, UNSUPPORTED),
+    keyRequirement: 'required',
+    badge: 'domestic_direct',
+    sortWeight: 9
+  },
+  {
+    presetId: 'siliconflow',
+    displayName: '硅基流动 SiliconFlow',
+    endpoint: 'https://api.siliconflow.cn/v1',
+    models: { text: 'Qwen/Qwen3.8-27B', vision: 'Qwen/Qwen3.8-27B', asr: 'FunAudioLLM/SenseVoiceSmall' },
+    capabilities: caps(SUPPORTED, SUPPORTED, SUPPORTED),
+    keyRequirement: 'required',
+    badge: 'domestic_direct',
+    sortWeight: 10
+  },
+  {
+    presetId: 'openai',
+    displayName: 'OpenAI',
+    endpoint: 'https://api.openai.com/v1',
+    models: { text: 'gpt-4o-mini', vision: 'gpt-4o-mini', asr: 'whisper-1' },
+    capabilities: caps(SUPPORTED, SUPPORTED, SUPPORTED),
+    keyRequirement: 'required',
+    badge: 'official_api',
+    sortWeight: 11
+  },
+  {
+    presetId: 'anthropic',
+    displayName: 'Anthropic Claude',
+    endpoint: 'https://api.anthropic.com/v1',
+    models: { text: 'claude-haiku-4-5', vision: 'claude-haiku-4-5' },
+    capabilities: caps(SUPPORTED, SUPPORTED, UNSUPPORTED),
+    keyRequirement: 'required',
+    badge: 'official_api',
+    sortWeight: 12
+  },
+  {
+    presetId: 'openspeech',
+    displayName: '火山语音极速版（OpenSpeech）',
+    endpoint: 'https://openspeech.bytedance.com/api/v3/auc/bigmodel/recognize/flash',
+    models: { asr: 'volc.bigasr.auc_turbo' },
+    capabilities: caps(UNSUPPORTED, UNSUPPORTED, SUPPORTED),
+    keyRequirement: 'required',
+    badge: 'domestic_direct',
+    sortWeight: 9
+  },
+  {
     presetId: 'gemini',
     displayName: 'Google Gemini（免费额度）',
     endpoint: 'https://generativelanguage.googleapis.com/v1beta/openai',
     models: Object.freeze({
-      text: 'gemini-2.0-flash',
-      vision: 'gemini-2.0-flash'
+      text: 'gemini-3.1-flash-lite',
+      vision: 'gemini-3.1-flash-lite'
     }),
     capabilities: caps(SUPPORTED, SUPPORTED, UNSUPPORTED),
     keyRequirement: 'required',
@@ -146,14 +200,14 @@ const BUILTIN_ENTRIES: readonly PresetCatalogEntry[] = [
       disclaimerKey: DISCLAIMER_KEY
     }),
     badge: 'none',
-    sortWeight: 10
+    sortWeight: 15
   },
   {
     presetId: 'glm',
     displayName: '智谱 GLM（国内直连）',
     endpoint: 'https://open.bigmodel.cn/api/paas/v4',
     models: Object.freeze({
-      text: 'glm-4-flash',
+      text: 'glm-4.7-flash',
       vision: 'glm-4.6v-flash'
     }),
     capabilities: caps(SUPPORTED, SUPPORTED, UNSUPPORTED),
@@ -172,8 +226,8 @@ const BUILTIN_ENTRIES: readonly PresetCatalogEntry[] = [
     displayName: 'OpenRouter（:free 模型）',
     endpoint: 'https://openrouter.ai/api/v1',
     models: Object.freeze({
-      text: 'meta-llama/llama-3.3-70b-instruct:free',
-      vision: 'google/gemini-2.0-flash-exp:free'
+      text: 'openrouter/free',
+      vision: 'openrouter/free'
     }),
     capabilities: caps(SUPPORTED, SUPPORTED, UNSUPPORTED),
     keyRequirement: 'required',
@@ -196,7 +250,7 @@ const BUILTIN_ENTRIES: readonly PresetCatalogEntry[] = [
       asr: 'whisper-1'
     }),
     capabilities: caps(SUPPORTED, SUPPORTED, SUPPORTED),
-    keyRequirement: 'optional',
+    keyRequirement: 'required',
     freeTier: Object.freeze({
       coveredChannels: Object.freeze([] as AiChannelKind[]),
       limitKind: 'both',
@@ -223,7 +277,7 @@ function deepFreezeCatalog(entries: readonly PresetCatalogEntry[]): PresetCatalo
   }
   Object.freeze(entries)
   const catalog: PresetCatalog = Object.freeze({
-    catalogVersion: 2,
+    catalogVersion: 3,
     entries,
     recommendedPresetId: 'groq' as PresetId
   })
