@@ -1,0 +1,8 @@
+# Keep Windows launchers usable without changing the local core.autocrlf setting.
+/*.bat text eol=crlf
+scripts/launcher/*.bat text=auto eol=crlf
+docs/archive/*.patch -text
+
+# Existing TypeScript and Markdown files include both LF and CRLF line endings.
+*.ts whitespace=cr-at-eol
+*.md whitespace=cr-at-eol

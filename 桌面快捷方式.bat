@@ -1,7 +1,7 @@
 @echo off
 setlocal enabledelayedexpansion
 chcp 65001 >nul 2>nul
-pushd "%~dp0"
+pushd "%~dp0" || exit /b 1
 call "%~dp0scripts\launcher\ensure-node.bat"
 if errorlevel 1 (
   set "EXIT_CODE=!ERRORLEVEL!"

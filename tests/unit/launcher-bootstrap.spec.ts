@@ -109,14 +109,16 @@ describe('启动器自动配置与批处理脚本', () => {
   })
 
   it('所有批处理脚本均为无 BOM 纯 ASCII、CRLF 行尾且接入 ensure-node.bat', () => {
-    const rootBats = [
-      '启动个人助理.bat',
-      '生产模式启动.bat',
-      '开发模式启动.bat',
-      '检查运行环境.bat',
-      '桌面快捷方式.bat'
+    const modes = {
+      '启动个人助理.bat': 'auto',
+      'scripts/launcher/生产模式启动.bat': 'prod',
+      'scripts/launcher/开发模式启动.bat': 'dev'
+    }
+    const workers = [
+      'scripts/launcher/launch.bat',
+      'scripts/launcher/检查运行环境.bat'
     ]
-    const allBats = ['scripts/launcher/ensure-node.bat', ...rootBats]
+    const allBats = ['scripts/launcher/ensure-node.bat', '桌面快捷方式.bat', ...workers, ...Object.keys(modes)]
     for (const rel of allBats) {
       const buf = readFileSync(path.join(ROOT, rel))
       const hasBom = buf.length >= 3 && buf[0] === 0xef && buf[1] === 0xbb && buf[2] === 0xbf
@@ -124,9 +126,18 @@ describe('启动器自动配置与批处理脚本', () => {
       const text = buf.toString('utf-8')
       expect(/[^\r]\n/.test(text), `${rel} 应统一使用 CRLF 行尾`).toBe(false)
       expect(/[^\x00-\x7F]/.test(text), `${rel} 应仅包含纯 ASCII 字符，避免 chcp 65001 字节偏移错位`).toBe(false)
-      if (rootBats.includes(rel)) {
-        expect(text).toContain('ensure-node.bat')
+      if (rel === '桌面快捷方式.bat') {
+        expect(text).toContain('pushd "%~dp0"')
+        expect(text).toContain('call "%~dp0scripts\\launcher\\ensure-node.bat"')
+        expect(text).toContain('call node "scripts\\launcher\\shortcut.cjs" --menu %*')
+      } else if (workers.includes(rel)) {
+        expect(text).toContain('pushd "%~dp0..\\.."')
+        expect(text).toContain('call "%~dp0ensure-node.bat"')
       }
+    }
+    for (const [entry, mode] of Object.entries(modes)) {
+      const prefix = entry.includes('/') ? '' : 'scripts\\launcher\\'
+      expect(readFileSync(path.join(ROOT, entry), 'ascii')).toContain(`"%~dp0${prefix}launch.bat" --mode ${mode} %*`)
     }
   })
 

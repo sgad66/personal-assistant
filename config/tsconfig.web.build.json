@@ -2,9 +2,9 @@
   "extends": "./tsconfig.web.json",
   "compilerOptions": {
     "noEmit": false,
-    "outDir": ".web-build",
+    "outDir": "../.web-build",
     "module": "ESNext",
     "moduleResolution": "bundler"
   },
-  "include": ["src/renderer/**/*.ts", "src/renderer/**/*.tsx", "src/shared/**/*.ts"]
+  "include": ["../src/renderer/**/*.ts", "../src/renderer/**/*.tsx", "../src/shared/**/*.ts"]
 }

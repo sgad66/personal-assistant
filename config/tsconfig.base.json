@@ -16,7 +16,7 @@
     "skipLibCheck": true,
     "resolveJsonModule": true,
     "isolatedModules": true,
-    "baseUrl": ".",
+    "baseUrl": "..",
     "paths": {
       "@shared/*": ["src/shared/*"],
       "@main/*": ["src/main/*"],

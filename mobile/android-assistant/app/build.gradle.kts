@@ -11,11 +11,11 @@ val captureAssets = layout.buildDirectory.dir("generated/captureAssets")
 val bundleCapture by tasks.registering(Exec::class) {
     workingDir(repoRoot)
     inputs.dir(repoRoot.resolve("src/shared"))
-    inputs.files(repoRoot.resolve("package-lock.json"), repoRoot.resolve("tsconfig.base.json"))
+    inputs.files(repoRoot.resolve("package-lock.json"), repoRoot.resolve("config/tsconfig.base.json"))
     val output = captureAssets.get().file("capture.js").asFile
     outputs.file(output)
     commandLine("node", "node_modules/esbuild/bin/esbuild", "src/shared/parse/capture.ts",
-        "--bundle", "--minify", "--tsconfig=tsconfig.base.json", "--target=chrome90",
+        "--bundle", "--minify", "--tsconfig=config/tsconfig.base.json", "--target=chrome90",
         "--global-name=Shiyu", "--outfile=$output")
 }
 tasks.named("preBuild").configure { dependsOn(bundleCapture) }

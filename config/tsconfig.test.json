@@ -6,8 +6,8 @@
     "target": "ES2022",
     "lib": ["ES2022"],
     "jsx": "react-jsx",
-    "rootDir": ".",
-    "outDir": ".test-build",
+    "rootDir": "..",
+    "outDir": "../.test-build",
     "noEmit": false,
     "allowJs": true,
     "types": ["node"],
@@ -17,13 +17,13 @@
     "esModuleInterop": true
   },
   "include": [
-    "src/shared/**/*.ts",
-    "src/main/**/*.ts",
-    "src/main/connectors/monitor-worker.js",
-    "src/renderer/input-collector.ts",
-    "tests/unit/**/*.ts",
-    "tests/integration/**/*.ts",
-    "tests/helpers/**/*.ts"
+    "../src/shared/**/*.ts",
+    "../src/main/**/*.ts",
+    "../src/main/connectors/monitor-worker.js",
+    "../src/renderer/input-collector.ts",
+    "../tests/unit/**/*.ts",
+    "../tests/integration/**/*.ts",
+    "../tests/helpers/**/*.ts"
   ],
-  "exclude": ["tests/unit/renderer-*.spec.ts"]
+  "exclude": ["../tests/unit/renderer-*.spec.ts"]
 }

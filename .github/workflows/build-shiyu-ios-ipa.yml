@@ -8,6 +8,7 @@ on:
     paths:
       - 'mobile/ios-assistant/**'
       - 'src/shared/parse/**'
+      - 'config/tsconfig.base.json'
       - '.github/workflows/build-shiyu-ios-ipa.yml'
   workflow_dispatch:
 
@@ -38,7 +39,7 @@ jobs:
           NODE_PATH=/tmp/shiyu-bundle/node_modules /tmp/shiyu-bundle/node_modules/.bin/esbuild \
             src/shared/parse/capture.ts \
             --bundle --minify \
-            --tsconfig=tsconfig.base.json \
+            --tsconfig=config/tsconfig.base.json \
             --target=safari16 \
             --global-name=Shiyu \
             --outfile=mobile/ios-assistant/Resources/capture.js
