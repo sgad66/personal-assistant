@@ -14,6 +14,21 @@ import {
 } from '../../src/shared/web/rules'
 
 describe('web rules', () => {
+  it('keeps dated plans local without blocking explicit queries', () => {
+    for (const text of [
+      '2027年2月28日上午十点在图书馆参加读书会',
+      '2028年2月29日上午十点在图书馆开项目复盘会',
+      '2027年2月29日上午十点在图书馆参加读书会',
+      '2027-02-28 10:00 参加读书会',
+      '2027年2月28日上午九点讨论最新版本'
+    ]) expect(shouldTriggerWebSearch(text).shouldSearch, text).toBe(false)
+    for (const text of [
+      '联网搜索2027年2月28日上午十点在图书馆参加读书会',
+      '查一下2027年2月28日上午十点在图书馆参加读书会的条件',
+      '2027年北京有哪些展会'
+    ]) expect(shouldTriggerWebSearch(text).shouldSearch, text).toBe(true)
+  })
+
   it('validates safe HTTP(S) URLs and blocks private/local SSRF targets', () => {
     expect(isSafeHttpUrl('https://www.bilibili.com')).toBe('https://www.bilibili.com/')
     expect(isSafeHttpUrl('javascript:alert(1)')).toBeUndefined()

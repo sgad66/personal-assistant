@@ -94,7 +94,8 @@ data class MainUiState(
         emptyList(),
         emptyList()
     ),
-    val weekViewMode: WeekViewMode = WeekViewMode.CLEAR,
+    val pendingDuplicate: NebulaIntent.Planet? = null,
+    val weekViewMode: WeekViewMode = WeekViewMode.FULL,
     val selectedDayOffset: Int = 0,
     val fullWeekOpen: Boolean = false,
     val composerExpanded: Boolean = false,
@@ -122,6 +123,15 @@ data class MainUiState(
     val monitorHasUnread: Boolean = false,
     val desktopMonitor: DesktopMonitorSnapshot? = null,
     val desktopMonitorError: String? = null
+)
+
+internal fun MainUiState.openWeekTimetable() = copy(
+    fullWeekOpen = true,
+    weekViewMode = WeekViewMode.FULL,
+    composerExpanded = false,
+    beltOpen = false,
+    selectedAsteroidId = null,
+    focusedPlanetKey = null
 )
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
@@ -825,15 +835,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun goToday() = selectDayOffset(0)
 
     fun openFullWeek() {
-        _uiState.update {
-            it.copy(
-                fullWeekOpen = true,
-                composerExpanded = false,
-                beltOpen = false,
-                selectedAsteroidId = null,
-                focusedPlanetKey = null
-            )
-        }
+        _uiState.update { it.openWeekTimetable() }
     }
 
     fun closeFullWeek() {
@@ -1029,6 +1031,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun resolveDuplicate(create: Boolean) {
+        val planet = _uiState.value.pendingDuplicate ?: return
+        _uiState.update { it.copy(pendingDuplicate = null) }
+        if (create) applyNebulaIntent(planet, System.currentTimeMillis(), allowDuplicate = true)
+    }
+
     fun submitNebulaInput(rawText: String = _uiState.value.nebulaInputText) {
         val trimmed = rawText.trim()
         if (trimmed.isEmpty()) return
@@ -1043,6 +1051,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             focusedPlanetKey = state.focusedPlanetKey,
             preferKind = state.preferInputKind
         )
+        applyNebulaIntent(intent, nowMs)
+    }
+
+    private fun applyNebulaIntent(intent: NebulaIntent, nowMs: Long, allowDuplicate: Boolean = false) {
+        val state = _uiState.value
+        val today = LocalDate.now()
 
         when (intent) {
             is NebulaIntent.Empty -> return
@@ -1199,6 +1213,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     }
                     showNebulaToast("演示行星「${intent.title}」已入轨 · ${NebulaOrbitMath.formatHourMinute(intent.startAt)}")
                 } else {
+                    if (!allowDuplicate && NebulaInputEngine.isDuplicate(intent, state.events)) {
+                        _uiState.update { it.copy(pendingDuplicate = intent) }
+                        return
+                    }
                     val evtId = "evt-${UUID.randomUUID().toString().take(8)}"
                     val newEvt = ScheduleItem(
                         id = evtId,

@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { formatScheduleReminderStatus } from '@shared/reminder/presentation'
 import {
   DEADLINE_INTERVAL_PRESETS,
@@ -24,6 +24,13 @@ export default function ReminderCenter(): React.ReactElement | null {
   const current = queue[0]
   const currentKey = current ? `${current.eventId}@${current.plannedAt}` : ''
   const freqSavedTip = freqTip?.key === currentKey ? freqTip.text : undefined
+  const [, refreshClock] = useState(0)
+
+  useEffect(() => {
+    if (!currentKey) return
+    const timer = window.setInterval(() => refreshClock(tick => tick + 1), 1000)
+    return () => window.clearInterval(timer)
+  }, [currentKey])
 
   if (!current) {
     return error ? (
@@ -38,6 +45,7 @@ export default function ReminderCenter(): React.ReactElement | null {
   }
 
   const isDeadline = Boolean(current.isDeadlineOnly)
+  const now = Date.now()
   const deadlineAt = current.deadlineAt ?? current.startAt
   const intervalValue = current.deadlineReminderIntervalHours ?? DEFAULT_DEADLINE_REMINDER_INTERVAL_HOURS
 
@@ -66,7 +74,7 @@ export default function ReminderCenter(): React.ReactElement | null {
       <div className="reminder-card">
         <div className="reminder-head">
           <span className="reminder-pulse" aria-hidden="true" />
-          <span className="eyebrow">{isDeadline ? 'DEADLINE' : 'UP NEXT'}</span>
+          <span className="eyebrow">{isDeadline ? 'DEADLINE' : now < current.startAt ? 'UP NEXT' : '已开始'}</span>
           {queue.length > 1 && <span className="reminder-queue">1 / {queue.length}</span>}
         </div>
         <h3>{current.title}</h3>
@@ -76,13 +84,13 @@ export default function ReminderCenter(): React.ReactElement | null {
             <>
               截止 {formatDateLabel(deadlineAt)} {formatTime(deadlineAt)}
               <span>·</span>
-              {formatDeadlineRemaining(deadlineAt, Date.now())}
+              {formatDeadlineRemaining(deadlineAt, now)}
             </>
           ) : (
             <>
               {formatDateLabel(current.startAt)} {formatTime(current.startAt)}
               <span>·</span>
-              {formatScheduleReminderStatus(current.startAt, Date.now())}
+              {formatScheduleReminderStatus(current.startAt, now)}
             </>
           )}
         </p>

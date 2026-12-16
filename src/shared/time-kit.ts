@@ -238,19 +238,18 @@ function monthDayDate(month: number, day: number, referenceTime: number, year?: 
   return new Date(year ?? ref.getFullYear() + Number(past), month - 1, day)
 }
 
-/** Date#setHours and new Date(y,m,d) otherwise silently carry invalid values forward. */
-export function hasInvalidTime(text: string, referenceTime: number): boolean {
+export function invalidCalendarDate(text: string, referenceTime: number): string | undefined {
   const bare = /(?<![\d月])(?:(下(?:个)?月)\s*)?(\d{1,2})[日号](?![\d楼线座桌位窗口病房])/.exec(text)
   if (bare) {
     const day = Number(bare[2])
     const ref = new Date(referenceTime)
-    if (day < 1 || day > 31 || (bare[1] && day > new Date(ref.getFullYear(), ref.getMonth() + 2, 0).getDate())) return true
+    if (day < 1 || day > 31 || (bare[1] && day > new Date(ref.getFullYear(), ref.getMonth() + 2, 0).getDate())) return bare[0]
   }
-  for (const date of text.matchAll(/(?<!\d)(?:(\d{4})[-/.年](\d{1,2})[-/.月](\d{1,2})|(\d{1,2})月(\d{1,2}))(?!\d)/g)) {
+  for (const date of text.matchAll(/(?<!\d)(?:(\d{4})[-/.年](\d{1,2})[-/.月](\d{1,2})|(\d{1,2})月(\d{1,2}))(?!\d)[日号]?/g)) {
     const month = Number(date[2] ?? date[4])
     const day = Number(date[3] ?? date[5])
     const target = monthDayDate(month, day, referenceTime, date[1] ? Number(date[1]) : undefined)
-    if (target.getMonth() !== month - 1 || target.getDate() !== day) return true
+    if (target.getMonth() !== month - 1 || target.getDate() !== day) return date[0]
   }
   for (const pattern of [SHORT_NUMERIC_DATE, DOT_DATE_PATTERN]) {
     const date = pattern.exec(text)
@@ -258,8 +257,14 @@ export function hasInvalidTime(text: string, referenceTime: number): boolean {
     const month = Number(date[1])
     const day = Number(date[2])
     const target = monthDayDate(month, day, referenceTime)
-    if (target.getMonth() !== month - 1 || target.getDate() !== day) return true
+    if (target.getMonth() !== month - 1 || target.getDate() !== day) return date[0]
   }
+  return undefined
+}
+
+/** Date#setHours and new Date(y,m,d) otherwise silently carry invalid values forward. */
+export function hasInvalidTime(text: string, referenceTime: number): boolean {
+  if (invalidCalendarDate(text, referenceTime)) return true
   for (const match of text.matchAll(/(?<!\d)(\d{1,2})\s*[:：]\s*(\d{2})(?!\d)/g)) {
     if (Number(match[1]) > 24 || Number(match[2]) > 59 || (Number(match[1]) === 24 && Number(match[2]) !== 0)) return true
   }

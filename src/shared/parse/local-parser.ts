@@ -250,7 +250,7 @@ export function stripSchedulePhrases(input: string): string {
   text = text.replace(/[，,]\s*(?:谢谢|多谢|麻烦了)[！!。]?$/, '')
   text = text.replace(/^(?:请)?(?:各位)?(?:同学们?|老师们?|大家|全体同学|参会人员)(?:务必)?于?/, ' ')
   text = text.replace(/帮我|帮忙|^请(?:你|于|在)?|^麻烦你?/g, ' ')
-  text = text.replace(/记一下|记录一下|记个|安排一下|提醒我|提醒|叫我(?=起床|去|出门|起来|吃|喝|取|打卡|休息)|添加|新增|设置/g, ' ')
+  text = text.replace(/记一下|记录一下|记个|安排一下|提醒我|叫我(?=起床|去|出门|起来|吃|喝|取|打卡|休息)|添加|新增|设置/g, ' ')
   text = text.replace(/^\s*(?:我)?(?:要|想|需要)(?:在(?=今天|明天|后天|[上下本这]周|上午|下午|晚上))?/, ' ')
   text = text.replace(/有个|有一场|有一项|一场|一项/g, ' ')
   text = text.replace(/(?:记得|(?:别|不要)忘了?|顺便)/g, ' ')
@@ -263,7 +263,7 @@ export function stripSchedulePhrases(input: string): string {
   }
   text = text.replace(new RegExp(TIME_WORD_PATTERN.source, 'g'), ' ')
   text = text.replace(/(?:凌晨|早上|早晨|上午|中午|下午|傍晚|晚上|夜里|晚间)/g, ' ')
-  text = text.replace(/^\s*安排/, ' ')
+  text = text.replace(/^\s*(?:安排|提醒(?!功能|系统|服务|设置|机制|事项))/, ' ')
   text = text.replace(new RegExp('(?:持续(?:时间)?[:：]?|时长[:：]?|共计|共|长达)?\\s*' + DURATION_PATTERN.source + '半?', 'g'), ' ')
   text = text.replace(/(?:截止时间|截止日期|截至|截止|ddl|deadline)\s*[:：]?/gi, ' ')
   text = text.replace(/(^|\s)[之以]?前(?=\s|$|把|将|完成|提交|填写|交|报名|打卡|确认|回复|缴|发|上传|做完|取件|取货|领取|取快递)/g, ' ')

@@ -2,11 +2,9 @@
 
 ## 最新检查点
 
-- 2026-12-16 北京时间（Asia/Shanghai）。Desktop/sophomore_1/personal_assistant，main，基准 623eca0。接手已有 STORE、ORG、README 本地改动。按用户要求提交并推送，验收为本地分支与 GitHub main 一致，工作区干净。
-- 已分组核对 76 个新旧路径。历史补丁及两份合并记录原样归档，两个启动入口留在根目录。仓库内未加入用户资料。提交和入口见下方里程碑。
-- 本地 npm run typecheck、npm run build、npm test -- --maxWorkers=3 --minWorkers=1（177 个文件、1662 项）及独立资料下的 storage-settings.spec.ts 通过。快捷方式入口调整后 6 项启动器测试和菜单实测通过。首次复查类型的退出码未保留，重跑结果为 0。28 份 Markdown 的 353 个本地链接及锚点通过检查，git diff --check 通过。
-- Android 与 iOS 共用的解析脚本打包前后哈希一致。Gradle 8.14.3 下载超时，8.13 离线 :app:bundleCapture 通过。未验证移动真机或重发安装包。检查记录见 %TEMP%/shiyu-layout-623eca0。
-- 已将 623eca0..baa9953 正常推送至 origin/main。Git 直连超时，单次命令沿用系统代理，未改 Git 配置。git ls-remote origin refs/heads/main、origin/main 与 HEAD 均为 baa9953。核验时仅余 PROGRESS.md，随本条记录另行提交推送。无代码待处理、无在途构建。恢复时用 git status --short --branch 与 git ls-remote 确认最新文档提交，其他事项见 [待办](TODO.md)。
+- 2026-12-16 北京时间，shiyu-release-1216，main 基准 372e422，接手干净。上线反馈 W01–04、A01–02 修复完成，随本次提交发布到 origin/main。恢复时用 git ls-remote origin refs/heads/main 与 git rev-parse HEAD 核对推送结果。
+- 电脑端调整共享日期和标题解析、联网判断、会话日期纠错及前台提醒刷新。npm ci、npm run typecheck、npm run build、npm test -- --maxWorkers=3 --minWorkers=1（178 个文件、1669 项）通过。隔离资料的 Electron 窗口验证了非闰年日期纠正、保留时刻地点、标题中的提醒和闰年日程。
+- Android 快捷输入在保存前确认同日期、时段和标题的重复安排。首页全周入口每次都打开七天模式。Gradle 8.14.3 离线 :app:assembleDebug :app:testDebugUnitTest 通过，47 项 JVM 测试。未在安卓真机复测，未重发安装包。其余事项见 [待办](TODO.md)。
 
 ## 近期里程碑
 

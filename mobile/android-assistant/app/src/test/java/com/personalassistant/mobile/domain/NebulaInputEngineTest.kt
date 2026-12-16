@@ -4,6 +4,8 @@ import com.personalassistant.mobile.model.AsteroidItem
 import com.personalassistant.mobile.model.NebulaInputPreferKind
 import com.personalassistant.mobile.model.PlanetCategory
 import com.personalassistant.mobile.model.PlanetSource
+import com.personalassistant.mobile.model.ScheduleItem
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -12,6 +14,22 @@ import java.time.LocalDate
 class NebulaInputEngineTest {
 
     private val today = LocalDate.of(2026, 12, 14)
+
+    @Test
+    fun repeatedQuickEntryMatchesOnlyTheSameTitleDateAndInterval() {
+        val planet = NebulaInputEngine.classifyNebulaInput(
+            raw = "QA-Check 18:30",
+            nowMs = NebulaOrbitMath.dayStartMillis(0, today) + 10 * NebulaOrbitMath.HOUR_MS,
+            today = today
+        ) as NebulaIntent.Planet
+        val saved = ScheduleItem("saved", " QA-Check ", 18 * 60 + 30, 19 * 60 + 30)
+        fun duplicate(event: ScheduleItem) = NebulaInputEngine.isDuplicate(planet, listOf(event))
+        assertTrue(duplicate(saved))
+        assertFalse(duplicate(saved.copy(dayOffset = 1)))
+        assertFalse(duplicate(saved.copy(startMinute = saved.startMinute + 1)))
+        assertFalse(duplicate(saved.copy(endMinute = saved.endMinute + 1)))
+        assertFalse(duplicate(saved.copy(title = "Other")))
+    }
 
     @Test
     fun `classifyNebulaInput decomposes three-body multi-clause sentence into planet satellites and asteroids`() {

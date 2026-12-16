@@ -36,6 +36,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
@@ -409,6 +411,21 @@ fun MainApp(viewModel: MainViewModel) {
                 }
             }
         }
+    }
+
+    state.pendingDuplicate?.let { planet ->
+        val time = com.personalassistant.mobile.domain.NebulaOrbitMath.formatHourMinute(planet.startAt)
+        AlertDialog(
+            onDismissRequest = { viewModel.resolveDuplicate(false) },
+            title = { Text("日程已存在") },
+            text = { Text("已有同一天 $time 的「${planet.title}」。要再创建一条吗？") },
+            confirmButton = {
+                TextButton(onClick = { viewModel.resolveDuplicate(false) }) { Text("保留原日程") }
+            },
+            dismissButton = {
+                TextButton(onClick = { viewModel.resolveDuplicate(true) }) { Text("仍然创建") }
+            }
+        )
     }
 
     if (state.pcSheetOpen) {

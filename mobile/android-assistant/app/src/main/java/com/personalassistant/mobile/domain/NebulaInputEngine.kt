@@ -4,6 +4,7 @@ import com.personalassistant.mobile.model.AsteroidItem
 import com.personalassistant.mobile.model.NebulaInputPreferKind
 import com.personalassistant.mobile.model.PlanetCategory
 import com.personalassistant.mobile.model.PlanetSource
+import com.personalassistant.mobile.model.ScheduleItem
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlin.math.max
@@ -49,6 +50,17 @@ data class AutoSchedulePlan(
 )
 
 object NebulaInputEngine {
+    private val titleSpaces = Regex("\\s+")
+
+    fun isDuplicate(planet: NebulaIntent.Planet, events: List<ScheduleItem>): Boolean {
+        val title = planet.title.trim().replace(titleSpaces, " ")
+        return events.any { event ->
+            event.dayOffset == planet.dayOffset &&
+                event.startMinute == planet.startMinute && event.endMinute == planet.endMinute &&
+                event.title.trim().replace(titleSpaces, " ") == title
+        }
+    }
+
     private const val MAX_TITLE = 40
     private const val DEFAULT_PLANET_MINUTES = 60
     private const val DEFAULT_ASTEROID_MINUTES = 30

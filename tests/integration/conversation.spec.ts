@@ -217,6 +217,30 @@ describe('能力缺口与通道来源（D6.2/D6.3）', () => {
 })
 
 describe('会话解析主链路（T1~T5、T22、T23）', () => {
+  it.each([
+    ['讨论提醒功能', '讨论提醒功能'],
+    ['参加用药提醒功能评审会', '参加用药提醒功能评审会'],
+    ['提醒我开会', '开会']
+  ])('只清理指令，保留事项名称 %s', async (text, title) => {
+    const harness = createHarness(at(2026, 12, 16, 12))
+    await harness.submit('明天下午三点在会议室' + text)
+    expect(harness.store.snapshot().events).toMatchObject([{ title, location: '会议室' }])
+  })
+
+  it.each([
+    ['2027年2月29日', '2月28日', at(2027, 2, 28, 10)],
+    ['2027年4月31日', '2027年4月30日', at(2027, 4, 30, 10)]
+  ])('指出无效日期 %s，单独更正日期保留时刻和活动', async (date, correction, startAt) => {
+    const harness = createHarness(at(2026, 12, 16, 12))
+    const result = await harness.submit(date + '上午十点在图书馆参加读书会')
+    expect(result).toMatchObject({ ok: true, data: { state: 'clarifying', assistantMessage: {
+      content: expect.stringContaining('日期不存在')
+    } } })
+    expect(harness.store.snapshot().events).toHaveLength(0)
+    await harness.conversation.resolve({ kind: 'supplement', text: correction })
+    expect(harness.store.snapshot().events).toMatchObject([{ title: '参加读书会', location: '图书馆', startAt }])
+  })
+
   it('非法日期、时刻和时间段不写入日程或提醒', async () => {
     for (const input of ['明天上午25:70开会', '2026年2月30日上午9点开会', '明天上午9:00-11:75开会', '4月31日前交稿']) {
       const harness = createHarness(at(2026, 11, 9, 10))

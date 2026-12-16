@@ -232,7 +232,13 @@ export function shouldTriggerWebSearch(text: string): { readonly shouldSearch: b
     return { shouldSearch: false, query: '' }
   }
 
-  if (!WEB_SEARCH_CUE.test(trimmed)) {
+  // A calendar year inside a complete date is not a request for current information.
+  const withoutDates = trimmed.replace(/\d{4}\s*[-/.年]\s*\d{1,2}\s*[-/.月]\s*\d{1,2}[日号]?/g, ' ')
+  if (withoutDates !== trimmed && !/(?:联网|上网|搜一下|搜索|查一下|查询|请问|怎么|哪些|什么|[?？])/.test(trimmed) &&
+      /(?:参加|讨论|开.{0,10}会|复习|评审|培训|上课|值班|安排|提醒我)/.test(trimmed)) {
+    return { shouldSearch: false, query: '' }
+  }
+  if (!WEB_SEARCH_CUE.test(withoutDates)) {
     return { shouldSearch: false, query: '' }
   }
 

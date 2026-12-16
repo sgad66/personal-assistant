@@ -31,7 +31,7 @@ import { goalCadenceLabel } from '@shared/goals/schedule'
 import { fail, ok, type Result } from '@shared/result'
 import {
   formatDateLabel, formatScheduleTime, formatTime, MINUTE_MS, normalizeExpression, overlapsWith,
-  REMINDER_LEAD_MS, truncateToMinute
+  invalidCalendarDate, normalizeTimeText, REMINDER_LEAD_MS, truncateToMinute
 } from '@shared/time-kit'
 import { formatDeadlineIntervalLabel } from '@shared/reminder/deadline-reminder'
 import { presentFailure } from '@shared/ai/failure-text'
@@ -659,7 +659,16 @@ export class ConversationOrchestrator {
         }
       }
       const base = session.pendingIntent?.originalText ?? session.pendingInput ?? ''
-      const merged = `${base}${base.length > 0 ? '，' : ''}${command.text}`.trim()
+      const normalized = normalizeTimeText(base)
+      const invalidDate = session.pendingIntent?.missingFields.includes('startAt')
+        ? invalidCalendarDate(normalized, now) : undefined
+      const correction = normalizeTimeText(command.text.trim()).replace(/^(?:改成|改到|改为)/, '')
+      let merged = `${base}${base.length > 0 ? '，' : ''}${command.text}`.trim()
+      if (invalidDate && /^(?:\d{4}[-/.年])?\d{1,2}[-/.月]\d{1,2}[日号]?$/.test(correction)) {
+        const year = /^\d{4}[-/.年]/.exec(invalidDate)?.[0]
+        const date = year && !/^\d{4}/.test(correction) ? year + correction : correction
+        merged = normalized.replace(invalidDate, date)
+      }
       const resumed = await this.resumeText(merged, userMessage, now, session.pendingIntent)
       if (!resumed.ok) {
         this.activeTrace = this.deps.parser.lastSourceTrace()
@@ -1052,6 +1061,15 @@ export class ConversationOrchestrator {
     })
 
     if (leadingStep === 'ask_missing') {
+      const invalidDate = candidate.missingFields.includes('startAt')
+        ? invalidCalendarDate(normalizeTimeText(candidate.originalText), now) : undefined
+      if (invalidDate) {
+        this.setSession({ state: 'clarifying', pendingIntent: candidate }, now)
+        const prompt = '「' + invalidDate + '」这个日期不存在，请补充正确的月、日或完整日期。'
+        return ok(this.turn('clarifying', userMessage, this.appendAssistant(prompt, 'clarifying', now), {
+          parsePreview: previewOf(candidate)
+        }))
+      }
       if (candidate.missingFields.includes('title')) {
         this.setSession({ state: 'clarifying', pendingIntent: candidate }, now)
         const prompt = candidate.startAt === undefined ? '要安排什么事，具体几点开始？' : '这个时间要安排什么事？'
