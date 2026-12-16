@@ -191,6 +191,7 @@ export const IPC_CHANNELS = {
   bootstrap: 'app:bootstrap',
   completions: 'app:completions',
   resetLocalRecords: 'app:reset-local-records',
+  storage: 'app:storage',
   agentSubmit: 'agent:submit',
   agentTaskSources: 'agent:task-sources',
   focusRead: 'focus:read',
@@ -941,6 +942,25 @@ export interface ResetLocalRecordsResult {
   readonly clearedMonitorLogs: number
 }
 
+export type StorageAction =
+  | { type: 'info' | 'open' | 'choose' | 'cancel' | 'clearCache' | 'restart' }
+  | { type: 'schedule'; token: string }
+
+export interface StorageInfo {
+  directory: string
+  bytes: number | null
+  cacheBytes: number | null
+  fixed: boolean
+  canRestart: boolean
+  pending?: string
+  previous?: string
+  failure?: string
+}
+
+export type StorageResult =
+  | { ok: true; info: StorageInfo; proposal?: { directory: string; token: string } }
+  | { ok: false; message: string }
+
 export interface PaBridge {
   community: {
     settings(): Promise<{ keywords: string[]; relaxed: boolean }>
@@ -954,6 +974,7 @@ export interface PaBridge {
     bootstrap(request: BootstrapRequest): Promise<HomeState>
     completions(): Promise<{ rows: Completion[]; openGoals: OpenGoal[] }>
     resetLocalRecords(): Promise<ResetLocalRecordsResult>
+    storage(action: StorageAction): Promise<StorageResult>
     onExpiredSummary(callback: (payload: ExpiredSummary) => void): () => void
     getAiConfig(): Promise<AiConfigLoadOutcome>
     setAiConfig(input: AiAccessConfigInput | AiConfigInput): Promise<AiConfigSaveOutcome>

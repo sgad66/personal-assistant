@@ -100,6 +100,16 @@ try {
     if (-not $locked) { throw '另一个窗口正在准备 Node.js' }
     if (Test-LocalNodeReady) { exit 0 }
     [IO.Directory]::CreateDirectory($RuntimeRoot) | Out-Null
+    if ($SharedDir -eq $DefaultSharedDir -and -not (Test-Path -LiteralPath $NodeTarget)) {
+        $desktopDir = [Environment]::GetFolderPath('DesktopDirectory')
+        if ($desktopDir) {
+            $portable = Join-Path $desktopDir '个人助理共享\runtime\node'
+            if (Test-AssistantNode (Join-Path $portable 'node.exe')) {
+                Copy-Item -LiteralPath $portable -Destination $NodeTarget -Recurse
+                if (Test-LocalNodeReady) { exit 0 }
+            }
+        }
+    }
     $legacy = Join-Path $Root '.launcher\runtime\node'
     if ((Test-AssistantNode (Join-Path $legacy 'node.exe')) -and -not (Test-Path -LiteralPath $NodeTarget)) {
         if ([IO.Path]::GetPathRoot($legacy) -eq [IO.Path]::GetPathRoot($NodeTarget)) {

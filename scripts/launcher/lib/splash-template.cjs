@@ -53,7 +53,13 @@ const STEP_LABELS = ['环境', '依赖', '构建', '启动']
  * @returns {UiPrefs}
  */
 function readUiPrefs(root) {
-  const data = process.env.PA_USER_DATA || (process.env.PA_SHARED_DIR && path.join(process.env.PA_SHARED_DIR, 'data'))
+  const home = process.env.PA_SHARED_DIR
+  let data = process.env.PA_USER_DATA
+  if (!data && home) {
+    try { data = JSON.parse(fs.readFileSync(path.join(home, 'profile-location.json'), 'utf8')).directory }
+    catch { /* No custom profile yet. */ }
+    if (typeof data !== 'string' || !path.isAbsolute(data)) data = path.join(home, 'data')
+  }
   const candidates = [
     ...(data ? [path.join(data, 'ui-prefs.json')] : []),
     path.join(root, '.app-data', 'ui-prefs.json'),

@@ -11,7 +11,7 @@ function inside(base: string, file: string): boolean {
   return !isAbsolute(path) && path !== '..' && !path.startsWith('..' + sep)
 }
 
-// userData defaults to a shared Desktop folder, which may be backed up or in OneDrive.
+// A user-selected profile may be backed up or in OneDrive.
 // Use it only as a profile identifier, never as the location of a browser profile.
 export function websiteDirectory(profile: string, project: string): string | undefined {
   try {

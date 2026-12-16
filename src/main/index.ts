@@ -1,10 +1,12 @@
-import { app, BrowserWindow, clipboard, globalShortcut, ipcMain, Menu, nativeImage, net, safeStorage, screen, shell, Tray, type Point, type Rectangle } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, Menu, nativeImage, net, safeStorage, screen, shell, Tray, type Point, type Rectangle } from 'electron'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { basename, dirname, extname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { copyMissing, importProfile, sharedHome } from './shared-storage'
+import { ProfileLocation } from './storage/profile-location'
 import { protectWindowNavigation } from './window-navigation'
 import { createAppContext } from './app-context'
+import { registerStorage } from './ipc/storage'
 import { registerIpcHandlers } from './ipc/handlers'
 import { registerFocusTimer } from './focus-timer'
 import { createSyncRuntime } from './sync/runtime'
@@ -127,15 +129,17 @@ function buildAppSplashHtml(): string {
 
 const customUserData = process.env.PA_USER_DATA?.trim()
 const projectRoot = app.isPackaged ? dirname(process.execPath) : app.getAppPath()
-const sharedDir = process.env.PA_SHARED_DIR?.trim() || sharedHome(
-  app.getPath('desktop'), app.isPackaged ? process.env.LOCALAPPDATA : undefined
-)
+const defaultHome = sharedHome(process.env.LOCALAPPDATA || app.getPath('appData'))
+const sharedDir = process.env.PA_SHARED_DIR?.trim() || defaultHome
 if (process.versions.electron) process.env.PA_SHARED_DIR = sharedDir
-const dataDir = customUserData || join(sharedDir, 'data')
+const profile = new ProfileLocation(sharedDir, projectRoot, customUserData)
 const oldData = app.getPath('userData')
-mkdirSync(dataDir, { recursive: true })
-app.setPath('userData', dataDir)
-app.setPath('sessionData', dataDir)
+// The single-instance key must not change during migration. Select the final session
+// directory after taking the lock, before Chromium, safeStorage or the data stores start.
+const lockRoot = customUserData || sharedDir
+mkdirSync(lockRoot, { recursive: true })
+app.setPath('userData', lockRoot)
+let dataDir = profile.current.directory
 app.setName(UI_TEXT.appName)
 // Keep the HTTP product token ASCII for Electron sessions, including website monitors.
 app.userAgentFallback = app.userAgentFallback.replace(UI_TEXT.appName, 'personal-assistant')
@@ -186,7 +190,7 @@ function writeJsonAtomic(filePath: string, payload: unknown): boolean {
 function persistUiPrefs(): boolean {
   const payload = { uiStyle: currentUiStyle, theme: currentTheme, updatedAt: Date.now() }
   const saved = writeJsonAtomic(join(dataDir, 'ui-prefs.json'), { ...payload, orbSkin, closeToTray, fontPreset: currentFontPreset })
-  if (!app.isPackaged && !customUserData) {
+  if (!app.isPackaged && !customUserData && sharedDir === defaultHome) {
     writeJsonAtomic(join(projectRoot, '.launcher', 'ui-theme.json'), payload)
   }
   return saved
@@ -291,18 +295,31 @@ function writeWakeAck(argv: readonly string[]): void {
   }
 }
 
-const gotLock = app.requestSingleInstanceLock()
+let gotLock = app.requestSingleInstanceLock()
+if (gotLock) {
+  try {
+    const standard = sharedDir === defaultHome && !customUserData
+    profile.start(standard ? join(app.getPath('desktop'), '个人助理共享', 'data') : undefined)
+    dataDir = profile.current.directory
+    mkdirSync(dataDir, { recursive: true })
+    app.setPath('userData', dataDir)
+    app.setPath('sessionData', dataDir)
+    if (standard) {
+      const legacy = join(projectRoot, '.app-data')
+      importProfile(dataDir, [legacy, oldData, join(app.getPath('appData'), 'personal-assistant')])
+      for (const base of [legacy, projectRoot]) {
+        const models = join(base, 'models')
+        if (existsSync(models) && !existsSync(join(sharedDir, 'models'))) copyMissing(models, join(sharedDir, 'models'))
+      }
+    }
+  } catch (error) {
+    gotLock = false
+    dialog.showErrorBox('时屿无法打开资料', error instanceof Error ? error.message : '请检查资料目录和磁盘权限。')
+  }
+}
 if (!gotLock) {
   app.quit()
 } else {
-  if (!customUserData) {
-    const legacy = join(projectRoot, '.app-data')
-    importProfile(dataDir, [legacy, oldData, join(app.getPath('appData'), 'personal-assistant')])
-    for (const base of [legacy, projectRoot]) {
-      const models = join(base, 'models')
-      if (existsSync(models) && !existsSync(join(sharedDir, 'models'))) copyMissing(models, join(sharedDir, 'models'))
-    }
-  }
   loadInitialUiPrefs()
   app.on('second-instance', (_event, argv) => {
     if (!argv.includes('--silent')) {
@@ -1218,7 +1235,7 @@ function bootstrapApp(): void {
     }
   }
   reportStartupProgress(28, '加载本地依赖', '正在读取本地数据库与日程…', 'running', 1)
-  const websiteVault = new WebsiteVault(websiteDirectory(userDataDir, projectRoot), safeStorage)
+  const websiteVault = new WebsiteVault(websiteDirectory(profile.current.identity, projectRoot), safeStorage)
   websiteBrowser = new LocalWebsiteBrowser(websiteVault)
   const baseContext = createAppContext({
     githubFetch: (url, init) => net.fetch(url, init as Parameters<typeof net.fetch>[1]),
@@ -1307,6 +1324,7 @@ function bootstrapApp(): void {
 
   reportStartupProgress(58, '装配本地服务', '正在启动提醒、监听与消息接入…', 'running', 2)
   registerIpcHandlers(ctx, () => mainWindow?.webContents)
+  registerStorage(profile, () => mainWindow)
   focusTimer = registerFocusTimer(ctx, () => mainWindow, timer => {
     if (!isQuitting) shield.focusChanged(timer)
   })

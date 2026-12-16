@@ -7,16 +7,21 @@ const { execFileSync } = require('node:child_process')
 const { createHash } = require('node:crypto')
 const net = require('node:net')
 
+function defaultHome() {
+  const local = process.env.LOCALAPPDATA || path.join(require('node:os').homedir(), '.local', 'share')
+  return path.join(local, '时屿数据')
+}
+
 function sharedHome() {
-  if (process.env.PA_SHARED_DIR?.trim()) return path.resolve(process.env.PA_SHARED_DIR.trim())
-  // Do not assume %USERPROFILE%\Desktop. The shell folder may be redirected.
-  const desktop = process.platform === 'win32'
-    ? execFileSync('powershell.exe', ['-NoProfile', '-Command',
-        "[Console]::OutputEncoding=[Text.UTF8Encoding]::new(); [Environment]::GetFolderPath('DesktopDirectory')"
-      ], { encoding: 'utf8', windowsHide: true, timeout: 10000 }).trim()
-    : path.join(require('node:os').homedir(), 'Desktop')
-  if (!desktop) throw new Error('无法定位桌面，请设置 PA_SHARED_DIR')
-  return path.join(desktop, '个人助理共享')
+  return process.env.PA_SHARED_DIR?.trim() ? path.resolve(process.env.PA_SHARED_DIR.trim()) : defaultHome()
+}
+
+function desktopHome(home) {
+  if (process.platform !== 'win32' || path.relative(defaultHome(), home)) return
+  const desktop = execFileSync('powershell.exe', ['-NoProfile', '-Command',
+    "[Console]::OutputEncoding=[Text.UTF8Encoding]::new(); [Environment]::GetFolderPath('DesktopDirectory')"
+  ], { encoding: 'utf8', windowsHide: true, timeout: 10000 }).trim()
+  return desktop ? path.join(desktop, '个人助理共享') : undefined
 }
 
 function useSharedHome(root, home = sharedHome()) {
@@ -64,16 +69,45 @@ function adoptDirectory(source, target) {
   }
 }
 
-function prepareSharedHome(root, home) {
+// Reuse the former setup offline. Never move an old checkout's dependencies or profile.
+function copyRuntime(source, target) {
+  if (fs.existsSync(target) || !fs.lstatSync(source, { throwIfNoEntry: false })?.isDirectory()) return
+  fs.mkdirSync(path.dirname(target), { recursive: true })
+  const stage = fs.mkdtempSync(target + '.import-')
+  try {
+    fs.cpSync(source, stage, { recursive: true, verbatimSymlinks: true, force: false, errorOnExist: true })
+    fs.renameSync(stage, target)
+  } catch (error) {
+    fs.rmSync(stage, { recursive: true, force: true })
+    throw error
+  }
+}
+
+function prepareSharedHome(root, home, legacy = desktopHome(home)) {
   fs.mkdirSync(home, { recursive: true })
   const modules = path.join(root, 'node_modules')
   const target = path.join(home, 'npm', 'node_modules')
+  if (legacy) {
+    for (const name of ['.media-env', 'models', 'npm']) {
+      copyRuntime(path.join(legacy, name), path.join(home, name))
+    }
+  }
   adoptDirectory(modules, target)
   fs.mkdirSync(target, { recursive: true })
   const current = fs.lstatSync(modules, { throwIfNoEntry: false })
   if (current?.isSymbolicLink()) {
-    if (path.relative(fs.readlinkSync(modules), target)) {
-      throw new Error('node_modules 已链接到其他目录，请检查 PA_SHARED_DIR')
+    const oldTarget = fs.readlinkSync(modules)
+    if (path.relative(oldTarget, target)) {
+      if (!legacy || path.relative(oldTarget, path.join(legacy, 'npm', 'node_modules'))) {
+        throw new Error('node_modules 已链接到其他目录，请检查 PA_SHARED_DIR')
+      }
+      // Replace only the recognised junction. Restore it if Windows refuses the new one.
+      fs.unlinkSync(modules)
+      try { fs.symlinkSync(target, modules, 'junction') }
+      catch (error) {
+        fs.symlinkSync(oldTarget, modules, 'junction')
+        throw error
+      }
     }
   } else {
     // npm may have created a real folder before this checkout joined the shared store.

@@ -113,6 +113,7 @@ const api: PaBridge = {
     completions: () => ipcRenderer.invoke(IPC_CHANNELS.completions),
     bootstrap: (request: BootstrapRequest) =>
       ipcRenderer.invoke(IPC_CHANNELS.bootstrap, request) as Promise<HomeState>,
+    storage: action => ipcRenderer.invoke(IPC_CHANNELS.storage, action),
     resetLocalRecords: () =>
       ipcRenderer.invoke(IPC_CHANNELS.resetLocalRecords) as Promise<ResetLocalRecordsResult>,
     onExpiredSummary: (callback: (payload: ExpiredSummary) => void) =>

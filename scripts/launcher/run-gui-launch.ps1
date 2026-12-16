@@ -61,6 +61,12 @@ function Read-UiPrefs {
     $uiStyle = 'pixel16'
     $theme = 'light'
     $dataDir = if ($env:PA_USER_DATA) { $env:PA_USER_DATA } else { Join-Path $SharedDir 'data' }
+    if (-not $env:PA_USER_DATA) {
+        try {
+            $location = Get-Content -LiteralPath (Join-Path $SharedDir 'profile-location.json') -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json
+            if ($location.directory) { $dataDir = $location.directory }
+        } catch { }
+    }
     $candidates = @(
         (Join-Path $dataDir 'ui-prefs.json'),
         (Join-Path $Root '.app-data\ui-prefs.json'),

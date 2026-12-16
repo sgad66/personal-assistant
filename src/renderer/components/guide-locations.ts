@@ -205,6 +205,7 @@ export const locations: Record<Topic, Location[]> = {
     ['.social-panel .btn', '连接开关', '开启后到好友页面交换名片。需要改地址时先关闭。']
   ],
   data: [
+    ['.storage-location', '存储管理', '查看资料目录与空间占用。更改位置后，下次启动时迁移并校验，原件会保留。'],
     ['.settings-card .settings-row:first-of-type .btn', '隐私沙盒', '检查图片、语音与文字的处理范围。'],
     ['.settings-row + .settings-row .btn-secondary', '回看来源', '到对话中核对识别依据和确认卡。'],
     ['.settings-row .btn-ghost', '重置本地记录', '这里会清除本机资料。先备份，再核对需要重置的范围。']

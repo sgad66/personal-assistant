@@ -1,10 +1,10 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { afterEach, beforeEach, expect, it } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { importProfile, sharedHome } from '../../src/main/shared-storage'
 
-const { prepareSharedHome, useSharedHome } = require(resolve(__dirname, '../../scripts/launcher/lib/shared-home.cjs'))
+const { prepareSharedHome, useSharedHome, sharedHome: launcherHome } = require(resolve(__dirname, '../../scripts/launcher/lib/shared-home.cjs'))
 const { inspectPackages, REQUIRED_DEPS } = require(resolve(__dirname, '../../scripts/launcher/lib/env-probe.cjs'))
 let dir: string
 let first: string
@@ -17,19 +17,38 @@ beforeEach(() => {
   home = join(dir, 'home')
   for (const root of [first, second]) mkdirSync(root)
 })
-afterEach(() => rmSync(dir, { recursive: true, force: true }))
+afterEach(() => {
+  vi.unstubAllEnvs()
+  rmSync(dir, { recursive: true, force: true })
+})
 
-it('安装版将全新资料放到本机目录，旧版资料继续沿用，不因桌面上只有依赖而误判', () => {
-  const legacy = join(first, '个人助理共享')
-  const installed = join(second, '时屿数据')
-  expect(sharedHome(first)).toBe(legacy)
-  expect(sharedHome(first, second)).toBe(installed)
-  mkdirSync(join(legacy, 'models'), { recursive: true })
-  expect(sharedHome(first, second)).toBe(installed)
-  mkdirSync(join(legacy, 'data'))
-  expect(sharedHome(first, second)).toBe(legacy)
-  mkdirSync(join(installed, 'data'), { recursive: true })
-  expect(sharedHome(first, second)).toBe(installed)
+it('源码和安装版均默认使用本地应用数据目录', () => {
+  expect(sharedHome(second)).toBe(join(second, '时屿数据'))
+  vi.stubEnv('LOCALAPPDATA', second)
+  vi.stubEnv('PA_SHARED_DIR', undefined)
+  expect(launcherHome()).toBe(sharedHome(second))
+  vi.stubEnv('PA_SHARED_DIR', home)
+  expect(launcherHome()).toBe(home)
+})
+
+it('启动器离线复用桌面运行环境并仅更新已知旧联接，不触碰旧资料或其他版本', () => {
+  const legacy = join(dir, '个人助理共享')
+  const oldModules = join(legacy, 'npm', 'node_modules')
+  for (const name of [oldModules, join(legacy, 'data'), join(legacy, 'models'), join(legacy, '.media-env')]) {
+    mkdirSync(name, { recursive: true })
+    writeFileSync(join(name, 'sample'), 'old')
+  }
+  symlinkSync(oldModules, join(first, 'node_modules'), 'junction')
+  prepareSharedHome(first, home, legacy)
+  expect(realpathSync(join(first, 'node_modules'))).toBe(realpathSync(join(home, 'npm', 'node_modules')))
+  expect(readFileSync(join(first, 'node_modules', 'sample'), 'utf8')).toBe('old')
+  expect(readFileSync(join(oldModules, 'sample'), 'utf8')).toBe('old')
+  expect(readFileSync(join(home, 'models', 'sample'), 'utf8')).toBe('old')
+  expect(existsSync(join(home, 'data'))).toBe(false)
+  expect(existsSync(join(legacy, 'data', 'sample'))).toBe(true)
+  symlinkSync(join(dir, '个人助理共享'), join(second, 'node_modules'), 'junction')
+  expect(() => prepareSharedHome(second, home, legacy)).toThrow('其他目录')
+  expect(realpathSync(join(second, 'node_modules'))).toBe(realpathSync(legacy))
 })
 
 it('两次解压复用同一套依赖，删除源码目录不影响共享内容', () => {

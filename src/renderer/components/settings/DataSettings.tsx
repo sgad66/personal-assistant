@@ -96,7 +96,7 @@ export default function DataSettings({ onOpenAiSettings }: { onOpenAiSettings: (
     <section className="settings-card">
       <header className="settings-head">
         <h2>数据与隐私</h2>
-        <p>日程、记忆与布局都保存在本机用户数据目录。</p>
+        <p>管理内容识别、原始凭证和本机记录。</p>
       </header>
       <div className="settings-row">
         <div className="settings-row-copy">

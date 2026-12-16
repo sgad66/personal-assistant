@@ -1,8 +1,7 @@
 ﻿# Used before Node.js is available, including the hidden WPF worker.
+$DefaultSharedDir = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) '时屿数据'
 if ([string]::IsNullOrWhiteSpace($env:PA_SHARED_DIR)) {
-    $DesktopDir = [Environment]::GetFolderPath('DesktopDirectory')
-    if (-not $DesktopDir) { throw '无法定位桌面，请设置 PA_SHARED_DIR' }
-    $env:PA_SHARED_DIR = Join-Path $DesktopDir '个人助理共享'
+    $env:PA_SHARED_DIR = $DefaultSharedDir
 }
 $env:PA_SHARED_DIR = [IO.Path]::GetFullPath($env:PA_SHARED_DIR)
 $SharedDir = $env:PA_SHARED_DIR

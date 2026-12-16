@@ -1,27 +1,28 @@
 import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, renameSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 
-const transient = new Set([
+export const transient = new Set([
   'Cache', 'Code Cache', 'GPUCache', 'DawnGraphiteCache', 'DawnWebGPUCache', 'blob_storage',
   'Session Storage', 'Shared Dictionary', 'lockfile', 'DevToolsActivePort', 'logs', 'media-temp', 'models'
 ])
 
-// Preserve an existing profile without copying it. A fresh installation doesn't add a data folder to the desktop.
-export function sharedHome(desktop: string, installedLocalAppData?: string): string {
-  const existing = join(desktop, '个人助理共享')
-  if (!installedLocalAppData) return existing
-  const installed = join(installedLocalAppData, '时屿数据')
-  if (existsSync(join(installed, 'data'))) return installed
-  return existsSync(join(existing, 'data')) ? existing : installed
+// Source builds and installed builds use the same stable root, independent of the chosen profile.
+export function sharedHome(localAppData: string): string {
+  return join(localAppData, '时屿数据')
+}
+
+export function hasProfile(dir: string): boolean {
+  return ['.profile-imported', 'data.json', 'social.sqlite', 'ai-config.json', 'Local Storage', 'ui-prefs.json']
+    .some(name => existsSync(join(dir, name)))
 }
 
 // Import one whole profile. Never mix a second identity into a SQLite database,
 // replay deleted records on the next launch, or follow links outside the profile.
 export function importProfile(target: string, candidates: readonly string[]): void {
   const marker = join(target, '.profile-imported')
-  if (existsSync(marker)) return
+  if (hasProfile(target)) return
   const source = candidates.find(dir => resolve(dir) !== resolve(target) &&
-    ['data.json', 'social.sqlite', 'ai-config.json', 'Local Storage'].some(name => existsSync(join(dir, name))))
+    hasProfile(dir))
   mkdirSync(target, { recursive: true })
   if (source) copyMissing(source, target, true)
   writeFileSync(marker, '1')
