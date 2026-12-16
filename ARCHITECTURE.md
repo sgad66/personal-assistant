@@ -8,7 +8,7 @@
 
 ## 大赛材料
 
-[初赛材料索引](materials/README.md) 含演示、验证和提交说明。01–06 为可编辑 Word，阅读版按同名放在 `materials/PDF/`。07 仅预填队名，签章资料留在版本库外。计时脚本 `materials/benchmark.ts` 仅测本地解析与冲突重算。
+[初赛材料索引](materials/README.md) 含作品简介、文档和测试范围。[团队准备清单](docs/contest-preparation.md) 单列报名、演示和复测步骤。01–06 为可编辑 Word，阅读版按同名放在 `materials/PDF/`。07 仅预填队名，签章资料留在版本库外。计时脚本 `materials/benchmark.ts` 仅测本地解析与冲突重算。
 
 ## 独立学习陪伴片
 

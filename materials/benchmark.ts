@@ -16,7 +16,8 @@ function measure(name: string, fn: () => void) {
     fn()
     return performance.now() - start
   }).sort((a, b) => a - b)
-  console.log(name, 'P50', ms[499].toFixed(4), 'P95', ms[949].toFixed(4), 'ms')
+  const mean = ms.reduce((sum, duration) => sum + duration, 0) / ms.length
+  console.log(name, 'mean', mean.toFixed(4), 'P50', ms[499].toFixed(4), 'P95', ms[949].toFixed(4), 'ms')
 }
 measure('OCR text only', parse)
 for (const size of [1000, 10000]) {
