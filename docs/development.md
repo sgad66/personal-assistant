@@ -1,6 +1,6 @@
 # 开发与协作指南
 
-人和 AI 可以用同一套流程接手任务。用仓库中的代码和测试确认当前行为，用 Issue、PR 或交接记录传递任务目标、验证结果和下一步。
+[返回首页](../README.md) · [源码启动器](#源码启动器) · [代码入口](#代码入口) · [项目配置](#项目配置) · [构建安装程序](#构建-windows-安装程序) · [验证与提交](#验证与提交) · [交接模板](#可复制的交接模板)
 
 ## 本地开发
 
@@ -14,7 +14,7 @@ Remove-Item Env:ELECTRON_RUN_AS_NODE -ErrorAction SilentlyContinue
 npm run dev
 ```
 
-如果这个目录已经通过 `.bat` 启动过，可先用 `Get-Item node_modules | Select-Object LinkType, Target` 检查 `node_modules`。发现它指向 `个人助理共享\npm\node_modules` 时，在现有目录复用依赖，用新 checkout 安装不同锁文件的依赖，避免覆盖其他版本共用的安装。
+如果这个目录已经通过 `.bat` 启动过，请在运行 `npm ci` 前用 `Get-Item node_modules | Select-Object LinkType, Target` 检查 `node_modules`。发现它指向 `%LOCALAPPDATA%\时屿数据\npm\node_modules` 或旧桌面目录下的依赖时，在现有目录复用依赖，用新 checkout 安装不同锁文件的依赖，避免覆盖其他版本共用的安装。
 
 用独立资料启动桌面端时，在检出目录的独立 PowerShell 窗口中运行以下命令。需要验证退出后能否恢复数据时，在同一窗口重新运行 `npm run dev`，继续使用当前测试资料。
 
@@ -26,9 +26,41 @@ Remove-Item Env:ELECTRON_RUN_AS_NODE -ErrorAction SilentlyContinue
 npm run dev
 ```
 
-`PA_USER_DATA` 指定 Electron 的资料目录，并跳过旧资料自动迁入。`PA_SHARED_DIR` 指定共享目录，默认是实际桌面下的 `个人助理共享`。`.bat` 启动器也使用共享目录来保存依赖、模型和启动状态。专门排查 `.bat` 时，用新的 checkout 配合仓库外的独立 `PA_SHARED_DIR`，避免和日常版本竞争共享启动状态。
+`PA_USER_DATA` 指定 Electron 的资料目录，跳过旧资料迁入和位置配置，设置里禁用更改位置。`PA_SHARED_DIR` 指定运行环境和位置配置的根目录，Windows 默认为 `%LOCALAPPDATA%\时屿数据`。仅测试换位置时请在新进程设置独立的 `PA_SHARED_DIR`，让 `PA_USER_DATA` 保持未设置。`.bat` 启动器也使用共享目录来保存依赖、模型和启动状态。专门排查 `.bat` 时，用新的 checkout 配合仓库外的独立 `PA_SHARED_DIR`，避免和日常版本竞争共享启动状态。
 
-安装版从 `时屿.exe` 启动，应用问题可在当前资料目录的 `logs/app.log` 定位。排查旧版源码启动器时才需要看 `.launcher/logs/launch-YYYYMMDD.log`。交接时摘录相关阶段和首个错误，先去掉路径里的个人信息、Token、Cookie 和私有内容。
+## 源码启动器
+
+根目录提供启动和桌面快捷方式两个入口。开发、生产和环境检查工具在 [scripts/launcher/](../scripts/launcher/) 下。
+
+| 入口 | 用途 |
+| --- | --- |
+| [启动个人助理.bat](../启动个人助理.bat) | 自动选择启动模式，按需检查依赖和构建产物 |
+| [桌面快捷方式.bat](../桌面快捷方式.bat) | 输入 `1` 创建、`2` 删除、`3` 查看状态，按回车确认 |
+| [开发模式启动.bat](../scripts/launcher/开发模式启动.bat) | 用开发服务器启动，便于调试 |
+| [生产模式启动.bat](../scripts/launcher/生产模式启动.bat) | 从构建结果启动桌面端 |
+| [检查运行环境.bat](../scripts/launcher/检查运行环境.bat) | 查看 Node、依赖、离线组件和构建结果 |
+
+三种启动模式共用 [launch.bat](../scripts/launcher/launch.bat)。默认通过 [隐藏启动脚本](../scripts/launcher/launch-hidden.vbs) 调用 [图形启动器](../scripts/launcher/run-gui-launch.ps1)。需要看终端输出时，在仓库根目录运行 `.\启动个人助理.bat --console`。两条路径最终都进入 [launch.cjs](../scripts/launcher/launch.cjs)。如果手动创建的快捷方式指向原来的开发、生产或环境检查脚本，请更新目标路径。
+
+首次使用新版批处理时，启动器会复用旧桌面目录下的便携 Node、依赖与离线资源，切换当前检出的旧版 `node_modules` 联接。请完整退出旧版本，预留两份资料与环境的空间。旧目录保留，清理前核实其他检出的联接和旧版使用情况。直接运行 `npm run dev` 不执行启动器的依赖准备。位置文件 `profile-location.json` 由主进程维护，启动器只读取当前目录的界面偏好。
+
+安装版从 `时屿.exe` 启动，应用问题可在当前资料目录的 `logs/app.log` 定位。排查源码启动器时才需要看 `.launcher/logs/launch-YYYYMMDD.log`。交接时摘录相关阶段和首个错误，先去掉路径里的个人信息、Token、Cookie 和私有内容。
+
+## 项目配置
+
+编辑器从根目录 [tsconfig.json](../tsconfig.json) 发现项目。日常类型检查用 `npm run typecheck`，它依次检查主进程、渲染端、共享解析代码与启动器。所有专项配置在 [config/](../config/)。
+
+| 配置 | 负责的范围 |
+| --- | --- |
+| [base](../config/tsconfig.base.json) | 通用规则和 `@main`、`@renderer`、`@shared` 别名。Android 和 iOS 的 esbuild 命令也直接引用它 |
+| [node](../config/tsconfig.node.json) | 主进程、预加载、共享代码、工具配置和非渲染端测试 |
+| [web](../config/tsconfig.web.json) | React 界面、共享代码和 `renderer-*` 单元测试 |
+| [mobile](../config/tsconfig.mobile.json) | 在浏览器类型环境中检查 `src/shared/`。Kotlin 和 Swift 由各自平台编译 |
+| [launcher](../config/tsconfig.launcher.json) | 检查 `scripts/launcher/` 下的 CommonJS 脚本 |
+| [test](../config/tsconfig.test.json) | `npm run test:node` 对非渲染端用例及相关源码做额外的 CommonJS 类型检查 |
+| [web.build](../config/tsconfig.web.build.json) | 可选的渲染端 TypeScript 单独输出，目录为 `.web-build/` |
+
+[Electron Vite](../electron.vite.config.ts)、[Vitest](../vitest.config.ts) 和 [Playwright](../playwright.config.ts) 保留在根目录，供各工具自动发现。`npm run build` 由 Electron Vite 生成 `out/`。修改路径别名时也要核对 Vite 与 Vitest 的 `resolve.alias`。
 
 ## 构建 Windows 安装程序
 
@@ -39,7 +71,9 @@ npm run dev
 
 ## 代码入口
 
-桌面端由 Electron 主进程、preload 和 React 渲染进程组成。需要跨进程改动时，从页面里的 `window.pa` 调用追到 [preload](../src/preload/index.ts)、[IPC 契约](../src/shared/ipc-contracts.ts)和[主进程处理器](../src/main/ipc/handlers.ts)。部分功能会在自己的主进程模块注册处理器。从 [`src/main/index.ts`](../src/main/index.ts) 可以追到注册点和应用生命周期。
+桌面端从 [主进程](../src/main/index.ts) 创建窗口并[装配服务](../src/main/app-context.ts)。界面从 [main.tsx](../src/renderer/main.tsx) 挂载 [App.tsx](../src/renderer/App.tsx)，由[导航状态](../src/renderer/stores/navigation-store.ts)选择[页面](../src/renderer/pages/)。主导航在 [Sidebar](../src/renderer/components/Sidebar.tsx)，工具和设置入口在 [MorePage](../src/renderer/pages/MorePage.tsx)。
+
+需要跨进程改动时，从页面里的 `window.pa` 调用追到 [preload](../src/preload/index.ts)、[IPC 契约](../src/shared/ipc-contracts.ts)和[主进程处理器](../src/main/ipc/handlers.ts)。部分功能会在自己的主进程模块注册处理器。从 [`src/main/index.ts`](../src/main/index.ts) 可以追到注册点和应用生命周期。
 
 | 任务 | 从这里开始 |
 | --- | --- |
@@ -54,6 +88,8 @@ npm run dev
 | 复盘和近期焦点 | [复盘日记书](../src/renderer/components/home/ReviewBook.tsx)、[AI 复盘服务](../src/main/services/daily-review.ts)、[近期焦点](../src/renderer/components/home/FocusCloud.tsx) |
 | 专注模式、小浮窗和提醒 | [FocusPage](../src/renderer/pages/FocusPage.tsx)、[主进程专注计时](../src/main/focus-timer.ts)、[提醒调度和通知](../src/main/reminder/)、[提醒设置](../src/renderer/components/settings/NotifySettings.tsx) |
 | 本地存储、同步和手机端 | [应用服务装配](../src/main/app-context.ts)、[桌面存储](../src/main/storage/)、[同步服务和 Mobile API](../src/main/sync/)、[移动端工程](../mobile/) |
+| 设置与存储管理 | [设置分区](../src/renderer/components/settings/sections.ts)、[存储界面](../src/renderer/components/settings/StorageSettings.tsx)、[主进程操作](../src/main/ipc/storage.ts)、[启动前校验与迁移](../src/main/storage/profile-location.ts) |
+| Android 与 iOS 主应用 | [MainActivity](../mobile/android-assistant/app/src/main/java/com/personalassistant/mobile/MainActivity.kt)、[ShiyuApp](../mobile/ios-assistant/Sources/ShiyuApp.swift)、[电脑与手机交换范围](mobile-sync-audit.md)、[iOS 构建说明](ios.md) |
 | 安卓截图与通知排程 | [使用、权限和验证](android.md)、[识图和通知监听](../mobile/android-assistant/app/src/main/java/com/personalassistant/mobile/capture/)、[共享离线解析](../src/shared/parse/capture.ts)、[配对电脑解析](../src/main/sync/mobile-capture.ts) |
 | Windows 启动和打包 | [安装向导](../installer/windows/setup.nsh)、[离线资源构建](../scripts/installer/)、[electron-vite 配置](../electron.vite.config.ts)、[打包配置](../package.json) |
 | 星云启动、托盘小窗与悬浮球 | [星云模板](../src/shared/ui/nebula-splash.html)、[启动器](../scripts/launcher/lib/splash-nebula.cjs)、[小窗文档与交互](../src/main/mini/)、[窗口和拖放](../src/main/index.ts)。用 `npm test -- splash-theme desktop-window-lifecycle`，构建后用 `npm run e2e -- tests/e2e/desktop.spec.ts -g 三主题桌面小窗` 核对三主题和独立皮肤。 |
@@ -96,10 +132,12 @@ npm run dev
 
 | 命令 | 检查内容 |
 | --- | --- |
-| `npm run typecheck` | 主进程、渲染端和 Mobile API 对应的 TypeScript 配置 |
+| `npm run typecheck` | 主进程、渲染端、移动端使用的共享 TypeScript 和启动器脚本 |
 | `npm test` | `tests/unit/` 和 `tests/integration/` 下的 Vitest 测试 |
+| `npm test -- launcher-shared profile-location desktop-window-lifecycle` | 共享依赖、资料迁移、校验失败与启动。构建后用 `npm run e2e -- tests/e2e/storage-settings.spec.ts` 在临时资料下检查三主题、清缓存、取消及重启切换，选择器和资源管理器使用测试替身。 |
 | `npm test -- offline ai-failure-text` | 不接入外部服务的日常解析与失败提示。实测 OCR、语音及 Electron 输入框见[离线测试](offline-ai.md)，使用合成输入和隔离目录。 |
-| `npm run test:node` | 按 `tsconfig.test.json` 检查类型，再由 Vitest 运行该范围的用例，排除 `tests/unit/renderer-*.spec.ts` |
+| `npm run test:node` | 按 [测试配置](../config/tsconfig.test.json) 检查类型，再由 Vitest 运行该范围的用例，排除 `tests/unit/renderer-*.spec.ts` |
+| `npm run test:watch` | 开发时按改动重新运行 Vitest 用例 |
 | `npm run test:cov` | 使用 Vitest V8 生成终端和 `coverage/` 报告，统计范围与行覆盖率阈值见 `vitest.config.ts` |
 | `npm test -- tests/integration/reminder.spec.ts` | 定向运行提醒集成测试，路径可换成相关测试 |
 | `npm test -- ai-connection ai-config-service ai-config-store ai-draft` | 走真实服务商请求构造、模拟 HTTP 响应，检查授权头、返回解析、密钥隔离、保存及切换，无需真实账号 |

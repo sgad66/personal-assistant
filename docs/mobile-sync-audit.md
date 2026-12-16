@@ -46,5 +46,5 @@
 - [安卓同步与合并](../mobile/android-assistant/app/src/main/java/com/personalassistant/mobile/viewmodel/MainViewModel.kt#L1878)、[安卓恢复数据](../mobile/android-assistant/app/src/main/java/com/personalassistant/mobile/data/LocalStoreCodec.kt#L32)、[安卓监控站](../mobile/android-assistant/app/src/main/java/com/personalassistant/mobile/ui/MonitorScreen.kt#L1060)。
 - [iOS 状态与同步](../mobile/ios-assistant/Sources/State/ShiyuStore.swift#L522)、[快捷输入](../mobile/ios-assistant/Sources/State/ShiyuStore.swift#L140)、[本机保存](../mobile/ios-assistant/Shared/LocalStore.swift#L34)、[消息角色](../mobile/ios-assistant/Sources/Net/WanRelayClient.swift#L109)。
 - [桌面接口和快照](../src/main/sync/mobile-api.ts#L110)、[采集解析](../src/main/sync/mobile-capture.ts#L16)、[消息校验](../src/shared/sync/wan-protocol.ts#L74)、[推送触发条件](../src/main/sync/runtime.ts#L232)。
-- [安卓说明](android.md#旧版设计记录)下半部为旧版设计。历史提交 `5f3e0db` 的安卓工程含 `EventSync.kt`、`PocketBook.kt` 和 `ApiClient.kt`，在 `2196ed3` 中移除。对当前桌面调用旧的 `/api/v1/events/sync`、`records/sync`、`library/sync`、`tools` 四个接口均得到 404。旧代码可作迁移参考。
+- 旧版安卓同步方案已移至[历史设计记录](archive/android-legacy.md)。历史提交 `5f3e0db` 的安卓工程含 `EventSync.kt`、`PocketBook.kt` 和 `ApiClient.kt`，在 `2196ed3` 中移除。对当前桌面调用旧的 `/api/v1/events/sync`、`records/sync`、`library/sync`、`tools` 四个接口均得到 404。旧代码可作迁移参考。
 - 用隔离数据调用桌面接口并验证消息格式，提取安卓原始导入、合并代码在 JVM 上运行。用 Swift 源码的取值条件对照实测数据，未在 iPhone 上运行。未实测实体设备、公开中继、真实微信或 QQ 通知、线上模型和真实邮箱。

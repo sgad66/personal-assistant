@@ -2,6 +2,10 @@
 
 桌面端使用 Electron 33、React 18、Zustand、严格模式 TypeScript 和 electron-vite。下表源码路径相对 `src/`，测试列为 `tests/unit/` 或 `tests/integration/` 下的文件名关键词。先查一行，改到共享接口时再沿调用链展开。
 
+## 工程入口
+
+[根配置](tsconfig.json) 引用 [config/](config/) 下的主进程、渲染端和启动器项目。`config/tsconfig.base.json` 定义共享别名，Android Gradle 与 iOS 工作流都用它打包 `shared/parse/capture.ts`。命令与验证范围见[开发指南](docs/development.md)。
+
 ## 移动互通核查
 
 [两端功能与同步范围](docs/mobile-sync-audit.md) 按手机操作、电脑响应和保存位置列出验收场景。跨网请求由 `main/sync/runtime.ts` 转给 `MobileApi.dispatch`。原生端实际取用字段见安卓 `MainViewModel.kt` 和 iOS `ShiyuStore.swift` 的 `syncFromDesktop`。区分旧版记录交换模块和当前四栏应用。
@@ -75,7 +79,7 @@
 - `FocusPage.tsx` 复用主进程计时，`FocusList` 打开待办、续做和日程列表，`TimerDisplay` 共用计时和浮窗。`focus/FocusDial.tsx` 绘制主题数字和进度环，`focus/FocusScenes.tsx` 管场景菜单、人物偏好和环境音。样式在 `styles/focus-mode.css` 与 `styles/focus-scenes.css`。
 - `SceneBackdrop.tsx` 管视频、暂停、减弱动态和回退。两画室的片源帧率与 `videoRate` 同步调整，见 D9。关闭人物时，经典 studio、星云 study/studio/cafe 读取同目录 `-empty` 片源与海报。其他非像素空景用 `scene-effects.ts`。
 - 像素由 `pixel-video.ts` 读取 `loops/pixel16/` 的透明人物视频与室内 `-finish` 收尾片，`pixel-scene.ts` 负责合成，`companion.ts` 与 `gesture.ts` 负责原始动作、过渡及回退。重制见 `scripts/render-focus-pixel.cjs`。验证见 `renderer-focus-page`、`-gesture`、`-companion`、`-pixel-video`、`-motion` 和 `tests/e2e/focus-scenes.spec.ts`。
-- Windows 安装版由桌面或开始菜单直接打开 `时屿.exe`。`src/main/index.ts` 与 `shared-storage.ts` 选资料目录，`providers/local-media.ts` 调用 `resources/scripts/media.py` 和 `resources/offline/`，见决定 WIN-3。源码旧启动器保留于 `scripts/launcher/`。
+- Windows 安装版由桌面或开始菜单直接打开 `时屿.exe`。`src/main/index.ts` 取得单实例锁，`shared-storage.ts` 定义本机根目录，`storage/profile-location.ts` 在会话打开前选取、校验及迁移资料。`renderer/components/settings/StorageSettings.tsx` 通过 `ipc/storage.ts` 查询用量、清理网页缓存及安排迁移。`providers/local-media.ts` 调用 `resources/scripts/media.py` 和 `resources/offline/`，见决定 WIN-3。源码启动由根目录 `启动个人助理.bat` 进入 `scripts/launcher/launch.bat`，开发、生产及环境检查工具在同一子目录。根目录 `桌面快捷方式.bat` 调用 `scripts/launcher/shortcut.cjs` 打开管理菜单。
 - 构建从 `electron.vite.config.ts`、`package.json` 进入，编译到 `out/`，`scripts/installer/after-pack.cjs` 与 `stage-media.py` 校验内置组件，`installer/windows/setup.nsh` 定制向导，输出到 `release/`。安装版验证入口为 `tests/e2e/ai-connection.spec.ts`、`offline-media.spec.ts` 和 `PA_TEST_EXECUTABLE`，见[开发指南](docs/development.md#构建-windows-安装程序)。
 
 ## 日程与待办辅助功能

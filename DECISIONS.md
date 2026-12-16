@@ -4,6 +4,10 @@
 
 用户要求跨会话恢复且应用行为不变。使用项目根目录的 Markdown 和 [AGENTS.md](AGENTS.md) 阶段写回规则，不引入运行时代码、依赖、钩子或定时任务。Git 提交与工作树状态用于校准记录。突然断电或无预警中止只能恢复到已落盘的工作。
 
+## ORG · 仓库入口
+
+根目录保留编辑器与工具自动识别的 `tsconfig.json`、Electron Vite、Vitest、Playwright 配置。专项 TS 配置归入 `config/`，路径按新文件位置解析，保留别名和输出位置。移动端仍以同一份基础配置打包解析器。启动器 JS 校验纳入 `npm run typecheck`。批处理用同一个脚本选择图形或控制台启动，保留原有自动入口和快捷方式目标。历史比较文件放在 `docs/archive/`，补丁按原字节保存。
+
 ## MAT · 赛题一材料
 
 用同一名学生在大学一天中的决定串联产品体验。对比已公开的同类能力，用试用设计检验学生能否说明调整理由、减少重复输入、复用同伴方法。模型整理、用户反馈、实际效果分别举证，区分本机社群、好友互联和文件分享，避免将合成数据或自动化测试写成用户收益。
@@ -27,7 +31,7 @@
 | 编号 | 选择与影响 | 核对入口 |
 | --- | --- | --- |
 | D2 | 窗口开启上下文隔离、禁用 Node 集成。通过 preload 暴露有限 API，扩展跨进程能力时同步核对通道、桥接、主进程校验与测试。 | `main/index.ts`、`preload/index.ts`、`shared/ipc-contracts.ts` |
-| D3 | 默认复用桌面“个人助理共享”下的 `data/`，方便跨源码目录保留资料。主数据由 DataStore 以临时文件替换 `data.json`，好友节点独用 sql.js 的 `social.sqlite`，部分界面状态存 localStorage。迁移、备份和清理要分别核对。 | `main/shared-storage.ts`、`main/storage/data-store.ts`、`main/social/runtime.ts` |
+| D3 | 源码版和安装版共用 `%LOCALAPPDATA%/时屿数据`。运行环境与位置配置留在本机，资料由设置选择。首次升级保留桌面原件，手动迁移在下次完整启动时复制，逐文件校验 SHA-256 后切换。新盘离线时停止打开，避免写入空账号。网站凭据沿用原有本机标识。主数据由 DataStore 以临时文件替换 `data.json`，好友节点独用 sql.js 的 `social.sqlite`，部分界面状态存 localStorage。迁移、备份和清理要分别核对。 | `main/shared-storage.ts`、`main/storage/data-store.ts`、`main/social/runtime.ts` |
 | D4 | 应用对话组合滚动摘要、近期消息、相关记忆、目标及后续日程，按预算裁剪。删除消息等操作需检查旧摘要是否失效。 | `main/services/context-assembler.ts`、`conversation-summary-service.ts`，回归见 `tests/integration/context.spec.ts` |
 | D5 | 主进程向主窗口和浮窗广播同一计时，时长上限由共享常量控制。用起始时长和剩余时间计算进度，日程从点击时起算，暂停不消耗进度。像素主题在室内切景时保留已匹配的事项动作。树下与室内切换或事项未匹配时采用所选场景动作，避免桌椅出现在树下。 | `main/focus-timer.ts`、`shared/focus-timer.ts`、`renderer/focus/` |
 | D6 | 经典与星云复用部分组件，像素风格有独立分支。通用组件用 `usesClassicComponents` 判断，星云场景仍有独立渲染。引导定位使用可见性检查，避免固定定位元素被 `offsetParent` 误判。 | `renderer/stores/preferences-store.ts`、`renderer/components/onboarding/OnboardingTour.tsx` |

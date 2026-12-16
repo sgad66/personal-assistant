@@ -24,7 +24,7 @@
 
 **使用边界**　语音、汉字以及表格布局均可能识别错。请核对日期、数字和来源，尤其是课程表、截止时间和同音词。规则解析不能可靠判断照片中的物体、人数、颜色或图表趋势，也不能凭本地模型提供实时天气、新闻、路况或任意知识问答。图片问答以能读到的文字为限。单独启用联网搜索等功能有各自的联网设置。
 
-解析临时文件与对话附件有不同的保存周期。截图、录音和来源摘录可能保存在本机，说明见[隐私与来源](../README.md#隐私与来源)。
+解析临时文件与对话附件有不同的保存周期。截图、录音和来源摘录可能保存在本机，说明见[隐私与来源](usage.md#隐私与来源)。
 
 ## 同一批样本的对照结果
 
@@ -61,7 +61,7 @@
 
 ```powershell
 npm test -- offline ai-failure-text
-$env:PA_SHARED_DIR = Join-Path ([Environment]::GetFolderPath('Desktop')) '个人助理共享'
+$env:PA_SHARED_DIR = Join-Path $env:LOCALAPPDATA '时屿数据'
 $lab = Join-Path $env:TEMP ('pa-offline-' + [guid]::NewGuid().ToString('N'))
 $null = New-Item -ItemType Directory -Path $lab
 $env:PA_USER_DATA = Join-Path $lab 'data'
